@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Spike de plateforme et choix fondateurs
 status: executing
-stopped_at: Completed 01-01-PLAN.md
-last_updated: "2026-11-28T18:50:40.918Z"
+stopped_at: Completed 01-02-PLAN.md
+last_updated: "2026-11-28T18:58:03.859Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 1 execution started
-state_head: 693fa25c1d9577c9f3e776018e326aac41d213c6
+state_head: 49ca52f3eb2cce8b7905b03d01b734a288965fb0
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 7
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 1 (Spike de plateforme et choix fondateurs) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Ready to execute
 Last activity: 2026-11-28 — Phase 1 execution started
 
@@ -57,6 +57,7 @@ Progress: [░░░░░░░░░░] 0%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 1 P01 | 4 min | 3 tasks | 14 files |
+| Phase 1 P02 | 6 min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -73,6 +74,9 @@ Recent decisions affecting current work:
 - [Phase 1]: minimumReleaseAgeExclude lists only hono (45.4 h old at install); every other direct dependency was older than 48 h
 - [Phase 1]: Biome 2.6.9 config uses linter.rules.preset recommended and the !fixtures ignore form
 - [Phase 1]: Commit guard resolver flags the session branch as protected because origin/HEAD is unset; committed on it under the sequential dispatch, five-name fallback reports not protected
+- [Phase 1]: Host validation on /mcp falls back to the request URL host when the Host header is absent (provider requests in workerd carry none); origin allowlist is the PUBLIC_BASE_URL hostname only
+- [Phase 1]: Grant props are a strict { userId, authorizedAt } schema and the account label is resolved at request time, so the global OAUTH_KV holds no personal datum (PLAT-04)
+- [Phase 1]: The smoke script asserts the modern era was really negotiated (2026-07-28 observed against wrangler dev) rather than trusting the printed version
 
 ### Pending Todos
 
@@ -94,6 +98,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T18:50:40.893Z
-Stopped at: Completed 01-01-PLAN.md
+Last session: 2026-11-28T18:58:03.831Z
+Stopped at: Completed 01-02-PLAN.md
 Resume file: None

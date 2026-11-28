@@ -32,14 +32,14 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Le nom commercial (sans « Claude » ni « Anthropic ») est choisi, le domaine de production définitif est enregistré et l'URL définitive du connecteur est fixée.
   4. Une page sécurité publique, sur ce domaine, affiche la formulation unique de confidentialité, sans le terme « bout en bout ».
   5. La base, le stockage de fichiers et les journaux sont créés en juridiction Union européenne, ce qui se vérifie dans la configuration de l'hébergeur.
-**Plans:** 1/7 plans executed
+**Plans:** 2/7 plans executed
 
 Plans:
 **Wave 1**
 - [x] 01-01-PLAN.md — Contrôle de légitimité des paquets avant installation, échafaudage pnpm + configuration du Worker (journaux non persistés), démarrage dans workerd derrière le point unique de journalisation (vague 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 01-02-PLAN.md — Traceur : Worker OAuth (CIMD + DCR, PKCE) + MCP `ping`, aucune donnée personnelle dans KV, fumée HTTP réelle contre `wrangler dev` (vague 2)
+- [x] 01-02-PLAN.md — Traceur : Worker OAuth (CIMD + DCR, PKCE) + MCP `ping`, aucune donnée personnelle dans KV, fumée HTTP réelle contre `wrangler dev` (vague 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 01-03-PLAN.md — Suite de conformité Claude (découverte, CIMD avec récupération du document intercepté, redirections, PKCE, rotation des jetons, deux époques du protocole), sans test marqué en échec attendu (vague 3)
@@ -138,7 +138,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Spike de plateforme et choix fondateurs | 1/7 | In Progress | - |
+| 1. Spike de plateforme et choix fondateurs | 2/7 | In Progress | - |
 | 2. Compte et connecteur | 0/0 | Not started | - |
 | 3. Envoi de brief entre contacts | 0/0 | Not started | - |
 | 4. Lecture dans Claude sans danger | 0/0 | Not started | - |
