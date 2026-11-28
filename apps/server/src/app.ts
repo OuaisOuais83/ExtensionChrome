@@ -6,8 +6,19 @@ import {
   authorizeGet,
   authorizePost,
 } from "./authorize.tsx";
+import { isAnthropicEgress, recordHit } from "./spike/image-probe.ts";
 
 const TEXT_PLAIN = "text/plain; charset=utf-8";
+
+const PROBE_FILE = /^([0-9a-f]{32})\.png$/;
+
+// 1x1 transparent PNG, constant: the response never depends on the request.
+const PIXEL_PNG = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  ),
+  (char) => char.charCodeAt(0),
+);
 
 export const app = new Hono<{ Bindings: AuthorizeBindings }>();
 
@@ -18,6 +29,27 @@ app.get("/", (c) =>
 );
 app.get("/authorize", authorizeGet);
 app.post("/authorize", authorizePost);
+// Public probe image. Only an existing row is updated; the query string is ignored and the
+// origin is reduced to a boolean class before it reaches the database.
+app.get("/p/:file", async (c) => {
+  const match = PROBE_FILE.exec(c.req.param("file"));
+  if (!match?.[1]) {
+    return c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN });
+  }
+  await recordHit(
+    c.env.DB,
+    match[1],
+    isAnthropicEgress(c.req.header("CF-Connecting-IP")),
+  );
+  return new Response(PIXEL_PNG, {
+    status: 200,
+    headers: {
+      "Content-Type": "image/png",
+      "Cache-Control": "no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+});
 app.all("*", (c) =>
   c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN }),
 );

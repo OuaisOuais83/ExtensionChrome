@@ -22,5 +22,24 @@
       // Local-only identifier; plan 07 replaces it with the provisioned namespace id.
       "id": "00000000000000000000000000000001"
     }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "relay-db",
+      // Local-only identifier; plan 07 creates the real database with the EU jurisdiction flag
+      // (it can only be set at creation time) and replaces this value.
+      "database_id": "00000000-0000-4000-8000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // PLAT-04: bound now so file storage exists in the EU from day one. No code writes to it
+  // in phase 1.
+  "r2_buckets": [
+    {
+      "binding": "CONTENT",
+      "bucket_name": "relay-content",
+      "jurisdiction": "eu"
+    }
   ]
 }

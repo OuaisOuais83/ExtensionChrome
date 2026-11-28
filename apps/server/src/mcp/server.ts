@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import type { SpikeProps } from "../spike/identity.ts";
+import { registerImageProbeTool } from "./tools/image-probe.ts";
 import { registerPingTool } from "./tools/ping.ts";
 
 // Per-request metadata holder: filled by the handler (client capabilities read from the request)
@@ -28,5 +29,6 @@ export function buildMcpServer({
     title: env.PRODUCT_NAME,
   });
   registerPingTool(server, { props, env, meta });
+  registerImageProbeTool(server, { env });
   return server;
 }
