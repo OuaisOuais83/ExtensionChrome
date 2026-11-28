@@ -6,7 +6,13 @@ import {
   authorizeGet,
   authorizePost,
 } from "./authorize.tsx";
-import { isAnthropicEgress, recordHit } from "./spike/image-probe.ts";
+import { renderSondePage } from "./pages/sonde.tsx";
+import {
+  getProbe,
+  isAnthropicEgress,
+  PROBE_ID_PATTERN,
+  recordHit,
+} from "./spike/image-probe.ts";
 
 const TEXT_PLAIN = "text/plain; charset=utf-8";
 
@@ -49,6 +55,15 @@ app.get("/p/:file", async (c) => {
       "X-Content-Type-Options": "nosniff",
     },
   });
+});
+// Owner-facing result of a probe, read from D1. The id is validated before any lookup.
+app.get("/spike/sonde/:id", async (c) => {
+  const id = c.req.param("id");
+  const probe = PROBE_ID_PATTERN.test(id) ? await getProbe(c.env.DB, id) : null;
+  if (!probe) {
+    return c.text("Sonde inconnue.", 404, { "Content-Type": TEXT_PLAIN });
+  }
+  return renderSondePage(probe);
 });
 app.all("*", (c) =>
   c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN }),
