@@ -12,6 +12,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { CONFIDENTIALITY_STATEMENT_FR } from "../../../packages/shared/src/confidentiality.ts";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const CLAUDE_BUDGET_MS = 10_000;
@@ -149,6 +150,18 @@ async function main(): Promise<void> {
       : (args.find((arg) => !arg.startsWith("--")) ?? fail("no base URL given"))
   ).replace(/\/+$/, "");
   const accessCode = readAccessCode();
+
+  // 0. Public confidentiality page: the single statement must be served.
+  await step("securite", async () => {
+    const response = await fetch(`${base}/securite`, { redirect: "manual" });
+    if (response.status !== 200) {
+      fail(`expected 200, got ${response.status}`);
+    }
+    const html = (await response.text()).replaceAll("&#39;", "'");
+    if (!html.includes(CONFIDENTIALITY_STATEMENT_FR)) {
+      fail("the confidentiality statement is missing from /securite");
+    }
+  });
 
   // 1. Unauthenticated call: a real 401 that points at the protected resource metadata.
   const metadataUrl = await step("unauthenticated-401", async () => {

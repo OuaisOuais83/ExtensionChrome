@@ -7,6 +7,7 @@ import {
   authorizeGet,
   authorizePost,
 } from "./authorize.tsx";
+import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
   getProbe,
@@ -30,10 +31,15 @@ const PIXEL_PNG = Uint8Array.from(
 export const app = new Hono<{ Bindings: AuthorizeBindings }>();
 
 app.get("/", (c) =>
-  c.text(`${c.env.PRODUCT_NAME} — service en cours de test.`, 200, {
-    "Content-Type": TEXT_PLAIN,
-  }),
+  c.text(
+    `${c.env.PRODUCT_NAME} — service en cours de test.\nSécurité et confidentialité : ${c.env.PUBLIC_BASE_URL}/securite`,
+    200,
+    { "Content-Type": TEXT_PLAIN },
+  ),
 );
+// Public confidentiality page; both paths serve the same page, no redirect.
+app.get("/securite", (c) => renderSecuritePage(c.env.PRODUCT_NAME));
+app.get("/security", (c) => renderSecuritePage(c.env.PRODUCT_NAME));
 app.get("/authorize", authorizeGet);
 app.post("/authorize", authorizePost);
 // Public probe image. Only an existing row is updated; the query string is ignored and the
