@@ -1,0 +1,138 @@
+import { SELF } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { logEvent, ROUTE_TEMPLATES, routeTemplate } from "../src/log.ts";
+
+const CONSOLE_METHODS = ["log", "info", "warn", "error", "debug"] as const;
+
+let captured: string[] = [];
+
+beforeEach(() => {
+  captured = [];
+  for (const method of CONSOLE_METHODS) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      captured.push(args.map(String).join(" "));
+    });
+  }
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const SAMPLE_PATHS: Record<string, string> = {
+  "/": "/",
+  "/authorize": "/authorize",
+  "/token": "/token",
+  "/register": "/register",
+  "/mcp": "/mcp",
+  "/.well-known/oauth-protected-resource/mcp":
+    "/.well-known/oauth-protected-resource/mcp",
+  "/.well-known/oauth-authorization-server":
+    "/.well-known/oauth-authorization-server",
+  "/p/:file": "/p/0123456789abcdef0123456789abcdef.png",
+  "/spike/sonde/:id": "/spike/sonde/0123456789abcdef0123456789abcdef",
+  "/spike/corpus/:size": "/spike/corpus/20000",
+  "/securite": "/securite",
+  "/security": "/security",
+};
+
+describe("GET / on the Worker", () => {
+  it("returns the French status page as text/plain", async () => {
+    const res = await SELF.fetch("http://localhost:8787/");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(await res.text()).toContain("Relay — service en cours de test.");
+  });
+
+  it("answers 404 elsewhere and logs one metadata-only line without the query string", async () => {
+    const res = await SELF.fetch(
+      "http://localhost:8787/nope?secret=CANARY7F3A91",
+    );
+    expect(res.status).toBe(404);
+
+    const lines = captured.filter((line) => line.startsWith("{"));
+    expect(lines).toHaveLength(1);
+    const entry = JSON.parse(lines[0] as string);
+    expect(entry.event).toBe("http_request");
+    expect(entry.route).toBe("other");
+    expect(entry.status).toBe(404);
+    expect(captured.join("\n")).not.toContain("CANARY7F3A91");
+    expect(captured.join("\n")).not.toContain("secret=");
+  });
+});
+
+describe("logEvent whitelist", () => {
+  it("prints only log_rejected for a field outside the whitelist", () => {
+    logEvent({ event: "http_request", email: "someone@example.test" } as never);
+    expect(captured).toEqual(['{"event":"log_rejected"}']);
+  });
+
+  it("rejects a clientCaps value containing '='", () => {
+    logEvent({ event: "mcp_request", clientCaps: "roots=1" });
+    expect(captured).toEqual(['{"event":"log_rejected"}']);
+  });
+
+  it("prints a valid event as one JSON line", () => {
+    logEvent({
+      event: "http_request",
+      method: "GET",
+      route: "/",
+      status: 200,
+      ms: 3,
+    });
+    expect(captured).toHaveLength(1);
+    expect(JSON.parse(captured[0] as string)).toEqual({
+      event: "http_request",
+      method: "GET",
+      route: "/",
+      status: 200,
+      ms: 3,
+    });
+  });
+});
+
+describe("ROUTE_TEMPLATES", () => {
+  it("ends with the catch-all 'other'", () => {
+    expect(ROUTE_TEMPLATES.at(-1)).toBe("other");
+  });
+
+  for (const template of ROUTE_TEMPLATES) {
+    if (template === "other") continue;
+
+    it(`maps a sample path to ${template} and logs it without log_rejected`, () => {
+      const sample = SAMPLE_PATHS[template];
+      expect(sample, `no sample path for template ${template}`).toBeDefined();
+      expect(routeTemplate(sample as string)).toBe(template);
+
+      logEvent({
+        event: "http_request",
+        method: "GET",
+        route: template,
+        status: 200,
+        ms: 1,
+      });
+      expect(captured).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string).event).not.toBe("log_rejected");
+    });
+  }
+
+  it("maps arbitrary paths only to members of ROUTE_TEMPLATES", () => {
+    const arbitrary = [
+      "/nope",
+      "/nope?secret=CANARY7F3A91",
+      "/p/a/b",
+      "/p/",
+      "/spike/sonde/a/b",
+      "/spike/corpus/",
+      "//",
+      "/mcp/extra",
+      "/securite/x",
+      "",
+    ];
+    for (const path of arbitrary) {
+      expect(ROUTE_TEMPLATES).toContain(routeTemplate(path));
+    }
+    expect(routeTemplate("/nope?secret=CANARY7F3A91")).toBe("other");
+    expect(routeTemplate("/p/a/b")).toBe("other");
+  });
+});
