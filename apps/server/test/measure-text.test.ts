@@ -4,8 +4,10 @@ import {
   measureText,
   SPIKE_CORPUS_SIZES,
 } from "@relay/shared";
+import { SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  BASE,
   type ConsoleCapture,
   captureConsole,
   connectAndGetToken,
@@ -128,5 +130,38 @@ describe("measure_text tool", () => {
     );
     expect(line).toBeDefined();
     expect(JSON.parse(line as string).argBytes).toBeGreaterThan(0);
+  });
+});
+
+describe("GET /spike/corpus/:size", () => {
+  it("serves the 20 000 corpus as text/plain whose body measures to the same SHA-256 and starts at jalon 1/20", async () => {
+    const response = await SELF.fetch(`${BASE}/spike/corpus/20000`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe(
+      "text/plain; charset=utf-8",
+    );
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=86400");
+    const body = await response.text();
+    expect(body.startsWith("[[jalon 1/20]]\n")).toBe(true);
+    expect(body).toBe(generateSpikeCorpus(20000));
+    expect((await measureText(body)).sha256).toBe(
+      (await measureText(generateSpikeCorpus(20000))).sha256,
+    );
+  });
+
+  it("serves the other two reference sizes", async () => {
+    for (const size of [5000, 50000]) {
+      const response = await SELF.fetch(`${BASE}/spike/corpus/${size}`);
+      expect(response.status).toBe(200);
+      expect(Array.from(await response.text())).toHaveLength(size);
+    }
+  });
+
+  it("answers 404 for any other size", async () => {
+    for (const size of ["12345", "0", "abc", "20000.5", "020000"]) {
+      const response = await SELF.fetch(`${BASE}/spike/corpus/${size}`);
+      expect(response.status).toBe(404);
+      await response.text();
+    }
   });
 });
