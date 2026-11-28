@@ -6,7 +6,7 @@
     {
       "number": "1",
       "name": "Spike de plateforme et choix fondateurs",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "2",
@@ -39,5 +39,5 @@
     "label": "Advance to the next step",
     "reason": "Phase 1 of 6 · 0% · executing"
   },
-  "updated_at": "2026-11-28T18:44:18.767Z"
+  "updated_at": "2026-11-28T18:50:40.212Z"
 }
