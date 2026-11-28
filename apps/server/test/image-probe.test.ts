@@ -195,3 +195,70 @@ describe("GET /p/:file", () => {
     ).toBe(true);
   });
 });
+
+function decodeEntities(html: string): string {
+  return html.replace(/&#(\d+);/g, (_, code) =>
+    String.fromCharCode(Number(code)),
+  );
+}
+
+describe("GET /spike/sonde/:id", () => {
+  it("shows both counters read back from D1 in French", async () => {
+    const { probeId } = await createProbeThroughTool();
+    await (await fetchImage(probeId, ANTHROPIC_IP)).arrayBuffer();
+    await (await fetchImage(probeId, OTHER_IP)).arrayBuffer();
+
+    const response = await SELF.fetch(`${BASE}/spike/sonde/${probeId}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    const html = decodeEntities(await response.text());
+    expect(html).toContain('<html lang="fr">');
+    expect(html).toContain("Sonde d'image Markdown");
+    expect(html).toMatch(
+      /Chargements depuis l'infrastructure d'Anthropic[^<]*<\/dt>\s*<dd>1<\/dd>/,
+    );
+    expect(html).toMatch(/Autres chargements[^<]*<\/dt>\s*<dd>1<\/dd>/);
+  });
+
+  it("answers 404 in French for an unknown id and for a malformed one", async () => {
+    const unknown = await SELF.fetch(
+      `${BASE}/spike/sonde/0123456789abcdef0123456789abcdef`,
+    );
+    expect(unknown.status).toBe(404);
+    expect(await unknown.text()).toBe("Sonde inconnue.");
+
+    const malformed = await SELF.fetch(`${BASE}/spike/sonde/not-hex`);
+    expect(malformed.status).toBe(404);
+    await malformed.text();
+  });
+
+  it("sends a restrictive CSP and nosniff", async () => {
+    const { probeId } = await createProbeThroughTool();
+    const response = await SELF.fetch(`${BASE}/spike/sonde/${probeId}`);
+    await response.text();
+    expect(response.headers.get("content-security-policy")).toContain(
+      "default-src 'none'",
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("logs the route template, never the probe id, and never log_rejected", async () => {
+    const { probeId } = await createProbeThroughTool();
+    capture.lines.length = 0;
+    const response = await SELF.fetch(`${BASE}/spike/sonde/${probeId}`);
+    await response.text();
+
+    const text = capture.text();
+    expect(text).not.toContain(probeId);
+    expect(text).not.toContain("log_rejected");
+    const entries = capture.lines
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line) as { event: string; route?: string });
+    expect(
+      entries.some(
+        (entry) =>
+          entry.event === "http_request" && entry.route === "/spike/sonde/:id",
+      ),
+    ).toBe(true);
+  });
+});
