@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Spike de plateforme et choix fondateurs
 status: executing
-stopped_at: Completed 01-03-PLAN.md
-last_updated: "2026-11-28T19:02:04.429Z"
+stopped_at: Completed 01-04-PLAN.md
+last_updated: "2026-11-28T19:05:47.140Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 1 execution started
-state_head: 90154ab849a37a66d031f676442e977a8ec84e1d
+state_head: 8d5f22825426568287162a10060bf2c153df0375
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 7
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 1 (Spike de plateforme et choix fondateurs) — EXECUTING
-Plan: 4 of 7
+Plan: 5 of 7
 Status: Ready to execute
 Last activity: 2026-11-28 — Phase 1 execution started
 
@@ -59,6 +59,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 1 P01 | 4 min | 3 tasks | 14 files |
 | Phase 1 P02 | 6 min | 2 tasks | 13 files |
 | Phase 1 P03 | 4 min | 2 tasks | 2 files |
+| Phase 01 P04 | 5 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -80,6 +81,8 @@ Recent decisions affecting current work:
 - [Phase 1]: The smoke script asserts the modern era was really negotiated (2026-07-28 observed against wrangler dev) rather than trusting the printed version
 - [Phase 1]: CIMD metadata fetch is tested by spying on globalThis.fetch (route 2); @cloudflare/vitest-plugin 1.9.2 has no fetch mock and vitest.config.ts stays unchanged
 - [Phase 1]: Claude conformance suite (19 tests) passes with no change to oauth.ts, handler.ts or authorize.tsx; no Claude-compat blocker; refresh rotation is lazy (previous refresh token valid until its replacement is used)
+- [Phase 01]: 01-04: D1 database_id is a local placeholder; plan 07 creates the real database with --jurisdiction=eu
+- [Phase 01]: 01-04: /p/:file serves the PNG for any well-formed id and only UPDATEs existing probe rows; origin stored as a boolean class only
 
 ### Pending Todos
 
@@ -101,6 +104,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T19:02:04.399Z
-Stopped at: Completed 01-03-PLAN.md
+Last session: 2026-11-28T19:05:47.110Z
+Stopped at: Completed 01-04-PLAN.md
 Resume file: None

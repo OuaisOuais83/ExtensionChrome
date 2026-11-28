@@ -32,7 +32,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Le nom commercial (sans « Claude » ni « Anthropic ») est choisi, le domaine de production définitif est enregistré et l'URL définitive du connecteur est fixée.
   4. Une page sécurité publique, sur ce domaine, affiche la formulation unique de confidentialité, sans le terme « bout en bout ».
   5. La base, le stockage de fichiers et les journaux sont créés en juridiction Union européenne, ce qui se vérifie dans la configuration de l'hébergeur.
-**Plans:** 3/7 plans executed
+**Plans:** 4/7 plans executed
 
 Plans:
 **Wave 1**
@@ -45,7 +45,7 @@ Plans:
 - [x] 01-03-PLAN.md — Suite de conformité Claude (découverte, CIMD avec récupération du document intercepté, redirections, PKCE, rotation des jetons, deux époques du protocole), sans test marqué en échec attendu (vague 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 01-04-PLAN.md — Sonde d'image Markdown sur D1 + page de résultat, D1 et R2 déclarés en juridiction UE (vague 4, après 01-03)
+- [x] 01-04-PLAN.md — Sonde d'image Markdown sur D1 + page de résultat, D1 et R2 déclarés en juridiction UE (vague 4, après 01-03)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 01-05-PLAN.md — `measure_text` 5k/20k/50k, paquet partagé, corpus publics et empreintes de référence (vague 5)
@@ -138,7 +138,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Spike de plateforme et choix fondateurs | 3/7 | In Progress | - |
+| 1. Spike de plateforme et choix fondateurs | 4/7 | In Progress | - |
 | 2. Compte et connecteur | 0/0 | Not started | - |
 | 3. Envoi de brief entre contacts | 0/0 | Not started | - |
 | 4. Lecture dans Claude sans danger | 0/0 | Not started | - |
