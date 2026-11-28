@@ -1,0 +1,25 @@
+{
+  "5000": {
+    "codePoints": 5000,
+    "utf16Length": 5003,
+    "utf8Bytes": 5259,
+    "lines": 111,
+    "sha256": "d06b4f052be311cca2d0036e85d41a36e631dad990b387be7254ad96954fef77"
+  },
+  "20000": {
+    "codePoints": 20000,
+    "utf16Length": 20010,
+    "utf8Bytes": 21011,
+    "lines": 441,
+    "sha256": "1c6e15a87d82a463f4b3f870ebf9662cc0895cdc472577d9394b2c99cb75857c"
+  },
+  "50000": {
+    "codePoints": 50000,
+    "utf16Length": 50025,
+    "utf8Bytes": 52427,
+    "lines": 1101,
+    "sha256": "95ad668e1e837adfea65d5e871b23a90f046d94e4900fdf036ca024cef45cfcd"
+  },
+  "seed": 20261127,
+  "generatedBy": "scripts/spike/generate-fixtures.ts"
+}

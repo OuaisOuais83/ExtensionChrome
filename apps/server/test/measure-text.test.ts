@@ -1,11 +1,12 @@
+import { SELF } from "cloudflare:test";
 import {
   findLastMarker,
   generateSpikeCorpus,
   measureText,
   SPIKE_CORPUS_SIZES,
 } from "@relay/shared";
-import { SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import expected from "../../../fixtures/spike/expected.json";
 import {
   BASE,
   type ConsoleCapture,
@@ -163,5 +164,33 @@ describe("GET /spike/corpus/:size", () => {
       expect(response.status).toBe(404);
       await response.text();
     }
+  });
+});
+
+describe("fixtures/spike/expected.json", () => {
+  it.each(SPIKE_CORPUS_SIZES)(
+    "matches the measurements computed inside workerd for the %i corpus",
+    async (size) => {
+      expect(await measureText(generateSpikeCorpus(size))).toEqual(
+        expected[String(size) as keyof typeof expected],
+      );
+    },
+  );
+
+  it("equals the sha256 that measure_text reports for the 20 000 corpus", async () => {
+    const result = await callMeasureText(generateSpikeCorpus(20000));
+    expect(result.structured.sha256).toBe(expected["20000"].sha256);
+  });
+
+  it("equals the sha256 of the bytes served at /spike/corpus/20000", async () => {
+    const response = await SELF.fetch(`${BASE}/spike/corpus/20000`);
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new Uint8Array(await response.arrayBuffer()),
+    );
+    const hex = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    expect(hex).toBe(expected["20000"].sha256);
   });
 });

@@ -1,5 +1,6 @@
 // Default handler of the OAuthProvider: everything that is not /mcp, /token, /register or a
 // discovery document. Mounts the consent page and keeps the plan-01 status page and 404.
+import { generateSpikeCorpus, SPIKE_CORPUS_SIZES } from "@relay/shared";
 import { Hono } from "hono";
 import {
   type AuthorizeBindings,
@@ -64,6 +65,20 @@ app.get("/spike/sonde/:id", async (c) => {
     return c.text("Sonde inconnue.", 404, { "Content-Type": TEXT_PLAIN });
   }
   return renderSondePage(probe);
+});
+// Public reference corpora for the argument-fidelity spike: open on a phone, select all, copy,
+// paste into Claude. Only the three pinned sizes exist; the body is generated, never stored.
+app.get("/spike/corpus/:size", (c) => {
+  const size = SPIKE_CORPUS_SIZES.find(
+    (candidate) => String(candidate) === c.req.param("size"),
+  );
+  if (size === undefined) {
+    return c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN });
+  }
+  return c.text(generateSpikeCorpus(size), 200, {
+    "Content-Type": TEXT_PLAIN,
+    "Cache-Control": "public, max-age=86400",
+  });
 });
 app.all("*", (c) =>
   c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN }),
