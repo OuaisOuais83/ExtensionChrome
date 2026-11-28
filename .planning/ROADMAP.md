@@ -35,12 +35,25 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Plans:** 7 plans
 
 Plans:
+**Wave 1**
 - [ ] 01-01-PLAN.md — Contrôle de légitimité des paquets avant installation, échafaudage pnpm + configuration du Worker (journaux non persistés), démarrage dans workerd derrière le point unique de journalisation (vague 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 01-02-PLAN.md — Traceur : Worker OAuth (CIMD + DCR, PKCE) + MCP `ping`, aucune donnée personnelle dans KV, fumée HTTP réelle contre `wrangler dev` (vague 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 01-03-PLAN.md — Suite de conformité Claude (découverte, CIMD avec récupération du document intercepté, redirections, PKCE, rotation des jetons, deux époques du protocole), sans test marqué en échec attendu (vague 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 01-04-PLAN.md — Sonde d'image Markdown sur D1 + page de résultat, D1 et R2 déclarés en juridiction UE (vague 4, après 01-03)
+
+**Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 01-05-PLAN.md — `measure_text` 5k/20k/50k, paquet partagé, corpus publics et empreintes de référence (vague 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 01-06-PLAN.md — Page `/securite` (formulation unique au futur), étape de fumée, SPIKE-LOG et courriel Anthropic (vague 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 01-07-PLAN.md — Nom, domaine et URL définitive (décision), compte Cloudflare, validation de la lecture « journaux non persistés », déploiement UE sans hôte provisoire avec preuve automatique de juridiction, et mesures sur vrais comptes en fin de phase (vague 7)
 **UI hint**: yes
 **Research flag**: oui, la phase est elle-même la recherche (limites non documentées mesurées sur de vrais comptes). Écrire à `mcp-review@anthropic.com` dès cette phase pour obtenir une lecture écrite des clauses 1.G et 4.C de la politique d'annuaire.
