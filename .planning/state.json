@@ -1,0 +1,43 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": null,
+  "phases": [
+    {
+      "number": "1",
+      "name": "Spike de plateforme et choix fondateurs",
+      "status": "pending"
+    },
+    {
+      "number": "2",
+      "name": "Compte et connecteur",
+      "status": "pending"
+    },
+    {
+      "number": "3",
+      "name": "Envoi de brief entre contacts",
+      "status": "pending"
+    },
+    {
+      "number": "4",
+      "name": "Lecture dans Claude sans danger",
+      "status": "pending"
+    },
+    {
+      "number": "5",
+      "name": "Suivi, rappel et blocage",
+      "status": "pending"
+    },
+    {
+      "number": "6",
+      "name": "Invitation par lien magique",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 1 of 6 · 0% · executing"
+  },
+  "updated_at": "2026-11-28T18:44:18.767Z"
+}
