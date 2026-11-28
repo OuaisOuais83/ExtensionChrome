@@ -339,3 +339,81 @@ export async function connectAndGetToken(
     refreshToken,
   };
 }
+
+// ---- Helpers added by plan 03 (additive only; nothing above changes signature) ----
+
+export interface JsonResult {
+  status: number;
+  headers: Headers;
+  json: Record<string, unknown>;
+}
+
+export async function getJson(path: string): Promise<JsonResult> {
+  const response = await SELF.fetch(`${BASE}${path}`, { redirect: "manual" });
+  return {
+    status: response.status,
+    headers: response.headers,
+    json: await response.json(),
+  };
+}
+
+export interface AuthorizedCode {
+  verifier: string;
+  code: string;
+  state: string;
+  location: string;
+}
+
+// Runs authorize + approve for an already known client and returns the authorization code.
+export async function authorizeAndApprove(args: {
+  clientId: string;
+  redirectUri: string;
+  accessCode?: string;
+}): Promise<AuthorizedCode> {
+  const { verifier, challenge } = await pkcePair();
+  const state = base64Url(crypto.getRandomValues(new Uint8Array(12)));
+  const start = await startAuthorize({
+    clientId: args.clientId,
+    redirectUri: args.redirectUri,
+    challenge,
+    state,
+  });
+  if (start.status !== 200 || !start.handle) {
+    throw new Error(`authorize failed: ${start.status}`);
+  }
+  const consent = await submitConsent({
+    url: start.url,
+    cookie: start.cookie,
+    handle: start.handle,
+    decision: "approve",
+    accessCode: args.accessCode ?? "test-access-code-CANARY7F3A91",
+  });
+  if (consent.status !== 302 || !consent.location) {
+    throw new Error(`consent failed: ${consent.status}`);
+  }
+  const code = new URL(consent.location).searchParams.get("code");
+  if (!code) {
+    throw new Error("consent redirect carried no code");
+  }
+  return { verifier, code, state, location: consent.location };
+}
+
+// Raw /mcp call with any HTTP method, for the methods mcpRpc does not cover (GET, DELETE).
+export async function mcpRaw(
+  token: string | undefined,
+  method: string,
+): Promise<{ status: number; headers: Headers }> {
+  const headers: Record<string, string> = {
+    Accept: "application/json, text/event-stream",
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await SELF.fetch(`${BASE}/mcp`, {
+    method,
+    redirect: "manual",
+    headers,
+  });
+  await response.text();
+  return { status: response.status, headers: response.headers };
+}
