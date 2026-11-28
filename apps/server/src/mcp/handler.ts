@@ -1,0 +1,219 @@
+// /mcp resource handler, reached only after the OAuthProvider validated the bearer token and its
+// audience. Stateless: one module-level createMcpHandler, a fresh McpServer per request.
+// The SDK default posture (2025-era traffic served statelessly next to 2026-07-28) is kept on
+// purpose; the strict modern-only variant would cut clients that still open with `initialize`.
+import type { OAuthResourceContext } from "@cloudflare/workers-oauth-provider";
+import {
+  type AuthInfo,
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  createMcpHandler,
+  isJsonContentType,
+  originValidationResponse,
+  validateHostHeader,
+} from "@modelcontextprotocol/server";
+import { logEvent, routeTemplate } from "../log.ts";
+import { type SpikeProps, SpikePropsSchema } from "../spike/identity.ts";
+import { buildMcpServer, type RequestMeta } from "./server.ts";
+
+const MAX_BODY_BYTES = 4_194_304;
+const RPC_METHOD = /^[a-z][a-zA-Z/_]{0,63}$/;
+const TOOL_NAME = /^[a-z0-9_]{1,64}$/;
+const CLIENT_NAME = /^[A-Za-z0-9 ._-]{1,48}$/;
+const CLIENT_VERSION = /^[0-9A-Za-z.+-]{1,24}$/;
+const CAPABILITY_KEY = /^[a-z]{1,32}$/;
+const MAX_CAPS_LENGTH = 128;
+
+const encoder = new TextEncoder();
+
+interface McpExtra {
+  props: SpikeProps;
+  env: Env;
+  meta: RequestMeta;
+}
+
+// Metadata only: never the arguments, the props or any content.
+interface RequestMetadata {
+  rpcMethod?: string;
+  tool?: string;
+  argBytes?: number;
+  clientName?: string;
+  clientVersion?: string;
+  clientCaps?: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function keep(value: unknown, pattern: RegExp): string | undefined {
+  return typeof value === "string" && pattern.test(value) ? value : undefined;
+}
+
+function capabilityKeys(value: unknown): string | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const keys: string[] = [];
+  let length = 0;
+  for (const key of Object.keys(value)) {
+    if (!CAPABILITY_KEY.test(key)) {
+      continue;
+    }
+    const next = length + key.length + (keys.length > 0 ? 1 : 0);
+    if (next > MAX_CAPS_LENGTH) {
+      break;
+    }
+    keys.push(key);
+    length = next;
+  }
+  return keys.length > 0 ? keys.join(",") : undefined;
+}
+
+async function extractMetadata(request: Request): Promise<RequestMetadata> {
+  const out: RequestMetadata = {};
+  if (request.method !== "POST") {
+    return out;
+  }
+  if (!isJsonContentType(request.headers.get("content-type"))) {
+    return out;
+  }
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > MAX_BODY_BYTES) {
+    return out;
+  }
+  let parsed: unknown;
+  try {
+    const text = await request.clone().text();
+    if (encoder.encode(text).byteLength > MAX_BODY_BYTES) {
+      return out;
+    }
+    parsed = JSON.parse(text);
+  } catch {
+    return out;
+  }
+  const message = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (!isRecord(message)) {
+    return out;
+  }
+  out.rpcMethod = keep(message.method, RPC_METHOD);
+  const params = isRecord(message.params) ? message.params : {};
+  if (message.method === "tools/call") {
+    out.tool = keep(params.name, TOOL_NAME);
+    const serialized =
+      params.arguments === undefined
+        ? undefined
+        : JSON.stringify(params.arguments);
+    out.argBytes = serialized ? encoder.encode(serialized).byteLength : 0;
+  }
+  const requestMeta = isRecord(params._meta) ? params._meta : {};
+  const clientInfo = isRecord(params.clientInfo)
+    ? params.clientInfo
+    : requestMeta[CLIENT_INFO_META_KEY];
+  if (isRecord(clientInfo)) {
+    out.clientName = keep(clientInfo.name, CLIENT_NAME);
+    out.clientVersion = keep(clientInfo.version, CLIENT_VERSION);
+  }
+  out.clientCaps = capabilityKeys(
+    params.capabilities ?? requestMeta[CLIENT_CAPABILITIES_META_KEY],
+  );
+  return out;
+}
+
+function readExtra(authInfo: AuthInfo | undefined): McpExtra {
+  const relay = authInfo?.extra?.relay;
+  if (!isRecord(relay)) {
+    throw new Error("missing_request_context");
+  }
+  return relay as unknown as McpExtra;
+}
+
+const mcp = createMcpHandler((rc) => {
+  const { props, env, meta } = readExtra(rc.authInfo);
+  meta.era = rc.era;
+  return buildMcpServer({ props, env, meta });
+});
+
+// Same 403 JSON-RPC answer as the SDK's hostHeaderValidationResponse. The Host header is not
+// always exposed on a Worker request (it is absent through service bindings and in tests), so
+// the request URL host, which a Worker derives from it, is the fallback source.
+function hostRefusal(
+  request: Request,
+  allowedHostname: string,
+): Response | undefined {
+  const hostHeader = request.headers.get("host") ?? new URL(request.url).host;
+  const result = validateHostHeader(hostHeader, [allowedHostname]);
+  if (result.ok) {
+    return undefined;
+  }
+  return new Response(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: { code: -32000, message: result.message },
+      id: null,
+    }),
+    { status: 403, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+function internalError(): Response {
+  return new Response("Erreur interne.", {
+    status: 500,
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
+export const mcpApiHandler = {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<Response> {
+    const start = Date.now();
+    const { pathname } = new URL(request.url);
+    const baseHost = new URL(env.PUBLIC_BASE_URL).hostname;
+    const meta: RequestMeta = { era: undefined, clientCaps: undefined };
+    let metadata: RequestMetadata = {};
+
+    const finish = (response: Response): Response => {
+      logEvent({
+        event: "mcp_request",
+        method: request.method as "GET",
+        route: routeTemplate(pathname),
+        status: response.status,
+        ms: Date.now() - start,
+        era: meta.era,
+        ...metadata,
+      });
+      return response;
+    };
+
+    // DNS rebinding and cross-site protection. An absent Origin passes: Anthropic's cloud
+    // sends none.
+    const refused =
+      hostRefusal(request, baseHost) ??
+      originValidationResponse(request, [baseHost]);
+    if (refused) {
+      return finish(refused);
+    }
+
+    const rawProps = (ctx as ExecutionContext<unknown>).props;
+    const props = SpikePropsSchema.safeParse(rawProps);
+    const auth = (ctx as Partial<OAuthResourceContext<unknown>>).auth;
+    if (!props.success || !auth) {
+      return finish(internalError());
+    }
+
+    metadata = await extractMetadata(request);
+    meta.clientCaps = metadata.clientCaps;
+
+    const authInfo: AuthInfo = {
+      token: auth.token,
+      clientId: auth.clientId ?? "unknown",
+      scopes: auth.scope,
+      ...(auth.expiresAt === undefined ? {} : { expiresAt: auth.expiresAt }),
+      extra: { relay: { props: props.data, env, meta } satisfies McpExtra },
+    };
+    return finish(await mcp.fetch(request, { authInfo }));
+  },
+} satisfies ExportedHandler<Env>;

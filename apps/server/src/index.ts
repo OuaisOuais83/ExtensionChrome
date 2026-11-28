@@ -1,30 +1,52 @@
 import { type LogEvent, logEvent, routeTemplate } from "./log.ts";
+import { getOAuthProvider } from "./oauth.ts";
 
-const TEXT_PLAIN = "text/plain; charset=utf-8";
+type GrantType = NonNullable<LogEvent["grantType"]>;
+
+// Reads only grant_type from a form-encoded /token body; every other field stays untouched.
+async function readGrantType(request: Request): Promise<GrantType | undefined> {
+  const contentType = request.headers.get("content-type") ?? "";
+  if (
+    request.method !== "POST" ||
+    !contentType.startsWith("application/x-www-form-urlencoded")
+  ) {
+    return undefined;
+  }
+  try {
+    const form = await request.clone().formData();
+    const grant = form.get("grant_type");
+    if (grant === "authorization_code" || grant === "refresh_token") {
+      return grant;
+    }
+    return "other";
+  } catch {
+    return undefined;
+  }
+}
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<Response> {
     const start = Date.now();
     const { pathname } = new URL(request.url);
+    const route = routeTemplate(pathname);
+    const grantType =
+      route === "/token" ? await readGrantType(request) : undefined;
 
-    const response =
-      request.method === "GET" && pathname === "/"
-        ? new Response(`${env.PRODUCT_NAME} — service en cours de test.`, {
-            status: 200,
-            headers: { "Content-Type": TEXT_PLAIN },
-          })
-        : new Response("Introuvable.", {
-            status: 404,
-            headers: { "Content-Type": TEXT_PLAIN },
-          });
+    // No redirect is added anywhere: Claude loses the Authorization header across hosts.
+    const response = await getOAuthProvider(env).fetch(request, env, ctx);
 
     logEvent({
       event: "http_request",
       // Validated at runtime by the log whitelist: an unknown verb yields log_rejected.
       method: request.method as LogEvent["method"],
-      route: routeTemplate(pathname),
+      route,
       status: response.status,
       ms: Date.now() - start,
+      grantType,
     });
     return response;
   },

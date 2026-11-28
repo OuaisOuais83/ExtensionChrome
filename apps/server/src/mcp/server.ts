@@ -1,0 +1,32 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import type { SpikeProps } from "../spike/identity.ts";
+import { registerPingTool } from "./tools/ping.ts";
+
+// Per-request metadata holder: filled by the handler (client capabilities read from the request)
+// and by the server factory (protocol era), read by tools.
+export interface RequestMeta {
+  era: "legacy" | "modern" | undefined;
+  clientCaps: string | undefined;
+}
+
+export interface BuildMcpServerArgs {
+  props: SpikeProps;
+  env: Env;
+  meta: RequestMeta;
+}
+
+// A fresh, stateless server per request. No `instructions` field: the directory policy forbids
+// behavioral instructions in server metadata.
+export function buildMcpServer({
+  props,
+  env,
+  meta,
+}: BuildMcpServerArgs): McpServer {
+  const server = new McpServer({
+    name: "relay",
+    version: "0.1.0",
+    title: env.PRODUCT_NAME,
+  });
+  registerPingTool(server, { props, env, meta });
+  return server;
+}
