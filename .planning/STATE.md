@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Spike de plateforme et choix fondateurs
 status: executing
-stopped_at: Completed 01-02-PLAN.md
-last_updated: "2026-11-28T18:58:03.859Z"
+stopped_at: Completed 01-03-PLAN.md
+last_updated: "2026-11-28T19:02:04.429Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 1 execution started
-state_head: 49ca52f3eb2cce8b7905b03d01b734a288965fb0
+state_head: 90154ab849a37a66d031f676442e977a8ec84e1d
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 7
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 1 (Spike de plateforme et choix fondateurs) — EXECUTING
-Plan: 3 of 7
+Plan: 4 of 7
 Status: Ready to execute
 Last activity: 2026-11-28 — Phase 1 execution started
 
@@ -58,6 +58,7 @@ Progress: [░░░░░░░░░░] 0%
 |------|----------|-------|-------|
 | Phase 1 P01 | 4 min | 3 tasks | 14 files |
 | Phase 1 P02 | 6 min | 2 tasks | 13 files |
+| Phase 1 P03 | 4 min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -77,6 +78,8 @@ Recent decisions affecting current work:
 - [Phase 1]: Host validation on /mcp falls back to the request URL host when the Host header is absent (provider requests in workerd carry none); origin allowlist is the PUBLIC_BASE_URL hostname only
 - [Phase 1]: Grant props are a strict { userId, authorizedAt } schema and the account label is resolved at request time, so the global OAUTH_KV holds no personal datum (PLAT-04)
 - [Phase 1]: The smoke script asserts the modern era was really negotiated (2026-07-28 observed against wrangler dev) rather than trusting the printed version
+- [Phase 1]: CIMD metadata fetch is tested by spying on globalThis.fetch (route 2); @cloudflare/vitest-plugin 1.9.2 has no fetch mock and vitest.config.ts stays unchanged
+- [Phase 1]: Claude conformance suite (19 tests) passes with no change to oauth.ts, handler.ts or authorize.tsx; no Claude-compat blocker; refresh rotation is lazy (previous refresh token valid until its replacement is used)
 
 ### Pending Todos
 
@@ -98,6 +101,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T18:58:03.831Z
-Stopped at: Completed 01-02-PLAN.md
+Last session: 2026-11-28T19:02:04.399Z
+Stopped at: Completed 01-03-PLAN.md
 Resume file: None
