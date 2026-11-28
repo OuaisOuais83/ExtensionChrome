@@ -1,0 +1,18 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Supply-chain guard: refuse any version published less than 24 h ago.
+minimumReleaseAge: 1440
+
+# Direct dependencies whose pinned version was published less than 48 h before the
+# install (measured with `npm view <pkg> time --json` on 2026-11-28T18:46Z) and that
+# the owner vetted at the plan 01-01 Task 1 package-legitimacy gate.
+minimumReleaseAgeExclude:
+  # hono 4.13.23, published 2026-11-26T21:23:43Z (about 45 h at install), vetted in Task 1
+  - hono
+
+# Only the native-binary helpers may run install scripts.
+onlyBuiltDependencies:
+  - esbuild
+  - workerd

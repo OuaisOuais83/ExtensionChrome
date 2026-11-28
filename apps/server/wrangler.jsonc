@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  // PLAT-04: Workers Logs are stored globally without a Customer Metadata Boundary,
+  // so the service never persists logs. Logs are live-only through `wrangler tail`.
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "PUBLIC_BASE_URL": "http://localhost:8787",
+    "PRODUCT_NAME": "Relay",
+    // Placeholder on the reserved .invalid domain, not a person's address.
+    "SPIKE_ACCOUNT_EMAIL": "porteur@relay.invalid"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      // Local-only identifier; plan 07 replaces it with the provisioned namespace id.
+      "id": "00000000000000000000000000000001"
+    }
+  ]
+}
