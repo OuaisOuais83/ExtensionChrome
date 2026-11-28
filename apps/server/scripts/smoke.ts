@@ -1,0 +1,419 @@
+// Real-HTTP smoke test of the connector: discovery, DCR, consent, token, then `ping` over both
+// MCP protocol eras. Run by Node 22 type stripping (erasable TypeScript only):
+//   node apps/server/scripts/smoke.ts http://localhost:8787
+//   node apps/server/scripts/smoke.ts --from-config   (PUBLIC_BASE_URL from wrangler.jsonc)
+//   node apps/server/scripts/smoke.ts --print-base
+// Never prints a token, an authorization code, a PKCE verifier or the access code.
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const CLAUDE_BUDGET_MS = 10_000;
+const timings = new Map<string, number>();
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+function stripJsonc(text: string): string {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    const next = text[i + 1];
+    if (inString) {
+      out += char;
+      if (char === "\\") {
+        out += next ?? "";
+        i += 1;
+      } else if (char === '"') {
+        inString = false;
+      }
+    } else if (char === '"') {
+      inString = true;
+      out += char;
+    } else if (char === "/" && next === "/") {
+      while (i < text.length && text[i] !== "\n") {
+        i += 1;
+      }
+      out += "\n";
+    } else if (char === "/" && next === "*") {
+      i += 2;
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) {
+        i += 1;
+      }
+      i += 1;
+    } else {
+      out += char;
+    }
+  }
+  return out.replace(/,(\s*[}\]])/g, "$1");
+}
+
+function baseFromConfig(): string {
+  const path = resolve(SCRIPT_DIR, "../wrangler.jsonc");
+  const config = JSON.parse(stripJsonc(readFileSync(path, "utf8")));
+  const base = config?.vars?.PUBLIC_BASE_URL;
+  if (typeof base !== "string" || base === "") {
+    fail("wrangler.jsonc has no vars.PUBLIC_BASE_URL");
+  }
+  return base.replace(/\/+$/, "");
+}
+
+function readAccessCode(): string {
+  const fromEnv = process.env.SPIKE_ACCESS_CODE;
+  if (fromEnv) {
+    return fromEnv;
+  }
+  try {
+    const path = resolve(SCRIPT_DIR, "../.dev.vars");
+    for (const line of readFileSync(path, "utf8").split("\n")) {
+      const match = /^\s*SPIKE_ACCESS_CODE\s*=\s*(.*?)\s*$/.exec(line);
+      if (match?.[1]) {
+        return match[1].replace(/^(["'])(.*)\1$/, "$2");
+      }
+    }
+  } catch {
+    // Fall through to the failure below.
+  }
+  return fail(
+    "no access code: set SPIKE_ACCESS_CODE or add it to apps/server/.dev.vars",
+  );
+}
+
+async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
+  const start = Date.now();
+  try {
+    const value = await run();
+    const ms = Date.now() - start;
+    timings.set(name, ms);
+    console.log(`ok ${name} ${ms} ms`);
+    return value;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown error";
+    throw new Error(`${name}: ${reason}`);
+  }
+}
+
+function base64Url(bytes: Buffer): string {
+  return bytes.toString("base64url");
+}
+
+async function json(response: Response): Promise<Record<string, unknown>> {
+  const value: unknown = await response.json();
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return fail(`expected a JSON object, got status ${response.status}`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function asString(value: unknown, label: string): string {
+  return typeof value === "string" && value !== ""
+    ? value
+    : fail(`missing ${label}`);
+}
+
+// Parses a JSON body or the last data line of an SSE stream.
+// biome-ignore lint/suspicious/noExplicitAny: JSON-RPC payload navigated by property
+async function rpcResult(response: Response): Promise<Record<string, any>> {
+  const text = await response.text();
+  if (
+    (response.headers.get("content-type") ?? "").includes("text/event-stream")
+  ) {
+    const data = text
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .filter(Boolean)
+      .at(-1);
+    return data ? JSON.parse(data) : fail("empty event stream");
+  }
+  return JSON.parse(text);
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2).filter((arg) => arg !== "--");
+  if (args.includes("--print-base")) {
+    console.log(baseFromConfig());
+    return;
+  }
+  const base = (
+    args.includes("--from-config")
+      ? baseFromConfig()
+      : (args.find((arg) => !arg.startsWith("--")) ?? fail("no base URL given"))
+  ).replace(/\/+$/, "");
+  const accessCode = readAccessCode();
+
+  // 1. Unauthenticated call: a real 401 that points at the protected resource metadata.
+  const metadataUrl = await step("unauthenticated-401", async () => {
+    const response = await fetch(`${base}/mcp`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    if (response.status !== 401) {
+      fail(`expected 401, got ${response.status}`);
+    }
+    const challenge = response.headers.get("www-authenticate") ?? "";
+    const found = /resource_metadata="([^"]+)"/.exec(challenge)?.[1];
+    return found ?? fail("401 carries no resource_metadata");
+  });
+
+  // 2. Discovery documents.
+  const server = await step("discovery", async () => {
+    const resource = await json(
+      await fetch(metadataUrl, { redirect: "manual" }),
+    );
+    if (resource.resource !== `${base}/mcp`) {
+      fail("protected resource does not name the /mcp URL");
+    }
+    const servers = resource.authorization_servers;
+    const issuer = Array.isArray(servers) ? servers[0] : undefined;
+    const metadata = await json(
+      await fetch(
+        `${asString(issuer, "authorization_servers[0]")}/.well-known/oauth-authorization-server`,
+        { redirect: "manual" },
+      ),
+    );
+    if (metadata.client_id_metadata_document_supported !== true) {
+      fail("CIMD is not advertised");
+    }
+    const authMethods = metadata.token_endpoint_auth_methods_supported;
+    if (!Array.isArray(authMethods) || !authMethods.includes("none")) {
+      fail('token_endpoint_auth_methods_supported lacks "none"');
+    }
+    const pkce = metadata.code_challenge_methods_supported;
+    if (!Array.isArray(pkce) || !pkce.includes("S256")) {
+      fail("PKCE S256 is not advertised");
+    }
+    return {
+      registration: asString(
+        metadata.registration_endpoint,
+        "registration_endpoint",
+      ),
+      authorization: asString(
+        metadata.authorization_endpoint,
+        "authorization_endpoint",
+      ),
+      token: asString(metadata.token_endpoint, "token_endpoint"),
+    };
+  });
+
+  // 3. Dynamic client registration with a Claude Code style loopback redirect.
+  const redirectUri = `http://127.0.0.1:${20_000 + Math.floor(Math.random() * 30_000)}/callback`;
+  const clientId = await step("registration", async () => {
+    const response = await fetch(server.registration, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "Relay smoke test",
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+      }),
+    });
+    if (response.status !== 201 && response.status !== 200) {
+      fail(`expected 201, got ${response.status}`);
+    }
+    return asString((await json(response)).client_id, "client_id");
+  });
+
+  // 4. PKCE S256 and the consent page.
+  const verifier = base64Url(randomBytes(32));
+  const challenge = base64Url(createHash("sha256").update(verifier).digest());
+  const state = base64Url(randomBytes(12));
+  const code = await step("consent", async () => {
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      state,
+      scope: "mcp:tools offline_access",
+      resource: `${base}/mcp`,
+    });
+    const authorizeUrl = `${server.authorization}?${query.toString()}`;
+    const page = await fetch(authorizeUrl, { redirect: "manual" });
+    if (page.status !== 200) {
+      fail(`consent page answered ${page.status}`);
+    }
+    const html = await page.text();
+    const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1];
+    const cookie = page.headers
+      .getSetCookie()
+      .map((line) => line.split(";")[0])
+      .join("; ");
+    if (!handle || !cookie.startsWith("__Host-")) {
+      fail("consent page carries no handle or no __Host- cookie");
+    }
+    const form = new URLSearchParams({
+      handle,
+      decision: "approve",
+      access_code: accessCode,
+    });
+    form.append("scope", "mcp:tools");
+    form.append("scope", "offline_access");
+    const approved = await fetch(authorizeUrl, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Cookie: cookie,
+      },
+      body: form.toString(),
+    });
+    const location = approved.headers.get("location");
+    if (approved.status !== 302 || !location) {
+      fail(`approval answered ${approved.status}`);
+    }
+    const target = new URL(location);
+    if (`${target.origin}${target.pathname}` !== redirectUri) {
+      fail("approval redirects to an unexpected URI");
+    }
+    if (target.searchParams.get("state") !== state) {
+      fail("state was not echoed");
+    }
+    if (!target.searchParams.get("iss")) {
+      fail("iss is missing from the authorization response");
+    }
+    return asString(target.searchParams.get("code"), "authorization code");
+  });
+
+  // 5. Token endpoint, form-urlencoded.
+  const accessToken = await step("token", async () => {
+    const response = await fetch(server.token, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: redirectUri,
+        client_id: clientId,
+        code_verifier: verifier,
+        resource: `${base}/mcp`,
+      }).toString(),
+    });
+    if (response.status !== 200) {
+      fail(`expected 200, got ${response.status}`);
+    }
+    const body = await json(response);
+    asString(body.refresh_token, "refresh_token");
+    return asString(body.access_token, "access_token");
+  });
+
+  // 6. Modern era (2026-07-28) through the official v2 client.
+  const negotiated = await step("modern-era", async () => {
+    const client = new Client(
+      { name: "relay-smoke", version: "0.0.0" },
+      { versionNegotiation: { mode: "auto" } },
+    );
+    const transport = new StreamableHTTPClientTransport(
+      new URL(`${base}/mcp`),
+      {
+        authProvider: { token: async () => accessToken },
+      },
+    );
+    try {
+      await client.connect(transport);
+      const tools = await client.listTools();
+      if (!tools.tools.some((tool) => tool.name === "ping")) {
+        fail("tools/list does not contain ping");
+      }
+      const result = await client.callTool({ name: "ping", arguments: {} });
+      const text = JSON.stringify(result.content ?? "");
+      if (!text.includes("pong")) {
+        fail("ping did not answer pong");
+      }
+      const era = client.getProtocolEra();
+      if (era !== "modern") {
+        fail(`negotiated era is ${era ?? "unknown"}, expected modern`);
+      }
+      return client.getNegotiatedProtocolVersion() ?? "unknown";
+    } finally {
+      await client.close();
+    }
+  });
+  console.log(`negotiated protocol ${negotiated} (modern era)`);
+
+  // 7. Legacy era (2025) with a raw initialize handshake.
+  await step("legacy-era", async () => {
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${accessToken}`,
+    };
+    const init = await fetch(`${base}/mcp`, {
+      method: "POST",
+      redirect: "manual",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "relay-smoke", version: "0.0.0" },
+        },
+      }),
+    });
+    if (init.status !== 200) {
+      fail(`initialize answered ${init.status}`);
+    }
+    const initResult = await rpcResult(init);
+    if (!initResult.result?.protocolVersion) {
+      fail("initialize returned no protocolVersion");
+    }
+    const call = await fetch(`${base}/mcp`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { ...headers, "MCP-Protocol-Version": "2025-06-18" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "ping", arguments: {} },
+      }),
+    });
+    if (call.status !== 200) {
+      fail(`tools/call answered ${call.status}`);
+    }
+    const text = JSON.stringify((await rpcResult(call)).result?.content ?? "");
+    if (!text.includes("pong")) {
+      fail("ping did not answer pong");
+    }
+  });
+
+  // 8. Claude's own budget: 10 s for discovery, registration and the token endpoint.
+  await step("budgets", async () => {
+    for (const name of ["discovery", "registration", "token"]) {
+      const ms = timings.get(name) ?? Number.POSITIVE_INFINITY;
+      if (ms >= CLAUDE_BUDGET_MS) {
+        fail(`${name} took ${ms} ms, Claude allows ${CLAUDE_BUDGET_MS} ms`);
+      }
+    }
+  });
+
+  console.log(`SMOKE OK ${base}`);
+}
+
+main().catch((error) => {
+  console.error(
+    `SMOKE FAILED ${error instanceof Error ? error.message : "unknown error"}`,
+  );
+  process.exit(1);
+});
