@@ -2,21 +2,32 @@
 // OAuth specs and still fail with Claude: every expectation below comes from the platform table in
 // STACK.md. A failing expectation is fixed in src/, never loosened here; an expectation the
 // library cannot meet stays a visible failure and is reported as a Claude-compat blocker.
+
 import { SELF } from "cloudflare:test";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   authorizeAndApprove,
   BASE,
   CLAUDE_CALLBACK,
+  connectAndGetToken,
   exchangeCode,
   getJson,
+  mcpRaw,
   mcpRpc,
   pkcePair,
+  refreshTokens,
   registerClient,
   startAuthorize,
+  submitConsent,
 } from "./helpers/oauth-flow.ts";
 
 const RESOURCE_METADATA_URL = `${BASE}/.well-known/oauth-protected-resource/mcp`;
+
+const ACCOUNT = "canary7f3a91@relay.invalid";
 
 function initializeBody(protocolVersion = "2025-06-18") {
   return {
@@ -289,5 +300,151 @@ describe("Client ID Metadata Documents (CIMD)", () => {
     expect(start.status).toBe(200);
     expect(start.html).toContain("Client Example");
     expect(start.html).toContain("publiée par client.example");
+  });
+});
+
+describe("a connected Claude stays connected: refresh rotation", () => {
+  it("rotates the refresh token and refuses the previous one with invalid_grant once the replacement is used", async () => {
+    const session = await connectAndGetToken();
+
+    const first = await refreshTokens({
+      clientId: session.clientId,
+      refreshToken: session.refreshToken,
+    });
+    expect(first.status).toBe(200);
+    const rotated = first.json.refresh_token as string;
+    expect(rotated).toBeTruthy();
+    expect(rotated).not.toBe(session.refreshToken);
+
+    // Using the replacement retires the original for good.
+    const second = await refreshTokens({
+      clientId: session.clientId,
+      refreshToken: rotated,
+    });
+    expect(second.status).toBe(200);
+    expect(second.json.refresh_token).not.toBe(rotated);
+
+    const replay = await refreshTokens({
+      clientId: session.clientId,
+      refreshToken: session.refreshToken,
+    });
+    expect(replay.status).toBe(400);
+    expect(replay.json.error).toBe("invalid_grant");
+  });
+
+  it("keeps the grant props unchanged after a refresh: ping still names the account", async () => {
+    const session = await connectAndGetToken();
+    const refreshed = await refreshTokens({
+      clientId: session.clientId,
+      refreshToken: session.refreshToken,
+    });
+    expect(refreshed.status).toBe(200);
+    const accessToken = refreshed.json.access_token as string;
+    expect(accessToken).not.toBe(session.accessToken);
+
+    // The handler parses the props with a strict { userId, authorizedAt } schema before it
+    // answers, so a 200 here also proves no extra key appeared in the refreshed grant.
+    const ping = await mcpRpc(accessToken, pingBody(), {
+      protocolVersion: "2025-06-18",
+    });
+    expect(ping.status).toBe(200);
+    expect(ping.body?.result?.content?.[0]?.text as string).toContain(ACCOUNT);
+  });
+});
+
+describe("both protocol eras and the tool annotations Claude's directory expects", () => {
+  it("serves the 2025 legacy era: initialize, an annotated tools/list and tools/call", async () => {
+    const session = await connectAndGetToken();
+
+    const init = await mcpRpc(
+      session.accessToken,
+      initializeBody("2025-06-18"),
+    );
+    expect(init.status).toBe(200);
+    expect(init.body?.result?.protocolVersion).toBeTruthy();
+
+    const list = await mcpRpc(
+      session.accessToken,
+      { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
+      { protocolVersion: "2025-06-18" },
+    );
+    expect(list.status).toBe(200);
+    const tools = list.body?.result?.tools as {
+      name: string;
+      title?: string;
+      annotations?: { readOnlyHint?: boolean; title?: string };
+    }[];
+    const ping = tools.find((tool) => tool.name === "ping");
+    expect(ping).toBeDefined();
+    expect(ping?.annotations?.readOnlyHint).toBe(true);
+    expect(ping?.title ?? ping?.annotations?.title).toBeTruthy();
+
+    const call = await mcpRpc(session.accessToken, pingBody(), {
+      protocolVersion: "2025-06-18",
+    });
+    expect(call.status).toBe(200);
+    expect(call.body?.result?.content?.[0]?.text as string).toContain("pong");
+  });
+
+  it("negotiates the 2026-07-28 modern era through the official v2 client", async () => {
+    const session = await connectAndGetToken();
+    const client = new Client(
+      { name: "claude-conformance", version: "0.0.0" },
+      { versionNegotiation: { mode: "auto" } },
+    );
+    const transport = new StreamableHTTPClientTransport(
+      new URL(`${BASE}/mcp`),
+      {
+        authProvider: { token: async () => session.accessToken },
+        fetch: (input, init) => SELF.fetch(input as string, init),
+      },
+    );
+    try {
+      await client.connect(transport);
+      expect(client.getProtocolEra()).toBe("modern");
+      const tools = await client.listTools();
+      const ping = tools.tools.find((tool) => tool.name === "ping");
+      expect(ping?.annotations?.readOnlyHint).toBe(true);
+      const result = await client.callTool({ name: "ping", arguments: {} });
+      expect(JSON.stringify(result.content)).toContain("pong");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("answers GET and DELETE on /mcp with a 4xx status, never a 5xx", async () => {
+    const session = await connectAndGetToken();
+    for (const method of ["GET", "DELETE"]) {
+      const response = await mcpRaw(session.accessToken, method);
+      expect(response.status, method).toBeGreaterThanOrEqual(400);
+      expect(response.status, method).toBeLessThan(500);
+    }
+  });
+});
+
+describe("the deny path", () => {
+  it("answers the Refuser button with a redirect carrying error=access_denied", async () => {
+    const { client } = await registerClient([CLAUDE_CALLBACK]);
+    const { challenge } = await pkcePair();
+    const state = "state-deny-0123";
+    const start = await startAuthorize({
+      clientId: client.client_id,
+      redirectUri: CLAUDE_CALLBACK,
+      challenge,
+      state,
+    });
+    expect(start.status).toBe(200);
+    const denied = await submitConsent({
+      url: start.url,
+      cookie: start.cookie,
+      handle: start.handle,
+      decision: "deny",
+    });
+    expect(denied.status).toBe(302);
+    const redirect = new URL(denied.location as string);
+    expect(`${redirect.origin}${redirect.pathname}`).toBe(CLAUDE_CALLBACK);
+    expect(redirect.searchParams.get("error")).toBe("access_denied");
+    expect(redirect.searchParams.get("state")).toBe(state);
+    expect(redirect.searchParams.get("code")).toBeNull();
   });
 });
