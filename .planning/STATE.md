@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Spike de plateforme et choix fondateurs
 status: executing
-stopped_at: Completed 01-05-PLAN.md
-last_updated: "2026-11-28T19:09:49.196Z"
+stopped_at: Completed 01-06-PLAN.md
+last_updated: "2026-11-28T19:13:45.954Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 1 execution started
-state_head: 738ac996b14e6656a3560e196cdb1caa1c78d709
+state_head: 094a1c8589ae70b1b602350128c01a2614e60489
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 7
-  completed_plans: 5
+  completed_plans: 6
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 1 (Spike de plateforme et choix fondateurs) — EXECUTING
-Plan: 6 of 7
+Plan: 7 of 7
 Status: Ready to execute
 Last activity: 2026-11-28 — Phase 1 execution started
 
@@ -61,6 +61,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 1 P03 | 4 min | 2 tasks | 2 files |
 | Phase 01 P04 | 5 min | 2 tasks | 10 files |
 | Phase 01 P05 | 3 min | 2 tasks | 13 files |
+| Phase 1 P06 | 5 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -85,6 +86,7 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-04: D1 database_id is a local placeholder; plan 07 creates the real database with --jurisdiction=eu
 - [Phase 01]: 01-04: /p/:file serves the PNG for any well-formed id and only UPDATEs existing probe rows; origin stored as a boolean class only
 - [Phase 01]: 01-05: corpus blocks are exactly 1 000 code points each so the last [[jalon i/N]] marker locates a truncation; shared code in @relay/shared is erasable TypeScript so Node type-stripping and workerd run the same generator
+- [Phase 1]: 01-06: confidentiality statement written in the future tense (sera chiffre en transit et au repos), present tense only for delivered mechanisms; /security serves /securite without redirect
 
 ### Pending Todos
 
@@ -106,6 +108,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T19:09:49.166Z
-Stopped at: Completed 01-05-PLAN.md
+Last session: 2026-11-28T19:13:45.924Z
+Stopped at: Completed 01-06-PLAN.md
 Resume file: None
