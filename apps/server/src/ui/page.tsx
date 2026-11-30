@@ -65,7 +65,36 @@ export function fr(text: string): string {
   return text.replace(/ (?=[:;!?»])/g, " ").replace(/(?<=«) /g, " ");
 }
 
-export type NavKey = "installer" | "appareils" | "securite" | "connexion";
+export type NavKey =
+  | "contacts"
+  | "installer"
+  | "appareils"
+  | "securite"
+  | "connexion";
+
+// Dates and times of the phase-3 pages, in Paris time. Geist has no U+202F (UI-SPEC D21), which
+// Intl may emit before an am/pm marker or as a thousands separator: it becomes U+00A0.
+const PARIS = "Europe/Paris";
+const DAY_FORMAT = new Intl.DateTimeFormat("fr-FR", {
+  dateStyle: "long",
+  timeZone: PARIS,
+});
+const TIME_FORMAT = new Intl.DateTimeFormat("fr-FR", {
+  timeStyle: "short",
+  timeZone: PARIS,
+});
+
+function noNarrowSpace(text: string): string {
+  return text.replaceAll("\u202f", "\u00a0");
+}
+
+export function fmtDay(ms: number): string {
+  return noNarrowSpace(DAY_FORMAT.format(new Date(ms)));
+}
+
+export function fmtTime(ms: number): string {
+  return noNarrowSpace(TIME_FORMAT.format(new Date(ms)));
+}
 
 export interface NavState {
   signedIn: boolean;
@@ -82,6 +111,7 @@ interface NavItem {
 
 // Data list in the UI-SPEC order. The sign-in link and the sign-out form come last.
 export const NAV_ITEMS: readonly NavItem[] = [
+  { key: "contacts", href: "/contacts", label: "Contacts", when: "signedIn" },
   { key: "installer", href: "/installer", label: "Installer", when: "always" },
   {
     key: "appareils",
@@ -217,6 +247,16 @@ interface StatusCopy {
   action: string;
 }
 
+// A phase-3 page may carry its own copy. With `actionPost` the action is a POST form button
+// (sign out and come back to `next`, which the caller took from an allow-list), otherwise a link.
+export interface StatusCustomCopy {
+  heading: string;
+  body: string;
+  action?: string;
+  actionHref?: string;
+  actionPost?: { path: string; next?: string };
+}
+
 // Fixed copy only (UI-SPEC "Error pages"): nothing from the request or from a library error
 // ever reaches these pages.
 const STATUS_COPY: Record<StatusCode, StatusCopy> = {
@@ -255,7 +295,7 @@ export interface StatusPageProps {
   // 429: the previous step of the flow; 500: omitted, an empty href reloads the same URL.
   actionHref?: string;
   // Fixed copy of a specific flow (the consent page): never request data or library text.
-  copy?: { heading: string; body: string; action?: string };
+  copy?: StatusCustomCopy;
 }
 
 function defaultActionHref(status: StatusCode): string {
@@ -263,7 +303,10 @@ function defaultActionHref(status: StatusCode): string {
 }
 
 export function StatusPage(props: StatusPageProps) {
-  const copy = { ...STATUS_COPY[props.status], ...props.copy };
+  const { actionPost, actionHref, ...custom } = props.copy ?? {};
+  const copy = { ...STATUS_COPY[props.status], ...custom };
+  const href =
+    actionHref ?? props.actionHref ?? defaultActionHref(props.status);
   return (
     <Page
       title={fr(copy.heading)}
@@ -275,12 +318,18 @@ export function StatusPage(props: StatusPageProps) {
         <h1>{fr(copy.heading)}</h1>
         <p>{fr(copy.body)}</p>
         <div class="actions">
-          <Button
-            variant="primary"
-            href={props.actionHref ?? defaultActionHref(props.status)}
-          >
-            {fr(copy.action)}
-          </Button>
+          {actionPost ? (
+            <form method="post" action={actionPost.path}>
+              {actionPost.next ? (
+                <input type="hidden" name="next" value={actionPost.next} />
+              ) : null}
+              <Button variant="primary">{fr(copy.action)}</Button>
+            </form>
+          ) : (
+            <Button variant="primary" href={href}>
+              {fr(copy.action)}
+            </Button>
+          )}
         </div>
       </div>
     </Page>
@@ -290,6 +339,9 @@ export function StatusPage(props: StatusPageProps) {
 export interface StatusInit extends StatusPageProps {
   retryAfter?: number;
   csp?: "page" | "authorize";
+  // The HTTP status of the answer when it is not the one of the copy: a phase-3 status page
+  // (« C'est votre propre invitation ») is a normal 200 page that reuses the status layout.
+  httpStatus?: number;
 }
 
 export async function renderStatus(
@@ -307,6 +359,6 @@ export async function renderStatus(
       actionHref: init.actionHref,
       copy: init.copy,
     }),
-    { status, retryAfter, csp: init.csp },
+    { status: init.httpStatus ?? status, retryAfter, csp: init.csp },
   );
 }

@@ -9,7 +9,8 @@ import {
   INVITATION_OPEN_MAX,
   INVITATION_TTL_DAYS,
 } from "../src/core/contacts.ts";
-import { fmtDay } from "../src/ui/page.tsx";
+import { fmtDay, fr } from "../src/ui/page.tsx";
+import { openTicket, parseKeyring, sealTicket } from "../src/vault/vault.ts";
 import { BASE, captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
 import { countRows, sha256Hex } from "./helpers/phase3.ts";
 import {
@@ -23,7 +24,6 @@ import {
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
-const NBSP = " ";
 
 interface Person {
   id: string;
@@ -284,10 +284,9 @@ describe("the one-time link page", () => {
     );
     expect(first.text).toMatch(/<h2[^>]*>Ou l'envoyer directement<\/h2>/);
 
-    const shareText =
-      `Je vous invite à devenir mon contact sur ${env.PRODUCT_NAME} : ${link}`
-        .replace(/ (?=[:;!?»])/g, NBSP)
-        .replace(/(?<=«) /g, NBSP);
+    const shareText = fr(
+      `Je vous invite à devenir mon contact sur ${env.PRODUCT_NAME} : ${link}`,
+    );
     const whatsapp = /href="(https:\/\/wa\.me\/\?text=[^"]*)"/.exec(first.html);
     expect(whatsapp).not.toBeNull();
     expect(new URL(decode(whatsapp?.[1] ?? "")).searchParams.get("text")).toBe(
@@ -556,5 +555,42 @@ describe("logs", () => {
     } finally {
       capture.restore();
     }
+  });
+});
+
+describe("display tickets of the vault", () => {
+  it("open only for their purpose and their person, and never throw", async () => {
+    const ring = await parseKeyring(env.VAULT_KEYRING);
+    const ticket = await sealTicket(ring, "invite-display", "user-a", "secret");
+    expect(ticket).toMatch(/^t1\.[A-Za-z0-9_-]{20,400}$/);
+    expect(await openTicket(ring, "invite-display", "user-a", ticket)).toBe(
+      "secret",
+    );
+    expect(
+      await openTicket(ring, "invite-display", "user-b", ticket),
+    ).toBeNull();
+    expect(
+      await openTicket(ring, "other-purpose", "user-a", ticket),
+    ).toBeNull();
+    expect(
+      await openTicket(
+        ring,
+        "invite-display",
+        "user-a",
+        ticket.replace("t1.", "zz."),
+      ),
+    ).toBeNull();
+    for (const bad of ["", "t1.", "t1.AAAA", "nodot", `t1.${"A".repeat(60)}`]) {
+      expect(
+        await openTicket(ring, "invite-display", "user-a", bad),
+      ).toBeNull();
+    }
+  });
+
+  it("differ on every call, so the same link never yields the same ticket", async () => {
+    const ring = await parseKeyring(env.VAULT_KEYRING);
+    const first = await sealTicket(ring, "invite-display", "user-a", "same");
+    const second = await sealTicket(ring, "invite-display", "user-a", "same");
+    expect(first).not.toBe(second);
   });
 });

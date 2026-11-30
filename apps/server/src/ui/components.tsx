@@ -9,7 +9,12 @@ export type IconName =
   | "check-circle"
   | "check"
   | "external-link"
-  | "chevron-down";
+  | "chevron-down"
+  | "mail"
+  | "clock"
+  | "x"
+  | "download"
+  | "user";
 
 // Icon paths are copied by hand from Lucide (https://lucide.dev, ISC licence).
 function IconShapes(props: { name: IconName }) {
@@ -49,6 +54,43 @@ function IconShapes(props: { name: IconName }) {
       );
     case "chevron-down":
       return <path d="m6 9 6 6 6-6" />;
+    // Phase 3: copied by hand from lucide-static 1.84.0 (ISC); no package installed.
+    case "mail":
+      return (
+        <>
+          <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" />
+          <rect x="2" y="4" width="20" height="16" rx="2" />
+        </>
+      );
+    case "clock":
+      return (
+        <>
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 6v6l4 2" />
+        </>
+      );
+    case "x":
+      return (
+        <>
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </>
+      );
+    case "download":
+      return (
+        <>
+          <path d="M12 15V3" />
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <path d="m7 10 5 5 5-5" />
+        </>
+      );
+    case "user":
+      return (
+        <>
+          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </>
+      );
   }
 }
 
@@ -97,6 +139,10 @@ export interface ButtonProps {
   name?: string;
   value?: string;
   formnovalidate?: boolean;
+  // A disabled button always has its reason in visible text, referenced by id here.
+  disabled?: boolean;
+  describedby?: string;
+  icon?: IconName;
   children?: Child;
 }
 
@@ -111,12 +157,14 @@ export function Button(props: ButtonProps) {
         target="_blank"
         rel="noopener noreferrer"
       >
+        {props.icon ? <Icon name={props.icon} /> : null}
         {props.children}
         <Icon name="external-link" />
         <span class="sr-only"> (s'ouvre dans un nouvel onglet)</span>
       </a>
     ) : (
       <a class={className} href={props.href}>
+        {props.icon ? <Icon name={props.icon} /> : null}
         {props.children}
       </a>
     );
@@ -128,6 +176,8 @@ export function Button(props: ButtonProps) {
       name={props.name}
       value={props.value}
       formnovalidate={props.formnovalidate}
+      disabled={props.disabled}
+      aria-describedby={props.describedby}
     >
       {props.children}
     </button>
@@ -328,14 +378,18 @@ const SELECT_HINT =
 
 // A selectable block: visible label, the text, then the hint. The block is focusable so a
 // keyboard user can select it. No terminal chrome.
-export function CommandBlock(props: { label: string; text: string }) {
+export function CommandBlock(props: {
+  label: string;
+  text: string;
+  hint?: string;
+}) {
   return (
     <div class="cmd-block">
       <p class="cmd-label">{props.label}</p>
       <code class="cmd" tabindex={0}>
         {props.text}
       </code>
-      <p class="cmd-hint">{SELECT_HINT}</p>
+      <p class="cmd-hint">{props.hint ?? SELECT_HINT}</p>
     </div>
   );
 }

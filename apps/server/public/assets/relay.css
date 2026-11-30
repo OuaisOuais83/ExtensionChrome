@@ -623,6 +623,35 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+/* Phase 3 pages (contacts, invitation link): one column of sections, 32px apart */
+.flow-page {
+  display: grid;
+  gap: var(--space-8);
+  max-width: var(--w-page);
+  min-width: 0;
+}
+
+.flow-page--narrow {
+  max-width: var(--w-form);
+}
+
+.flow-section {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.flow-section > form {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+}
+
+/* Two equal buttons: stacked on mobile, side by side from 40rem */
+.actions--pair > form {
+  min-width: 0;
+}
+
 /* Connected Claudes: rows, not a table. The action sits below the text, to its right from 40rem */
 .devices {
   display: grid;
@@ -990,6 +1019,15 @@ main:focus {
   .actions {
     flex-direction: row;
     flex-wrap: wrap;
+  }
+
+  .actions--pair > * {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .actions--pair .btn {
+    width: 100%;
   }
 
   .facts > div {

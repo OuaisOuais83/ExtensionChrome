@@ -20,6 +20,11 @@ import {
   connexionGoogleGet,
   deconnexionPost,
 } from "./pages/connexion.tsx";
+import {
+  contactsGet,
+  invitationCreatePost,
+  invitationLinkGet,
+} from "./pages/contacts.tsx";
 import { installerGet } from "./pages/installer.tsx";
 import {
   messageAcceptPost,
@@ -99,6 +104,11 @@ app.get("/installer", installerGet);
 app.get("/appareils", appareilsGet);
 app.get("/appareils/:grantId/retirer", retirerGet);
 app.post("/appareils/:grantId/retirer", retirerPost);
+// Contact book and invitation link (plan 03-06). The link page consumes its one-time ticket on
+// the first GET (documented exception); every POST checks the same origin first.
+app.get("/contacts", contactsGet);
+app.post("/contacts/invitations", invitationCreatePost);
+app.get("/contacts/invitations/lien/:ticket", invitationLinkGet);
 // Message page of the recipient (plan 03-01). GET never changes state; the two POSTs check the
 // same origin first and take the user from the session only.
 app.get("/messages/:id", messageGet);
