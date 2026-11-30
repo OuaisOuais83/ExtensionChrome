@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Compte et connecteur
 status: executing
-stopped_at: Completed 02-05-PLAN.md
-last_updated: "2026-11-30T15:12:06.844Z"
+stopped_at: Completed 02-06-PLAN.md
+last_updated: "2026-11-30T15:20:30.111Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 2 execution started
-state_head: 17af7f903b1cc294fda38ec06e7984231fad5a73
+state_head: d6b606c7923baa50e3a979073ba16d3fba255da6
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 21
-  completed_plans: 11
+  total_plans: 25
+  completed_plans: 12
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 2 (Compte et connecteur) — EXECUTING
-Plan: 6 of 8
+Plan: 7 of 8
 Status: Ready to execute
 Last activity: 2026-11-30 — Phase 2 execution started
 
@@ -67,6 +67,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 2 P03 | 10 min | 2 tasks | 15 files |
 | Phase 2 P04 | 8 min | 2 tasks | 14 files |
 | Phase 2 P05 | 5 min | 2 tasks | 9 files |
+| Phase 02 P06 | 5 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -106,6 +107,8 @@ Recent decisions affecting current work:
 - [Phase 2]: Grants carry only { userId, authorizedAt } and personal-data-free metadata; whoami resolves name and e-mail from D1 at call time
 - [Phase 2]: Any decision-phase library error (missing, unbound, expired, consumed handle) renders the French expired page; library wording is never shown
 - [Phase 2]: 02-05: install step numbers are text in the DOM (no CSS counter); reduced motion zeroes the chevron transition-duration instead of declaring transition none (contract test)
+- [Phase 02]: 02-06: locked code layout shown on the third wrong answer by reading the verification row (<hash>:<tries>); library only refuses on the fourth try
+- [Phase 02]: 02-06: only GET /api/auth/callback/google is public; any /api/auth redirect to the library error page becomes /connexion?erreur=google
 
 ### Pending Todos
 
@@ -127,6 +130,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T15:12:06.799Z
-Stopped at: Completed 02-05-PLAN.md
+Last session: 2026-11-30T15:20:30.066Z
+Stopped at: Completed 02-06-PLAN.md
 Resume file: None
