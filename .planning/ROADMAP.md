@@ -204,14 +204,44 @@ Plans:
 ### Phase 5: Suivi, rappel et blocage
 **Goal:** En tant qu'utilisateur, je veux suivre mes envois, rappeler un message et écarter un contact, afin de garder la main sur ce que je partage et reçois.
 **Mode:** mvp
-**Depends on**: Phase 4
+**Depends on**: Phase 4 — les plans s'appuient sur les interfaces de la phase 4 telle que construite (`prepareSend` / `commitSend`, `open_message`, `list_inbox`, `registerRelayTool` et l'instantané `tools/list`, `runEgressMaintenance`, contexte de navigation, migrations 0007 à 0010) ; le plan 05-01 ne démarre que si les fichiers 03-01..03-10-SUMMARY.md et 04-01..04-12-SUMMARY.md existent, et sa migration est numérotée après la plus haute existante (0011 attendue).
 **Requirements**: CONT-02, SEND-04, RECV-07
 **Success Criteria** (what must be TRUE):
   1. L'expéditeur voit, dans son Claude et sur sa page d'envois, si chaque message est livré, accepté ou lu.
   2. L'expéditeur rappelle un message pas encore lu ; le destinataire ne peut plus l'ouvrir, ni dans Claude ni sur le web.
   3. Un message expire après le délai par défaut et n'est plus lisible nulle part ; l'expéditeur voit qu'il a expiré.
   4. L'utilisateur supprime ou bloque un contact ; ce contact ne peut plus lui envoyer de message, et un contact bloqué ne peut pas non plus lui renvoyer d'invitation.
-**Plans**: TBD
+**Plans:** 9 plans
+
+Plans:
+**Wave 1** *(blocked on phase 4 completion: every 04-*-SUMMARY.md)*
+- [ ] 05-01-PLAN.md — Vague 0 : rapprochement des interfaces des phases 3 et 4, migration 0011 (date de statut du contact, réclamation silencieuse, index), journal de la phase 5 ; traceur : `/envois` → détail → confirmation → rappel par POST, contenu effacé dans le même lot, le destinataire ne peut plus l'ouvrir ni sur le web ni dans Claude (vague 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 05-02-PLAN.md — Pages « Messages envoyés » complètes : six états, légende, états vides, texte envoyé dans la boîte « Écrit par votre Claude », empreinte, confirmation du rappel par état, icônes `undo-2` et `ban` vérifiées, entrée de navigation, retour après connexion (vague 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 05-03-PLAN.md — Rappel jusqu'au bout : renvoi le jour même comme nouveau message (D42, idempotence conservée), rappel et première lecture par Claude mutuellement exclusifs, aucun e-mail pour un message fermé, pages « Rappelé » / « Expiré » et lignes de transparence du destinataire (vague 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 05-04-PLAN.md — Outil `list_sent` en lecture seule (états, nom filtré et étiqueté, aucun texte, aucune marque de lecture) et surface d'outils re-épinglée sans outil de rappel, suppression ou blocage (vague 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 05-05-PLAN.md — Supprimer ou bloquer un contact : un seul lot `endContact` identique pour l'autre personne, pages « Gérer un contact » et confirmations, déblocage, section « Contacts bloqués » (vague 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 05-06-PLAN.md — Règles silencieuses du blocage (invitations refusées sans trace, réclamations silencieuses), retour d'un contact après suppression ou déblocage (lignes `removed` réactivées, lignes `blocked` jamais), garde à l'écriture des envois, preuves d'indiscernabilité et d'ordre des contrôles (vague 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 05-07-PLAN.md — Expiration partout dès `expires_at` et effacement horaire (alignement d'état, contenu et clés détruits, demandes de contact expirées, reprise des e-mails bloqués) (vague 7)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 05-08-PLAN.md — « Installer » retiré de la navigation une fois un Claude relié (lien depuis « Claudes connectés »), `/securite` : sections « Durée de conservation et rappel » et « Suivi des envois et contacts », nouvelle formulation de confidentialité (vague 8)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 05-09-PLAN.md — Clôture : fumée locale (liste, rappel, renvoi, blocage, déblocage), balayage des pages, confinement, journaux sans contenu, garde de lecture intacte, revue après construction, vérification de fin de phase (vague 9)
+
+**Clôture de la phase 5 :** le code est terminé après 05-09 ; les vérifications qui demandent l'hôte déployé et de vrais Claude (« où en sont mes envois ? » sur web, Desktop et mobile, tâche horaire observée en production, rappel et blocage depuis un téléphone) attendent le plan 01-07, comme pour les phases 2 à 4.
 **UI hint**: yes
 **Research flag**: non : schémas standards (machines à états, tâche planifiée d'expiration).
 
@@ -241,5 +271,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 2. Compte et connecteur | 8/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 9/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 0/12 | Planned | - |
-| 5. Suivi, rappel et blocage | 0/0 | Not started | - |
+| 5. Suivi, rappel et blocage | 0/9 | Planned | - |
 | 6. Invitation par lien magique | 0/0 | Not started | - |
