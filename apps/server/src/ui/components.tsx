@@ -244,11 +244,14 @@ export function Alert(props: AlertProps) {
 }
 
 // "Who / where it goes" facts; terms and details are escaped text.
+// `figures` sets the details in Display size with tabular digits (the probe counters); the
+// modifier is a class on the dl only, so the dt and dd elements stay attribute-free.
 export function DefinitionList(props: {
   items: readonly { term: string; detail: Child }[];
+  figures?: boolean;
 }) {
   return (
-    <dl class="facts">
+    <dl class={props.figures ? "facts facts--figures" : "facts"}>
       {props.items.map((item) => (
         <div>
           <dt>{item.term}</dt>

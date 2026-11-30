@@ -174,7 +174,7 @@ app.get("/spike/sonde/:id", async (c) => {
   if (!probe) {
     return c.text("Sonde inconnue.", 404, { "Content-Type": TEXT_PLAIN });
   }
-  return renderSondePage(probe);
+  return renderSondePage(probe, c.env.PRODUCT_NAME);
 });
 // Public reference corpora for the argument-fidelity spike: open on a phone, select all, copy,
 // paste into Claude. Only the three pinned sizes exist; the body is generated, never stored.

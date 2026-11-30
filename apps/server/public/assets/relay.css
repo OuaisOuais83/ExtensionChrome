@@ -602,6 +602,13 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+/* Figures: counters in Display size with tabular digits (probe status page) */
+.facts--figures dd {
+  font-size: var(--text-xl);
+  line-height: var(--lh-display);
+  font-variant-numeric: tabular-nums;
+}
+
 .tag {
   display: inline-flex;
   align-items: center;
