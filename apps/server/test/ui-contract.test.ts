@@ -4,7 +4,16 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
+import { handleUnexpectedError } from "../src/app.ts";
+import {
+  Alert,
+  Button,
+  DefinitionList,
+  Field,
+  Tag,
+} from "../src/ui/components.tsx";
 import { CSP_AUTHORIZE, CSP_PAGE } from "../src/ui/page.tsx";
 import { BASE } from "./helpers/oauth-flow.ts";
 
@@ -235,5 +244,481 @@ describe("relay.css token rule", () => {
     expect(css).toMatch(/overflow-wrap:\s*anywhere/);
     expect(css).not.toContain("text-overflow");
     expect(css).not.toContain("ellipsis");
+  });
+});
+
+describe("self-hosted Geist", () => {
+  async function sha256(
+    response: Response,
+  ): Promise<{ size: number; hex: string }> {
+    const bytes = await response.arrayBuffer();
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const hex = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    return { size: bytes.byteLength, hex };
+  }
+
+  it("ships the two WOFF2 files byte-identical to geist@1.9.2 (UI-SPEC SHA-256)", async () => {
+    const sans = await getAsset("/assets/fonts/geist-sans-1.9.2.woff2");
+    expect(sans.status).toBe(200);
+    expect(await sha256(sans)).toEqual({
+      size: 69488,
+      hex: "3626eba547294501c8a4d662c7d9ea3b49734409a4c5a1ccf12fa86429b1687e",
+    });
+    const mono = await getAsset("/assets/fonts/geist-mono-regular-1.9.2.woff2");
+    expect(mono.status).toBe(200);
+    expect(await sha256(mono)).toEqual({
+      size: 50476,
+      hex: "9f1fb60a7c2b9320990c8703c347508e814e010a5958cc610be4b020d18bb0c8",
+    });
+  });
+
+  it("ships the licence beside the fonts", async () => {
+    const licence = await getAsset("/assets/fonts/OFL.txt");
+    expect(licence.status).toBe(200);
+    expect(await licence.text()).toContain("SIL OPEN FONT LICENSE");
+  });
+
+  it("declares the three font faces with the metric-matched fallback", async () => {
+    const css = await (await getAsset("/assets/relay.css")).text();
+    expect(css).toMatch(/font-family:\s*"Geist";/);
+    expect(css).toMatch(/font-family:\s*"Geist Mono";/);
+    expect(css).toMatch(/font-family:\s*"Geist Fallback";/);
+    expect(css).toContain('src: local("Arial")');
+    expect(css).toContain("size-adjust: 105.54%");
+    expect(css).toContain("ascent-override: 95.22%");
+    expect(css).toContain("descent-override: 27.95%");
+    expect(css).toContain("line-gap-override: 0%");
+    expect(css.match(/font-display:\s*swap/g)?.length).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(css).not.toContain("\u202f");
+  });
+
+  it("preloads only the sans file, with crossorigin", async () => {
+    const { html } = await getPage("/securite");
+    expect(html).toMatch(
+      /<link rel="preload" href="\/assets\/fonts\/geist-sans-1\.9\.2\.woff2" as="font" type="font\/woff2" crossorigin(?:="")?\/>/,
+    );
+    expect(html).not.toContain("geist-mono");
+  });
+});
+
+// WCAG 2.1 contrast recomputed from the OKLCH tokens of the stylesheet (UI-SPEC "Contrast").
+describe("contrast of the token pairs", () => {
+  type Tokens = Record<string, string>;
+
+  function declarations(block: string): Tokens {
+    const tokens: Tokens = {};
+    for (const match of block.matchAll(/--color-([a-z-]+):\s*([^;]+);/g)) {
+      tokens[match[1] ?? ""] = (match[2] ?? "").trim();
+    }
+    return tokens;
+  }
+
+  async function themes(): Promise<{ light: Tokens; dark: Tokens }> {
+    const css = await (await getAsset("/assets/relay.css")).text();
+    const blocks = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(blocks).toHaveLength(2);
+    const light = declarations(blocks[0] ?? "");
+    return { light, dark: { ...light, ...declarations(blocks[1] ?? "") } };
+  }
+
+  function linear(value: string): [number, number, number] {
+    const match = /^oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)\)$/.exec(value);
+    if (!match) {
+      throw new Error(`not an oklch token: ${value}`);
+    }
+    const lightness = Number(match[1]) / 100;
+    const chroma = Number(match[2]);
+    const hue = (Number(match[3]) * Math.PI) / 180;
+    const a = chroma * Math.cos(hue);
+    const b = chroma * Math.sin(hue);
+    const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    const clamp = (channel: number) => Math.min(1, Math.max(0, channel));
+    return [
+      clamp(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+      clamp(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+      clamp(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+    ];
+  }
+
+  function luminance(value: string): number {
+    const [r, g, b] = linear(value);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function ratio(foreground: string, background: string): number {
+    const first = luminance(foreground);
+    const second = luminance(background);
+    return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+  }
+
+  // [foreground token, background token, required ratio]
+  const PAIRS: ReadonlyArray<readonly [string, string, number]> = [
+    ["ink", "paper", 4.5],
+    ["ink", "surface", 4.5],
+    ["ink", "sunken", 4.5],
+    ["muted", "paper", 4.5],
+    ["muted", "surface", 4.5],
+    ["muted", "sunken", 4.5],
+    ["accent", "paper", 4.5],
+    ["accent", "surface", 4.5],
+    ["accent", "sunken", 4.5],
+    ["accent-ink", "accent", 4.5],
+    ["accent-ink", "accent-hover", 4.5],
+    ["border", "paper", 3],
+    ["border", "surface", 3],
+    ["danger", "paper", 4.5],
+    ["danger", "surface", 4.5],
+    ["danger", "danger-surface", 4.5],
+    ["danger-ink", "danger", 4.5],
+    ["danger-ink", "danger-hover", 4.5],
+    ["ok", "paper", 4.5],
+    ["ok", "surface", 4.5],
+    ["warn", "warn-surface", 4.5],
+    ["ink", "warn-surface", 4.5],
+    ["ink", "danger-surface", 4.5],
+    ["accent", "paper", 3],
+    ["accent", "surface", 3],
+  ];
+
+  it.each(["light", "dark"] as const)(
+    "meets every required ratio of the UI-SPEC table in the %s theme",
+    async (theme) => {
+      const tokens = (await themes())[theme];
+      for (const [foreground, background, required] of PAIRS) {
+        const fg = tokens[foreground];
+        const bg = tokens[background];
+        expect(fg, `token ${foreground}`).toBeDefined();
+        expect(bg, `token ${background}`).toBeDefined();
+        const actual = ratio(fg as string, bg as string);
+        expect(
+          actual,
+          `${theme}: ${foreground} on ${background} is ${actual.toFixed(2)}, needs ${required}`,
+        ).toBeGreaterThanOrEqual(required);
+      }
+    },
+  );
+
+  it("reproduces the ratios computed in the UI-SPEC (guards the algorithm itself)", async () => {
+    const { light, dark } = await themes();
+    expect(ratio(light.ink as string, light.paper as string)).toBeCloseTo(
+      16.58,
+      0,
+    );
+    expect(ratio(light.accent as string, light.paper as string)).toBeCloseTo(
+      6.57,
+      0,
+    );
+    expect(ratio(dark.ink as string, dark.paper as string)).toBeCloseTo(
+      16.51,
+      0,
+    );
+    expect(ratio(dark.accent as string, dark.paper as string)).toBeCloseTo(
+      10.22,
+      0,
+    );
+  });
+});
+
+describe("status pages", () => {
+  const HTML = { Accept: "text/html,application/xhtml+xml" };
+
+  it("answers an unknown path for a browser with the French 404 page and echoes nothing", async () => {
+    const { response, html, text } = await getPage(
+      "/nope?canary=CANARY7F3A91",
+      HTML,
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get("content-type")).toBe(
+      "text/html; charset=utf-8",
+    );
+    expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(text).toMatch(/<h1[^>]*>Cette page n'existe pas<\/h1>/);
+    expect(text).toContain("L'adresse est peut-être incomplète.");
+    expect(html).toMatch(
+      /<a class="btn btn--primary" href="\/installer">Aller à l'installation<\/a>|<a class="btn btn--primary" href="\/installer">Aller à l&#39;installation<\/a>/,
+    );
+    expect(html.match(/class="btn /g)).toHaveLength(1);
+    expect(html).not.toContain("CANARY7F3A91");
+    expect(html).not.toContain("nope");
+    expect(html).not.toContain("<style");
+    expect(html).not.toContain("<script");
+  });
+
+  it("keeps the plain-text 404 for machine requests", async () => {
+    for (const headers of [
+      undefined,
+      { Accept: "application/json" },
+      { Accept: "*/*" },
+    ]) {
+      const response = await SELF.fetch(`${BASE}/nope`, { headers });
+      expect(response.status).toBe(404);
+      expect(response.headers.get("content-type")).toBe(
+        "text/plain; charset=utf-8",
+      );
+      expect(await response.text()).toBe("Introuvable.");
+    }
+  });
+
+  function probeApp(): Hono<{ Bindings: Env }> {
+    const probe = new Hono<{ Bindings: Env }>();
+    probe.get("/boom", () => {
+      throw new Error("SECRET-CANARY-5B2E internal detail");
+    });
+    probe.onError(handleUnexpectedError);
+    return probe;
+  }
+
+  it("renders the French 500 page for a browser and never echoes the error", async () => {
+    const response = await probeApp().request(
+      "/boom?q=CANARY5B2E",
+      { headers: HTML },
+      env,
+    );
+    expect(response.status).toBe(500);
+    expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
+    const html = await response.text();
+    const text = decodeEntities(html);
+    expect(text).toMatch(
+      /<h1[^>]*>Une erreur est survenue de notre côté<\/h1>/,
+    );
+    expect(text).toContain("Réessayez dans un instant.");
+    expect(text).toContain("Réessayer la page");
+    expect(html).not.toContain("SECRET-CANARY-5B2E");
+    expect(html).not.toContain("CANARY5B2E");
+    expect(html).not.toContain("boom");
+  });
+
+  it("answers a machine request with a plain-text 500 and never echoes the error", async () => {
+    const response = await probeApp().request(
+      "/boom",
+      { headers: { Accept: "application/json" } },
+      env,
+    );
+    expect(response.status).toBe(500);
+    expect(response.headers.get("content-type")).toBe(
+      "text/plain; charset=utf-8",
+    );
+    const body = await response.text();
+    expect(body).toBe("Erreur interne.");
+  });
+});
+
+describe("components", () => {
+  // Called as functions: this suite is a .ts file, and the output is the HTML string.
+  const render = (node: { toString(): string | Promise<string> }): string =>
+    decodeEntities(String(node.toString()));
+
+  describe("Button", () => {
+    it("renders a 48px-class primary control as a real button", () => {
+      const html = render(
+        Button({
+          variant: "primary",
+          type: "submit",
+          children: "Recevoir le code",
+        }),
+      );
+      expect(html).toContain(
+        '<button class="btn btn--primary" type="submit">Recevoir le code</button>',
+      );
+    });
+
+    it("renders variants, name/value and formnovalidate passthrough", () => {
+      const html = render(
+        Button({
+          variant: "secondary",
+          type: "submit",
+          name: "decision",
+          value: "deny",
+          formnovalidate: true,
+          children: "Refuser l'accès",
+        }),
+      );
+      expect(html).toContain('class="btn btn--secondary"');
+      expect(html).toContain('name="decision"');
+      expect(html).toContain('value="deny"');
+      expect(html).toContain("formnovalidate");
+      for (const variant of ["danger", "danger-outline", "link"] as const) {
+        expect(render(Button({ variant, children: "x" }))).toContain(
+          `btn btn--${variant}`,
+        );
+      }
+    });
+
+    it("renders an external link with a new-tab notice for assistive technology", () => {
+      const html = render(
+        Button({
+          variant: "primary",
+          href: "https://claude.ai/x",
+          external: true,
+          children: "Ouvrir",
+        }),
+      );
+      expect(html).toContain(
+        '<a class="btn btn--primary" href="https://claude.ai/x"',
+      );
+      expect(html).toContain('target="_blank"');
+      expect(html).toContain('rel="noopener noreferrer"');
+      expect(html).toContain(
+        '<span class="sr-only"> (s\'ouvre dans un nouvel onglet)</span>',
+      );
+    });
+
+    it("does not open an internal link in a new tab", () => {
+      const html = render(
+        Button({ variant: "secondary", href: "/installer", children: "Aller" }),
+      );
+      expect(html).not.toContain("target=");
+      expect(html).not.toContain("sr-only");
+    });
+  });
+
+  describe("Field", () => {
+    it("ties label, input and helper together", () => {
+      const html = render(
+        Field({
+          name: "email",
+          label: "Adresse e-mail",
+          kind: "email",
+          helper: "Format : prenom@societe.fr",
+        }),
+      );
+      expect(html).toContain('<label for="email">Adresse e-mail</label>');
+      expect(html).toMatch(/<input[^>]*\sid="email"/);
+      expect(html).toContain('type="email"');
+      expect(html).toContain('aria-describedby="email-help"');
+      expect(html).toContain('id="email-help"');
+      expect(html).not.toContain("aria-invalid");
+    });
+
+    it("replaces the helper by the error and marks the input invalid", () => {
+      const html = render(
+        Field({
+          name: "email",
+          label: "Adresse e-mail",
+          kind: "email",
+          helper: "aide",
+          error: "Adresse invalide.",
+        }),
+      );
+      expect(html).toContain('aria-invalid="true"');
+      expect(html).toContain('aria-describedby="email-err"');
+      expect(html).toContain('id="email-err"');
+      expect(html).not.toContain("email-help");
+      expect(html).not.toContain(">aide<");
+      expect(html).toContain("Adresse invalide.");
+      expect(html).toContain('class="icon"');
+    });
+
+    it("renders the code variant for a one-time code, paste allowed", () => {
+      const html = render(
+        Field({ name: "code", label: "Code à 6 chiffres", kind: "code" }),
+      );
+      expect(html).toContain('inputmode="numeric"');
+      expect(html).toContain('autocomplete="one-time-code"');
+      expect(html).toContain('pattern="[0-9]{6}"');
+      expect(html).toContain('maxlength="6"');
+      expect(html).toContain('spellcheck="false"');
+      expect(html).not.toContain("onpaste");
+    });
+
+    it("passes the standard attributes through and escapes the value", () => {
+      const html = render(
+        Field({
+          name: "name",
+          label: "Prénom et nom",
+          kind: "text",
+          value: '"><b>x</b>',
+          autocomplete: "name",
+          minlength: 2,
+          maxlength: 80,
+          required: true,
+          autofocus: true,
+        }),
+      );
+      expect(html).toContain('autocomplete="name"');
+      expect(html).toContain('minlength="2"');
+      expect(html).toContain('maxlength="80"');
+      expect(html).toContain("required");
+      expect(html).toContain("autofocus");
+      expect(html).not.toContain("<b>x</b>");
+    });
+  });
+
+  describe("Alert", () => {
+    it("gives an error an assertive role, success and info a status role, warn none", () => {
+      expect(
+        render(
+          Alert({ kind: "error", lead: "Code incorrect.", children: "t" }),
+        ),
+      ).toContain('role="alert"');
+      expect(render(Alert({ kind: "success", children: "t" }))).toContain(
+        'role="status"',
+      );
+      expect(render(Alert({ kind: "info", children: "t" }))).toContain(
+        'role="status"',
+      );
+      expect(render(Alert({ kind: "warn", children: "t" }))).not.toContain(
+        "role=",
+      );
+    });
+
+    it("renders the kind class, the icon and the lead word", () => {
+      const html = render(
+        Alert({
+          kind: "error",
+          lead: "Code incorrect.",
+          children: "Vérifiez le code.",
+        }),
+      );
+      expect(html).toContain("alert alert--error");
+      expect(html).toContain('class="icon"');
+      expect(html).toContain("Code incorrect.");
+      expect(html).toContain("Vérifiez le code.");
+    });
+
+    it("can carry the focus target attributes of an error summary", () => {
+      const html = render(
+        Alert({
+          kind: "error",
+          id: "resume",
+          tabindex: -1,
+          autofocus: true,
+          children: "x",
+        }),
+      );
+      expect(html).toContain('id="resume"');
+      expect(html).toContain('tabindex="-1"');
+      expect(html).toContain("autofocus");
+    });
+  });
+
+  it("DefinitionList renders dl.facts with dt/dd pairs and escapes the text", () => {
+    const html = render(
+      DefinitionList({
+        items: [
+          { term: "Application", detail: "<i>Claude</i>" },
+          { term: "Éditeur", detail: "publiée par claude.ai" },
+        ],
+      }),
+    );
+    expect(html).toContain('<dl class="facts">');
+    expect(html.match(/<dt>/g)).toHaveLength(2);
+    expect(html.match(/<dd>/g)).toHaveLength(2);
+    expect(html).not.toContain("<i>");
+  });
+
+  it("Tag renders span.tag", () => {
+    expect(render(Tag({ children: "claude.ai, Desktop ou mobile" }))).toBe(
+      '<span class="tag">claude.ai, Desktop ou mobile</span>',
+    );
   });
 });
