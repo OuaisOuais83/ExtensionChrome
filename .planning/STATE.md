@@ -87,6 +87,11 @@ Recent decisions affecting current work:
 - [Phase 01]: 01-04: /p/:file serves the PNG for any well-formed id and only UPDATEs existing probe rows; origin stored as a boolean class only
 - [Phase 01]: 01-05: corpus blocks are exactly 1 000 code points each so the last [[jalon i/N]] marker locates a truncation; shared code in @relay/shared is erasable TypeScript so Node type-stripping and workerd run the same generator
 - [Phase 1]: 01-06: confidentiality statement written in the future tense (sera chiffre en transit et au repos), present tense only for delivered mechanisms; /security serves /securite without redirect
+- [Owner 2026-11-30]: STANDING INSTRUCTION — owner approved everything and asked to build phases 2→6 without stopping. Recommended options are the decisions; do not pause for owner questions. Package-legitimacy gates: owner blanket-approved; the orchestrator still checks each package on npm (official repo, no install script, license) and only stops on a red flag. Only hard stop left: deploy (plan 01-07: name, domain, Cloudflare credentials).
+- [Owner 2026-11-30]: Phase 2 UI-SPEC defaults D1–D11 validated as is (vouvoiement, teal, Geist, auto light/dark, / → /installer, French routes, computed install steps, no public contact, Google button without logo until official asset, noindex, ASCII apostrophe). better-auth 1.7.28, kysely 0.29.9, geist 1.9.2 approved.
+- [Owner 2026-11-30]: Phase 3 — contact creation needs confirmation by both sides (inviter confirms too); before acceptance the recipient sees metadata only (no text preview); "what I sent" page deferred to phase 5.
+- [Owner 2026-11-30]: Phase 4 — taint window 2 h sliding per user; research-proposed caps adopted.
+- [Owner 2026-11-30]: Phase 6 — INVITATIONS_ENABLED=false in production until legal review; before proof the landing shows the sender's display name only (no masked address).
 
 ### Pending Todos
 
