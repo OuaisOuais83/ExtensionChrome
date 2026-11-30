@@ -31,8 +31,8 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 ### Envoi
 
 - [ ] **SEND-01**: L'utilisateur peut dire à son Claude « envoie ce brief à <contact> » depuis n'importe quelle surface et le texte / Markdown est envoyé
-- [ ] **SEND-02**: Le brief envoyé suit une structure de passation (objectif, contexte, décisions, contraintes, questions ouvertes)
-- [ ] **SEND-03**: L'expéditeur reçoit un reçu (identifiant, taille, empreinte SHA-256) ; un renvoi du même message ne crée pas de doublon (idempotence)
+- [x] **SEND-02**: Le brief envoyé suit une structure de passation (objectif, contexte, décisions, contraintes, questions ouvertes)
+- [x] **SEND-03**: L'expéditeur reçoit un reçu (identifiant, taille, empreinte SHA-256) ; un renvoi du même message ne crée pas de doublon (idempotence)
 - [ ] **SEND-04**: L'expéditeur voit le statut livré / accepté / lu et peut rappeler un message pas encore lu
 - [ ] **SEND-05**: Les envois sont soumis à des plafonds de débit et de diffusion par compte
 
@@ -130,8 +130,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CONT-02 | Phase 5 | Pending |
 | CONT-03 | Phase 3 | Pending |
 | SEND-01 | Phase 3 | Pending |
-| SEND-02 | Phase 3 | Pending |
-| SEND-03 | Phase 3 | Pending |
+| SEND-02 | Phase 3 | Complete |
+| SEND-03 | Phase 3 | Complete |
 | SEND-04 | Phase 5 | Pending |
 | SEND-05 | Phase 4 | Pending |
 | RECV-01 | Phase 3 | Pending |
