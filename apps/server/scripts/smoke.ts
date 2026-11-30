@@ -287,6 +287,19 @@ async function main(): Promise<void> {
       if (!cookie.includes("session_token=")) {
         fail("no session cookie after the code");
       }
+      // A new account has no display name yet: name it, as the welcome step does.
+      const named = await formPost(
+        base,
+        "/bienvenue",
+        { name: "Relay Smoke", next: "/installer" },
+        cookie,
+      );
+      if (
+        named.status !== 302 ||
+        named.headers.get("location") !== "/installer"
+      ) {
+        fail(`welcome step answered ${named.status}`);
+      }
       return cookie;
     });
   }

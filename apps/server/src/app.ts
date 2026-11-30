@@ -2,16 +2,19 @@
 // discovery document. Mounts the consent page and keeps the plan-01 status page and 404.
 import { generateSpikeCorpus, SPIKE_CORPUS_SIZES } from "@relay/shared";
 import { type Context, Hono } from "hono";
+import { readSession } from "./auth/internal.ts";
 import {
   type AuthorizeBindings,
   authorizeGet,
   authorizePost,
 } from "./authorize.tsx";
+import { bienvenueGet, bienvenuePost } from "./pages/bienvenue.tsx";
 import {
   connexionCodeGet,
   connexionCodePost,
   connexionEmailPost,
   connexionGet,
+  deconnexionPost,
 } from "./pages/connexion.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
@@ -21,7 +24,7 @@ import {
   PROBE_ID_PATTERN,
   recordHit,
 } from "./spike/image-probe.ts";
-import { renderStatus } from "./ui/page.tsx";
+import { type NavState, renderStatus } from "./ui/page.tsx";
 
 const TEXT_PLAIN = "text/plain; charset=utf-8";
 
@@ -36,6 +39,17 @@ const PIXEL_PNG = Uint8Array.from(
 );
 
 export const app = new Hono<{ Bindings: AuthorizeBindings }>();
+
+// Navigation state of a public page: a failing session lookup must never take the page down,
+// so any error reads as signed out.
+async function navFor(c: Context): Promise<NavState> {
+  try {
+    const user = await readSession(c.env as Env, c.req.raw);
+    return { signedIn: user !== null };
+  } catch {
+    return { signedIn: false };
+  }
+}
 
 // Browser navigations get the French status pages; every other client keeps plain text.
 function wantsHtml(c: Context): boolean {
@@ -62,13 +76,20 @@ app.get("/", (c) =>
   ),
 );
 // Public confidentiality page; both paths serve the same page, no redirect.
-app.get("/securite", (c) => renderSecuritePage(c.env.PRODUCT_NAME));
-app.get("/security", (c) => renderSecuritePage(c.env.PRODUCT_NAME));
+app.get("/securite", async (c) =>
+  renderSecuritePage(c.env.PRODUCT_NAME, await navFor(c)),
+);
+app.get("/security", async (c) =>
+  renderSecuritePage(c.env.PRODUCT_NAME, await navFor(c)),
+);
 // Sign-in by e-mail code (plan 02-03). Writes check the same origin before any state change.
 app.get("/connexion", connexionGet);
 app.post("/connexion/email", connexionEmailPost);
 app.get("/connexion/code", connexionCodeGet);
 app.post("/connexion/code", connexionCodePost);
+app.get("/bienvenue", bienvenueGet);
+app.post("/bienvenue", bienvenuePost);
+app.post("/deconnexion", deconnexionPost);
 app.get("/authorize", authorizeGet);
 app.post("/authorize", authorizePost);
 // Public probe image. Only an existing row is updated; the query string is ignored and the
@@ -117,7 +138,7 @@ app.get("/spike/corpus/:size", (c) => {
 });
 app.all("*", async (c) => {
   if (wantsHtml(c)) {
-    return renderStatus(404, c.env.PRODUCT_NAME);
+    return renderStatus(404, c.env.PRODUCT_NAME, { nav: await navFor(c) });
   }
   return c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN });
 });

@@ -486,3 +486,30 @@ export async function connexionCodePost(c: Ctx): Promise<Response> {
   });
   return renderPage(page("generic"), { status: 500 });
 }
+
+// Sign-out: the library deletes the session row and clears the cookies; the old cookie is then
+// worthless even if a copy exists. The way back carries a next only when it is allow-listed.
+export async function deconnexionPost(c: Ctx): Promise<Response> {
+  if (!isSameOriginPost(c.req.raw, c.env)) {
+    return renderStatus(403, c.env.PRODUCT_NAME);
+  }
+  const form = await readForm(c);
+  const response = await callAuth(
+    c.env,
+    createAuth(c.env, NO_MAIL),
+    c.req.raw,
+    "/sign-out",
+    {},
+  );
+  logEvent({ event: "signin", signinStep: "signed_out" });
+  const next = safeNext(form.next, "");
+  const headers = new Headers({
+    Location:
+      next === ""
+        ? "/connexion?msg=deconnecte"
+        : `/connexion?msg=deconnecte&next=${encodeURIComponent(next)}`,
+    "Cache-Control": "no-store",
+  });
+  forwardSetCookies(response, headers);
+  return new Response(null, { status: 302, headers });
+}

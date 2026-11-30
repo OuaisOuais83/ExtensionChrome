@@ -4,7 +4,7 @@
 // message and encrypts no message content, so nothing about messages is stated in the present.
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { Card } from "../ui/components.tsx";
-import { Page, renderPage } from "../ui/page.tsx";
+import { type NavState, Page, renderPage } from "../ui/page.tsx";
 
 interface Section {
   title: string;
@@ -58,13 +58,14 @@ function sections(productName: string): Section[] {
 }
 
 // hono/jsx escapes every interpolated string.
-function SecuritePage(props: { productName: string }) {
+function SecuritePage(props: { productName: string; nav?: NavState }) {
   const { productName } = props;
   return (
     <Page
       title="Sécurité et confidentialité"
       productName={productName}
       shell="app"
+      nav={props.nav}
       activeNav="securite"
     >
       <article class="prose">
@@ -88,6 +89,9 @@ function SecuritePage(props: { productName: string }) {
   );
 }
 
-export function renderSecuritePage(productName: string): Promise<Response> {
-  return renderPage(SecuritePage({ productName }));
+export function renderSecuritePage(
+  productName: string,
+  nav?: NavState,
+): Promise<Response> {
+  return renderPage(SecuritePage({ productName, nav }));
 }

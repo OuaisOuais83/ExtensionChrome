@@ -65,23 +65,38 @@ export function fr(text: string): string {
   return text.replace(/ (?=[:;!?»])/g, " ").replace(/(?<=«) /g, " ");
 }
 
-export type NavKey = "installer" | "appareils" | "securite";
+export type NavKey = "installer" | "appareils" | "securite" | "connexion";
 
 export interface NavState {
   signedIn: boolean;
 }
 
 interface NavItem {
-  key: NavKey;
+  key: NavKey | "deconnexion";
   href: string;
   label: string;
   when: "always" | "signedIn" | "signedOut";
+  // A state-changing item is a POST form with a link-style button, never a plain link.
+  method?: "post";
 }
 
-// Data list in the UI-SPEC order; later plans insert their items. Sign-in and sign-out
-// controls are not plain links and are added by the plans that own those routes.
+// Data list in the UI-SPEC order; later plans insert Installer and Claudes connectés before
+// Sécurité. The sign-in link and the sign-out form come last.
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: "securite", href: "/securite", label: "Sécurité", when: "always" },
+  {
+    key: "connexion",
+    href: "/connexion",
+    label: "Se connecter",
+    when: "signedOut",
+  },
+  {
+    key: "deconnexion",
+    href: "/deconnexion",
+    label: "Se déconnecter",
+    when: "signedIn",
+    method: "post",
+  },
 ];
 
 const THEME_COLOR_LIGHT = "#F1F6F6";
@@ -149,14 +164,20 @@ export function Page(props: PageProps) {
                 <ul>
                   {visibleNavItems(props.nav).map((item) => (
                     <li>
-                      <a
-                        href={item.href}
-                        aria-current={
-                          item.key === props.activeNav ? "page" : undefined
-                        }
-                      >
-                        {item.label}
-                      </a>
+                      {item.method === "post" ? (
+                        <form method="post" action={item.href}>
+                          <Button variant="link">{item.label}</Button>
+                        </form>
+                      ) : (
+                        <a
+                          href={item.href}
+                          aria-current={
+                            item.key === props.activeNav ? "page" : undefined
+                          }
+                        >
+                          {item.label}
+                        </a>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -224,6 +245,7 @@ export interface StatusPageProps {
   status: StatusCode;
   productName: string;
   shell?: "app" | "focus";
+  nav?: NavState;
   // 429: the previous step of the flow; 500: omitted, an empty href reloads the same URL.
   actionHref?: string;
 }
@@ -239,6 +261,7 @@ export function StatusPage(props: StatusPageProps) {
       title={fr(copy.heading)}
       productName={props.productName}
       shell={props.shell ?? "app"}
+      nav={props.nav}
     >
       <div class="status">
         <h1>{fr(copy.heading)}</h1>
@@ -271,6 +294,7 @@ export async function renderStatus(
       status,
       productName,
       shell: init.shell,
+      nav: init.nav,
       actionHref: init.actionHref,
     }),
     { status, retryAfter },
