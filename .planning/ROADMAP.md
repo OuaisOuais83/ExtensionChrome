@@ -68,7 +68,7 @@ Plans:
   2. Depuis la page d'installation (lien de préremplissage officiel, captures d'écran, nombre d'étapes annoncé honnêtement), un utilisateur non technique ajoute le connecteur à son Claude, voit un écran de consentement qui nomme son compte en clair, puis son Claude lui confirme à quel compte il est relié.
   3. 24 heures plus tard, et après redémarrage du navigateur ou de l'app, le connecteur répond toujours sans redemander d'autorisation.
   4. L'utilisateur voit sur le web la liste des Claude connectés à son compte et en révoque un ; ce Claude perd l'accès et doit se reconnecter.
-**Plans:** 3/8 plans executed
+**Plans:** 4/8 plans executed
 
 Plans:
 **Wave 1**
@@ -81,7 +81,7 @@ Plans:
 - [x] 02-03-PLAN.md — Compte par code e-mail : `/connexion`, code, session, `/bienvenue` (nom), déconnexion, transports d'e-mail fermés par défaut, fumée HTTP via la boîte de développement (vague 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 02-04-PLAN.md — Consentement qui nomme le compte, preuve de compte HMAC, outil `whoami`, identité du spike retirée du code, aides de test et fumée sur un vrai compte (vague 4)
+- [x] 02-04-PLAN.md — Consentement qui nomme le compte, preuve de compte HMAC, outil `whoami`, identité du spike retirée du code, aides de test et fumée sur un vrai compte (vague 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 02-05-PLAN.md — Page d'installation guidée : lien de préremplissage officiel, nombre d'étapes calculé, emplacements de captures, Claude Code et organisations, `/` → `/installer` (vague 5)
@@ -166,7 +166,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
-| 2. Compte et connecteur | 3/8 | In Progress | - |
+| 2. Compte et connecteur | 4/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 0/0 | Not started | - |
 | 4. Lecture dans Claude sans danger | 0/0 | Not started | - |
 | 5. Suivi, rappel et blocage | 0/0 | Not started | - |
