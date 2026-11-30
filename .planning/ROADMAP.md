@@ -68,7 +68,7 @@ Plans:
   2. Depuis la page d'installation (lien de préremplissage officiel, captures d'écran, nombre d'étapes annoncé honnêtement), un utilisateur non technique ajoute le connecteur à son Claude, voit un écran de consentement qui nomme son compte en clair, puis son Claude lui confirme à quel compte il est relié.
   3. 24 heures plus tard, et après redémarrage du navigateur ou de l'app, le connecteur répond toujours sans redemander d'autorisation.
   4. L'utilisateur voit sur le web la liste des Claude connectés à son compte et en révoque un ; ce Claude perd l'accès et doit se reconnecter.
-**Plans:** 7/8 plans executed
+**Plans:** 8/8 plans executed
 
 Plans:
 **Wave 1**
@@ -93,7 +93,7 @@ Plans:
 - [x] 02-07-PLAN.md — Connexion durable (durées des jetons, miroir D1 des accès, plafond absolu, garde de révocation) et page « Claudes connectés » avec retrait d'accès (vague 7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 02-08-PLAN.md — Clôture : fumée publique pour l'hôte déployé, configuration du spike retirée, plan 01-07 mis à jour, balayage du contrat UI, revue après construction et vérification de fin de phase (vague 8)
+- [x] 02-08-PLAN.md — Clôture : fumée publique pour l'hôte déployé, configuration du spike retirée, plan 01-07 mis à jour, balayage du contrat UI, revue après construction et vérification de fin de phase (vague 8)
 
 **Clôture de la phase 2 :** le code est terminé après 02-08, mais la phase n'est vérifiée qu'après l'exécution du plan 01-07 (déploiement et vérifications sur vrais comptes, y compris les points de la phase 2 : 24 h sur web, Desktop et mobile, `whoami`, retrait d'accès depuis un vrai Claude). Ordre : construire la phase 2 → exécuter 01-07 → vérifier la phase 2.
 **UI hint**: yes
@@ -199,7 +199,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
-| 2. Compte et connecteur | 7/8 | In Progress | - |
+| 2. Compte et connecteur | 8/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 0/10 | Planned | - |
 | 4. Lecture dans Claude sans danger | 0/0 | Not started | - |
 | 5. Suivi, rappel et blocage | 0/0 | Not started | - |

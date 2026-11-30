@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Compte et connecteur
-status: executing
-stopped_at: Completed 02-07-PLAN.md
-last_updated: "2026-11-30T15:31:47.814Z"
+status: verifying
+stopped_at: Completed 02-08-PLAN.md
+last_updated: "2026-11-30T15:45:29.459Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 2 execution started
-state_head: 5bfcc13ad4649877994c7462ec6805d6b33d147c
+state_head: be5b7bb2da4d115575d9e665774a1c7a4ffb7d23
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 25
-  completed_plans: 13
+  completed_plans: 14
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 
 Phase: 2 (Compte et connecteur) — EXECUTING
 Plan: 8 of 8
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-30 — Phase 2 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -69,6 +69,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 2 P05 | 5 min | 2 tasks | 9 files |
 | Phase 02 P06 | 5 min | 2 tasks | 6 files |
 | Phase 2 P07 | 17 min | 2 tasks | 14 files |
+| Phase 02 P08 | 15 min | 2 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -113,6 +114,9 @@ Recent decisions affecting current work:
 - [Phase 2]: 02-07: lifetimes of research A2 adopted (access 3600 s, refresh 90 d sliding 90 d, 365 d absolute cap from authorizedAt); owner to confirm
 - [Phase 2]: 02-07: D1 connector_grant mirror is the strongly consistent revocation source; /mcp and refresh refuse a revoked or missing mirror row, D1 outage maps to 503 never invalid_grant
 - [Phase 2]: 02-07: deleting a user cascades its mirror rows so its connections are cut at /mcp (401); whoami keeps its unknown-account answer as defence in depth
+- [Phase 02]: 02-08: smoke mode follows the base; a non-local base runs the public mode (SMOKE PUBLIC OK) with no mailbox and no secret
+- [Phase 02]: 02-08: plan 01-07 generates BETTER_AUTH_SECRET in the executor and pipes it into wrangler secret put without printing it; never regenerated when already listed
+- [Phase 02]: 02-08: phase 2 is code-complete, not verified; its verification waits for the plan 01-07 real-account results (24 h, surfaces, revocation seen from Claude)
 
 ### Pending Todos
 
@@ -134,6 +138,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T15:31:47.754Z
-Stopped at: Completed 02-07-PLAN.md
+Last session: 2026-11-30T15:45:29.402Z
+Stopped at: Completed 02-08-PLAN.md
 Resume file: None
