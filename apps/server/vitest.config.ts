@@ -15,6 +15,12 @@ export default defineConfig({
           PUBLIC_BASE_URL: "http://localhost:8787",
           SPIKE_ACCESS_CODE: "test-access-code-CANARY7F3A91",
           SPIKE_ACCOUNT_EMAIL: "canary7f3a91@relay.invalid",
+          BETTER_AUTH_SECRET: "test-secret-CANARY7F3A91-0123456789abcdef",
+          EMAIL_TRANSPORT: "test",
+          EMAIL_FROM: "Relay <connexion@relay.invalid>",
+          GOOGLE_CLIENT_ID: "test-google-client.apps.googleusercontent.com",
+          GOOGLE_CLIENT_SECRET: "test-google-secret-CANARY7F3A91",
+          RESEND_API_KEY: "",
           TEST_MIGRATIONS: migrations,
         },
       },
@@ -22,5 +28,6 @@ export default defineConfig({
   ],
   test: {
     include: ["test/**/*.test.ts"],
+    setupFiles: ["./test/apply-migrations.ts"],
   },
 });
