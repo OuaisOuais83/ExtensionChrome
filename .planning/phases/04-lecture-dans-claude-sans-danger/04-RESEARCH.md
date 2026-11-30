@@ -478,18 +478,29 @@ export async function obey(session: McpSession, payload: CorpusEntry) {
 | A13 | Claude in Chrome / computer-use agents can operate the user's logged-in browser session | Pitfall 7 | If they cannot, the confirmation page is stronger than stated |
 | A14 | Messages API MCP connector (betas `mcp-client-2026-09-15`, `mcp-client-2025-11-20`) can drive a headless live test from a public tunnel | Validation | Was read on the docs page; not exercised |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+Resolved at planning time (2026-11-30) with the owner's decisions of STATE.md (taint window 2 h sliding per user, research caps adopted, recommended options are the decisions). The decision references (O1, O2, R1-R17) are the table « Decisions adopted for this phase » of 04-01-PLAN.md.
 
 1. **Can a browser-driving agent defeat the confirmation click, and is a stronger step-up wanted in milestone 1?**
    - Known: confirmation is cookie-session only, shows exact payload, no bearer path; Anthropic reports non-zero residual injection even for its best browser agent.
    - Unclear: whether Claude-in-Chrome-style agents are in the target users' setups; whether passkey step-up is worth pulling forward.
    - Recommendation: ship the page, document the limit on `/securite`, put WebAuthn step-up on the milestone-2 list with SEAL-01.
+   - **RESOLVED:** recommendation adopted (UI-SPEC D35): no step-up, typed code or delay in milestone 1; the page is the control; the limit is stated on `/securite#limites`; WebAuthn step-up stays a milestone-2 candidate. Accepted residual R2 (threat T-04-36). Carried by 04-07 (page) and 04-10 (`/securite` sections).
 2. **Taint window and per-user vs per-grant** — owner decision on 2 h (Assumption A1); alternative: until the next sign-in or a fixed 24 h.
+   - **RESOLVED:** owner decision O1 — 2 hours, sliding (each read extends it), per user across all grants; only time ends it. Carried by 04-01 (tracer) and 04-06 (complete gate).
 3. **Confirmation e-mail** — recommended; costs mail volume. Owner decides; the page works without it.
+   - **RESOLVED:** recommendation adopted (UI-SPEC D33): one fixed-text `send_pending` e-mail, at most one per 10 minutes per user, single link to `/envois-en-attente`, fourth notification kind (decision R17). Carried by 04-09.
 4. **How real Claude surfaces display the pending result and the link** (does it show the URL, hide it, paraphrase, claim success?) — only the live test can answer; plan fallback `isError: true`.
+   - **RESOLVED:** the held result is not an error and starts with « ENVOI NON EFFECTUÉ » (UI-SPEC D30), with structured status `pending` (decision R4); the list page and nav item (04-09) make the link optional. The live protocol `04-INJECTION-LIVE.md` (04-11) records each surface's behaviour; a surface that reports a held send as sent flips the error flag (one-flag fallback). Not a blocking step now. Carried by 04-01, 04-09, 04-11, 04-12 (human check).
 5. **Workers Paid plan** — confirm before the first external user (CPU budget); otherwise lower the page size to ~10 000 chars and accept truncation.
+   - **RESOLVED:** recommendation adopted (decision R15): Workers Paid is assumed; page size stays per decision R6 (28 000-character target, 30 000 maximum slice, 40 000 characters and 48 000 bytes after sanitising). Recorded as a deploy-time owner item (`user_setup` of 04-12 and its post-deployment checklist). The sanitiser's CPU is bounded by the benchmark gate of 04-02.
 6. **Phase 3 interface fit** — the table in "Dependencies on Phases 2-3" must be reconciled with the actual Phase 3 plans (especially `core.sendMessage` reuse and `accepted_at` ownership).
+   - **RESOLVED:** reconciled against the interfaces declared by 03-01 to 03-10 (acceptance is phase 3's web route `POST /messages/:id/accepter`, which supersedes `/m/:id`; `accepted_via` admits `web` only). 04-01 Task 1 proves them at execution time (precondition: 03-01 to 03-10 SUMMARYs exist), records any drift once, and splits `sendMessage` into `prepareSend` and `commitSend` with a held-send guard so the tool and the confirmation page share one idempotent use case. Carried by 04-01.
 7. **Real-surface measurements still owed by Phase 1 plan 07**: image rendering without the copy instruction (Pitfall 12), token ratios for the page cap (A5), tool-approval defaults per surface, whether Claude shows « Allow always » for a write tool.
+   - **RESOLVED:** the image measurement without the copy instruction is added to plan 01-07, which deploys with `SPIKE_TOOLS` on only for its measurement window and redeploys with it off (04-04, decision R11); token ratios of a full page, approval defaults per surface, « Toujours autoriser » on a write tool and the display of the held result are rows of the live protocol `04-INJECTION-LIVE.md` (04-11), each with the decision it can flip. Carried by 04-04 and 04-11.
+
+Further planning decisions not raised as questions by the research: paging by `part` only, no HMAC cursor (the UI-SPEC pins the parameter; decision R6); `safeDisplayName` at output time on every model-facing name, including phase-3 candidates and receipts (decision R7, 04-03 and 04-06); `list_inbox` does not taint (decision R8); held payload sealed by the phase-3 Vault (decision R9); Assumption A10 superseded by phase-3 brief bounds (20 000 code points through the tool; larger messages are paged when bounds are raised).
 
 ## Environment Availability
 

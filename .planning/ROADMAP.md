@@ -158,7 +158,46 @@ Plans:
   3. Le contenu lu arrive dans une enveloppe « donnée non fiable » à délimiteur aléatoire, débarrassé des caractères invisibles, images et liens Markdown neutralisés ; un corpus d'injection rejoué contre un compte relié à Gmail et Drive ne provoque ni envoi sortant non confirmé ni chargement d'image externe.
   4. Après lecture d'un contenu tiers, toute demande d'envoi sortant reste en attente jusqu'à ce que l'humain la confirme hors du modèle, sur une page web qui montre exactement ce qui part et à qui.
   5. Au-delà des plafonds de débit et de diffusion du compte, l'envoi est refusé avec un message factuel et rien ne part.
-**Plans**: TBD
+**Plans:** 12 plans
+
+Plans:
+**Wave 1**
+- [ ] 04-01-PLAN.md — Vague 0 : rapprochement des interfaces de la phase 3, envoi scindé en préparation et validation avec garde d'envoi retenu, tables de lecture ; traceur : lecture acceptée → `open_message` (lecture enregistrée d'abord, enveloppe non fiable) → envoi retenu → `/confirmer/:id` → un seul message (vague 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 04-02-PLAN.md — Assainissement linéaire (caractères invisibles, images, liens, balises) jugé par un analyseur CommonMark de test, fuzz et banc CPU, branché sur `open_message` (vague 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 04-03-PLAN.md — `list_inbox` en métadonnées seules avec noms filtrés, pagination de `open_message` par `part` sous les plafonds de caractères et d'octets, réponses uniformes (vague 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 04-04-PLAN.md — Journal de la phase 4 (gabarits et énumérations) et outils de spike hors production derrière `SPIKE_TOOLS`, fenêtre de mesure du plan 01-07 (vague 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 04-05-PLAN.md — Surface d'outils fermée : enregistrement unique à effet déclaré, garde de sortie dans l'enveloppe, instantané de référence, preuves RECV-03 (vague 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 04-06-PLAN.md — Garde de sortie complète (fenêtre glissante par utilisateur, renvoi déjà parti, doublons, expiration et purge), plafonds des demandes retenues, noms de contacts présentés comme données (vague 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 04-07-PLAN.md — Page de confirmation complète (tous les états P18, étiquette « Écrit par votre Claude ») et retour après connexion (vague 7)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 04-08-PLAN.md — Plafonds d'envoi sur l'outil et sur la confirmation web (heure, jour, diffusion, destinataire, messages en attente), cadence d'appels par Claude connecté (vague 8)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 04-09-PLAN.md — Liste « Envois en attente », élément de navigation conditionnel, e-mail `send_pending` (vague 9)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 04-10-PLAN.md — Retouches des pages de la phase 3 (« Transmis à Claude », lecture dans Claude), `/securite` et `/installer` (vague 10)
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 04-11-PLAN.md — Corpus d'injection bilingue et extrait InjecAgent sous MIT, banc « modèle qui obéit à tout », contrôle des textes destinés au modèle, protocole en conditions réelles (vague 11)
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 04-12-PLAN.md — Clôture : fumée locale du parcours complet (lecture puis réponse confirmée), balayage des pages, confinement, journaux sans contenu, revue après construction, vérification de fin de phase (vague 12)
+
+**Clôture de la phase 4 :** le code est terminé après 04-12 ; les vérifications qui demandent l'hôte déployé et de vrais Claude (« lis mes messages » sur web, Desktop et mobile, protocole `04-INJECTION-LIVE.md` avec Gmail et Drive) attendent le plan 01-07, comme pour les phases 2 et 3.
 **UI hint**: yes
 **Research flag**: ciblée : corpus d'injection en régression, règle de sortie déterministe côté serveur, limites de l'approbation par appel (« toujours autoriser », mode Research), chargement des images Markdown dans les résultats d'outil de claude.ai.
 
@@ -201,6 +240,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
 | 2. Compte et connecteur | 8/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 4/10 | In Progress | - |
-| 4. Lecture dans Claude sans danger | 0/0 | Not started | - |
+| 4. Lecture dans Claude sans danger | 0/12 | Planned | - |
 | 5. Suivi, rappel et blocage | 0/0 | Not started | - |
 | 6. Invitation par lien magique | 0/0 | Not started | - |
