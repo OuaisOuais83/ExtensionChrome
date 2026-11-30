@@ -524,17 +524,18 @@ export function installConsoleGuard(target: Console, sink: Pick<Console, "log">)
 | A12 | Préfixes d'identifiants `msg_`, `ct_` | Pattern 2/3 | Aucun |
 | A13 | Le filtre de nom d'affichage `^[\p{L}\p{M}' .-]{2,80}$` est acceptable pour les utilisateurs | Pitfall 5 | Moyen : exclut des noms avec chiffres ou apostrophes typographiques ; assouplir au besoin |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Confirmation de l'invitant (A4).**
-   - Know : l'exigence dit « acceptation des deux côtés » ; un lien est un porteur.
-   - Unclear : si le porteur veut le geste supplémentaire pour ses 2-3 contacts du jalon 1.
-   - Recommendation : l'implémenter derrière une constante `INVITER_CONFIRMATION = true` ; la mettre à `false` coûte un test.
-2. **Aperçu avant acceptation (A5).** Même traitement : constante `PREVIEW_CHARS = 600`.
-3. **Valeurs des bornes d'envoi (A2).** À régler avec `SPIKE-LOG.md` section 3 une fois remplie ; en attendant, constantes dans `packages/shared`.
-4. **Nom d'affichage.** `/bienvenue` (phase 2) doit-il contraindre le jeu de caractères ? Voir "Dépendances de la phase 2" : sinon la phase 3 filtre à la lecture seulement.
-5. **Page de suivi côté expéditeur.** Recommandée en lecture seule (Pattern 5) ; le porteur peut la renvoyer en phase 5.
-6. **Emplacement du compteur.** Proposé sur `/messages` ; si le porteur préfère une page « Compte », c'est un changement de route seulement.
+Résolues le 2026-11-30 au moment de la planification, avec les décisions du porteur consignées dans `.planning/STATE.md` (instruction permanente : les options recommandées sont les décisions) et le contrat `03-UI-SPEC.md` approuvé.
+
+1. **Confirmation de l'invitant (A4).** RESOLVED — décision du porteur du 2026-11-30 : la création d'un contact exige l'accord des deux côtés (l'invité accepte le lien, puis l'invitant confirme). Le flux est inconditionnel : aucune constante de bascule n'est créée (un code mort de plus). E-mail `contact_request` à l'invitant à l'acceptance, e-mail `contact_confirmed` à l'invité à la confirmation (UI-SPEC P17). Plans porteurs : 03-06 (lien affiché une fois, acceptation ou refus par l'invité, aucune ligne `contact` créée), 03-07 (page de confirmation de l'invitant, deux lignes `contact` dans un seul `db.batch`, deux e-mails).
+2. **Aperçu avant acceptation (A5).** RESOLVED — décision du porteur du 2026-11-30 : avant acceptation, le destinataire ne voit que des métadonnées (adresse vérifiée de l'expéditeur, nom choisi par l'expéditeur dans une boîte non vérifiée, taille, dates) ; ni titre ni extrait. La constante de longueur d'aperçu n'existe pas (garde de recherche textuelle dans 03-01). Plans porteurs : 03-01 (page de décision minimale du traceur), 03-08 (page de décision complète P15-A).
+3. **Valeurs des bornes d'envoi (A2).** RESOLVED — les valeurs de la recherche (20 000 points de code au total, bornes par champ du Pattern 2) sont des constantes exportées de `packages/shared/src/brief.ts` (`BRIEF_LIMITS`), validées en points de code côté serveur ; elles seront réajustées après les mesures du plan 01-07 en ne changeant que ces constantes. Plan porteur : 03-03.
+4. **Nom d'affichage.** RESOLVED — `/bienvenue` (phase 2, validée par le porteur) n'est pas modifiée (contraindre la saisie exclurait des noms légitimes, A13). La phase 3 filtre à la sortie : un nom n'atteint Claude que s'il passe `safeLabel()` (`^[\p{L}\p{M}' .-]{2,80}$`, sinon il est omis et le contact est désigné par identifiant et adresse vérifiée) et n'apparaît sur une page web que dans la boîte non vérifiée en ligne (texte échappé, corps 16 px, graisse 400). Plans porteurs : 03-04 (outils), 03-06, 03-07 et 03-08 (pages).
+5. **Page de suivi côté expéditeur.** RESOLVED — décision du porteur du 2026-11-30 : reportée à la phase 5. `/messages/:id` est réservée au destinataire ; l'expéditeur reçoit la même page 404 qu'un inconnu (UI-SPEC D12). Sa seule surface web en phase 3 est le compteur d'envois. Plans porteurs : 03-01 (404 uniforme dès le traceur), 03-08.
+6. **Emplacement du compteur.** RESOLVED — sur `/messages` (« Envois effectués », UI-SPEC D20), et renvoyé dans chaque reçu (`sendsTotal`). Plans porteurs : 03-03 (reçu), 03-08 (page).
+
+Point additionnel tranché à la planification (Pattern 3 et Pitfall 1 réconciliés) : l'identifiant du message dérive toujours de l'expéditeur, du destinataire, de l'empreinte du contenu et du jour UTC, jamais de la clé fournie par le modèle ; une `idempotency_key` réutilisée pour un autre contenu est refusée comme conflit. Sans cela, une clé régénérée par le modèle créerait un doublon. Plans porteurs : 03-01, 03-03.
 
 ## Dépendances de la phase 2 (à revérifier avant de planifier la phase 3)
 

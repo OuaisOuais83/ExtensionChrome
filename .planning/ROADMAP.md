@@ -110,7 +110,40 @@ Plans:
   3. L'expéditeur reçoit un reçu (identifiant, taille, empreinte SHA-256) ; renvoyer le même message ne crée ni doublon ni seconde ligne au registre, et le compteur d'envois visible sur le web augmente d'une seule unité.
   4. Le destinataire reçoit un e-mail à l'arrivée, ouvre la page web du message, voit l'aperçu, l'accepte ou le refuse ; après acceptation, il lit et copie le texte intact (même empreinte SHA-256) sans connecteur.
   5. Le contenu est stocké chiffré (clé par message) ; une chaîne canari envoyée dans un message n'apparaît dans aucun journal ni en clair dans la base.
-**Plans**: TBD
+**Plans:** 10 plans
+
+Plans:
+**Wave 1**
+- [ ] 03-01-PLAN.md — Vague 0 : rapprochement des interfaces de la phase 2 et trousseau du Vault ; traceur : `send_message` → brief canonique chiffré (clé par message) → D1 → page web de décision → acceptation → lecture avec la même empreinte SHA-256 (vague 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 03-02-PLAN.md — Aucun contenu dans les journaux : gabarits et événements de la phase 3, garde de console chargée en premier, capture des tests après filtrage, canari sur le vrai trajet (vague 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 03-03-PLAN.md — Brief structuré et validé, reçu complet, renvoi sans doublon ni conflit, registre de crédits en ajout seul (vague 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 03-04-PLAN.md — Résolution du destinataire côté serveur, `find_contacts` borné, deux « Paul » refusés avec candidats, surface d'outils verrouillée (vague 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 03-05-PLAN.md — E-mail d'arrivée par boîte d'envoi (limitation, échec sans effet sur l'envoi, clé d'idempotence Resend) et retour à la bonne page après connexion (vague 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 03-06-PLAN.md — Contacts par lien, première moitié : lien affiché une seule fois, page de l'invité, acceptation ou refus par POST ; icônes vendues après contrôle npm automatique (vague 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 03-07-PLAN.md — Contacts, seconde moitié : confirmation par l'invitant, deux carnets dans un seul lot, e-mails de demande et de confirmation (vague 7)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 03-08-PLAN.md — Pages de message complètes : décision sur métadonnées, lecture dans la boîte non vérifiée, copie, téléchargement, empreintes, repères de caractères invisibles, boîte de réception et compteur d'envois (vague 8)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 03-09-PLAN.md — Rotation de la clé maîtresse sans rechiffrer le contenu (tâche horaire reprenable, générateur, procédure) et preuve canari : aucun clair nulle part (vague 9)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 03-10-PLAN.md — Clôture : promesse de confidentialité au présent pour ce qui est livré, fumée locale de bout en bout, balayage des pages et confinement du texte tiers, revue après construction et vérification de fin de phase (vague 10)
+
+**Clôture de la phase 3 :** le code est terminé après 03-10 ; les vérifications qui demandent l'hôte déployé (envoi depuis claude.ai web, mobile et Desktop, lien d'e-mail ouvert sur téléphone, clé du Vault de production) attendent le plan 01-07, comme pour la phase 2.
 **UI hint**: yes
 **Research flag**: ciblée : surface d'acceptation hors modèle sur chaque appareil (page web ouverte depuis le mobile, Desktop, Claude Code), filtrage des journaux au niveau du transport, enveloppes de clés multiples du Vault (type `kms` seul au départ).
 
@@ -167,7 +200,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 |-------|----------------|--------|-----------|
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
 | 2. Compte et connecteur | 6/8 | In Progress | - |
-| 3. Envoi de brief entre contacts | 0/0 | Not started | - |
+| 3. Envoi de brief entre contacts | 0/10 | Planned | - |
 | 4. Lecture dans Claude sans danger | 0/0 | Not started | - |
 | 5. Suivi, rappel et blocage | 0/0 | Not started | - |
 | 6. Invitation par lien magique | 0/0 | Not started | - |
