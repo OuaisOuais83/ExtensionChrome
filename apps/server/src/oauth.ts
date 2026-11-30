@@ -5,6 +5,12 @@ import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import { app } from "./app.ts";
 import { logEvent } from "./log.ts";
 import { mcpApiHandler } from "./mcp/handler.ts";
+import {
+  ACCESS_TOKEN_TTL,
+  onTokenExchange,
+  REFRESH_TOKEN_IDLE_TTL,
+  REFRESH_TOKEN_TTL,
+} from "./oauth/grants.ts";
 
 let cached: { key: string; provider: OAuthProvider<Env> } | undefined;
 
@@ -31,8 +37,13 @@ export function getOAuthProvider(env: Env): OAuthProvider<Env> {
     },
     requiredScopes: ["mcp:tools"],
     clientIdMetadataDocumentEnabled: true,
-    // Short access tokens so a real Claude refreshes during a spike session.
-    accessTokenTTL: 900,
+    // Lifetimes of a connection (AUTH-04, research A2): one hour access tokens, a refresh token
+    // that lives 90 days and slides 90 days at each refresh. The 365-day absolute cap and the
+    // revocation check live in the callback, which also mirrors every grant in D1.
+    accessTokenTTL: ACCESS_TOKEN_TTL,
+    refreshTokenTTL: REFRESH_TOKEN_TTL,
+    refreshTokenIdleTTL: REFRESH_TOKEN_IDLE_TTL,
+    tokenExchangeCallback: onTokenExchange,
     onError: ({ code, status, internal }) => {
       // Code, status and reason slug only: never description, detail, headers or request.
       logEvent({

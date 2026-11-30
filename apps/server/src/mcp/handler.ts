@@ -14,9 +14,12 @@ import {
 } from "@modelcontextprotocol/server";
 import { type AccountProps, AccountPropsSchema } from "../auth/account.ts";
 import { logEvent, routeTemplate } from "../log.ts";
+import { checkGrantActive, grantIdFromToken } from "../oauth/grants.ts";
 import { buildMcpServer, type RequestMeta } from "./server.ts";
 
 const MAX_BODY_BYTES = 4_194_304;
+// Same scope hint as the library's own challenge (requiredScopes of the provider).
+const MCP_SCOPES = "mcp:tools";
 const RPC_METHOD = /^[a-z][a-zA-Z/_]{0,63}$/;
 const TOOL_NAME = /^[a-z0-9_]{1,64}$/;
 const CLIENT_NAME = /^[A-Za-z0-9 ._-]{1,48}$/;
@@ -163,6 +166,34 @@ function internalError(): Response {
   });
 }
 
+// The 401 the library itself sends for an invalid token (same Bearer challenge, same scope hint,
+// resource metadata URL derived from the audience the token was accepted for), so a Claude that
+// meets it refreshes or reconnects exactly as for an expired token.
+function revokedTokenResponse(audience: string): Response {
+  const resource = new URL(audience);
+  const suffix = resource.pathname === "/" ? "" : resource.pathname;
+  const metadataUrl = `${resource.origin}/.well-known/oauth-protected-resource${suffix}${resource.search}`;
+  return new Response(null, {
+    status: 401,
+    headers: {
+      "Cache-Control": "no-store",
+      Pragma: "no-cache",
+      "WWW-Authenticate": `Bearer realm="OAuth", resource_metadata="${metadataUrl}", error="invalid_token", scope="${MCP_SCOPES}"`,
+    },
+  });
+}
+
+// A D1 outage must not look like a revoked grant: the client retries, the grant survives.
+function unavailable(): Response {
+  return new Response("Service temporairement indisponible.", {
+    status: 503,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Retry-After": "5",
+    },
+  });
+}
+
 export const mcpApiHandler = {
   async fetch(
     request: Request,
@@ -202,6 +233,23 @@ export const mcpApiHandler = {
     const auth = (ctx as Partial<OAuthResourceContext<unknown>>).auth;
     if (!props.success || !auth) {
       return finish(internalError());
+    }
+
+    // Strongly consistent revocation guard (research Pattern 6, Pitfall 7): KV may still hold a
+    // valid token for up to a minute after a revoke, D1 never does. Runs before the MCP server
+    // is built; a token whose grant is unknown or revoked is refused like an invalid one.
+    const userId = props.data.userId;
+    const grantId = grantIdFromToken(auth.token, userId);
+    let state: "active" | "revoked" | "unknown" = "unknown";
+    if (grantId !== null) {
+      try {
+        state = await checkGrantActive(env.DB, userId, grantId);
+      } catch {
+        return finish(unavailable());
+      }
+    }
+    if (state !== "active") {
+      return finish(revokedTokenResponse(auth.audience));
     }
 
     metadata = await extractMetadata(request);

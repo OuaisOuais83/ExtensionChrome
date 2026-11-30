@@ -66,15 +66,18 @@ describe("whoami", () => {
     );
   });
 
-  it("answers an unknown account once the user row is gone", async () => {
+  it("is cut off once the user row is gone: the grant mirror cascades, /mcp answers 401", async () => {
+    // Since plan 02-07 every grant has a D1 mirror row that cascades with the user, so a deleted
+    // account no longer reaches the tool: the Bearer guard refuses it first. The tool keeps its
+    // « Compte inconnu » answer as defence in depth for a read that races a deletion.
     const session = await connectAndGetToken();
     await env.DB.prepare('DELETE FROM "user" WHERE "email" = ?1')
       .bind(TEST_EMAIL)
       .run();
-    const result = await askWho(session.accessToken);
-    expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toBe(
-      "Compte inconnu : reconnectez ce Claude.",
-    );
+    const response = await mcpRpc(session.accessToken, whoamiBody(), {
+      protocolVersion: "2025-06-18",
+    });
+    expect(response.status).toBe(401);
+    expect(response.headers.get("WWW-Authenticate")).toContain("invalid_token");
   });
 });
