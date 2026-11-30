@@ -398,6 +398,17 @@ describe("relay.css phase-3 rules", () => {
     );
   });
 
+  it("sets the counter figure at 20px bold with tabular digits and leaves the 02-08 variant alone", async () => {
+    const source = await css();
+    const figure = ruleOf(source, ".facts--figure dd");
+    expect(resolve(source, figure["font-size"])).toBe("1.25rem");
+    expect(figure["font-variant-numeric"]).toBe("tabular-nums");
+    expect(
+      resolve(source, ruleOf(source, ".facts--figures dd")["font-size"]),
+    ).toBe("1.75rem");
+    expect(ruleOf(source, ".facts dt").color).toBe("var(--color-muted)");
+  });
+
   it("colours the status tags by text and icon only, the border stays a token", async () => {
     const source = await css();
     expect(ruleOf(source, ".tag--attention").color).toBe("var(--color-warn)");
@@ -929,6 +940,21 @@ describe("components", () => {
         expect(html).toContain('aria-hidden="true"');
       },
     );
+  });
+
+  it("DefinitionList adds the figure variant on the dl only", () => {
+    const html = raw(
+      DefinitionList({
+        variant: "figure",
+        items: [{ term: "Envois effectués", detail: "12" }],
+      }),
+    );
+    expect(html).toBe(
+      '<dl class="facts facts--figure"><div><dt>Envois effectués</dt><dd>12</dd></div></dl>',
+    );
+    expect(
+      raw(DefinitionList({ items: [{ term: "a", detail: "b" }] })),
+    ).toContain('<dl class="facts">');
   });
 
   it("Tag keeps its plain form without a variant and adds the status variants", () => {
