@@ -21,6 +21,9 @@ export const NO_MAIL: AuthMailer = {
 export const AUTH_BASE_PATH = "/api/auth";
 
 const MIN_SECRET_LENGTH = 32;
+// Wrong codes tolerated per verification row: the code page reads the same number to tell a
+// locked code from one that still has attempts.
+export const OTP_ALLOWED_ATTEMPTS = 3;
 const SESSION_LIFETIME_SECONDS = 60 * 60 * 24 * 30; // A1: 30 days
 const SESSION_REFRESH_SECONDS = 60 * 60 * 24; // A1: slide once a day
 
@@ -69,7 +72,7 @@ export function createAuth(
       emailOTP({
         otpLength: 6,
         expiresIn: 600,
-        allowedAttempts: 3,
+        allowedAttempts: OTP_ALLOWED_ATTEMPTS,
         storeOTP: "hashed",
         async sendVerificationOTP({ email, otp, type }) {
           if (type !== "sign-in") {

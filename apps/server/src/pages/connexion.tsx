@@ -3,7 +3,11 @@
 // exists before the code is verified: the address travels in a hidden field of the code page.
 import type { Context } from "hono";
 import { z } from "zod";
-import { createAuth, NO_MAIL } from "../auth/create-auth.ts";
+import {
+  createAuth,
+  NO_MAIL,
+  OTP_ALLOWED_ATTEMPTS,
+} from "../auth/create-auth.ts";
 import {
   callAuth,
   forwardSetCookies,
@@ -42,6 +46,11 @@ const COPY = {
   wrongCodeBody:
     "Vérifiez le code dans l'e-mail le plus récent. Après 3 essais, il faudra demander un nouveau code.",
   wrongCodeField: "Ce code n'est pas le bon.",
+  lockedLead: "Trop d'essais : ce code n'est plus valable.",
+  lockedBody: "Demandez un nouveau code pour continuer.",
+  expiredLead: "Ce code a expiré.",
+  expiredBody: "Les codes sont valables 10 minutes. Demandez-en un nouveau.",
+  newCode: "Recevoir un nouveau code",
   malformedCode: "Le code comporte 6 chiffres.",
   generic:
     "Une erreur est survenue de notre côté. Réessayez dans un instant. Si elle continue, prévenez la personne qui vous a invité(e).",
@@ -167,6 +176,8 @@ export function ConnexionPage(props: ConnexionPageProps) {
 
 export type CodeError =
   | "wrong-code"
+  | "locked"
+  | "expired"
   | "malformed-code"
   | "rate-limited"
   | "send-failed"
@@ -196,6 +207,41 @@ export function CodePage(props: CodePageProps) {
   const fieldError = codeFieldError(props.error);
   const hasSummary = props.error !== undefined;
   const changeAddress = `/connexion?email=${encodeURIComponent(props.email)}&next=${encodeURIComponent(props.next)}`;
+  if (props.error === "locked" || props.error === "expired") {
+    // The code can no longer be tried: no field, no « Se connecter ». The anchor becomes the
+    // primary « Recevoir un nouveau code » (UI-SPEC P2 "Ancre visuelle").
+    const locked = props.error === "locked";
+    return (
+      <Page title="Se connecter" productName={props.productName} shell="focus">
+        <div class="form-page">
+          <p class="caption">Étape 2 sur 2</p>
+          <h1>Entrez votre code</h1>
+          <Alert
+            kind="error"
+            lead={fr(locked ? COPY.lockedLead : COPY.expiredLead)}
+            id={SUMMARY_ID}
+            tabindex={-1}
+            autofocus
+          >
+            <p>{fr(locked ? COPY.lockedBody : COPY.expiredBody)}</p>
+          </Alert>
+          <form method="post" action="/connexion/email">
+            <input type="hidden" name="email" value={props.email} />
+            <input type="hidden" name="next" value={props.next} />
+            <input type="hidden" name="resend" value="1" />
+            <div class="actions">
+              <Button variant="primary">{COPY.newCode}</Button>
+            </div>
+          </form>
+          <div class="actions">
+            <Button variant="link" href={changeAddress}>
+              Changer d'adresse e-mail
+            </Button>
+          </div>
+        </div>
+      </Page>
+    );
+  }
   return (
     <Page title="Se connecter" productName={props.productName} shell="focus">
       <div class="form-page">
@@ -534,22 +580,63 @@ export async function connexionCodePost(c: Ctx): Promise<Response> {
     });
   }
   const errorCode = await errorCodeOf(response);
+  if (errorCode === "TOO_MANY_ATTEMPTS") {
+    logEvent({ event: "signin", signinStep: "code_locked" });
+    return renderPage(page("locked"), { status: 403 });
+  }
+  if (errorCode === "OTP_EXPIRED") {
+    logEvent({ event: "signin", signinStep: "code_expired" });
+    return renderPage(page("expired"), { status: 400 });
+  }
   if (response.status === 400 && errorCode === "INVALID_OTP") {
+    // The library answers the same code for a wrong code, an exhausted one and a verification
+    // that no longer exists: the row tells them apart.
+    const state = await verificationState(c.env, email);
+    if (state === "missing") {
+      logEvent({ event: "signin", signinStep: "code_expired" });
+      return renderPage(page("expired"), { status: 400 });
+    }
+    if (state === "exhausted") {
+      logEvent({ event: "signin", signinStep: "code_locked" });
+      return renderPage(page("locked"), { status: 403 });
+    }
     logEvent({ event: "signin", signinStep: "code_rejected" });
     return renderPage(page("wrong-code"), { status: 400 });
   }
-  // Locked-out and expired codes get their dedicated screens in plan 02-06; until then they
-  // share the generic sentence.
-  logEvent({
-    event: "signin",
-    signinStep:
-      errorCode === "TOO_MANY_ATTEMPTS"
-        ? "code_locked"
-        : errorCode === "OTP_EXPIRED"
-          ? "code_expired"
-          : "code_rejected",
-  });
+  // Anything else is ours to explain: the library's text and codes are never shown.
+  logEvent({ event: "signin", signinStep: "code_rejected" });
   return renderPage(page("generic"), { status: 500 });
+}
+
+// State of the sign-in verification row after a wrong code. Better Auth keeps the hashed code
+// and the number of wrong tries in one value, `<hash>:<tries>`, under `sign-in-otp-<email>`.
+// A row that cannot be read or parsed counts as still open: the wrong-code page is the safe
+// answer, and the library refuses the next try anyway.
+type VerificationState = "missing" | "exhausted" | "open";
+
+async function verificationState(
+  env: Env,
+  email: string,
+): Promise<VerificationState> {
+  try {
+    const row = await env.DB.prepare(
+      'select value from verification where identifier = ? order by "createdAt" desc limit 1',
+    )
+      .bind(`sign-in-otp-${email}`)
+      .first<{ value: string }>();
+    if (!row) {
+      return "missing";
+    }
+    const tries = Number.parseInt(
+      row.value.slice(row.value.lastIndexOf(":") + 1),
+      10,
+    );
+    return Number.isFinite(tries) && tries >= OTP_ALLOWED_ATTEMPTS
+      ? "exhausted"
+      : "open";
+  } catch {
+    return "open";
+  }
 }
 
 // The Google link: Better Auth builds the Google URL and the state cookie; the page

@@ -939,7 +939,8 @@ describe("send failure on the resend path", () => {
       return realFetch(input, init);
     });
     const email = freshEmail("resendfail");
-    for (const fields of [{ email }, { email, resend: "1" }]) {
+    const forms: Record<string, string>[] = [{ email }, { email, resend: "1" }];
+    for (const fields of forms) {
       const response = await app.fetch(
         new Request(`${BASE}/connexion/email`, {
           method: "POST",
