@@ -706,3 +706,265 @@ describe("Better Auth's own origin check", () => {
     expect(response.status).toBe(403);
   });
 });
+
+// Every state of the code page (UI-SPEC P2): one rendering and one French sentence each, and
+// never the library's own text.
+describe("code page states", () => {
+  const LOCKED_LEAD = "Trop d'essais : ce code n'est plus valable.";
+  const LOCKED_BODY = "Demandez un nouveau code pour continuer.";
+  const EXPIRED_LEAD = "Ce code a expiré.";
+  const EXPIRED_BODY =
+    "Les codes sont valables 10 minutes. Demandez-en un nouveau.";
+
+  function wrongCodeFor(email: string): string {
+    return codeSentTo(email) === "000000" ? "111111" : "000000";
+  }
+
+  // The layout shared by the locked and the expired states: no code field, the primary button
+  // is « Recevoir un nouveau code », « Changer d'adresse e-mail » is the only other control.
+  function expectRetryLayout(html: string, email: string) {
+    const text = decode(html);
+    expect(html).not.toMatch(/<input[^>]*name="code"/);
+    expect(text).not.toContain("Code à 6 chiffres");
+    expect(text).not.toContain("Renvoyer un code");
+    expect(html).toMatch(/<input[^>]*type="hidden"[^>]*name="email"/);
+    expect(text).toContain("Recevoir un nouveau code");
+    expect(html.match(/btn--primary/g)).toHaveLength(1);
+    expect(html).toMatch(/<form[^>]*action="\/connexion\/email"/);
+    expect(html).toMatch(/<input[^>]*name="resend"[^>]*value="1"/);
+    expect(html).toContain(`value="${email}"`);
+    expect(text).toContain("Changer d'adresse e-mail");
+    expect(html).toMatch(
+      /<div[^>]*role="alert"[^>]*tabindex="-1"[^>]*autofocus/,
+    );
+    expect(html.match(/autofocus/g)).toHaveLength(1);
+  }
+
+  it("keeps the wrong-code layout for the first two wrong codes and shows no attempts counter", async () => {
+    const email = freshEmail("states");
+    await post("/connexion/email", { email });
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const response = await post("/connexion/code", {
+        email,
+        code: wrongCodeFor(email),
+      });
+      const text = decode(await response.text());
+      expect(response.status).toBe(400);
+      expect(text).toContain("Code incorrect.");
+      expect(text).toContain("Ce code n'est pas le bon.");
+      expect(text).toContain(
+        "Après 3 essais, il faudra demander un nouveau code.",
+      );
+      expect(text).not.toContain("Il vous reste");
+      expect(text).not.toContain(LOCKED_LEAD);
+    }
+  });
+
+  it("locks the code on the third wrong answer: no field, a new code or another address", async () => {
+    const email = freshEmail("locked");
+    await post("/connexion/email", { email });
+    let last: Response | undefined;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      last = await post("/connexion/code", {
+        email,
+        code: wrongCodeFor(email),
+      });
+    }
+    const html = (await last?.text()) ?? "";
+    const text = decode(html);
+    expect(last?.status).toBe(403);
+    expect(last?.headers.getSetCookie()).toHaveLength(0);
+    expect(text).toContain(LOCKED_LEAD);
+    expect(text).toContain(LOCKED_BODY);
+    expect(text).not.toContain("Code incorrect.");
+    expectRetryLayout(html, email);
+  });
+
+  it("answers the same locked layout when the library itself refuses a fourth try, even with the right code", async () => {
+    const email = freshEmail("locked4");
+    await post("/connexion/email", { email });
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await post("/connexion/code", { email, code: wrongCodeFor(email) });
+    }
+    const response = await post("/connexion/code", {
+      email,
+      code: codeSentTo(email),
+    });
+    const html = await response.text();
+    expect(response.status).toBe(403);
+    expect(response.headers.getSetCookie()).toHaveLength(0);
+    expect(decode(html)).toContain(LOCKED_LEAD);
+    expectRetryLayout(html, email);
+  });
+
+  it("offers a working new code from the locked layout", async () => {
+    const email = freshEmail("relock");
+    const ip = freshIp();
+    await post("/connexion/email", { email }, { ip });
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await post("/connexion/code", { email, code: wrongCodeFor(email) });
+    }
+    const before = codeSentTo(email);
+    const resent = await post(
+      "/connexion/email",
+      { email, resend: "1", next: "/installer" },
+      { ip },
+    );
+    expect(resent.status).toBe(200);
+    expect(decode(await resent.text())).toContain(
+      `Un nouveau code vient d'être envoyé à ${email}.`,
+    );
+    const fresh = codeSentTo(email);
+    const signedIn = await post("/connexion/code", { email, code: fresh });
+    expect(signedIn.status).toBe(302);
+    expect(before).toMatch(/^[0-9]{6}$/);
+  });
+
+  it("renders the expired layout with status 400 once the verification row is past its expiry", async () => {
+    const email = freshEmail("expired");
+    await post("/connexion/email", { email });
+    const moved = await env.DB.prepare(
+      'update verification set "expiresAt" = ? where identifier like ?',
+    )
+      .bind(new Date(Date.now() - 60_000).toISOString(), `%${email}%`)
+      .run();
+    expect(moved.meta.changes).toBe(1);
+    const response = await post("/connexion/code", {
+      email,
+      code: codeSentTo(email),
+    });
+    const html = await response.text();
+    const text = decode(html);
+    expect(response.status).toBe(400);
+    expect(text).toContain(EXPIRED_LEAD);
+    expect(text).toContain(EXPIRED_BODY);
+    expect(text).not.toContain(LOCKED_LEAD);
+    expectRetryLayout(html, email);
+  });
+
+  it("renders the expired layout when no verification exists for the address", async () => {
+    const email = freshEmail("noverif");
+    const response = await post("/connexion/code", { email, code: "123456" });
+    const html = await response.text();
+    expect(response.status).toBe(400);
+    expect(decode(html)).toContain(EXPIRED_LEAD);
+    expectRetryLayout(html, email);
+  });
+
+  it("answers 429 with Retry-After and the verify sentence, keeping the code field", async () => {
+    const ip = freshIp();
+    const email = freshEmail("limit");
+    let last: Response | undefined;
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 6 && last?.status !== 429; attempt += 1) {
+      last = await post("/connexion/code", { email, code: "123456" }, { ip });
+      statuses.push(last.status);
+    }
+    expect(last?.status).toBe(429);
+    expect(Number(last?.headers.get("retry-after"))).toBeGreaterThan(0);
+    const html = (await last?.text()) ?? "";
+    expect(decode(html)).toContain(
+      "Trop de tentatives. Patientez une minute avant de réessayer.",
+    );
+    expect(html).toMatch(/<input[^>]*name="code"/);
+    expect(statuses.slice(0, -1).every((status) => status !== 429)).toBe(true);
+  });
+
+  it("confirms a resend with a polite status message and a code that verifies", async () => {
+    const email = freshEmail("resent");
+    const ip = freshIp();
+    await post("/connexion/email", { email }, { ip });
+    const response = await post(
+      "/connexion/email",
+      { email, resend: "1" },
+      { ip },
+    );
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(html).toMatch(
+      /<div[^>]*role="status"[^>]*>(?:(?!<\/div>).)*Un nouveau code/s,
+    );
+    expect(decode(html)).toContain(
+      `Un nouveau code vient d'être envoyé à ${email}.`,
+    );
+    expect(testOutbox().filter((message) => message.to === email)).toHaveLength(
+      2,
+    );
+    const signedIn = await post("/connexion/code", {
+      email,
+      code: codeSentTo(email),
+    });
+    expect(signedIn.status).toBe(302);
+  });
+
+  it("links « Changer d'adresse e-mail » to a sign-in page that prefills the field", async () => {
+    const email = freshEmail("change");
+    const response = await post("/connexion/email", { email });
+    const html = decode(await response.text());
+    const href = /<a[^>]*href="([^"]*)"[^>]*>\s*Changer d'adresse e-mail/.exec(
+      html,
+    )?.[1];
+    expect(href).toBe(
+      `/connexion?email=${encodeURIComponent(email)}&next=%2Finstaller`,
+    );
+    const { html: next } = await page(href ?? "");
+    expect(next).toMatch(
+      new RegExp(`<input[^>]*name="email"[^>]*value="${email}"`),
+    );
+  });
+
+  it("drops a prefill that is not a valid address", async () => {
+    const { html } = await page(
+      `/connexion?email=${encodeURIComponent('"><script>x</script>')}`,
+    );
+    const input = /<input[^>]*name="email"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(input).not.toContain("script");
+    expect(input).not.toMatch(/value="[^"]+"/);
+  });
+});
+
+describe("send failure on the resend path", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("answers 502 on the code page with the French sentence and no provider or exception text", async () => {
+    const canary = "provider-detail-CANARY";
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === "https://api.resend.com/emails") {
+        return new Response(canary, { status: 500 });
+      }
+      return realFetch(input, init);
+    });
+    const email = freshEmail("resendfail");
+    for (const fields of [{ email }, { email, resend: "1" }]) {
+      const response = await app.fetch(
+        new Request(`${BASE}/connexion/email`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Origin: BASE,
+            "CF-Connecting-IP": freshIp(),
+          },
+          body: new URLSearchParams(fields).toString(),
+        }),
+        {
+          ...env,
+          EMAIL_TRANSPORT: "resend",
+          RESEND_API_KEY: "re_test_key",
+          EMAIL_FROM: "Relay <connexion@relay.invalid>",
+        },
+      );
+      const text = decode(await response.text());
+      expect(response.status).toBe(502);
+      expect(text).toContain(
+        "Nous n'avons pas pu envoyer l'e-mail. Réessayez dans un instant.",
+      );
+      expect(text).not.toContain(canary);
+      expect(text).not.toContain("mailer_unavailable");
+      expect(text).not.toMatch(/Error:|at \S+\.ts/);
+    }
+  });
+});
