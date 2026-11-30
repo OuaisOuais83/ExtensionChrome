@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: executing
-stopped_at: Completed 03-07-PLAN.md
-last_updated: "2026-11-30T16:52:12.821Z"
+stopped_at: Completed 03-08-PLAN.md
+last_updated: "2026-11-30T17:06:16.982Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: 1b904caf65a01e0ba2fbb3965b3da5e2dd25a207
+state_head: 58a6730e492e68138c9d3d8593087156ea2a10c1
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 37
-  completed_plans: 21
+  total_plans: 38
+  completed_plans: 22
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 3 (Envoi de brief entre contacts) — EXECUTING
-Plan: 8 of 10
+Plan: 9 of 10
 Status: Ready to execute
 Last activity: 2026-11-30 — Phase 3 execution started
 
@@ -77,6 +77,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 3 P05 | 9 min | 2 tasks | 12 files |
 | Phase 03 P06 | 16 min | 2 tasks | 10 files |
 | Phase 3 P07 | 6 min | 2 tasks | 9 files |
+| Phase 3 P03-08 | 13 min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -141,6 +142,9 @@ Recent decisions affecting current work:
 - [Phase 03]: Heures de Paris caption only under rows that show a time of day; no Hallmark stamp line added to relay.css before 03-08
 - [Phase 3]: 03-07: confirmRequest writes the UPDATE, both directed contact rows (INSERT OR IGNORE ... SELECT conditioned on state confirmed and this batch's resolved_at) and the contact_confirmed notice in one batch; notices exist only for the invitation state they report
 - [Phase 3]: 03-07: a POST that changes nothing (repeat, foreign or unknown id) redirects 303 to /contacts with no flash; only the GET shows the uniform 404 « Cette demande n'existe plus »
+- [Phase 3]: 03-08: unavailable (past validity, recalled, expired, purged) takes precedence over every stored state in the page, the download and the inbox tag; decideMessage also requires ciphertext IS NOT NULL
+- [Phase 3]: 03-08: a decision that changed a message redirects to ?msg=accepte (accept) or the bare page (refuse); an already decided message gives ?msg=deja-traite; strangers and the sender get the bare page (no oracle)
+- [Phase 3]: 03-08: original.md without session answers the 404 page (not in the next allow-list); a hash mismatch answers the 500 corrupted page, never any byte of the message
 
 ### Pending Todos
 
@@ -162,6 +166,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T16:52:12.768Z
-Stopped at: Completed 03-07-PLAN.md
+Last session: 2026-11-30T17:06:16.930Z
+Stopped at: Completed 03-08-PLAN.md
 Resume file: None

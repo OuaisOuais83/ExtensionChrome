@@ -60,7 +60,7 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 
 ### Crédits
 
-- [ ] **CRED-01**: Chaque envoi est inscrit dans un registre de crédits en ajout seul (sans blocage en v1) et l'utilisateur voit son compteur
+- [x] **CRED-01**: Chaque envoi est inscrit dans un registre de crédits en ajout seul (sans blocage en v1) et l'utilisateur voit son compteur
 
 ## v2 Requirements
 
@@ -147,7 +147,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | INV-02 | Phase 6 | Pending |
 | INV-03 | Phase 6 | Pending |
 | INV-04 | Phase 6 | Pending |
-| CRED-01 | Phase 3 | Pending |
+| CRED-01 | Phase 3 | Complete |
 
 **Coverage:**
 - v1 requirements: 31 total
