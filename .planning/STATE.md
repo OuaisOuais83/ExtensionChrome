@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Compte et connecteur
 status: executing
-stopped_at: Phase 2 UI-SPEC approved
-last_updated: "2026-11-30T14:28:19.165Z"
+stopped_at: Completed 02-01-PLAN.md
+last_updated: "2026-11-30T14:33:14.229Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 2 execution started
-state_head: 0d08f47245a0cbf2e49c7d95ec090a616adae894
+state_head: 1d654a34ecc2f4039cba834ecf4e7f5e9f419ba7
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 15
-  completed_plans: 6
+  completed_plans: 7
   percent: 0
 ---
 
@@ -28,8 +28,8 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 2 (Compte et connecteur) — EXECUTING
-Plan: 1 of 8
-Status: Executing Phase 2
+Plan: 2 of 8
+Status: Ready to execute
 Last activity: 2026-11-30 — Phase 2 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -62,6 +62,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P04 | 5 min | 2 tasks | 10 files |
 | Phase 01 P05 | 3 min | 2 tasks | 13 files |
 | Phase 1 P06 | 5 min | 2 tasks | 8 files |
+| Phase 2 P01 | 8 min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -92,6 +93,8 @@ Recent decisions affecting current work:
 - [Owner 2026-11-30]: Phase 3 — contact creation needs confirmation by both sides (inviter confirms too); before acceptance the recipient sees metadata only (no text preview); "what I sent" page deferred to phase 5.
 - [Owner 2026-11-30]: Phase 4 — taint window 2 h sliding per user; research-proposed caps adopted.
 - [Owner 2026-11-30]: Phase 6 — INVITATIONS_ENABLED=false in production until legal review; before proof the landing shows the sender's display name only (no masked address).
+- [Phase 2]: 02-01: owner approved better-auth 1.7.28 (+ kysely 0.29.9, @better-auth/* 1.7.28) and geist 1.9.2 font tarball (explicit; asserted by 02-02 vendoring precondition), answer 2026-11-30
+- [Phase 2]: 02-01: no Drizzle, built-in D1 (Kysely) dialect + raw SQL migration 0002_auth.sql; Better Auth logger rerouted to log seam with level only; Google mapProfileToUser returns image: undefined (installed type is string | undefined)
 
 ### Pending Todos
 
@@ -113,6 +116,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T11:07:28.371Z
-Stopped at: Phase 2 UI-SPEC approved
-Resume file: .planning/phases/02-compte-et-connecteur/02-UI-SPEC.md
+Last session: 2026-11-30T14:33:14.175Z
+Stopped at: Completed 02-01-PLAN.md
+Resume file: None

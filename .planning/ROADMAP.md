@@ -68,11 +68,11 @@ Plans:
   2. Depuis la page d'installation (lien de préremplissage officiel, captures d'écran, nombre d'étapes annoncé honnêtement), un utilisateur non technique ajoute le connecteur à son Claude, voit un écran de consentement qui nomme son compte en clair, puis son Claude lui confirme à quel compte il est relié.
   3. 24 heures plus tard, et après redémarrage du navigateur ou de l'app, le connecteur répond toujours sans redemander d'autorisation.
   4. L'utilisateur voit sur le web la liste des Claude connectés à son compte et en révoque un ; ce Claude perd l'accès et doit se reconnecter.
-**Plans:** 8 plans
+**Plans:** 1/8 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 02-01-PLAN.md — Contrôle de légitimité (better-auth, kysely, polices Geist), Better Auth sur D1 (migration 0002, fabrique, configuration de la phase), traceur connexion par code au niveau bibliothèque, journal complet pour la phase (vague 1)
+- [x] 02-01-PLAN.md — Contrôle de légitimité (better-auth, kysely, polices Geist), Better Auth sur D1 (migration 0002, fabrique, configuration de la phase), traceur connexion par code au niveau bibliothèque, journal complet pour la phase (vague 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 02-02-PLAN.md — Fondation du design system : `/securite` dans le gabarit, Geist auto-hébergée, jetons et contrastes testés, pages 404/500 en français, composants de formulaire (vague 2)
@@ -166,7 +166,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
-| 2. Compte et connecteur | 0/8 | Not started | - |
+| 2. Compte et connecteur | 1/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 0/0 | Not started | - |
 | 4. Lecture dans Claude sans danger | 0/0 | Not started | - |
 | 5. Suivi, rappel et blocage | 0/0 | Not started | - |
