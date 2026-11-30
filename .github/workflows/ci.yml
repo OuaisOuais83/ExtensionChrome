@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: "true"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: pnpm
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm -r run typecheck
+
+      - name: Lint (Biome)
+        run: pnpm exec biome check .
+
+      - name: Tests (vitest in workerd)
+        run: pnpm -r run test
+
+      - name: Spike fixtures are pinned
+        run: node scripts/spike/generate-fixtures.ts --check
+
+      - name: Local smoke (real wrangler dev, OAuth + MCP)
+        run: bash apps/server/scripts/smoke-local.sh
