@@ -614,7 +614,8 @@ main:focus {
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
+  border: 1px solid transparent;
+  background: var(--color-sunken);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);

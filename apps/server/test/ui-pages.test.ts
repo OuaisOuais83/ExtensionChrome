@@ -258,6 +258,11 @@ function violations(
     "Cache-Control is not no-store",
   );
   rule((html.match(/<h1[\s>]/g) ?? []).length === 1, "not exactly one h1");
+  const levels = [...html.matchAll(/<h([1-6])[\s>]/g)].map((m) => Number(m[1]));
+  rule(
+    levels.every((level, i) => i === 0 || level <= (levels[i - 1] ?? 0) + 1),
+    `heading levels skip a rank (${levels.join("")})`,
+  );
   rule(html.includes('<html lang="fr">'), "no lang fr");
   rule(
     html.includes('<a class="skip-link" href="#contenu">'),

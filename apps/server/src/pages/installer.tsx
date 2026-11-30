@@ -255,6 +255,7 @@ export function InstallerPage(props: InstallerPageProps) {
             </Alert>
           ) : null}
         </div>
+        <h2 class="sr-only">{`Les ${steps.length} étapes`}</h2>
         <Steps items={items} />
         <Details summary={fr(COPY.codeSummary)}>
           <p>{fr(COPY.codeIntro)}</p>
