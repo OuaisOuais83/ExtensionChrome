@@ -110,11 +110,11 @@ Plans:
   3. L'expéditeur reçoit un reçu (identifiant, taille, empreinte SHA-256) ; renvoyer le même message ne crée ni doublon ni seconde ligne au registre, et le compteur d'envois visible sur le web augmente d'une seule unité.
   4. Le destinataire reçoit un e-mail à l'arrivée, ouvre la page web du message, voit l'aperçu, l'accepte ou le refuse ; après acceptation, il lit et copie le texte intact (même empreinte SHA-256) sans connecteur.
   5. Le contenu est stocké chiffré (clé par message) ; une chaîne canari envoyée dans un message n'apparaît dans aucun journal ni en clair dans la base.
-**Plans:** 10 plans
+**Plans:** 1/10 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 03-01-PLAN.md — Vague 0 : rapprochement des interfaces de la phase 2 et trousseau du Vault ; traceur : `send_message` → brief canonique chiffré (clé par message) → D1 → page web de décision → acceptation → lecture avec la même empreinte SHA-256 (vague 1)
+- [x] 03-01-PLAN.md — Vague 0 : rapprochement des interfaces de la phase 2 et trousseau du Vault ; traceur : `send_message` → brief canonique chiffré (clé par message) → D1 → page web de décision → acceptation → lecture avec la même empreinte SHA-256 (vague 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 03-02-PLAN.md — Aucun contenu dans les journaux : gabarits et événements de la phase 3, garde de console chargée en premier, capture des tests après filtrage, canari sur le vrai trajet (vague 2)
@@ -200,7 +200,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 |-------|----------------|--------|-----------|
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
 | 2. Compte et connecteur | 8/8 | In Progress | - |
-| 3. Envoi de brief entre contacts | 0/10 | Planned | - |
+| 3. Envoi de brief entre contacts | 1/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 0/0 | Not started | - |
 | 5. Suivi, rappel et blocage | 0/0 | Not started | - |
 | 6. Invitation par lien magique | 0/0 | Not started | - |
