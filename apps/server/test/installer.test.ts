@@ -8,9 +8,10 @@ import {
   INSTALL_STEPS,
   InstallerPage,
   installLink,
+  presentScreenshots,
 } from "../src/pages/installer.tsx";
 import { CSP_PAGE } from "../src/ui/page.tsx";
-import { getJson } from "./helpers/oauth-flow.ts";
+import { getJson, signInTestUser, TEST_EMAIL } from "./helpers/oauth-flow.ts";
 import { decode, page } from "./helpers/signin.ts";
 
 const HONESTY = /un clic|en un instant|minute|seconde/i;
@@ -198,6 +199,28 @@ describe("GET /installer signed out", () => {
     );
     expect(new Set(hosts)).toEqual(new Set(["https://claude.ai"]));
   });
+
+  it("shows no screenshot when no file exists under /installer/", async () => {
+    const { html } = await page("/installer");
+    expect(html).not.toContain("<figure");
+    expect(html).not.toContain("/installer/etape-");
+  });
+});
+
+describe("GET /installer signed in", () => {
+  it("marks step 1 done with the account e-mail and nothing else", async () => {
+    const cookie = await signInTestUser();
+    const { text, html } = await page("/installer", cookie);
+    expect(stepTitles(text)[0]).toBe("Votre compte est créé");
+    expect(text).toContain(`Connecté en tant que ${TEST_EMAIL}.`);
+    expect(text).toContain('<span class="sr-only">Étape terminée</span>');
+    expect((html.match(/step--done/g) ?? []).length).toBe(1);
+    expect(text).not.toContain("Créez votre compte");
+    expect(text).not.toContain("Se connecter</a>");
+    expect(primaryButtons(html)).toBe(1);
+    // The nav now offers the sign-out form, not the sign-in link.
+    expect(text).toContain("Se déconnecter");
+  });
 });
 
 describe("InstallerPage built from a list", () => {
@@ -207,6 +230,115 @@ describe("InstallerPage built from a list", () => {
     expect(html).toContain("Voici les 5 étapes, dans l'ordre.");
     expect(html).not.toContain("Voici les 6 étapes");
     expect((html.match(/<li class="step"/g) ?? []).length).toBe(5);
+  });
+
+  it("escapes the e-mail of the account and never reads it as a placeholder", async () => {
+    const node = InstallerPage({
+      env,
+      account: {
+        id: "u1",
+        name: "N",
+        email: "a<b>{PRODUCT_NAME}@relay.invalid",
+        emailVerified: true,
+      },
+    });
+    const raw = await Promise.resolve(node.toString());
+    expect(raw).toContain("a&lt;b&gt;{PRODUCT_NAME}@relay.invalid");
+    expect(raw).not.toContain("<b>");
+  });
+
+  it("renders the figure of a step only when its file is reported present and it has an alt sentence", async () => {
+    const withTwo = await renderGuide({ screenshots: new Set([2]) });
+    expect((withTwo.match(/<figure/g) ?? []).length).toBe(1);
+    expect(withTwo).toContain('src="/installer/etape-2.png"');
+    expect(withTwo).toContain('width="1280"');
+    expect(withTwo).toContain('height="800"');
+    expect(withTwo).toContain('loading="lazy"');
+    expect(withTwo).toContain('decoding="async"');
+    expect(withTwo).toContain(
+      'alt="Capture de claude.ai : fenêtre « Ajouter un connecteur personnalisé » avec le nom et l\'adresse déjà remplis."',
+    );
+
+    // Step 3 has no alt sentence yet: a present file alone renders nothing.
+    const withThree = await renderGuide({ screenshots: new Set([3]) });
+    expect(withThree).not.toContain("<figure");
+  });
+
+  it("never renders a figure without alt text", async () => {
+    const steps = INSTALL_STEPS.map((step) => ({ ...step, alt: "   " }));
+    const html = await renderGuide({ steps, screenshots: new Set([1, 2, 3]) });
+    expect(html).not.toContain("<figure");
+  });
+});
+
+describe("presentScreenshots", () => {
+  function assetsWith(
+    handler: (request: Request) => Response | Promise<Response>,
+  ): Env {
+    return { ASSETS: { fetch: handler } } as unknown as Env;
+  }
+
+  it("asks the static assets for the step number only and keeps the steps whose file is an image", async () => {
+    const asked: string[] = [];
+    const fakeEnv = assetsWith((request) => {
+      asked.push(`${request.method} ${new URL(request.url).pathname}`);
+      return new URL(request.url).pathname === "/installer/etape-2.png"
+        ? new Response(null, {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+          })
+        : new Response("Not found", { status: 404 });
+    });
+    const present = await presentScreenshots(
+      fakeEnv,
+      "http://localhost:8787/installer?x=../../secret",
+      INSTALL_STEPS,
+    );
+    expect([...present]).toEqual([2]);
+    // Only the step that has an alt sentence is looked up, and only by its number.
+    expect(asked).toEqual(["HEAD /installer/etape-2.png"]);
+  });
+
+  it("ignores a 200 that is not an image and survives a failing lookup", async () => {
+    const html = await presentScreenshots(
+      assetsWith(() => new Response("<html></html>", { status: 200 })),
+      "http://localhost:8787/installer",
+      INSTALL_STEPS,
+    );
+    expect(html.size).toBe(0);
+    const broken = await presentScreenshots(
+      assetsWith(() => {
+        throw new Error("assets down");
+      }),
+      "http://localhost:8787/installer",
+      INSTALL_STEPS,
+    );
+    expect(broken.size).toBe(0);
+  });
+});
+
+describe("Claude Code and organisation sections", () => {
+  it("collapses the Claude Code command with its instructions", async () => {
+    const { text } = await page("/installer");
+    expect(text).toContain("Vous utilisez Claude Code ?");
+    expect(text).toContain("Dans un terminal, lancez cette commande.");
+    expect(text).toContain(
+      `<code class="cmd" tabindex="0">claude mcp add --transport http relay ${env.PUBLIC_BASE_URL}/mcp</code>`,
+    );
+    expect(text).toContain(
+      `Puis, dans Claude Code, tapez /mcp et choisissez ${env.PRODUCT_NAME} pour vous connecter.`,
+    );
+    // Native disclosure, closed by default.
+    expect(text).toMatch(/<details class="details"><summary>/);
+    expect(text).not.toContain("<details open");
+  });
+
+  it("tells organisation members that only the Owner can add a connector", async () => {
+    const { text } = await page("/installer");
+    expect(text).toContain("Votre Claude fait partie d'une organisation ?");
+    expect(text).toContain(
+      "Seul le propriétaire de l'organisation peut ajouter un connecteur personnalisé. Envoyez-lui cette page.",
+    );
   });
 });
 

@@ -258,7 +258,7 @@ export function InstallerPage(props: InstallerPageProps) {
 
 // A step shows its screenshot only when the file exists and the step has an alt sentence: a
 // dropped PNG needs no code change. Paths come from step numbers only, never from the request.
-async function presentScreenshots(
+export async function presentScreenshots(
   env: Env,
   requestUrl: string,
   steps: readonly InstallStep[],

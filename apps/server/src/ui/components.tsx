@@ -271,7 +271,7 @@ export interface StepItem {
 }
 
 // Ordered install steps. The number is real text in the DOM (not a CSS counter); a completed
-// step shows the check icon and a visually hidden « Étape terminée » instead.
+// step shows the check icon and a visually hidden "done" notice instead.
 export function Steps(props: { items: readonly StepItem[] }) {
   return (
     <ol class="steps">
