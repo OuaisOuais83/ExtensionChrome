@@ -1,7 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import {
+  BRIEF_FIELD_LABELS,
+  BRIEF_LIMITS,
+  type BriefRefusal,
+  validateBrief,
+} from "@relay/shared";
 import { z } from "zod";
 import { type AccountProps, resolveAccount } from "../../auth/account.ts";
 import { sendMessage } from "../../core/send-message.ts";
+import { logEvent } from "../../log.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
 
 export interface SendMessageDeps {
@@ -9,14 +16,18 @@ export interface SendMessageDeps {
   env: Pick<Env, "DB" | "VAULT_KEYRING">;
 }
 
+// The exact rule of a brief is validateBrief (code points, control characters, single-line
+// title). The bounds below are coarse guards only: twice the code-point bound in UTF-16 units,
+// so that a valid emoji-heavy brief is never cut here and every finer refusal is a readable
+// French sentence from the handler.
 const SendMessageInputSchema = z.object({
   to: z.string().min(2).max(80),
-  title: z.string().min(3).max(120),
-  objective: z.string().min(1).max(2000),
-  context: z.string().min(1).max(12000),
-  decisions: z.string().min(1).max(4000),
-  constraints: z.string().min(1).max(3000),
-  open_questions: z.string().min(1).max(3000),
+  title: z.string().max(BRIEF_LIMITS.title.max * 2),
+  objective: z.string().max(BRIEF_LIMITS.objective.max * 2),
+  context: z.string().max(BRIEF_LIMITS.context.max * 2),
+  decisions: z.string().max(BRIEF_LIMITS.decisions.max * 2),
+  constraints: z.string().max(BRIEF_LIMITS.constraints.max * 2),
+  open_questions: z.string().max(BRIEF_LIMITS.openQuestions.max * 2),
   idempotency_key: z
     .string()
     .regex(/^[A-Za-z0-9_-]{8,64}$/)
@@ -41,6 +52,29 @@ function refusal(text: string) {
     isError: true as const,
     content: [{ type: "text" as const, text }],
   };
+}
+
+// U+00A0 between thousands (French typography for new strings, like fr() in the UI).
+function fmt(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+}
+
+// One fixed sentence per refusal: it names the field and the rule, never a submitted value.
+function briefRefusalText(refusal: BriefRefusal): string {
+  if (refusal.field === "total") {
+    return `Brief refusé : l'ensemble dépasse ${fmt(BRIEF_LIMITS.bodyTotal)} caractères. Rien n'a été envoyé.`;
+  }
+  const label = BRIEF_FIELD_LABELS[refusal.field];
+  const limits = BRIEF_LIMITS[refusal.field];
+  const reasons: Record<BriefRefusal["reason"], string> = {
+    empty: "est vide",
+    too_short: `est trop court (minimum ${fmt(limits.min)} caractères)`,
+    too_long: `dépasse ${fmt(limits.max)} caractères`,
+    multiline: "doit tenir sur une ligne",
+    control_character: "contient un caractère de contrôle",
+    malformed_unicode: "contient un caractère Unicode invalide",
+  };
+  return `Brief refusé : le champ ${label} ${reasons[refusal.reason]}. Rien n'a été envoyé.`;
 }
 
 // Write tool. A thin adapter over the sendMessage use case: it resolves the account, the
@@ -70,6 +104,19 @@ export function registerSendMessageTool(
       if (!account) {
         return refusal("Compte inconnu : reconnectez ce Claude.");
       }
+      const brief = {
+        title: args.title,
+        objective: args.objective,
+        context: args.context,
+        decisions: args.decisions,
+        constraints: args.constraints,
+        openQuestions: args.open_questions,
+      };
+      const checked = validateBrief(brief);
+      if (!checked.ok) {
+        logEvent({ event: "message_send", sendOutcome: "refused_invalid" });
+        return refusal(briefRefusalText(checked.refusal));
+      }
       let ring: Awaited<ReturnType<typeof keyringFromEnv>>;
       try {
         ring = await keyringFromEnv(deps.env);
@@ -84,14 +131,7 @@ export function registerSendMessageTool(
           { db: deps.env.DB, ring, senderId: account.userId },
           {
             to: args.to,
-            brief: {
-              title: args.title,
-              objective: args.objective,
-              context: args.context,
-              decisions: args.decisions,
-              constraints: args.constraints,
-              openQuestions: args.open_questions,
-            },
+            brief,
             idempotencyKey: args.idempotency_key,
           },
         );
@@ -102,6 +142,10 @@ export function registerSendMessageTool(
         );
       }
       if (!result.ok) {
+        if (result.reason === "invalid") {
+          logEvent({ event: "message_send", sendOutcome: "refused_invalid" });
+          return refusal(briefRefusalText(result.refusal));
+        }
         return refusal(
           result.reason === "unknown_recipient"
             ? "Aucun contact confirmé ne correspond à ce destinataire : rien n'a été envoyé."

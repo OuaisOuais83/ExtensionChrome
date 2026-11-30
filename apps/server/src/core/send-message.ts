@@ -6,10 +6,11 @@
 // message and its wrapped key in one atomic D1 batch. Nothing readable is ever stored.
 import {
   type Brief,
+  type BriefRefusal,
   briefDigest,
   CANON_VERSION,
   canonicalBriefMarkdown,
-  normaliseNewlines,
+  validateBrief,
 } from "@relay/shared";
 import { type Keyring, seal } from "../vault/vault.ts";
 
@@ -43,7 +44,8 @@ export interface Receipt {
 
 export type SendResult =
   | { ok: true; status: "sent" | "duplicate"; receipt: Receipt }
-  | { ok: false; reason: "unknown_recipient" | "idempotency_conflict" };
+  | { ok: false; reason: "unknown_recipient" | "idempotency_conflict" }
+  | { ok: false; reason: "invalid"; refusal: BriefRefusal };
 
 interface ResolvedContact {
   contactId: string;
@@ -110,27 +112,23 @@ function blob(bytes: Uint8Array): ArrayBuffer {
   ) as ArrayBuffer;
 }
 
-function normalised(brief: Brief): Brief {
-  return {
-    title: normaliseNewlines(brief.title),
-    objective: normaliseNewlines(brief.objective),
-    context: normaliseNewlines(brief.context),
-    decisions: normaliseNewlines(brief.decisions),
-    constraints: normaliseNewlines(brief.constraints),
-    openQuestions: normaliseNewlines(brief.openQuestions),
-  };
-}
-
 export async function sendMessage(
   deps: SendDeps,
   input: SendInput,
 ): Promise<SendResult> {
+  // Defence in depth: the tool validates too, but any other caller gets the same rule. The
+  // validated brief is the newline-normalised one, the one that is hashed and sealed.
+  const validated = validateBrief(input.brief);
+  if (!validated.ok) {
+    return { ok: false, reason: "invalid", refusal: validated.refusal };
+  }
+  const brief = validated.brief;
+
   const recipient = await resolveContact(deps.db, deps.senderId, input.to);
   if (!recipient) {
     return { ok: false, reason: "unknown_recipient" };
   }
 
-  const brief = normalised(input.brief);
   const canonical = canonicalBriefMarkdown(brief);
   const digest = await briefDigest(canonical);
   const now = deps.now?.() ?? Date.now();
