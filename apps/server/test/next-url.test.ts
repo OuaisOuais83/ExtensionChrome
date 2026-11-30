@@ -21,6 +21,54 @@ describe("safeNext accepts the allow-list", () => {
   });
 });
 
+// Identifier shapes of phase 3: 22 base64url characters after the prefix, 43 for an invitation
+// token. Written out so a change of length shows up here.
+const ID22 = "Ab_-Cd0123456789XYZabc";
+const TOKEN43 = `${ID22}EfGhIjKlMnOpQrStUvWxY`;
+
+describe("safeNext accepts the phase-3 destinations", () => {
+  it("has identifiers of the lengths the routes use", () => {
+    expect(ID22).toHaveLength(22);
+    expect(TOKEN43).toHaveLength(43);
+  });
+
+  it.each([
+    "/contacts",
+    "/messages",
+    `/messages/msg_${ID22}`,
+    `/invitations/${TOKEN43}`,
+    `/contacts/demandes/inv_${ID22}`,
+  ])("%s", (value) => {
+    expect(safeNext(value)).toBe(value);
+  });
+});
+
+describe("safeNext refuses what only looks like a phase-3 destination", () => {
+  it.each([
+    "/messages/msg_short",
+    `/messages/msg_${ID22}/accepter`,
+    `/messages/msg_${ID22}?x=1`,
+    `/messages/msg_${ID22}x`,
+    `/messages/${ID22}`,
+    `/invitations/${TOKEN43.slice(0, 42)}`,
+    `/invitations/${TOKEN43}x`,
+    `/invitations/${TOKEN43}/accepter`,
+    `/contacts/demandes/inv_${ID22}/confirmer`,
+    "/contacts/demandes/x",
+    "/contacts/demandes",
+    "/contacts/x",
+    "/contacts?x=1",
+    "/messages?x=1",
+    "/messages/",
+    "/messages/../x",
+    "/contacts%2f..%2fx",
+    "/messages%2fmsg_x",
+    `/messages/msg_${ID22}\\x`,
+  ])("%s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});
+
 describe("safeNext falls back for everything else", () => {
   const tooLong = `/authorize?${"a".repeat(2049 - "/authorize?".length)}`;
   it.each<[string, unknown]>([

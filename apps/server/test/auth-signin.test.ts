@@ -67,6 +67,107 @@ describe("GET /connexion", () => {
   });
 });
 
+describe("GET /connexion context sentences of phase 3", () => {
+  const id22 = "Ab_-Cd0123456789XYZabc";
+  const token43 = `${id22}EfGhIjKlMnOpQrStUvWxY`;
+  const sentences = {
+    invitation:
+      "Vous avez reçu une invitation à devenir contact. Connectez-vous pour la consulter. Si vous n'avez pas encore de compte, il sera créé à votre première connexion.",
+    message:
+      "Vous avez reçu un message. Connectez-vous avec l'adresse e-mail qui l'a reçu pour le consulter.",
+    demande:
+      "Quelqu'un a répondu à votre invitation. Connectez-vous pour la consulter.",
+    continuer: "Connectez-vous pour continuer.",
+  };
+
+  async function contextOf(next: string) {
+    const { html, text } = await page(
+      `/connexion?next=${encodeURIComponent(next)}`,
+    );
+    const hidden = decode(
+      /<input[^>]*name="next"[^>]*value="([^"]*)"/.exec(html)?.[1] ?? "",
+    );
+    return { text, hidden, alerts: html.match(/class="alert[^"]*"/g) ?? [] };
+  }
+
+  it.each([
+    [`/invitations/${token43}`, "invitation"],
+    [`/messages/msg_${id22}`, "message"],
+    [`/contacts/demandes/inv_${id22}`, "demande"],
+    ["/contacts", "continuer"],
+    ["/messages", "continuer"],
+  ] as const)(
+    "%s shows the %s sentence in one info alert and keeps next",
+    async (next, key) => {
+      const { text, hidden, alerts } = await contextOf(next);
+      expect(text).toContain(sentences[key]);
+      for (const [other, sentence] of Object.entries(sentences)) {
+        if (other !== key) {
+          expect(text).not.toContain(sentence);
+        }
+      }
+      expect(alerts).toHaveLength(1);
+      expect(hidden).toBe(next);
+    },
+  );
+
+  it.each([
+    "/installer",
+    "/appareils",
+    "https://evil.example/messages",
+    "/messages/msg_short",
+    `/messages/msg_${id22}/accepter`,
+  ])("%s shows none of them", async (next) => {
+    const { text } = await contextOf(next);
+    for (const sentence of Object.values(sentences)) {
+      expect(text).not.toContain(sentence);
+    }
+  });
+});
+
+describe("sign-in returns to a phase-3 destination", () => {
+  const id22 = "Zz_-Cd0123456789XYZabc";
+  const next = `/messages/msg_${id22}`;
+
+  async function signInWith(email: string, destination: string) {
+    const ip = freshIp();
+    await post("/connexion/email", { email, next: destination }, { ip });
+    return post(
+      "/connexion/code",
+      { email, code: codeSentTo(email), next: destination },
+      { ip },
+    );
+  }
+
+  it("goes straight there for a named account", async () => {
+    const { email, cookie } = await signIn();
+    await post("/bienvenue", { name: "Camille Exemple" }, { cookie });
+    const response = await signInWith(email, next);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(next);
+  });
+
+  it("goes through /bienvenue for an unnamed new account, then there", async () => {
+    const email = freshEmail();
+    const response = await signInWith(email, next);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      `/bienvenue?next=${encodeURIComponent(next)}`,
+    );
+    const cookie = response.headers
+      .getSetCookie()
+      .map((line) => line.split(";")[0])
+      .join("; ");
+    const named = await post(
+      "/bienvenue",
+      { name: "Camille Exemple", next },
+      { cookie },
+    );
+    expect(named.status).toBe(302);
+    expect(named.headers.get("location")).toBe(next);
+  });
+});
+
 describe("POST /connexion/email", () => {
   it("shows the code page and mails a six-digit code with the fixed template", async () => {
     const email = freshEmail();
