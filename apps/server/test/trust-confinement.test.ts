@@ -405,6 +405,35 @@ describe("D17: sender text cannot imitate our emphasis", () => {
   });
 });
 
+describe("D13: invisible and bidi characters of a sender's name", () => {
+  it("become visible markers in every box that shows the name, never a raw character", async () => {
+    const j = await buildJourney();
+    const hostile = "Zoé \u202eÉlodie\u200b Martin";
+    await env.DB.prepare('UPDATE "user" SET "name" = ?1 WHERE "id" = ?2')
+      .bind(hostile, j.alice.id)
+      .run();
+    for (const [label, path, cookie] of [
+      ["decision", j.delivered.path, j.bruno.cookie],
+      ["reading", j.accepted.path, j.bruno.cookie],
+      ["landing", j.openInvitationPath, j.dora.cookie],
+      ["request", j.requestPath, j.alice.cookie],
+      ["contacts", "/contacts", j.bruno.cookie],
+    ] as const) {
+      const { html } = await page(path, cookie);
+      expect(html, `${label}: raw bidi character`).not.toContain("\u202e");
+      expect(html, `${label}: raw zero-width character`).not.toContain(
+        "\u200b",
+      );
+    }
+    const decision = await page(j.delivered.path, j.bruno.cookie);
+    expect(decision.html).toContain('<span class="marker">[U+202E]</span>');
+    const reading = await page(j.accepted.path, j.bruno.cookie);
+    expect(reading.html).toMatch(
+      /class="untrusted-who"[^>]*>Zoé <span class="marker">\[U\+202E\]<\/span>Élodie<span class="marker">\[U\+200B\]<\/span> Martin</,
+    );
+  });
+});
+
 const PHASE_3_TABLES = [
   "contact_invitation",
   "contact",

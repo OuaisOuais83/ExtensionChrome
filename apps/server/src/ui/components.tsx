@@ -340,11 +340,13 @@ export function Tag(props: {
 
 // Text written by another person (a display name they chose), shown beside a label that says it
 // is not verified. Escaped text only: no markup, no link, never in a heading, tag or button.
-// Body size and weight 400 so it can never imitate our emphasis (UI-SPEC D13, D17).
+// Body size and weight 400 so it can never imitate our emphasis (UI-SPEC D13, D17). Invisible and
+// bidi format characters of the name become visible markers (03-10 review: a U+202E in a display
+// name reversed the name inside its own box).
 export function UntrustedInline(props: { text: string }) {
   return (
     <span class="untrusted untrusted--inline" dir="auto">
-      {props.text}
+      {markInvisible(props.text)}
     </span>
   );
 }
@@ -392,7 +394,7 @@ export function UntrustedBlock(props: {
         <Icon name="user" />
         Écrit par{" "}
         <span class="untrusted-who" dir="auto">
-          {props.who}
+          {markInvisible(props.who)}
         </span>
         , contenu non vérifié
       </p>
