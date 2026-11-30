@@ -58,13 +58,52 @@ const COPY = {
   googleDivider: "ou",
   googleFailed:
     "La connexion avec Google n'a pas abouti. Réessayez, ou recevez un code par e-mail.",
+  invitationContext:
+    "Vous avez reçu une invitation à devenir contact. Connectez-vous pour la consulter. Si vous n'avez pas encore de compte, il sera créé à votre première connexion.",
+  messageContext:
+    "Vous avez reçu un message. Connectez-vous avec l'adresse e-mail qui l'a reçu pour le consulter.",
+  requestContext:
+    "Quelqu'un a répondu à votre invitation. Connectez-vous pour la consulter.",
+  continueContext: "Connectez-vous pour continuer.",
   googleUnverified:
     "Google n'a pas confirmé cette adresse e-mail. Recevez plutôt un code par e-mail.",
 } as const;
 
 const GOOGLE_AUTH_ORIGIN = "https://accounts.google.com/";
 
-export type Notice = "authorize" | "deconnecte" | "session-expiree";
+export type Notice =
+  | "authorize"
+  | "deconnecte"
+  | "session-expiree"
+  // Phase 3: why a visitor without a session is asked to sign in, from the validated next.
+  | "invitation"
+  | "message"
+  | "demande"
+  | "continuer";
+
+const NOTICE_COPY: Record<Notice, string> = {
+  authorize: COPY.authorizeContext,
+  deconnecte: COPY.signedOut,
+  "session-expiree": COPY.sessionExpired,
+  invitation: COPY.invitationContext,
+  message: COPY.messageContext,
+  demande: COPY.requestContext,
+  continuer: COPY.continueContext,
+};
+
+// The context follows the validated destination only, never the raw query.
+function contextOf(next: string): Notice | undefined {
+  if (next.startsWith("/invitations/")) {
+    return "invitation";
+  }
+  if (next.startsWith("/messages/")) {
+    return "message";
+  }
+  if (next.startsWith("/contacts/demandes/")) {
+    return "demande";
+  }
+  return next === "/contacts" || next === "/messages" ? "continuer" : undefined;
+}
 
 export type EmailError = "invalid-email" | "send-failed" | "rate-limited";
 
@@ -83,13 +122,7 @@ export interface ConnexionPageProps {
 }
 
 function NoticeAlert(props: { notice: Notice }) {
-  const text =
-    props.notice === "authorize"
-      ? COPY.authorizeContext
-      : props.notice === "deconnecte"
-        ? COPY.signedOut
-        : COPY.sessionExpired;
-  return <Alert kind="info">{fr(text)}</Alert>;
+  return <Alert kind="info">{fr(NOTICE_COPY[props.notice])}</Alert>;
 }
 
 // P1: e-mail entry.
@@ -387,6 +420,10 @@ export async function connexionGet(c: Ctx): Promise<Response> {
   }
   if (next.startsWith("/authorize")) {
     notices.push("authorize");
+  }
+  const context = contextOf(next);
+  if (context) {
+    notices.push(context);
   }
   // « Changer d'adresse e-mail » comes back here: the field is prefilled only with a valid
   // address, anything else is dropped.

@@ -3,8 +3,14 @@
 // validated string, never from raw input.
 //
 // Allow-list (UI-SPEC D6 route names): the consent URL with its query, the connected-Claudes
-// page, the install guide and the welcome step.
-const ALLOWED = /^\/(?:authorize\?|appareils$|installer$|bienvenue$)/;
+// page, the install guide and the welcome step. Phase 3 adds the destinations an e-mail or a
+// shared link leads to: the contacts and messages pages, one message (msg_ + 22 characters), one
+// invitation (43-character token) and one answered request (inv_ + 22 characters). Each one is
+// anchored with its exact identifier format, so no suffix, query or sub-page can ride along.
+const ID = "[A-Za-z0-9_-]";
+const ALLOWED = new RegExp(
+  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$)`,
+);
 const BACKSLASH = /\\/;
 const ENCODED_SLASH_OR_BACKSLASH = /%2f|%5c/i;
 const MAX_LENGTH = 2048;

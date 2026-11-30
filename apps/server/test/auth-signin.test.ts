@@ -87,7 +87,11 @@ describe("GET /connexion context sentences of phase 3", () => {
     const hidden = decode(
       /<input[^>]*name="next"[^>]*value="([^"]*)"/.exec(html)?.[1] ?? "",
     );
-    return { text, hidden, alerts: html.match(/class="alert[^"]*"/g) ?? [] };
+    return {
+      text,
+      hidden,
+      alerts: html.match(/class="alert alert--info"/g) ?? [],
+    };
   }
 
   it.each([
