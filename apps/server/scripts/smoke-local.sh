@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the real-HTTP smoke test against a local `wrangler dev` process, starting one when none
-# answers. Exit status is the smoke test's: no fallback, a failing smoke fails the run.
+# answers. Runs the full mode then the public mode. Exit status is the smoke test's: no fallback,
+# a failing smoke fails the run.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -73,4 +74,7 @@ if ! answers; then
 fi
 
 cd "$ROOT"
+# Full run (sign-in through the dev mailbox, consent, token, both MCP eras, revocation), then the
+# public run that the deployed host gets (no mailbox, no account). Either failing fails the script.
 node apps/server/scripts/smoke.ts "$BASE"
+node apps/server/scripts/smoke.ts --public "$BASE"

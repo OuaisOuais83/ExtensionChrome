@@ -1,12 +1,18 @@
-// Real-HTTP smoke test of the connector: sign-in, discovery, DCR, consent for the account that
-// signed in, token, then `ping` and `whoami` over both MCP protocol eras, then a revocation from /appareils. Run by Node 22 type stripping (erasable TypeScript only):
+// Real-HTTP smoke test of the connector. Two modes, chosen by the base:
+//   full   (a local base, or none of --public): sign-in through the dev mailbox, discovery, DCR,
+//          consent for the account that signed in, token, then `ping` and `whoami` over both MCP
+//          protocol eras, then a revocation from /appareils. Prints SMOKE OK <base>.
+//   public (--public, or any base that is not localhost): only the steps that need no mailbox
+//          and no account (statement and stylesheet, sign-in page, install page, 401 challenge,
+//          discovery, registration, anonymous /authorize sent to /connexion). Prints
+//          SMOKE PUBLIC OK <base>. Meant for the deployed host (plan 01-07).
+// Run by Node 22 type stripping (erasable TypeScript only):
 //   node apps/server/scripts/smoke.ts http://localhost:8787
+//   node apps/server/scripts/smoke.ts --public http://localhost:8787
 //   node apps/server/scripts/smoke.ts --from-config   (PUBLIC_BASE_URL from wrangler.jsonc)
 //   node apps/server/scripts/smoke.ts --print-base
 // Never prints a token, an authorization code, a PKCE verifier, an account proof, a cookie or a
-// sign-in code. A non-local base has no dev mailbox: pass an existing session cookie of an
-// account in the SMOKE_SESSION_COOKIE environment variable (its display name must be
-// "Relay Smoke" for the whoami check).
+// sign-in code. A non-local base has no dev mailbox, so public mode needs no secret at all.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -21,6 +27,10 @@ import { CONFIDENTIALITY_STATEMENT_FR } from "../../../packages/shared/src/confi
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(SCRIPT_DIR, "../../..");
 const CLAUDE_BUDGET_MS = 10_000;
+// The page CSP, written out on purpose: the smoke is an independent check of what the deployed
+// host sends, not a re-export of the constant it checks (see src/ui/page.tsx CSP_PAGE).
+const EXPECTED_PAGE_CSP =
+  "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const timings = new Map<string, number>();
 
 function fail(message: string): never {
@@ -208,6 +218,8 @@ async function main(): Promise<void> {
       ? baseFromConfig()
       : (args.find((arg) => !arg.startsWith("--")) ?? fail("no base URL given"))
   ).replace(/\/+$/, "");
+  const publicMode = args.includes("--public") || !isLocalBase(base);
+  console.log(`mode ${publicMode ? "public" : "full"}`);
 
   // 0. Public confidentiality page: the single statement must be served.
   await step("securite", async () => {
@@ -235,10 +247,26 @@ async function main(): Promise<void> {
     }
   });
 
-  // 0b. Sign-in by e-mail code through the local dev mailbox (local bases only): a fresh
+  // 0a. Sign-in page: reachable without a session, under the exact page CSP.
+  await step("connexion-page", async () => {
+    const response = await fetch(`${base}/connexion`, { redirect: "manual" });
+    if (response.status !== 200) {
+      fail(`/connexion answered ${response.status}`);
+    }
+    const csp = response.headers.get("content-security-policy") ?? "";
+    if (csp !== EXPECTED_PAGE_CSP) {
+      fail("/connexion does not carry the exact page CSP");
+    }
+    const html = await response.text();
+    if (!html.includes('href="/assets/relay.css"')) {
+      fail("/connexion does not link /assets/relay.css");
+    }
+  });
+
+  // 0b. Sign-in by e-mail code through the local dev mailbox (full mode only): a fresh
   // address asks for a code, reads it from the dev mailbox table and opens a session.
-  let sessionCookie = process.env.SMOKE_SESSION_COOKIE ?? "";
-  if (isLocalBase(base)) {
+  let sessionCookie = "";
+  if (!publicMode) {
     sessionCookie = await step("signin", async () => {
       const form = await fetch(`${base}/connexion`, { redirect: "manual" });
       if (form.status !== 200) {
@@ -383,6 +411,48 @@ async function main(): Promise<void> {
     return asString((await json(response)).client_id, "client_id");
   });
 
+  // 3b. Public mode: an anonymous /authorize for the registered client is sent to the sign-in
+  // page, carrying the way back. No account, no mailbox.
+  if (publicMode) {
+    await step("anonymous-authorize", async () => {
+      const query = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        code_challenge: base64Url(
+          createHash("sha256")
+            .update(base64Url(randomBytes(32)))
+            .digest(),
+        ),
+        code_challenge_method: "S256",
+        state: base64Url(randomBytes(12)),
+        scope: "mcp:tools offline_access",
+        resource: `${base}/mcp`,
+      });
+      const response = await fetch(
+        `${server.authorization}?${query.toString()}`,
+        { redirect: "manual" },
+      );
+      const location = response.headers.get("location") ?? "";
+      if (
+        response.status !== 302 ||
+        !location.startsWith("/connexion?next=%2Fauthorize")
+      ) {
+        fail(`anonymous /authorize answered ${response.status}`);
+      }
+    });
+    await step("budgets", async () => {
+      for (const name of ["discovery", "registration"]) {
+        const ms = timings.get(name) ?? Number.POSITIVE_INFINITY;
+        if (ms >= CLAUDE_BUDGET_MS) {
+          fail(`${name} took ${ms} ms, Claude allows ${CLAUDE_BUDGET_MS} ms`);
+        }
+      }
+    });
+    console.log(`SMOKE PUBLIC OK ${base}`);
+    return;
+  }
+
   // 4. PKCE S256 and the consent page.
   const verifier = base64Url(randomBytes(32));
   const challenge = base64Url(createHash("sha256").update(verifier).digest());
@@ -400,7 +470,7 @@ async function main(): Promise<void> {
     });
     const authorizeUrl = `${server.authorization}?${query.toString()}`;
     if (!sessionCookie) {
-      fail("no session: run against a local base or set SMOKE_SESSION_COOKIE");
+      fail("no session: full mode signs in through the dev mailbox");
     }
     const page = await fetch(authorizeUrl, {
       redirect: "manual",
@@ -417,7 +487,7 @@ async function main(): Promise<void> {
     if (!html.includes("Cet accès sera relié au compte")) {
       fail("consent page does not name the account");
     }
-    if (isLocalBase(base) && !html.includes("Relay Smoke")) {
+    if (!html.includes("Relay Smoke")) {
       fail("consent page does not show the display name of the account");
     }
     // Every hidden field of the consent form, none of the sign-out form.
@@ -590,7 +660,7 @@ async function main(): Promise<void> {
   // the confirmation page cuts it off, and /mcp refuses the access token right away.
   await step("revoke", async () => {
     if (!sessionCookie) {
-      fail("no session: run against a local base or set SMOKE_SESSION_COOKIE");
+      fail("no session: full mode signs in through the dev mailbox");
     }
     const list = await fetch(`${base}/appareils`, {
       redirect: "manual",

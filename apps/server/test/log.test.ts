@@ -197,7 +197,6 @@ describe("logEvent phase-2 events", () => {
     { event: "grant_revoked" },
     { event: "authorize_decision", decision: "account_changed" },
     { event: "authorize_decision", decision: "no_session" },
-    { event: "authorize_decision", decision: "bad_code" },
   ];
 
   for (const event of accepted) {
@@ -210,6 +209,11 @@ describe("logEvent phase-2 events", () => {
 
   it("rejects an unknown signinStep and prints only log_rejected", () => {
     logEvent({ event: "signin", signinStep: "typed_the_email" } as never);
+    expect(captured).toEqual(['{"event":"log_rejected"}']);
+  });
+
+  it("rejects the removed Phase 1 access-code decision value", () => {
+    logEvent({ event: "authorize_decision", decision: "bad_code" } as never);
     expect(captured).toEqual(['{"event":"log_rejected"}']);
   });
 

@@ -13,8 +13,6 @@ export default defineConfig({
       miniflare: {
         bindings: {
           PUBLIC_BASE_URL: "http://localhost:8787",
-          SPIKE_ACCESS_CODE: "test-access-code-CANARY7F3A91",
-          SPIKE_ACCOUNT_EMAIL: "canary7f3a91@relay.invalid",
           BETTER_AUTH_SECRET: "test-secret-CANARY7F3A91-0123456789abcdef",
           EMAIL_TRANSPORT: "test",
           EMAIL_FROM: "Relay <connexion@relay.invalid>",

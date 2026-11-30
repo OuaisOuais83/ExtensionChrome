@@ -19,8 +19,6 @@
   "vars": {
     "PUBLIC_BASE_URL": "http://localhost:8787",
     "PRODUCT_NAME": "Relay",
-    // Placeholder on the reserved .invalid domain, not a person's address.
-    "SPIKE_ACCOUNT_EMAIL": "porteur@relay.invalid",
     // Phase 2 sign-in. "dev-mailbox" keeps sign-in codes in local D1 for `wrangler dev`;
     // production sets "resend" at deploy time (plan 01-07, patched by 02-08).
     "EMAIL_TRANSPORT": "dev-mailbox",

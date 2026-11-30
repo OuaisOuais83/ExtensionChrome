@@ -89,9 +89,8 @@ export const LogEventSchema = z.strictObject({
     .string()
     .regex(/^[a-z0-9_]{1,64}$/)
     .optional(),
-  // "bad_code" stays until plan 02-08 removes the last trace of the spike access-code gate.
   decision: z
-    .enum(["approve", "deny", "bad_code", "account_changed", "no_session"])
+    .enum(["approve", "deny", "account_changed", "no_session"])
     .optional(),
   // Better Auth's own log level; its message and arguments are never logged (they may carry
   // e-mails or origins).

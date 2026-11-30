@@ -10,6 +10,7 @@
       "scripts/**",
       "!apps/server/worker-configuration.d.ts",
       "!apps/server/public",
+      "!**/.wrangler",
       "!fixtures"
     ]
   },
