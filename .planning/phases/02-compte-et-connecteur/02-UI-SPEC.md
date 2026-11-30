@@ -1,7 +1,8 @@
 ---
 phase: "02"
 slug: compte-et-connecteur
-status: draft
+status: approved
+reviewed_at: 2026-11-30
 shadcn_initialized: false
 preset: none
 created: "2026-11-30"
@@ -131,12 +132,14 @@ Files: `public/assets/relay.css`, `public/assets/favicon.svg` (neutral placehold
 |-------|-------|---------------|-------|
 | `--space-1` | 4px (0.25rem) | xs | Icon-to-text gap, tag padding-block, hairline offsets |
 | `--space-2` | 8px (0.5rem) | sm | Gap inside a field (label to input, input to helper), compact stacks |
-| `--space-3` | 12px (0.75rem) | — | Gap between stacked buttons (touch gap ≥ 8), gap between list rows |
+| `--space-3` | 12px (0.75rem) | sm-plus (declared extra step between sm and md) | Gap between stacked buttons (touch gap ≥ 8), gap between list rows |
 | `--space-4` | 16px (1rem) | md | Page gutter on mobile, card padding on mobile, default stack gap |
 | `--space-6` | 24px (1.5rem) | lg | Card padding ≥ 40 rem, gap between form groups, gap heading to body |
 | `--space-8` | 32px (2rem) | xl | Page gutter ≥ 40 rem, gap between sections |
 | `--space-12` | 48px (3rem) | 2xl | Space above the page title, footer top padding |
 | `--space-16` | 64px (4rem) | 3xl | Bottom of page before footer, empty-state vertical padding |
+
+Declared set (exactly these eight values): 4, 8, 12, 16, 24, 32, 48, 64 px. **12 px (`--space-3`) is declared on purpose**: it is the gap between stacked or side-by-side buttons and between `ListRow` items, where 8 px is too tight beside 48 px controls (touch gap ≥ 8 is met but reads cramped) and 16 px would visually merge a button group with the next block; it also sits between 8 (field internals) and 16 (default stack), giving the varied rhythm Hallmark asks for. The tokens table and this set are identical.
 
 Rhythm tiers (Hallmark: varied, not uniform): inside a component 8; between components in a section 16 or 24; between sections 32 or 48; page edge 16 (mobile) / 32 (≥ 40 rem). Gaps use `gap`, not stacked margins.
 
@@ -341,9 +344,9 @@ Border width never changes between states (no layout shift): the ring is an `out
 
 ---
 
-## Shared Components (project-owned; the only components the pages may use)
+## Shared Components (project-owned; initial, non-exhaustive set)
 
-Build as small `hono/jsx` functions under `apps/server/src/ui/` plus matching classes in `relay.css`. Names are the contract.
+This is the **initial, non-exhaustive set** needed by phase 2 and the baseline later phases build on: it is not a closed allowlist. A later phase that needs another component adds it to this table through the "Extension rules" section (reusing tokens, states and accessibility rules) instead of improvising one-off markup. Build as small `hono/jsx` functions under `apps/server/src/ui/` plus matching classes in `relay.css`. Names are the contract.
 
 | Component | Structure and rules | Variants / states | Accessibility |
 |-----------|--------------------|-------------------|---------------|
@@ -371,17 +374,19 @@ Common to every form page: forms are `method="post"`, `application/x-www-form-ur
 ### P1 · `/connexion` — e-mail entry (shell `focus`)
 
 Order: caption « Étape 1 sur 2 » (14 px muted) → `h1` « Se connecter à {PRODUCT_NAME} » → lead (16 px, ≤ 65ch) → optional context `Alert info` (when `next` starts with `/authorize`, or `?msg=session-expiree`, `?msg=deconnecte`) → optional error `Alert error` → form: `Field email` + primary `Recevoir le code` → (only when Google is configured) divider « ou » + secondary link-button `Continuer avec Google` (a real link to `/connexion/google?next=…`, with the official G mark as a 20 px `<img alt="" width=20 height=20>` when the asset exists).
+**Ancre visuelle (primary focal point):** the `h1` with, directly under the lead, the e-mail field and its single primary button « Recevoir le code » (the only accent fill on the page); the Google link is deliberately secondary (outlined).
 Field: `type="email"`, `name="email"`, `autocomplete="email"`, `inputmode="email"`, `autocapitalize="none"`, `spellcheck="false"`, `required`, `maxlength="254"`; placeholder `prenom@societe.fr` (format only). The Google row and divider are absent from the DOM when `GOOGLE_CLIENT_ID/SECRET` are unset.
 States: idle · sending (native navigation, no fake spinner) · invalid e-mail (server error under the field + summary, status 400) · send failure (status 502, `Alert error`, e-mail kept in the field) · rate-limited 429 (`Alert error` + `Retry-After`; field kept; button stays enabled) · Google failure (`?erreur=google`, `?erreur=google-email`) · session expired / signed out (`Alert info`, `role="status"`). The response never reveals whether an address already has an account.
 
 ### P2 · `/connexion/code` — code entry (shell `focus`)
 
 Reached by the successful POST of P1 (rendered as the response with `200`, or PRG to `/connexion/code`; the e-mail travels only in a hidden form field: no cookie and no server-side session exist before sign-in). Order: caption « Étape 2 sur 2 » → `h1` « Entrez votre code » → lead naming the destination address (`overflow-wrap: anywhere`) and the 10-minute validity → error summary if any (autofocus) → form: `Field code` (autofocus when no summary) + primary `Se connecter` → secondary row: form button `Renvoyer un code` (POST to the send route, 48 px) and link `Changer d'adresse e-mail` (→ `/connexion?email=…` prefilled).
+**Ancre visuelle:** the 6-digit code field (Display-size mono, the largest element on the page), with the primary « Se connecter » right below it; in the locked-out and expired states the anchor becomes the primary « Recevoir un nouveau code ».
 States and mapping (library error → UI):
 
 | State | Trigger | Rendering |
 |-------|---------|-----------|
-| Code sent | after send | Page as above; `Alert success` role status « Un code vient d'être envoyé à {email}. » only when the user pressed « Renvoyer un code » |
+| Code sent | after send | Page as above; `Alert success` role status « Un nouveau code vient d'être envoyé à {email}. » (same string as the Copywriting table) only when the user pressed « Renvoyer un code » |
 | Wrong code, attempts left | `INVALID_OTP` (400) | Summary + field error « Ce code n'est pas le bon. » Default copy states the rule (« Après 3 essais… »); the optional counter « Il vous reste {n} essai(s). » is shown only if the planner can read the attempt count from the verification row, otherwise omitted (never invented) |
 | Locked out | `TOO_MANY_ATTEMPTS` (403) | `Alert error`; the code field is **removed**; the page offers only « Recevoir un nouveau code » (primary) and « Changer d'adresse e-mail » |
 | Expired | `OTP_EXPIRED` or missing verification (400) | Same layout as locked out with the expired copy |
@@ -392,6 +397,7 @@ States and mapping (library error → UI):
 ### P3 · `/bienvenue` — display name, first sign-in only (shell `focus`)
 
 `h1` « Votre nom » → lead → `Field text` (`name="name"`, `autocomplete="name"`, `required`, `minlength="2"`, `maxlength="80"`, label « Prénom et nom ») → primary `Enregistrer et continuer`. Shown only while `user.name` is empty. After save: 302 to the allow-listed `next`, default `/installer`. Error: server summary + field error « Indiquez votre nom (2 caractères minimum, 80 maximum). ». A user who already has a name opening this URL is redirected to `/installer`.
+**Ancre visuelle:** the name field with its primary button « Enregistrer et continuer » (one field, one button, nothing else competes).
 
 ### P4 · `/authorize` — consent (shell `focus`, CSP without `form-action`) — **trust-critical**
 
@@ -402,7 +408,7 @@ Gate order: parse request (library) → no session → 302 `/connexion?next=…`
 3. **Application `DefinitionList`**: « Application » → client name (700, wraps; text only, never rendered as markup) · « Éditeur » → « publiée par {clientDomain} » or « nom déclaré par l'application, non vérifié » · « L'accès sera envoyé à » → `{redirectHost}`. When the library reports a loopback redirect, an `Alert warn`: « Cet accès part vers une application de votre ordinateur (Claude Code par exemple). Continuez seulement si vous venez de lancer la connexion. » (existing Phase 1 sentence, kept).
 4. **Consequence block** `h2` « Ce que cette application pourra faire », a list with one line per granted scope (copy table), then the sentence « Vous pourrez retirer cet accès à tout moment depuis « Claudes connectés ». » (plain text, no link: leaving the page would abandon the consent handle).
 5. Verification sentence (16 px 700): « Vérifiez que le compte ci-dessus est le vôtre avant d'autoriser. »
-6. Actions, equal size, stacked on mobile (Autoriser above Refuser), row ≥ 40 rem: primary `Autoriser l'accès` and secondary `Refuser` (a real `<button type="submit" name="decision" value="deny" formnovalidate>` as large as the primary: Refuser is never a text link, never hidden, never greyed).
+6. Actions, equal size, stacked on mobile (« Autoriser l'accès » above « Refuser l'accès »), row ≥ 40 rem: primary `Autoriser l'accès` and secondary `Refuser l'accès` (a real `<button type="submit" name="decision" value="deny" formnovalidate>` as large as the primary: « Refuser l'accès » is never a text link, never hidden, never greyed).
 
 Hidden fields: `handle`, one `scope` per granted scope, `account_proof` (HMAC, RESEARCH Pattern 4). No autofocus, no pre-selected default key behaviour (there is no text field, so Enter cannot submit). The page can be framed by nobody (`frame-ancestors 'none'` + `X-Frame-Options: DENY`).
 States: normal · account mismatch on POST (`400`, same page re-rendered with fresh proof, `Alert error` « Votre compte a changé… ») · expired/consumed handle (`400` `StatusPage`, copy in table) · CIMD verification failure (`400` `StatusPage`) · denied (302 to the client with `error=access_denied`; no page of ours) · approved (302 to the client; no page of ours). Library `error.description` is **never** shown (English, attacker-influenced): map to the French messages in the table.
@@ -410,6 +416,7 @@ States: normal · account mismatch on POST (`400`, same page re-rendered with fr
 ### P5 · `/installer` — install guide (shell `app`, public)
 
 Order: `h1` « Relier votre Claude à {PRODUCT_NAME} » → lead with the computed step count → `Alert info` (Free plan, `[À CONFIRMER]`) → state banner (signed in and already connected → `Alert success` « Un Claude est déjà relié à votre compte. » with link « Voir les Claudes connectés ») → `Steps` (N = `INSTALL_STEPS.length`, rendered from data; step 1 is `done` with the account e-mail when signed in, `todo` with a « Se connecter » link-button otherwise; steps 2–6 are never shown "done", the page cannot know) → `Details` « Vous utilisez Claude Code ? » → `Details` « Votre Claude fait partie d'une organisation ? ».
+**Ancre visuelle:** the `h1` with the step list; within it the primary button of step 2 « Ouvrir Claude et préparer le connecteur » is the single accent fill and the first action to take; the two `Details` stay collapsed and visually subordinate.
 Step 2 contains the primary button `Ouvrir Claude et préparer le connecteur` (the only primary button on the page; `<a>` with `target="_blank" rel="noopener noreferrer"`, `href` = the official prefill link; the `sr-only` new-tab notice) and, directly under it, the manual fallback: label « Si la fenêtre ne s'ouvre pas, ajoutez le connecteur à la main avec ce nom et cette adresse », then two `CommandBlock` rows (name = `{PRODUCT_NAME}`, address = `{PUBLIC_BASE_URL}/mcp`). Step 6 shows the question to ask Claude in a `CommandBlock` (selectable sentence).
 Honesty rules: the title says the count (« 6 étapes ») and never "un clic" or "en un instant"; no duration is stated (no measured figure exists: Hallmark gate 56). The count and the step texts must be reconciled with the SPIKE-LOG measurement before the first external user.
 States: signed out · signed in, not connected · signed in, connected · screenshot present / absent per step (absent renders nothing).
@@ -418,6 +425,7 @@ Claude Code `Details`: one `CommandBlock` `claude mcp add --transport http {prod
 ### P6 · `/appareils` — connected Claudes (shell `app`, session required, else 302 `/connexion?next=/appareils`)
 
 Order: `h1` « Claudes connectés » → lead → account line (« Compte : {name} · {email} » + `link` button « Se déconnecter ») → flash `Alert success` when `?retire=1` → either the `ListRow` list or the empty state.
+**Ancre visuelle:** the first (most recent) `ListRow` and its client name; when the list is empty, the empty-state heading with its primary button « Relier mon Claude ». The « Retirer l'accès » outline buttons never out-weigh the row titles.
 `ListRow` content: title = client name; `Tag` = « claude.ai, Desktop ou mobile » (hosted) or « Claude Code, sur un ordinateur » (local); line « Connecté le 28 novembre 2026 » (`<time>`), line « Dernière activité : 30 novembre 2026 à 14:05 » or « Aucune activité depuis la connexion »; action `danger-outline` « Retirer l'accès » (+ `sr-only` « de {client name} »; the visible text is contained in the accessible name, WCAG 2.5.3) linking to the confirmation page. Order: most recent activity first. Dates: `Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" })`, with the caption « Heures de Paris. » under the list. Two rows with the same client name are normal (reconnecting creates another grant, RESEARCH Pitfall 9): the dates tell them apart; no auto-numbering. Up to 50 rows are rendered; beyond that, a line « Les 50 accès les plus récents sont affichés. ».
 Empty state (Hallmark 3 beats): heading « Aucun Claude n'est relié à votre compte. » → « Reliez votre Claude pour qu'il puisse utiliser {PRODUCT_NAME} en votre nom. » → one primary button `Relier mon Claude` (→ `/installer`).
 Long content: client names and the destination wrap (`overflow-wrap: anywhere`), no truncation, no ellipsis.
@@ -426,6 +434,7 @@ Long content: client names and the destination wrap (`overflow-wrap: anywhere`),
 
 GET shows the confirmation (no state change on GET); POST revokes (`revokeGrant(grantId, session userId)`, never a user id from the form) then PRG to `/appareils?retire=1`. `grantId` validated `^[A-Za-z0-9_-]{16}$`; unknown or already revoked → `StatusPage` 404 (copy in table).
 Order: `h1` « Retirer l'accès de {client name} ? » → consequence paragraph (what stops, how fast, how to undo) → `DefinitionList` (Application, Connecté le, Dernière activité) → buttons stacked on mobile: secondary `Garder l'accès` (link-button back to `/appareils`, first in DOM so it is the first focusable) and **solid `danger`** `Retirer l'accès` (POST). The danger button is the only solid red element in the product so it is visually distinct from every other action. No undo toast (no JS); the confirmation page is the safeguard (Hallmark: irreversible → confirm).
+**Ancre visuelle:** the `h1` naming the client being cut off, then the solid `danger` « Retirer l'accès » button (the only red fill in the product); « Garder l'accès » is the same size, outlined.
 
 ### P8 · `/securite` and `/security` — restyle only
 
@@ -438,6 +447,7 @@ Same content. `dl` → `DefinitionList` with the two counters as Display figures
 ### P10 · Error pages (`StatusPage`) and 404 behaviour
 
 Shell `app` (or `focus` when the user is mid-flow: `/authorize`, `/connexion*`, `/appareils/:id/retirer`). Layout: `h1` (the message headline) → one or two sentences → one action (link-button). Status code always matches (400, 403, 404, 429 + `Retry-After`, 500). No illustration, no joke, no "Oups". Browser navigations (`Accept` contains `text/html`) get these pages; machine routes that return `text/plain` today (`/p/:file`, `/spike/corpus/:size`, `/mcp`, `/token`) keep their plain-text bodies. Never echo request data or library error text.
+**Ancre visuelle:** the `h1` message headline (Display 28 px) with the single action link-button under the one or two sentences; no other element carries weight or colour.
 
 ---
 
@@ -530,7 +540,7 @@ Shell `app` (or `focus` when the user is mid-flow: `/authorize`, `/connexion*`, 
 | scope `offline_access` | « Rester connectée sans vous redemander votre accord, jusqu'à ce que vous retiriez l'accès. » |
 | removal line | « Vous pourrez retirer cet accès à tout moment depuis « Claudes connectés ». » |
 | verify line | « Vérifiez que le compte ci-dessus est le vôtre avant d'autoriser. » |
-| buttons | « Autoriser l'accès » · « Refuser » |
+| buttons | « Autoriser l'accès » · « Refuser l'accès » |
 | loopback warning | « Cet accès part vers une application de votre ordinateur (Claude Code par exemple). Continuez seulement si vous venez de lancer la connexion. » |
 | error account changed (400) | « Votre compte a changé depuis l'affichage de cette page. Vérifiez le compte ci-dessus, puis autorisez à nouveau. » |
 | error handle expired (400) | h1 « Cette demande a expiré » ; body « Retournez dans Claude et relancez l'ajout du connecteur. » |
@@ -583,8 +593,8 @@ Shell `app` (or `focus` when the user is mid-flow: `/authorize`, `/connexion*`, 
 | 400 | « Cette demande n'est pas valide » | « Vérifiez l'adresse de la page, ou recommencez depuis le début. » | « Retour à l'installation » |
 | 403 | « Cette action a été bloquée » | « Par mesure de sécurité, elle doit être lancée depuis nos pages. Rechargez la page, puis recommencez. » | « Retour à l'installation » |
 | 404 | « Cette page n'existe pas » | « L'adresse est peut-être incomplète. » | « Aller à l'installation » |
-| 429 | « Trop de tentatives » | « Patientez quelques minutes avant de réessayer. » | « Retour » (to the previous step) |
-| 500 | « Une erreur est survenue de notre côté » | « Réessayez dans un instant. Si elle continue, prévenez la personne qui vous a invité(e). » | « Réessayer » (link to the same URL) |
+| 429 | « Trop de tentatives » | « Patientez quelques minutes avant de réessayer. » | « Revenir à la page précédente » (link to the previous step) |
+| 500 | « Une erreur est survenue de notre côté » | « Réessayez dans un instant. Si elle continue, prévenez la personne qui vous a invité(e). » | « Réessayer la page » (link to the same URL) |
 
 ### Text that is not HTML (specified here because the user reads it)
 
@@ -598,7 +608,7 @@ Shell `app` (or `focus` when the user is mid-flow: `/authorize`, `/connexion*`, 
 
 ## UI Considerations
 
-Applicable state considerations resolved: 14 covered, 2 backstop, 1 unresolved (probe re-run: first population of this section for phase 2).
+Applicable state considerations resolved: 15 covered, 2 backstop, 0 unresolved (probe re-run: first population of this section for phase 2).
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
@@ -618,7 +628,7 @@ Applicable state considerations resolved: 14 covered, 2 backstop, 1 unresolved (
 | conditional | display name empty after OTP sign-in | ✅ covered | Forced `/bienvenue` step before consent. |
 | theme | light / dark | ✅ covered | Both palettes defined and contrast-tested separately. |
 | accessibility | reduced motion, zoom 200 %, forced colours | 🧪 backstop | CSS rules defined; verified manually at the phase gate with the checklist below. |
-| data | consent screen when the user's name is empty (should be impossible) | ⚠ unresolved | Fallback: show the e-mail only (still names the account); planner confirms the redirect to `/bienvenue` makes this unreachable. |
+| data | consent screen when the user's display name is empty | ✅ covered | Unreachable by construction: the P4 gate order redirects any session whose `user.name` is empty to `/bienvenue` before the consent page can render, and `/bienvenue` refuses names under 2 characters; every consent therefore shows a non-empty name above the e-mail. Defence in depth: if the name is nevertheless empty at render time, the account card shows the e-mail only (still naming the account, no placeholder text), and a test asserts the consent page never renders without an e-mail. |
 
 ---
 
@@ -627,7 +637,7 @@ Applicable state considerations resolved: 14 covered, 2 backstop, 1 unresolved (
 | Criterion | How the contract meets it |
 |-----------|---------------------------|
 | 1.1.1 Non-text | Decorative icons `aria-hidden`; screenshots have specific alt text; Google mark `alt=""` (the button text carries the meaning) |
-| 1.3.1 / 1.3.2 Structure and order | Landmarks, one h1, no skipped levels, real `ol`/`dl`/`ul`/`label`; DOM order = visual order (Autoriser before Refuser; Garder before Retirer) |
+| 1.3.1 / 1.3.2 Structure and order | Landmarks, one h1, no skipped levels, real `ol`/`dl`/`ul`/`label`; DOM order = visual order (« Autoriser l'accès » before « Refuser l'accès »; « Garder l'accès » before « Retirer l'accès ») |
 | 1.4.3 / 1.4.11 Contrast | Table above; control boundaries use `--color-border` ≥ 3:1; focus ring ≥ 3:1 |
 | 1.4.4 / 1.4.10 Resize and reflow | `rem` units, no fixed heights on text containers, single column, 200 % zoom and 320 px width without horizontal scroll |
 | 1.4.12 Text spacing | No fixed line boxes; helper slot uses `min-height: 1lh` (grows) |
@@ -650,8 +660,8 @@ Applicable state considerations resolved: 14 covered, 2 backstop, 1 unresolved (
 
 ## Extension rules for phases 3–6 (this file is the design system)
 
-1. **Add, never redefine.** New phases append a "Page contract" block (route, order, states, copy) to this file or to their own UI-SPEC that imports this one. Tokens, type roles, spacing, components and CSP strings are frozen; a new need = a new token/component added here first.
-2. **One primary button per screen**; equal-size Refuser/Autoriser pairs on every decision (accept/refuse a message, confirm/cancel an outbound send): same height, same width, the safe option never smaller or lower in contrast.
+1. **Add, never redefine.** The Shared Components table is the starting point, not a ceiling: a new component is added to it (name, structure, states, accessibility) before any page uses it. New phases append a "Page contract" block (route, order, states, copy) to this file or to their own UI-SPEC that imports this one. Tokens, type roles, spacing, components and CSP strings are frozen; a new need = a new token/component added here first.
+2. **One primary button per screen**; equal-size accept/refuse pairs on every decision (accept/refuse a message, confirm/cancel an outbound send), labelled verb + noun like « Autoriser l'accès » / « Refuser l'accès »: same height, same width, the safe option never smaller or lower in contrast.
 3. **Destructive = solid `danger` on a confirmation page, `danger-outline` in a list.** Nothing else is ever red-filled.
 4. **Trust-critical pattern** (reuse for message acceptance in phase 3, outbound confirmation in phase 4, magic-link landing in phase 6): the identity or fact that matters comes first (who sent it, which account, what leaves and to whom), in a `Card` or `DefinitionList`, followed by the consequence in plain words, then the verification sentence, then the paired buttons.
 5. **Third-party text is data.** Anything written by another user (a brief, a sender name, a Claude client name) is rendered as escaped text in a `.untrusted` sunken box, in body font with `white-space: pre-wrap; overflow-wrap: anywhere`, under the visible label « Écrit par {name}, contenu non vérifié » (the exact label is set in phase 3). Never rendered as HTML or Markdown, no autolinking, no remote images, no mono outlier slot. Preview and acceptance happen on the web page, outside the model.
@@ -682,18 +692,20 @@ Run after the pages are built, on rendered HTML (vitest snapshot of each page's 
 | Third-party registries | none | not applicable |
 | Vendored assets (not a registry) | Geist fonts via npm tarball `geist@1.9.2` (OFL 1.1), Lucide icon paths (ISC) | Fonts: tarball fetched with `--ignore-scripts` into an isolated directory, license and lifecycle scripts inspected, SHA-256 recorded above, glyph coverage verified — 2026-11-30. Icons: paths copied by hand from Lucide; no package installed. Executor repeats the `npm pack` check and a `checkpoint:human-verify` precedes the vendoring task. |
 
-Component Inventory: omitted by rule (`Tool: none`, no design-system package to enumerate). The "Shared Components" table above is the project-owned set.
+Component Inventory: omitted by rule (`Tool: none`, no design-system package to enumerate). The "Shared Components" table above is the project-owned initial set, extended by later phases through the Extension rules.
 
 ---
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS (not applicable: no design-system package)
+Checker verdict: **APPROVED** with 4 FLAGs, no BLOCK. Dimensions 3, 4, 6, 7 PASS; dimensions 1, 2, 5 were FLAG and are resolved in the 2026-11-30 revision of this file.
 
-**Approval:** pending
+- [x] Dimension 1 Copywriting: FLAG → resolved (verb + noun labels: « Refuser l'accès », « Réessayer la page », « Revenir à la page précédente »; consent empty-name state proven unreachable; resend-success string unified)
+- [x] Dimension 2 Visuals: FLAG → resolved (one « Ancre visuelle » line per page contract)
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: PASS
+- [x] Dimension 5 Spacing: FLAG → resolved (12 px declared explicitly with its justification; declared set equals tokens)
+- [x] Dimension 6 Registry Safety: PASS
+- [x] Dimension 7 Inventory Provenance: PASS (no design-system package; recommendation applied: Shared Components reworded as the initial, non-exhaustive set)
+
+**Approval:** approved 2026-11-30
