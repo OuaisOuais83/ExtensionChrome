@@ -1,6 +1,11 @@
 // send_message through the real /mcp endpoint (plan 03-03): validation refusals of Task 1, then
 // the receipt, duplicate and conflict rules of Task 2.
+import { env } from "cloudflare:workers";
+import { canonicalBriefMarkdown } from "@relay/shared";
 import { beforeAll, describe, expect, it } from "vitest";
+import { sendMessage } from "../src/core/send-message.ts";
+import { open, parseKeyring } from "../src/vault/vault.ts";
+import { captureConsole } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
   type ClaudeAccount,
@@ -8,6 +13,7 @@ import {
   countRows,
   insertContactPair,
   sampleBrief,
+  sha256Hex,
 } from "./helpers/phase3.ts";
 
 const CANARY = "CANARY-03-03-REFUSAL";
@@ -100,5 +106,291 @@ describe("send_message refuses a malformed brief", () => {
     expect(result.text).toBe(
       "Brief refusé : l'ensemble dépasse 20 000 caractères. Rien n'a été envoyé.",
     );
+  });
+});
+
+function briefOf(args: Record<string, string>) {
+  return {
+    title: args.title ?? "",
+    objective: args.objective ?? "",
+    context: args.context ?? "",
+    decisions: args.decisions ?? "",
+    constraints: args.constraints ?? "",
+    openQuestions: args.open_questions ?? "",
+  };
+}
+
+function bytesOf(value: unknown): Uint8Array {
+  return value instanceof ArrayBuffer
+    ? new Uint8Array(value)
+    : new Uint8Array(value as number[]);
+}
+
+async function logged(capture: ReturnType<typeof captureConsole>) {
+  return capture.lines
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((line) => line.event === "message_send");
+}
+
+describe("send_message receipt, duplicates and conflicts", () => {
+  let sender: ClaudeAccount;
+  let recipient: ClaudeAccount;
+  let other: ClaudeAccount;
+
+  beforeAll(async () => {
+    sender = await accountWithClaude("alice-receipt");
+    recipient = await accountWithClaude("bruno-receipt");
+    other = await accountWithClaude("carole-receipt");
+    await insertContactPair(sender.id, recipient.id);
+    await insertContactPair(sender.id, other.id);
+  });
+
+  function send(args: Record<string, unknown>, to = recipient.email) {
+    return callTool(sender.token, "send_message", { to, ...args });
+  }
+
+  const rowsFor = async (id: string) => ({
+    messages: await countRows("message", "id = ?1", [id]),
+    keys: await countRows("message_key", "message_id = ?1", [id]),
+    ledger: await countRows("credit_ledger", "ref_id = ?1", [id]),
+  });
+
+  it("answers a created send with the full receipt and the send count", async () => {
+    const args = sampleBrief("RECEIPT-ONE");
+    const result = await send(args);
+    expect(result.isError).toBe(false);
+    const body = result.structured ?? {};
+    const canonical = canonicalBriefMarkdown(briefOf(args));
+    expect(body.status).toBe("sent");
+    expect(body.messageId).toMatch(/^msg_[A-Za-z0-9_-]{22}$/);
+    expect(body.recipient.email).toBe(recipient.email);
+    expect(body.sha256).toBe(await sha256Hex(canonical));
+    expect(body.sizeChars).toBe([...canonical].length);
+    expect(body.sizeBytes).toBe(new TextEncoder().encode(canonical).length);
+    expect(new Date(body.sentAt).toISOString()).toBe(body.sentAt);
+    expect(body.sendsTotal).toBe(1);
+    expect(result.text.endsWith(" Envois effectués : 1.")).toBe(true);
+    expect(await rowsFor(body.messageId)).toEqual({
+      messages: 1,
+      keys: 1,
+      ledger: 1,
+    });
+  });
+
+  it("never blocks a send for lack of credit", async () => {
+    expect(
+      await countRows("credit_ledger", "user_id = ?1 AND kind <> 'send'", [
+        sender.id,
+      ]),
+    ).toBe(0);
+    const result = await send(sampleBrief("NO-BALANCE"));
+    expect(result.isError).toBe(false);
+  });
+
+  it("does not cut an emoji-heavy brief that is within the code-point bound", async () => {
+    const args = {
+      ...sampleBrief("EMOJI"),
+      objective: "\u{1F600}".repeat(2000),
+    };
+    const result = await send(args);
+    expect(result.isError).toBe(false);
+    expect(result.structured?.status).toBe("sent");
+  });
+
+  it("answers duplicate for an identical second call: one message, one wrap, one ledger row", async () => {
+    const args = sampleBrief("DUPLICATE-AUTO");
+    const first = await send(args);
+    const second = await send(args);
+    expect(first.structured?.status).toBe("sent");
+    expect(second.isError).toBe(false);
+    expect(second.structured?.status).toBe("duplicate");
+    expect(second.structured?.messageId).toBe(first.structured?.messageId);
+    expect(second.structured?.sha256).toBe(first.structured?.sha256);
+    expect(second.structured?.sentAt).toBe(first.structured?.sentAt);
+    expect(await rowsFor(first.structured?.messageId)).toEqual({
+      messages: 1,
+      keys: 1,
+      ledger: 1,
+    });
+    expect(second.structured?.sendsTotal).toBe(first.structured?.sendsTotal);
+  });
+
+  it("answers duplicate when the model changes its idempotency key for the same content", async () => {
+    const args = sampleBrief("DUPLICATE-KEYS");
+    const first = await send({ ...args, idempotency_key: "key-one-aaaa" });
+    const second = await send({ ...args, idempotency_key: "key-two-bbbb" });
+    const third = await send(args);
+    expect(first.structured?.status).toBe("sent");
+    expect(second.structured?.status).toBe("duplicate");
+    expect(third.structured?.status).toBe("duplicate");
+    const id = first.structured?.messageId;
+    expect(second.structured?.messageId).toBe(id);
+    expect(third.structured?.messageId).toBe(id);
+    expect(await rowsFor(id)).toEqual({ messages: 1, keys: 1, ledger: 1 });
+    expect(third.structured?.sendsTotal).toBe(first.structured?.sendsTotal);
+  });
+
+  it("answers duplicate when the same key and content are sent again", async () => {
+    const args = {
+      ...sampleBrief("SAME-KEY"),
+      idempotency_key: "retry-key-1234",
+    };
+    const first = await send(args);
+    const second = await send(args);
+    expect(first.structured?.status).toBe("sent");
+    expect(second.structured?.status).toBe("duplicate");
+    expect(second.structured?.messageId).toBe(first.structured?.messageId);
+    expect(await rowsFor(first.structured?.messageId)).toEqual({
+      messages: 1,
+      keys: 1,
+      ledger: 1,
+    });
+  });
+
+  it("refuses a reused idempotency key with another brief and writes nothing", async () => {
+    const key = "conflict-key-1";
+    const first = await send({
+      ...sampleBrief("CONFLICT-A"),
+      idempotency_key: key,
+    });
+    expect(first.structured?.status).toBe("sent");
+    const messages = await countRows("message", "sender_id = ?1", [sender.id]);
+    const ledger = await countRows("credit_ledger", "user_id = ?1", [
+      sender.id,
+    ]);
+    const capture = captureConsole();
+    try {
+      const second = await send({
+        ...sampleBrief("CONFLICT-A"),
+        objective: "Un tout autre objectif",
+        idempotency_key: key,
+      });
+      expect(second.isError).toBe(true);
+      expect(second.structured).toBeUndefined();
+      expect(second.text).toBe(
+        "Cette clé d'idempotence a déjà servi pour un autre brief : rien n'a été envoyé.",
+      );
+      expect(await logged(capture)).toContainEqual({
+        event: "message_send",
+        sendOutcome: "refused_conflict",
+      });
+    } finally {
+      capture.restore();
+    }
+    expect(await countRows("message", "sender_id = ?1", [sender.id])).toBe(
+      messages,
+    );
+    expect(await countRows("credit_ledger", "user_id = ?1", [sender.id])).toBe(
+      ledger,
+    );
+  });
+
+  it("refuses a reused key for the same brief sent to another contact", async () => {
+    const key = "conflict-key-2";
+    const args = { ...sampleBrief("CONFLICT-B"), idempotency_key: key };
+    const first = await send(args);
+    expect(first.structured?.status).toBe("sent");
+    const second = await send(args, other.email);
+    expect(second.isError).toBe(true);
+    expect(second.text).toContain("clé d'idempotence");
+    expect(
+      await countRows("message", "sender_id = ?1 AND recipient_id = ?2", [
+        sender.id,
+        other.id,
+      ]),
+    ).toBe(0);
+  });
+
+  it("logs sent, duplicate and unknown recipient as enums, never a value", async () => {
+    const args = sampleBrief("LOGGED");
+    const capture = captureConsole();
+    try {
+      await send(args);
+      await send(args);
+      await send(args, "inconnu@relay.invalid");
+      expect((await logged(capture)).map((line) => line.sendOutcome)).toEqual([
+        "sent",
+        "duplicate",
+        "refused_unknown",
+      ]);
+      expect(capture.text()).not.toContain("LOGGED");
+      expect(capture.text()).not.toContain("msg_");
+    } finally {
+      capture.restore();
+    }
+  });
+
+  it("keeps the first call's ciphertext and wrap readable after duplicates", async () => {
+    const args = sampleBrief("STILL-READABLE");
+    const first = await send(args);
+    await send(args);
+    await send({ ...args, idempotency_key: "other-key-9999" });
+    const id = first.structured?.messageId as string;
+    const stored = await env.DB.prepare(
+      "SELECT ciphertext FROM message WHERE id = ?1",
+    )
+      .bind(id)
+      .first<{ ciphertext: unknown }>();
+    const keys = await env.DB.prepare(
+      "SELECT kind, key_ref, wrapped FROM message_key WHERE message_id = ?1",
+    )
+      .bind(id)
+      .all<{ kind: string; key_ref: string; wrapped: unknown }>();
+    const ring = await parseKeyring(env.VAULT_KEYRING);
+    const clear = await open(
+      ring,
+      id,
+      bytesOf(stored?.ciphertext),
+      keys.results.map((key) => ({
+        kind: "kms" as const,
+        keyRef: key.key_ref,
+        wrapped: bytesOf(key.wrapped),
+      })),
+    );
+    expect(JSON.parse(clear)).toEqual({ v: 1, ...briefOf(args) });
+  });
+
+  it("is atomic: a failing statement in the batch leaves no message, wrap or ledger row", async () => {
+    const args = sampleBrief("ATOMIC");
+    const failing = new Proxy(env.DB, {
+      get(target, property) {
+        if (property === "batch") {
+          return (statements: D1PreparedStatement[]) =>
+            target.batch([
+              ...statements,
+              target.prepare(
+                "INSERT INTO table_that_does_not_exist VALUES (1)",
+              ),
+            ]);
+        }
+        const value = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const ring = await parseKeyring(env.VAULT_KEYRING);
+    await expect(
+      sendMessage(
+        { db: failing, ring, senderId: sender.id },
+        { to: recipient.email, brief: briefOf(args) },
+      ),
+    ).rejects.toThrow();
+    const canonical = canonicalBriefMarkdown(briefOf(args));
+    const hash = await sha256Hex(canonical);
+    expect(await countRows("message", "content_sha256 = ?1", [hash])).toBe(0);
+    expect(
+      await countRows(
+        "message_key",
+        "message_id IN (SELECT id FROM message WHERE content_sha256 = ?1)",
+        [hash],
+      ),
+    ).toBe(0);
+    // The ledger has no message to point at either: every row of the sender still has one.
+    expect(
+      await countRows(
+        "credit_ledger",
+        "user_id = ?1 AND ref_id NOT IN (SELECT id FROM message)",
+        [sender.id],
+      ),
+    ).toBe(0);
   });
 });
