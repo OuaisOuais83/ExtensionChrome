@@ -10,6 +10,8 @@ export interface MailMessage {
   subject: string;
   text: string;
   html: string;
+  // Lets the provider absorb a repeated send of the same notification (resend transport only).
+  idempotencyKey?: string;
 }
 
 export type EmailTransport = "resend" | "dev-mailbox" | "test";
@@ -81,6 +83,9 @@ function resendSender(apiKey: string, from: string): EmailSender {
           headers: {
             Authorization: `Bearer ${apiKey}`,
             "Content-Type": "application/json",
+            ...(message.idempotencyKey
+              ? { "Idempotency-Key": message.idempotencyKey }
+              : {}),
           },
           body: JSON.stringify({
             from,
@@ -122,7 +127,7 @@ export function selectSender(env: Env): EmailSender {
   }
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 

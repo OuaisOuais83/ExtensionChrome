@@ -2,7 +2,15 @@
 // send batch, dispatched after the tool answered, throttled, idempotent, and never at the
 // expense of the send. Expected copy is built from env.PRODUCT_NAME, never hardcoded.
 import { env } from "cloudflare:workers";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { dispatchNotification, notificationId } from "../src/core/notify.ts";
 import { sendMessage } from "../src/core/send-message.ts";
 import { buildMessageReceivedMail } from "../src/email/notifications.ts";
@@ -103,12 +111,7 @@ async function signedUser(prefix: string): Promise<Person> {
   return { id: row.id, email, cookie };
 }
 
-async function deliver(
-  from: Person,
-  to: Person,
-  tag: string,
-  now?: number,
-) {
+async function deliver(from: Person, to: Person, tag: string, now?: number) {
   const ring = await parseKeyring(env.VAULT_KEYRING);
   const result = await sendMessage(
     {
@@ -171,7 +174,9 @@ describe("the arrival e-mail through the real send_message tool", () => {
 
     expect(mail.subject).toBe(`Nouveau message sur ${env.PRODUCT_NAME}`);
     expect(mail.text).toContain(
-      fr(`${alice.email} vous a envoyé un message (${thousands(sizeChars)} caractères).`),
+      fr(
+        `${alice.email} vous a envoyé un message (${thousands(sizeChars)} caractères).`,
+      ),
     );
     expect(mail.text.split("\n")).toContain(url);
     expect(mail.text).toContain(
@@ -186,9 +191,9 @@ describe("the arrival e-mail through the real send_message tool", () => {
     );
     // Exactly one link of ours in each part, no image.
     expect(mail.text.match(/https?:\/\/\S+/g)).toEqual([url]);
-    expect([...mail.html.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual([
-      url,
-    ]);
+    expect([...mail.html.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(
+      [url],
+    );
     expect(mail.html).toContain(`>${url}</a>`);
     expect(mail.html).not.toContain("<img");
 
@@ -318,9 +323,9 @@ describe("the claim, the throttle and the outbox states", () => {
     expect((await deliver(from, to, "ISO", t0)).notification?.state).toBe(
       "pending",
     );
-    expect((await deliver(from, other, "ISO", t0 + 1000)).notification?.state).toBe(
-      "pending",
-    );
+    expect(
+      (await deliver(from, other, "ISO", t0 + 1000)).notification?.state,
+    ).toBe("pending");
   });
 });
 

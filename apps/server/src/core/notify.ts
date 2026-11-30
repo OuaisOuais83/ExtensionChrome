@@ -1,0 +1,257 @@
+// The notification outbox (plan 03-05, RECV-01). A notification is a row written in the same D1
+// batch as the thing it announces, and sent after the tool has answered: the e-mail is a
+// courtesy, the page is the source of truth, so a failing provider can never fail a send.
+//
+// The row holds no address and no text: the addresses are read from "user" when the mail goes
+// out. Its state says what happened: pending (to send), sending (claimed), sent, failed (error
+// class only, never the provider's words) or suppressed (throttled: the message stays delivered).
+import { buildMessageReceivedMail } from "../email/notifications.ts";
+import { type EmailTransport, selectSender } from "../email/sender.ts";
+import { logEvent } from "../log.ts";
+
+export type NotificationKind =
+  | "message_received"
+  | "contact_request"
+  | "contact_confirmed";
+
+export type NotificationState =
+  | "pending"
+  | "sending"
+  | "sent"
+  | "failed"
+  | "suppressed";
+
+export interface NotificationRef {
+  id: string;
+  state: NotificationState;
+}
+
+// Decision A9: one message_received e-mail per sender and recipient per 10 minutes, and at most
+// ten per recipient per hour. The contact kinds are never throttled (UI-SPEC P17).
+const PAIR_WINDOW_MS = 10 * 60 * 1000;
+const HOUR_WINDOW_MS = 60 * 60 * 1000;
+const HOURLY_CAP = 10;
+
+const encoder = new TextEncoder();
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+// Deterministic: a repeat of the same event maps to the same row (PRIMARY KEY and UNIQUE
+// (kind, ref_id)), which is what makes a duplicate send add nothing.
+export async function notificationId(
+  kind: NotificationKind,
+  refId: string,
+): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest(
+      "SHA-256",
+      encoder.encode(`relay/ntf/v1|${kind}|${refId}`),
+    ),
+  );
+  return `ntf_${base64Url(digest).slice(0, 22)}`;
+}
+
+export interface NotificationArgs {
+  id: string;
+  kind: NotificationKind;
+  refId: string;
+  userId: string;
+  actorId: string | null;
+  now: number;
+}
+
+// One INSERT ... SELECT, meant to be appended to the batch of the event it announces. The state
+// is computed here, inside the statement, so that two sends racing each other see each other's
+// rows. The WHERE EXISTS on the referenced row means an ignored parent never leaves a
+// notification behind (message for message_received, contact_invitation for the contact kinds).
+export function notificationStatement(
+  db: D1Database,
+  args: NotificationArgs,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO notification
+         (id, kind, ref_id, user_id, actor_id, state, attempts, created_at)
+       SELECT ?1, ?2, ?3, ?4, ?5,
+         CASE WHEN ?2 = 'message_received' AND (
+             EXISTS (SELECT 1 FROM notification
+                      WHERE kind = ?2 AND user_id = ?4 AND actor_id IS ?5
+                        AND state IN ('pending', 'sending', 'sent')
+                        AND created_at > ?6 - ${PAIR_WINDOW_MS})
+             OR (SELECT count(*) FROM notification
+                  WHERE kind = ?2 AND user_id = ?4
+                    AND state IN ('pending', 'sending', 'sent')
+                    AND created_at > ?6 - ${HOUR_WINDOW_MS}) >= ${HOURLY_CAP}
+           ) THEN 'suppressed' ELSE 'pending' END,
+         0, ?6
+        WHERE (?2 = 'message_received'
+                 AND EXISTS (SELECT 1 FROM message WHERE id = ?3))
+           OR (?2 <> 'message_received'
+                 AND EXISTS (SELECT 1 FROM contact_invitation WHERE id = ?3))`,
+    )
+    .bind(args.id, args.kind, args.refId, args.userId, args.actorId, args.now);
+}
+
+// What the batch left behind, read back so that the caller knows whether to dispatch.
+export function readNotification(
+  db: D1Database,
+  kind: NotificationKind,
+  refId: string,
+): Promise<NotificationRef | null> {
+  return db
+    .prepare(
+      "SELECT id, state FROM notification WHERE kind = ?1 AND ref_id = ?2",
+    )
+    .bind(kind, refId)
+    .first<NotificationRef>();
+}
+
+type ErrorClass =
+  | "transport_invalid"
+  | "send_failed"
+  | "data_missing"
+  | "kind_unsupported";
+
+// Carries a class and nothing else: no provider text, no address.
+class NotifyError extends Error {
+  readonly errorClass: ErrorClass;
+  constructor(errorClass: ErrorClass) {
+    super(errorClass);
+    this.errorClass = errorClass;
+  }
+}
+
+interface ReceivedRow {
+  size_chars: number;
+  message_id: string;
+  sender_email: string;
+  recipient_email: string;
+}
+
+async function buildMail(
+  env: Env,
+  id: string,
+  kind: NotificationKind,
+): Promise<{ to: string; subject: string; text: string; html: string }> {
+  if (kind !== "message_received") {
+    throw new NotifyError("kind_unsupported");
+  }
+  const row = await env.DB.prepare(
+    `SELECT m.size_chars AS size_chars, m.id AS message_id,
+            s.email AS sender_email, r.email AS recipient_email
+       FROM notification n
+       JOIN message m ON m.id = n.ref_id
+       JOIN "user" r ON r.id = n.user_id
+       JOIN "user" s ON s.id = n.actor_id
+      WHERE n.id = ?1`,
+  )
+    .bind(id)
+    .first<ReceivedRow>();
+  if (!row) {
+    throw new NotifyError("data_missing");
+  }
+  return buildMessageReceivedMail({
+    productName: env.PRODUCT_NAME,
+    baseUrl: env.PUBLIC_BASE_URL,
+    to: row.recipient_email,
+    senderEmail: row.sender_email,
+    sizeChars: row.size_chars,
+    messageId: row.message_id,
+  });
+}
+
+async function mark(
+  db: D1Database,
+  id: string,
+  outcome: "sent" | "failed",
+  errorClass: ErrorClass | null,
+): Promise<void> {
+  try {
+    if (outcome === "sent") {
+      await db
+        .prepare(
+          "UPDATE notification SET state = 'sent', sent_at = ?2 WHERE id = ?1",
+        )
+        .bind(id, Date.now())
+        .run();
+    } else {
+      await db
+        .prepare(
+          "UPDATE notification SET state = 'failed', error_class = ?2 WHERE id = ?1",
+        )
+        .bind(id, errorClass)
+        .run();
+    }
+  } catch {
+    // The row stays 'sending': a later sweep (phase 5) owns the recovery.
+  }
+}
+
+async function deliver(env: Env, id: string): Promise<void> {
+  // The claim is the only gate: a repeat, a race or a suppressed row finds nothing to claim.
+  const claimed = await env.DB.prepare(
+    `UPDATE notification SET state = 'sending', attempts = attempts + 1
+      WHERE id = ?1 AND state = 'pending' RETURNING kind`,
+  )
+    .bind(id)
+    .first<{ kind: NotificationKind }>();
+  if (!claimed) {
+    return;
+  }
+  let transport: EmailTransport | undefined;
+  try {
+    let sender: ReturnType<typeof selectSender>;
+    try {
+      sender = selectSender(env);
+    } catch {
+      throw new NotifyError("transport_invalid");
+    }
+    transport = sender.transport;
+    const mail = await buildMail(env, id, claimed.kind);
+    try {
+      await sender.send({ ...mail, idempotencyKey: id });
+    } catch {
+      throw new NotifyError("send_failed");
+    }
+  } catch (error) {
+    const errorClass =
+      error instanceof NotifyError ? error.errorClass : "send_failed";
+    await mark(env.DB, id, "failed", errorClass);
+    logEvent({
+      event: "notification",
+      notifyKind: claimed.kind,
+      notifyOutcome: "failed",
+      emailTransport: transport,
+    });
+    return;
+  }
+  await mark(env.DB, id, "sent", null);
+  logEvent({
+    event: "notification",
+    notifyKind: claimed.kind,
+    notifyOutcome: "sent",
+    emailTransport: transport,
+  });
+}
+
+// Runs inside waitUntil, after the tool answered. Never throws: whatever goes wrong ends as a
+// 'failed' row with an error class, or, when even that cannot be written, as nothing at all.
+export async function dispatchNotification(
+  env: Env,
+  id: string,
+): Promise<void> {
+  try {
+    await deliver(env, id);
+  } catch {
+    // Nothing to report: a message never carries an exception text into a log.
+  }
+}

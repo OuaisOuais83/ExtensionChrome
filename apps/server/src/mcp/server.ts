@@ -18,6 +18,7 @@ export interface BuildMcpServerArgs {
   props: AccountProps;
   env: Env;
   meta: RequestMeta;
+  waitUntil: (promise: Promise<unknown>) => void;
 }
 
 // A fresh, stateless server per request. No `instructions` field: the directory policy forbids
@@ -26,6 +27,7 @@ export function buildMcpServer({
   props,
   env,
   meta,
+  waitUntil,
 }: BuildMcpServerArgs): McpServer {
   const server = new McpServer({
     name: "relay",
@@ -35,7 +37,7 @@ export function buildMcpServer({
   registerPingTool(server, { props, env, meta });
   registerWhoamiTool(server, { props, env });
   registerFindContactsTool(server, { props, env });
-  registerSendMessageTool(server, { props, env });
+  registerSendMessageTool(server, { props, env, waitUntil });
   registerImageProbeTool(server, { env });
   registerMeasureTextTool(server);
   return server;

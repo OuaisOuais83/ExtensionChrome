@@ -15,6 +15,12 @@ import {
 } from "@relay/shared";
 import { type Keyring, seal } from "../vault/vault.ts";
 import { countSends } from "./credits.ts";
+import {
+  type NotificationRef,
+  notificationId,
+  notificationStatement,
+  readNotification,
+} from "./notify.ts";
 import { type ContactCandidate, resolveContacts } from "./resolve-contact.ts";
 
 // A1: a message is readable for 30 days from the send. Read-side enforcement is in the pages;
@@ -49,7 +55,13 @@ export interface Receipt {
 }
 
 export type SendResult =
-  | { ok: true; status: "sent" | "duplicate"; receipt: Receipt }
+  | {
+      ok: true;
+      status: "sent" | "duplicate";
+      receipt: Receipt;
+      // The arrival e-mail's outbox row, read back after the batch (null when none exists).
+      notification: NotificationRef | null;
+    }
   | { ok: false; reason: "unknown_recipient" | "conflict" | "too_many" }
   // Several contacts match: nothing was written, the caller lists the candidates (at most 5).
   | { ok: false; reason: "ambiguous"; candidates: ContactCandidate[] }
@@ -206,6 +218,7 @@ export async function sendMessage(
     ok: true,
     status: "duplicate",
     receipt: await storedReceipt(deps.db, deps.senderId, recipient, row),
+    notification: await readNotification(deps.db, "message_received", row.id),
   });
 
   // A key the caller already used: the same brief to the same person is the same send (nothing
@@ -279,6 +292,16 @@ export async function sendMessage(
           WHERE EXISTS (SELECT 1 FROM message WHERE id = ?2 AND sender_id = ?1)`,
       )
       .bind(deps.senderId, messageId, now),
+    // The arrival e-mail: an outbox row in the same transaction, throttled inside the statement.
+    // The message id is the reference, so a repeat is ignored like the rows above.
+    notificationStatement(deps.db, {
+      id: await notificationId("message_received", messageId),
+      kind: "message_received",
+      refId: messageId,
+      userId: recipient.userId,
+      actorId: deps.senderId,
+      now,
+    }),
   ]);
   const created = inserted?.meta.changes === 1;
 
@@ -294,6 +317,11 @@ export async function sendMessage(
         ok: true,
         status: "sent",
         receipt: await storedReceipt(deps.db, deps.senderId, recipient, stored),
+        notification: await readNotification(
+          deps.db,
+          "message_received",
+          stored.id,
+        ),
       };
     }
     return receiptOf(stored);

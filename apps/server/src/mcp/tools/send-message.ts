@@ -7,6 +7,7 @@ import {
 } from "@relay/shared";
 import { z } from "zod";
 import { type AccountProps, resolveAccount } from "../../auth/account.ts";
+import { dispatchNotification } from "../../core/notify.ts";
 import { candidateLine, MAX_CANDIDATES } from "../../core/resolve-contact.ts";
 import { sendMessage } from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
@@ -14,7 +15,9 @@ import { keyringFromEnv } from "../../vault/vault.ts";
 
 export interface SendMessageDeps {
   props: AccountProps;
-  env: Pick<Env, "DB" | "VAULT_KEYRING">;
+  env: Env;
+  // Runs the arrival e-mail after the answer has gone out.
+  waitUntil: (promise: Promise<unknown>) => void;
 }
 
 // The exact rule of a brief is validateBrief (code points, control characters, single-line
@@ -181,6 +184,26 @@ export function registerSendMessageTool(
         );
       }
       logEvent({ event: "message_send", sendOutcome: result.status });
+      // The e-mail is a courtesy: dispatched after the answer, never awaited, never able to
+      // change it. A row already sent or suppressed (a repeat) is left alone.
+      const { notification } = result;
+      if (notification?.state === "pending") {
+        logEvent({
+          event: "notification",
+          notifyKind: "message_received",
+          notifyOutcome: "queued",
+        });
+        deps.waitUntil(dispatchNotification(deps.env, notification.id));
+      } else if (
+        notification?.state === "suppressed" &&
+        result.status === "sent"
+      ) {
+        logEvent({
+          event: "notification",
+          notifyKind: "message_received",
+          notifyOutcome: "suppressed",
+        });
+      }
       const { receipt } = result;
       const count = `Envois effectués : ${fmt(receipt.sendsTotal)}.`;
       const sentence =

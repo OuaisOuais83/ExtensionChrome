@@ -33,6 +33,8 @@ interface McpExtra {
   props: AccountProps;
   env: Env;
   meta: RequestMeta;
+  // The Worker's ctx.waitUntil, bound: background work that may outlive the answer.
+  waitUntil: (promise: Promise<unknown>) => void;
 }
 
 // Metadata only: never the arguments, the props or any content.
@@ -132,9 +134,9 @@ function readExtra(authInfo: AuthInfo | undefined): McpExtra {
 }
 
 const mcp = createMcpHandler((rc) => {
-  const { props, env, meta } = readExtra(rc.authInfo);
+  const { props, env, meta, waitUntil } = readExtra(rc.authInfo);
   meta.era = rc.era;
-  return buildMcpServer({ props, env, meta });
+  return buildMcpServer({ props, env, meta, waitUntil });
 });
 
 // Same 403 JSON-RPC answer as the SDK's hostHeaderValidationResponse. The Host header is not
@@ -260,7 +262,14 @@ export const mcpApiHandler = {
       clientId: auth.clientId ?? "unknown",
       scopes: auth.scope,
       ...(auth.expiresAt === undefined ? {} : { expiresAt: auth.expiresAt }),
-      extra: { relay: { props: props.data, env, meta } satisfies McpExtra },
+      extra: {
+        relay: {
+          props: props.data,
+          env,
+          meta,
+          waitUntil: (promise) => ctx.waitUntil(promise),
+        } satisfies McpExtra,
+      },
     };
     return finish(await mcp.fetch(request, { authInfo }));
   },
