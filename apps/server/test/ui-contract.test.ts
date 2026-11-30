@@ -10,8 +10,11 @@ import { handleUnexpectedError } from "../src/app.ts";
 import {
   Alert,
   Button,
+  CommandBlock,
   DefinitionList,
   Field,
+  Icon,
+  type IconName,
   Tag,
 } from "../src/ui/components.tsx";
 import { CSP_AUTHORIZE, CSP_PAGE } from "../src/ui/page.tsx";
@@ -722,5 +725,54 @@ describe("components", () => {
     expect(render(Tag({ children: "claude.ai, Desktop ou mobile" }))).toBe(
       '<span class="tag">claude.ai, Desktop ou mobile</span>',
     );
+  });
+
+  // The five icons of phase 3, copied by hand from lucide-static 1.84.0 (ISC). The expected
+  // shapes are the child elements of the SVG files whose SHA-256 are recorded in the UI-SPEC.
+  describe("Icon: the five Lucide icons of phase 3", () => {
+    const SHAPES: Record<string, string[]> = {
+      mail: [
+        '<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"',
+        '<rect x="2" y="4" width="20" height="16" rx="2"',
+      ],
+      clock: ['<circle cx="12" cy="12" r="10"', '<path d="M12 6v6l4 2"'],
+      x: ['<path d="M18 6 6 18"', '<path d="m6 6 12 12"'],
+      download: [
+        '<path d="M12 15V3"',
+        '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"',
+        '<path d="m7 10 5 5 5-5"',
+      ],
+      user: [
+        '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"',
+        '<circle cx="12" cy="7" r="4"',
+      ],
+    };
+
+    it.each(Object.keys(SHAPES))(
+      "renders %s with the exact shape data",
+      (name) => {
+        const html = String(Icon({ name: name as IconName }).toString());
+        for (const fragment of SHAPES[name] ?? []) {
+          expect(html).toContain(fragment);
+        }
+        const count = (html.match(/<(?:path|circle|rect|line)\b/g) ?? [])
+          .length;
+        expect(count).toBe(SHAPES[name]?.length);
+        expect(html).toContain('viewBox="0 0 24 24"');
+        expect(html).toContain('stroke-width="2"');
+        expect(html).toContain('aria-hidden="true"');
+      },
+    );
+  });
+
+  it("CommandBlock keeps its default hint and accepts another one", () => {
+    expect(render(CommandBlock({ label: "L", text: "T" }))).toContain(
+      "Touchez ou cliquez le texte pour le sélectionner, puis copiez-le.",
+    );
+    expect(
+      render(
+        CommandBlock({ label: "L", text: "T", hint: "Un autre conseil." }),
+      ),
+    ).toContain('<p class="cmd-hint">Un autre conseil.</p>');
   });
 });
