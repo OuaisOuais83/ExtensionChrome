@@ -80,3 +80,182 @@ export function Card(props: { heading?: string; children?: Child }) {
     </section>
   );
 }
+
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "danger"
+  | "danger-outline"
+  | "link";
+
+export interface ButtonProps {
+  variant: ButtonVariant;
+  // A link when `href` is given, otherwise a real <button> (default type: submit).
+  href?: string;
+  type?: "submit" | "button";
+  external?: boolean;
+  name?: string;
+  value?: string;
+  formnovalidate?: boolean;
+  children?: Child;
+}
+
+// Label = verb + noun. One primary button per screen is a page-level rule, not enforced here.
+export function Button(props: ButtonProps) {
+  const className = `btn btn--${props.variant}`;
+  if (props.href !== undefined) {
+    return props.external ? (
+      <a
+        class={className}
+        href={props.href}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {props.children}
+        <Icon name="external-link" />
+        <span class="sr-only"> (s'ouvre dans un nouvel onglet)</span>
+      </a>
+    ) : (
+      <a class={className} href={props.href}>
+        {props.children}
+      </a>
+    );
+  }
+  return (
+    <button
+      class={className}
+      type={props.type ?? "submit"}
+      name={props.name}
+      value={props.value}
+      formnovalidate={props.formnovalidate}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+export interface FieldProps {
+  name: string;
+  label: string;
+  kind?: "text" | "email" | "code";
+  value?: string;
+  helper?: string;
+  error?: string;
+  autocomplete?: string;
+  inputmode?: "text" | "email" | "numeric";
+  maxlength?: number;
+  minlength?: number;
+  pattern?: string;
+  required?: boolean;
+  autofocus?: boolean;
+}
+
+// Visible label always; the helper slot is always rendered so an error never moves the page.
+// Paste is never blocked and no script is attached (accessible authentication).
+export function Field(props: FieldProps) {
+  const kind = props.kind ?? "text";
+  const isCode = kind === "code";
+  const message = props.error ?? props.helper;
+  const messageId = `${props.name}-${props.error ? "err" : "help"}`;
+  return (
+    <div class="field">
+      <label for={props.name}>{props.label}</label>
+      <input
+        class={isCode ? "input input--code" : "input"}
+        id={props.name}
+        name={props.name}
+        type={kind === "email" ? "email" : "text"}
+        value={props.value}
+        autocomplete={isCode ? "one-time-code" : props.autocomplete}
+        inputmode={
+          isCode
+            ? "numeric"
+            : (props.inputmode ?? (kind === "email" ? "email" : undefined))
+        }
+        pattern={isCode ? "[0-9]{6}" : props.pattern}
+        maxlength={isCode ? 6 : props.maxlength}
+        minlength={props.minlength}
+        autocapitalize={kind === "email" ? "none" : undefined}
+        spellcheck={isCode || kind === "email" ? false : undefined}
+        required={props.required}
+        autofocus={props.autofocus}
+        aria-invalid={props.error ? "true" : undefined}
+        aria-describedby={message ? messageId : undefined}
+      />
+      {props.error ? (
+        <p class="field-message field-message--error" id={messageId}>
+          <Icon name="alert-circle" />
+          <span>{props.error}</span>
+        </p>
+      ) : (
+        <p class="field-message" id={messageId}>
+          {props.helper}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export type AlertKind = "info" | "success" | "warn" | "error";
+
+const ALERT_ICON: Record<AlertKind, IconName> = {
+  info: "info",
+  success: "check-circle",
+  warn: "alert-circle",
+  error: "alert-circle",
+};
+
+// Error interrupts (alert), success and info are polite (status), warn is static text.
+// No coloured side stripe: the kind is carried by the icon, the lead word and the fill.
+export interface AlertProps {
+  kind: AlertKind;
+  lead?: string;
+  id?: string;
+  tabindex?: number;
+  autofocus?: boolean;
+  children?: Child;
+}
+
+export function Alert(props: AlertProps) {
+  const role =
+    props.kind === "error"
+      ? "alert"
+      : props.kind === "warn"
+        ? undefined
+        : "status";
+  return (
+    <div
+      class={`alert alert--${props.kind}`}
+      role={role}
+      id={props.id}
+      tabindex={props.tabindex}
+      autofocus={props.autofocus}
+    >
+      <Icon name={ALERT_ICON[props.kind]} />
+      <div class="alert-body">
+        {props.lead ? <p class="alert-lead">{props.lead}</p> : null}
+        <div class="alert-text">{props.children}</div>
+      </div>
+    </div>
+  );
+}
+
+// "Who / where it goes" facts; terms and details are escaped text.
+export function DefinitionList(props: {
+  items: readonly { term: string; detail: Child }[];
+}) {
+  return (
+    <dl class="facts">
+      {props.items.map((item) => (
+        <div>
+          <dt>{item.term}</dt>
+          <dd>{item.detail}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Tag(props: { children?: Child }) {
+  return <span class="tag">{props.children}</span>;
+}

@@ -1,7 +1,7 @@
 // Default handler of the OAuthProvider: everything that is not /mcp, /token, /register or a
 // discovery document. Mounts the consent page and keeps the plan-01 status page and 404.
 import { generateSpikeCorpus, SPIKE_CORPUS_SIZES } from "@relay/shared";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import {
   type AuthorizeBindings,
   authorizeGet,
@@ -15,6 +15,7 @@ import {
   PROBE_ID_PATTERN,
   recordHit,
 } from "./spike/image-probe.ts";
+import { renderStatus } from "./ui/page.tsx";
 
 const TEXT_PLAIN = "text/plain; charset=utf-8";
 
@@ -29,6 +30,23 @@ const PIXEL_PNG = Uint8Array.from(
 );
 
 export const app = new Hono<{ Bindings: AuthorizeBindings }>();
+
+// Browser navigations get the French status pages; every other client keeps plain text.
+function wantsHtml(c: Context): boolean {
+  return (c.req.header("Accept") ?? "").includes("text/html");
+}
+
+// Never renders or logs the error itself: it can carry request data or provider text. The
+// status line of the request log still records the 500.
+export function handleUnexpectedError(
+  _error: Error,
+  c: Context,
+): Response | Promise<Response> {
+  return wantsHtml(c)
+    ? renderStatus(500, (c.env as Env).PRODUCT_NAME)
+    : c.text("Erreur interne.", 500, { "Content-Type": TEXT_PLAIN });
+}
+app.onError(handleUnexpectedError);
 
 app.get("/", (c) =>
   c.text(
@@ -86,6 +104,9 @@ app.get("/spike/corpus/:size", (c) => {
     "Cache-Control": "public, max-age=86400",
   });
 });
-app.all("*", (c) =>
-  c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN }),
-);
+app.all("*", async (c) => {
+  if (wantsHtml(c)) {
+    return renderStatus(404, c.env.PRODUCT_NAME);
+  }
+  return c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN });
+});

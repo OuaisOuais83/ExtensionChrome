@@ -84,6 +84,34 @@
   }
 }
 
+/* Self-hosted Geist 1.9.2 (SIL OFL 1.1, see /assets/fonts/OFL.txt). U+202F is absent from the
+   font: never use it, use U+00A0. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/fonts/geist-sans-1.9.2.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/geist-mono-regular-1.9.2.woff2") format("woff2");
+}
+
+/* Metric-matched fallback so the font swap causes no layout shift. */
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial");
+  size-adjust: 105.54%;
+  ascent-override: 95.22%;
+  descent-override: 27.95%;
+  line-gap-override: 0%;
+}
+
 /* Base */
 *,
 *::before,
@@ -341,6 +369,260 @@ main:focus {
   text-wrap: pretty;
 }
 
+/* Buttons: 48px, one border width in every state, ring as outline */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-h);
+  padding-inline: var(--space-6);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: var(--weight-bold);
+  line-height: var(--lh-label);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: var(--ring-w) solid transparent;
+  outline-offset: var(--ring-offset);
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn:focus-visible,
+.input:focus-visible {
+  outline-color: var(--color-accent);
+}
+
+.btn--primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.btn--secondary {
+  border-color: var(--color-border);
+  color: var(--color-ink);
+}
+
+.btn--danger {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-danger-ink);
+}
+
+.btn--danger-outline {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.btn--link {
+  width: auto;
+  padding-inline: 0;
+  color: var(--color-accent);
+  font-weight: var(--weight-regular);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"],
+.input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Defined for a later progressive enhancement; phase 2 never emits it. */
+.btn[aria-busy="true"] {
+  opacity: 0.7;
+  cursor: progress;
+  pointer-events: none;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Fields: label above, 16px input (no iOS zoom), helper slot that never moves the page */
+.field {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.field label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  line-height: var(--lh-label);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  outline: var(--ring-w) solid transparent;
+  outline-offset: var(--ring-offset);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.input--code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  line-height: var(--lh-display);
+  letter-spacing: 0.35em;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.input--code:focus {
+  border-color: var(--color-accent);
+}
+
+.field-message {
+  display: flex;
+  gap: var(--space-1);
+  align-items: flex-start;
+  min-height: 1lh;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
+}
+
+.field-message--error {
+  color: var(--color-danger);
+}
+
+.field-message .icon {
+  margin-block-start: 0.1em;
+}
+
+/* Alerts: filled surface, 1px border, icon and lead word; never a coloured side stripe */
+.alert {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+.alert > .icon {
+  margin-block-start: 0.125rem;
+}
+
+.alert-body {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.alert-lead {
+  font-weight: var(--weight-bold);
+}
+
+.alert-text p {
+  max-width: none;
+}
+
+.alert--info {
+  background: var(--color-sunken);
+}
+
+.alert--success {
+  border-color: var(--color-ok);
+}
+
+.alert--success > .icon {
+  color: var(--color-ok);
+}
+
+.alert--warn {
+  border-color: var(--color-warn);
+  background: var(--color-warn-surface);
+}
+
+.alert--warn > .icon {
+  color: var(--color-warn);
+}
+
+.alert--error {
+  border-color: var(--color-danger);
+  background: var(--color-danger-surface);
+}
+
+.alert--error > .icon {
+  color: var(--color-danger);
+}
+
+/* Facts: who, where it goes */
+.facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.facts > div {
+  min-width: 0;
+}
+
+.facts dt {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  line-height: var(--lh-label);
+  overflow-wrap: anywhere;
+}
+
+/* Status pages: headline, one or two sentences, one action */
+.status {
+  display: grid;
+  gap: var(--space-6);
+  max-width: var(--w-form);
+  min-width: 0;
+}
+
 @media (min-width: 40rem) {
   .wrap {
     padding-inline-start: max(var(--space-8), env(safe-area-inset-left));
@@ -353,6 +635,21 @@ main:focus {
 
   .card {
     padding: var(--space-6);
+  }
+
+  .btn {
+    width: auto;
+  }
+
+  .actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .facts > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    column-gap: var(--space-4);
   }
 }
 
@@ -367,9 +664,53 @@ main:focus {
   a:hover {
     text-decoration-thickness: 2px;
   }
+
+  .btn {
+    transition:
+      background-color var(--dur-micro) var(--ease-out),
+      border-color var(--dur-micro) var(--ease-out),
+      color var(--dur-micro) var(--ease-out),
+      transform var(--dur-micro) var(--ease-out);
+  }
+
+  .btn--primary:hover {
+    background: var(--color-accent-hover);
+    border-color: var(--color-accent-hover);
+  }
+
+  .btn--secondary:hover {
+    background: var(--color-sunken);
+  }
+
+  .btn--danger:hover {
+    background: var(--color-danger-hover);
+    border-color: var(--color-danger-hover);
+  }
+
+  .btn--danger-outline:hover {
+    background: var(--color-danger-surface);
+  }
+
+  .btn--link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .input {
+    transition:
+      background-color var(--dur-micro) var(--ease-out),
+      border-color var(--dur-micro) var(--ease-out);
+  }
+
+  .input:hover:not(:disabled) {
+    background: var(--color-sunken);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .btn:active {
+    transform: none;
+  }
+
   *,
   *::before,
   *::after {
@@ -379,11 +720,20 @@ main:focus {
 
 @media (forced-colors: active) {
   .card,
-  .skip-link {
+  .skip-link,
+  .alert,
+  .tag {
     border: 1px solid CanvasText;
   }
 
-  :focus-visible {
+  .btn,
+  .input {
+    border: 1px solid ButtonText;
+  }
+
+  :focus-visible,
+  .btn:focus-visible,
+  .input:focus-visible {
     outline-color: Highlight;
   }
 

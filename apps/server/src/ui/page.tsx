@@ -3,6 +3,7 @@
 // allows same-origin stylesheet, fonts and images only, so nothing here may emit a style
 // attribute, a style element or a script element.
 import type { Child } from "hono/jsx";
+import { Button } from "./components.tsx";
 
 export const CSP_PAGE =
   "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -124,6 +125,13 @@ export function Page(props: PageProps) {
         />
         <meta name="robots" content="noindex" />
         <title>{`${props.title} — ${productName}`}</title>
+        <link
+          rel="preload"
+          href="/assets/fonts/geist-sans-1.9.2.woff2"
+          as="font"
+          type="font/woff2"
+          crossorigin=""
+        />
         <link rel="stylesheet" href="/assets/relay.css" />
         <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
       </head>
@@ -171,5 +179,100 @@ export function Page(props: PageProps) {
         </footer>
       </body>
     </html>
+  );
+}
+
+export type StatusCode = 400 | 403 | 404 | 429 | 500;
+
+interface StatusCopy {
+  heading: string;
+  body: string;
+  action: string;
+}
+
+// Fixed copy only (UI-SPEC "Error pages"): nothing from the request or from a library error
+// ever reaches these pages.
+const STATUS_COPY: Record<StatusCode, StatusCopy> = {
+  400: {
+    heading: "Cette demande n'est pas valide",
+    body: "Vérifiez l'adresse de la page, ou recommencez depuis le début.",
+    action: "Retour à l'installation",
+  },
+  403: {
+    heading: "Cette action a été bloquée",
+    body: "Par mesure de sécurité, elle doit être lancée depuis nos pages. Rechargez la page, puis recommencez.",
+    action: "Retour à l'installation",
+  },
+  404: {
+    heading: "Cette page n'existe pas",
+    body: "L'adresse est peut-être incomplète.",
+    action: "Aller à l'installation",
+  },
+  429: {
+    heading: "Trop de tentatives",
+    body: "Patientez quelques minutes avant de réessayer.",
+    action: "Revenir à la page précédente",
+  },
+  500: {
+    heading: "Une erreur est survenue de notre côté",
+    body: "Réessayez dans un instant. Si elle continue, prévenez la personne qui vous a invité(e).",
+    action: "Réessayer la page",
+  },
+};
+
+export interface StatusPageProps {
+  status: StatusCode;
+  productName: string;
+  shell?: "app" | "focus";
+  // 429: the previous step of the flow; 500: omitted, an empty href reloads the same URL.
+  actionHref?: string;
+}
+
+function defaultActionHref(status: StatusCode): string {
+  return status === 500 ? "" : "/installer";
+}
+
+export function StatusPage(props: StatusPageProps) {
+  const copy = STATUS_COPY[props.status];
+  return (
+    <Page
+      title={fr(copy.heading)}
+      productName={props.productName}
+      shell={props.shell ?? "app"}
+    >
+      <div class="status">
+        <h1>{fr(copy.heading)}</h1>
+        <p>{fr(copy.body)}</p>
+        <div class="actions">
+          <Button
+            variant="primary"
+            href={props.actionHref ?? defaultActionHref(props.status)}
+          >
+            {fr(copy.action)}
+          </Button>
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+export interface StatusInit extends StatusPageProps {
+  retryAfter?: number;
+}
+
+export async function renderStatus(
+  status: StatusCode,
+  productName: string,
+  init: Omit<StatusInit, "status" | "productName"> = {},
+): Promise<Response> {
+  const retryAfter = status === 429 ? (init.retryAfter ?? 60) : undefined;
+  return renderPage(
+    StatusPage({
+      status,
+      productName,
+      shell: init.shell,
+      actionHref: init.actionHref,
+    }),
+    { status, retryAfter },
   );
 }

@@ -514,8 +514,10 @@ describe("status pages", () => {
 
 describe("components", () => {
   // Called as functions: this suite is a .ts file, and the output is the HTML string.
+  const raw = (node: { toString(): string | Promise<string> }): string =>
+    String(node.toString());
   const render = (node: { toString(): string | Promise<string> }): string =>
-    decodeEntities(String(node.toString()));
+    decodeEntities(raw(node));
 
   describe("Button", () => {
     it("renders a 48px-class primary control as a real button", () => {
@@ -631,7 +633,7 @@ describe("components", () => {
     });
 
     it("passes the standard attributes through and escapes the value", () => {
-      const html = render(
+      const html = raw(
         Field({
           name: "name",
           label: "Prénom et nom",
@@ -702,7 +704,7 @@ describe("components", () => {
   });
 
   it("DefinitionList renders dl.facts with dt/dd pairs and escapes the text", () => {
-    const html = render(
+    const html = raw(
       DefinitionList({
         items: [
           { term: "Application", detail: "<i>Claude</i>" },
