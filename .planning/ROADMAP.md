@@ -110,7 +110,7 @@ Plans:
   3. L'expéditeur reçoit un reçu (identifiant, taille, empreinte SHA-256) ; renvoyer le même message ne crée ni doublon ni seconde ligne au registre, et le compteur d'envois visible sur le web augmente d'une seule unité.
   4. Le destinataire reçoit un e-mail à l'arrivée, ouvre la page web du message, voit l'aperçu, l'accepte ou le refuse ; après acceptation, il lit et copie le texte intact (même empreinte SHA-256) sans connecteur.
   5. Le contenu est stocké chiffré (clé par message) ; une chaîne canari envoyée dans un message n'apparaît dans aucun journal ni en clair dans la base.
-**Plans:** 9/10 plans executed
+**Plans:** 10/10 plans executed
 
 Plans:
 **Wave 1**
@@ -141,7 +141,7 @@ Plans:
 - [x] 03-09-PLAN.md — Rotation de la clé maîtresse sans rechiffrer le contenu (tâche horaire reprenable, générateur, procédure) et preuve canari : aucun clair nulle part (vague 9)
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 03-10-PLAN.md — Clôture : promesse de confidentialité au présent pour ce qui est livré, fumée locale de bout en bout, balayage des pages et confinement du texte tiers, revue après construction et vérification de fin de phase (vague 10)
+- [x] 03-10-PLAN.md — Clôture : promesse de confidentialité au présent pour ce qui est livré, fumée locale de bout en bout, balayage des pages et confinement du texte tiers, revue après construction et vérification de fin de phase (vague 10)
 
 **Clôture de la phase 3 :** le code est terminé après 03-10 ; les vérifications qui demandent l'hôte déployé (envoi depuis claude.ai web, mobile et Desktop, lien d'e-mail ouvert sur téléphone, clé du Vault de production) attendent le plan 01-07, comme pour la phase 2.
 **UI hint**: yes
@@ -269,7 +269,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 |-------|----------------|--------|-----------|
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
 | 2. Compte et connecteur | 8/8 | In Progress | - |
-| 3. Envoi de brief entre contacts | 9/10 | In Progress | - |
+| 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 0/12 | Planned | - |
 | 5. Suivi, rappel et blocage | 0/9 | Planned | - |
 | 6. Invitation par lien magique | 0/0 | Not started | - |

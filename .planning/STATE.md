@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
-status: executing
-stopped_at: Completed 03-09-PLAN.md
-last_updated: "2026-11-30T17:15:26.297Z"
+status: verifying
+stopped_at: Completed 03-10-PLAN.md
+last_updated: "2026-11-30T17:36:36.031Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: bec7be31bf8244c85c80db6edf788439658c3a47
+state_head: ed732f185250e9cdd6975074f8f1277a6a0d8f4b
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 44
-  completed_plans: 23
+  total_plans: 46
+  completed_plans: 24
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 
 Phase: 3 (Envoi de brief entre contacts) — EXECUTING
 Plan: 10 of 10
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-30 — Phase 3 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -79,6 +79,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 3 P07 | 6 min | 2 tasks | 9 files |
 | Phase 3 P03-08 | 13 min | 3 tasks | 11 files |
 | Phase 3 P09 | 9 min | 2 tasks | 9 files |
+| Phase 3 P10 | 65 min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -148,6 +149,7 @@ Recent decisions affecting current work:
 - [Phase 3]: 03-08: original.md without session answers the 404 page (not in the next allow-list); a hash mismatch answers the 500 corrupted page, never any byte of the message
 - [Phase 3]: 03-09: Vault rotation job skips an unreadable wrap and stops the run on a failing D1 batch; orphans are selected out and counted so they cannot starve rotation
 - [Phase 3]: 03-09: remote-only checks (A8 triggers, remote migrations, VAULT_KEYRING secret, hourly trigger) recorded as deploy-time checks in 03-USER-SETUP.md and WINDOWS.md; nothing deployed
+- [Phase 3]: 03-10: names written by other people go through markInvisible everywhere they are shown; the confidentiality constant is present tense except the purge of expired content (phase 5); phase 3 is code-complete, its verification waits for the deployed-host checks (plan 01-07)
 
 ### Pending Todos
 
@@ -169,6 +171,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T17:15:26.242Z
-Stopped at: Completed 03-09-PLAN.md
+Last session: 2026-11-30T17:36:35.958Z
+Stopped at: Completed 03-10-PLAN.md
 Resume file: None

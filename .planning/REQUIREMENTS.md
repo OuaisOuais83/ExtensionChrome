@@ -24,13 +24,13 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 
 ### Contacts
 
-- [ ] **CONT-01**: L'utilisateur peut inviter un utilisateur existant comme contact via un lien ; le contact n'existe qu'après acceptation des deux côtés
+- [x] **CONT-01**: L'utilisateur peut inviter un utilisateur existant comme contact via un lien ; le contact n'existe qu'après acceptation des deux côtés
 - [ ] **CONT-02**: L'utilisateur peut supprimer ou bloquer un contact
 - [x] **CONT-03**: Quand le destinataire nommé est ambigu, la résolution se fait côté serveur et Claude fait choisir parmi les candidats ; aucun outil ne liste tout le carnet
 
 ### Envoi
 
-- [ ] **SEND-01**: L'utilisateur peut dire à son Claude « envoie ce brief à <contact> » depuis n'importe quelle surface et le texte / Markdown est envoyé
+- [x] **SEND-01**: L'utilisateur peut dire à son Claude « envoie ce brief à <contact> » depuis n'importe quelle surface et le texte / Markdown est envoyé
 - [x] **SEND-02**: Le brief envoyé suit une structure de passation (objectif, contexte, décisions, contraintes, questions ouvertes)
 - [x] **SEND-03**: L'expéditeur reçoit un reçu (identifiant, taille, empreinte SHA-256) ; un renvoi du même message ne crée pas de doublon (idempotence)
 - [ ] **SEND-04**: L'expéditeur voit le statut livré / accepté / lu et peut rappeler un message pas encore lu
@@ -38,17 +38,17 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 
 ### Réception
 
-- [ ] **RECV-01**: Le destinataire reçoit une notification e-mail à l'arrivée d'un message
-- [ ] **RECV-02**: Le destinataire voit l'aperçu du message sur une page web hors de Claude et peut l'accepter ou le refuser
+- [x] **RECV-01**: Le destinataire reçoit une notification e-mail à l'arrivée d'un message
+- [x] **RECV-02**: Le destinataire voit l'aperçu du message sur une page web hors de Claude et peut l'accepter ou le refuser
 - [ ] **RECV-03**: Aucun outil du connecteur ne peut accepter un message ; avant acceptation, Claude ne voit que des métadonnées produites par le serveur
 - [ ] **RECV-04**: Après acceptation, le destinataire peut dire « lis mes messages » et son Claude liste puis lit le contenu
 - [ ] **RECV-05**: Le contenu lu par Claude est enveloppé comme donnée non fiable (délimiteur aléatoire) et assaini (caractères invisibles, images et liens Markdown neutralisés)
-- [ ] **RECV-06**: Le destinataire peut lire et copier le message sur le web sans connecteur (repli de lecture)
+- [x] **RECV-06**: Le destinataire peut lire et copier le message sur le web sans connecteur (repli de lecture)
 - [ ] **RECV-07**: Les messages expirent par défaut après un délai fixé
 
 ### Sécurité
 
-- [ ] **SEC-01**: Le contenu des messages est chiffré au repos (frontière Vault unique, clé par message, enveloppes de clés multiples) et n'apparaît jamais dans les journaux
+- [x] **SEC-01**: Le contenu des messages est chiffré au repos (frontière Vault unique, clé par message, enveloppes de clés multiples) et n'apparaît jamais dans les journaux
 - [ ] **SEC-02**: Après lecture d'un contenu tiers, tout envoi sortant exige une confirmation humaine hors du modèle, imposée par le serveur
 
 ### Invitation par lien magique
@@ -126,22 +126,22 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTH-03 | Phase 2 | Complete |
 | AUTH-04 | Phase 2 | Complete |
 | AUTH-05 | Phase 2 | Complete |
-| CONT-01 | Phase 3 | Pending |
+| CONT-01 | Phase 3 | Complete |
 | CONT-02 | Phase 5 | Pending |
 | CONT-03 | Phase 3 | Complete |
-| SEND-01 | Phase 3 | Pending |
+| SEND-01 | Phase 3 | Complete |
 | SEND-02 | Phase 3 | Complete |
 | SEND-03 | Phase 3 | Complete |
 | SEND-04 | Phase 5 | Pending |
 | SEND-05 | Phase 4 | Pending |
-| RECV-01 | Phase 3 | Pending |
-| RECV-02 | Phase 3 | Pending |
+| RECV-01 | Phase 3 | Complete |
+| RECV-02 | Phase 3 | Complete |
 | RECV-03 | Phase 4 | Pending |
 | RECV-04 | Phase 4 | Pending |
 | RECV-05 | Phase 4 | Pending |
-| RECV-06 | Phase 3 | Pending |
+| RECV-06 | Phase 3 | Complete |
 | RECV-07 | Phase 5 | Pending |
-| SEC-01 | Phase 3 | Pending |
+| SEC-01 | Phase 3 | Complete |
 | SEC-02 | Phase 4 | Pending |
 | INV-01 | Phase 6 | Pending |
 | INV-02 | Phase 6 | Pending |
