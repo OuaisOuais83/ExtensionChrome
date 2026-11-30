@@ -610,6 +610,13 @@ main:focus {
   font-variant-numeric: tabular-nums;
 }
 
+/* Figure: the compact send counter of /messages, 20px so it informs without out-weighing the list */
+.facts--figure dd {
+  font-size: var(--text-lg);
+  line-height: var(--lh-heading);
+  font-variant-numeric: tabular-nums;
+}
+
 .tag {
   display: inline-flex;
   align-items: center;

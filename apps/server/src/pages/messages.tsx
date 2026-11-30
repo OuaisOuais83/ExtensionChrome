@@ -1,0 +1,188 @@
+// The inbox and the send counter (UI-SPEC P14; plan 03-08). A row carries the verified e-mail of
+// the sender, a state tag, the date and the size, and nothing else: never a title, an excerpt or
+// the display name the sender chose (D13). The counter is the only phase-3 surface for senders.
+import type { Context } from "hono";
+import type { AuthorizeBindings } from "../authorize.tsx";
+import { countSends } from "../core/credits.ts";
+import {
+  countActiveContacts,
+  type InboxRow,
+  type InboxTag,
+  listInbox,
+} from "../core/messages.ts";
+import {
+  Button,
+  DefinitionList,
+  type IconName,
+  ListRow,
+  Tag,
+  type TagVariant,
+} from "../ui/components.tsx";
+import { fmtInt, fr, Page, plural, renderPage } from "../ui/page.tsx";
+import { Moment, requireUser } from "./contacts.tsx";
+
+type Ctx = Context<{ Bindings: AuthorizeBindings }>;
+
+const COPY = {
+  title: "Messages",
+  lead: "Les messages envoyés par vos contacts arrivent ici. Vous décidez de chacun avant de pouvoir le lire.",
+  counterLabel: "Envois effectués",
+  counterHelper:
+    "Nombre de briefs envoyés depuis votre Claude. Un brief renvoyé à l'identique n'est compté qu'une fois.",
+  pendingHeading: (count: string) => `À décider (${count})`,
+  doneHeading: (count: string) => `Déjà traités (${count})`,
+  receivedOn: "Reçu le",
+  limit: "Les 50 messages les plus récents sont affichés.",
+  timezone: "Heures de Paris.",
+  emptyHeading: "Aucun message pour le moment.",
+  emptyBody: "Quand un contact vous envoie un message, il apparaît ici.",
+  emptyStart:
+    "Pour commencer, invitez une personne de confiance depuis la page Contacts.",
+  emptyAction: "Inviter un contact",
+} as const;
+
+const TAGS: Record<
+  InboxTag,
+  { variant: TagVariant; icon: IconName; label: string; action: string }
+> = {
+  decide: {
+    variant: "attention",
+    icon: "mail",
+    label: "À décider",
+    action: "Examiner le message",
+  },
+  accepted: {
+    variant: "ok",
+    icon: "check",
+    label: "Accepté",
+    action: "Lire le message",
+  },
+  refused: {
+    variant: "neutral",
+    icon: "x",
+    label: "Refusé",
+    action: "Voir le message",
+  },
+  unavailable: {
+    variant: "neutral",
+    icon: "clock",
+    label: "Indisponible",
+    action: "Voir le message",
+  },
+};
+
+function characters(count: number): string {
+  return `${fmtInt(count)} ${plural(count, "caractère", "caractères")}`;
+}
+
+function MessageRow(props: { row: InboxRow }) {
+  const { row } = props;
+  const tag = TAGS[row.tag];
+  return (
+    <ListRow
+      headingLevel={3}
+      title={row.senderEmail}
+      tag={
+        <Tag variant={tag.variant} icon={tag.icon}>
+          {tag.label}
+        </Tag>
+      }
+      meta={
+        <p>
+          {COPY.receivedOn} <Moment at={row.createdAt} withTime />
+          {` · ${characters(row.sizeChars)}`}
+        </p>
+      }
+      action={
+        <Button variant="secondary" href={`/messages/${row.id}`}>
+          {tag.action}
+          <span class="sr-only"> de {row.senderEmail}</span>
+        </Button>
+      }
+    />
+  );
+}
+
+function Section(props: {
+  heading: string;
+  rows: readonly InboxRow[];
+  total: number;
+}) {
+  return (
+    <section class="flow-section">
+      <h2>{props.heading}</h2>
+      <ul class="rows">
+        {props.rows.map((row) => (
+          <MessageRow row={row} />
+        ))}
+      </ul>
+      {props.total > props.rows.length ? (
+        <p class="caption">{fr(COPY.limit)}</p>
+      ) : null}
+    </section>
+  );
+}
+
+export async function messagesGet(c: Ctx): Promise<Response> {
+  const user = await requireUser(c, "/messages");
+  if (user instanceof Response) {
+    return user;
+  }
+  const [inbox, sends] = await Promise.all([
+    listInbox(c.env.DB, user.id, Date.now()),
+    countSends(c.env.DB, user.id),
+  ]);
+  const empty = inbox.pendingCount === 0 && inbox.doneCount === 0;
+  const hasContact = empty
+    ? (await countActiveContacts(c.env.DB, user.id)) > 0
+    : true;
+  return renderPage(
+    <Page
+      title={COPY.title}
+      productName={c.env.PRODUCT_NAME}
+      shell="app"
+      nav={{ signedIn: true }}
+      activeNav="messages"
+    >
+      <div class="flow-page">
+        <h1>{COPY.title}</h1>
+        <p>{fr(COPY.lead)}</p>
+        <section class="flow-section">
+          <DefinitionList
+            variant="figure"
+            items={[{ term: COPY.counterLabel, detail: fmtInt(sends) }]}
+          />
+          <p class="caption">{fr(COPY.counterHelper)}</p>
+        </section>
+        {empty ? (
+          <section class="empty">
+            <h2>{fr(COPY.emptyHeading)}</h2>
+            <p>{fr(COPY.emptyBody)}</p>
+            {hasContact ? null : <p>{fr(COPY.emptyStart)}</p>}
+            <Button variant="primary" href="/contacts">
+              {COPY.emptyAction}
+            </Button>
+          </section>
+        ) : (
+          <>
+            {inbox.pendingCount === 0 ? null : (
+              <Section
+                heading={COPY.pendingHeading(fmtInt(inbox.pendingCount))}
+                rows={inbox.pending}
+                total={inbox.pendingCount}
+              />
+            )}
+            {inbox.doneCount === 0 ? null : (
+              <Section
+                heading={COPY.doneHeading(fmtInt(inbox.doneCount))}
+                rows={inbox.done}
+                total={inbox.doneCount}
+              />
+            )}
+            <p class="caption">{COPY.timezone}</p>
+          </>
+        )}
+      </div>
+    </Page>,
+  );
+}

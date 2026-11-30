@@ -301,9 +301,16 @@ export function Alert(props: AlertProps) {
 export function DefinitionList(props: {
   items: readonly { term: string; detail: Child }[];
   figures?: boolean;
+  // `figure`: one compact counter (the send counter of /messages), 20px bold tabular.
+  variant?: "figure";
 }) {
+  const className = props.figures
+    ? "facts facts--figures"
+    : props.variant === "figure"
+      ? "facts facts--figure"
+      : "facts";
   return (
-    <dl class={props.figures ? "facts facts--figures" : "facts"}>
+    <dl class={className}>
       {props.items.map((item) => (
         <div>
           <dt>{item.term}</dt>

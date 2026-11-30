@@ -305,3 +305,18 @@ export async function listInbox(
     doneCount: done.total,
   };
 }
+
+// Whether the user has at least one active contact (the empty inbox says how to start only when
+// there is none).
+export async function countActiveContacts(
+  db: D1Database,
+  userId: string,
+): Promise<number> {
+  const row = await db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM contact WHERE owner_id = ?1 AND status = 'active'",
+    )
+    .bind(userId)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}

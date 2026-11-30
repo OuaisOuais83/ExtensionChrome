@@ -180,7 +180,7 @@ describe("the inbox page", () => {
     for (const row of [...rowsOf(pending), ...rowsOf(done)]) {
       expect(row).toMatch(/<h3 class="row-title">[^<]*@relay\.invalid<\/h3>/);
       expect(decode(row)).toMatch(
-        /Reçu le [^·]+ à \d{2}:\d{2} · \d+ caractères/,
+        /Reçu le [^·]+ à \d{2}:\d{2}<\/time> · \d+ caractères/,
       );
     }
     expect(text).toContain("Heures de Paris.");

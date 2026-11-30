@@ -42,6 +42,7 @@ import {
   messageOriginalGet,
   messageRefusePost,
 } from "./pages/message.tsx";
+import { messagesGet } from "./pages/messages.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -131,6 +132,8 @@ app.post("/invitations/:token/accepter", invitationAcceptPost);
 app.post("/invitations/:token/refuser", invitationRefusePost);
 // Message page of the recipient (plan 03-01). GET never changes state; the two POSTs check the
 // same origin first and take the user from the session only.
+// The inbox and the send counter (plan 03-08). The file route comes before the page route.
+app.get("/messages", messagesGet);
 app.get("/messages/:id/original.md", messageOriginalGet);
 app.get("/messages/:id", messageGet);
 app.post("/messages/:id/accepter", messageAcceptPost);
