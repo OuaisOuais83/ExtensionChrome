@@ -369,7 +369,8 @@ describe("send_message then the web decision", () => {
       { cookie: recipient.cookie },
     );
     expect(accepted.status).toBe(303);
-    expect(accepted.headers.get("Location")).toBe(path);
+    // Plan 03-08: a decision that changed the message says so on the reading page.
+    expect(accepted.headers.get("Location")).toBe(`${path}?msg=accepte`);
     const row = await state();
     expect(row?.state).toBe("accepted");
     expect(row?.accepted_at).toBeGreaterThan(0);
@@ -381,7 +382,7 @@ describe("send_message then the web decision", () => {
       { cookie: recipient.cookie },
     );
     expect(again.status).toBe(303);
-    expect(again.headers.get("Location")).toBe(path);
+    expect(again.headers.get("Location")).toBe(`${path}?msg=deja-traite`);
     expect(await state()).toEqual(row);
   });
 

@@ -15,7 +15,7 @@ import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
 
 const PRODUCT = env.PRODUCT_NAME;
 const CANARY = "CANARY-03-08";
-const NBSP = " ";
+const NBSP = "\u00a0";
 
 interface Person {
   id: string;

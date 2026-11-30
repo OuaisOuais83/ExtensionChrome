@@ -66,6 +66,7 @@ export function fr(text: string): string {
 }
 
 export type NavKey =
+  | "messages"
   | "contacts"
   | "installer"
   | "appareils"
@@ -96,6 +97,23 @@ export function fmtTime(ms: number): string {
   return noNarrowSpace(TIME_FORMAT.format(new Date(ms)));
 }
 
+// Integers with U+00A0 between the thousands (UI-SPEC D21): Intl would emit U+202F, which Geist
+// does not contain.
+export function fmtInt(value: number): string {
+  const digits = String(Math.abs(Math.trunc(value)));
+  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+  return value < 0 ? `-${grouped}` : grouped;
+}
+
+// French agreement: zero and one take the singular.
+export function plural(
+  count: number,
+  singular: string,
+  pluralForm: string,
+): string {
+  return Math.abs(count) < 2 ? singular : pluralForm;
+}
+
 export interface NavState {
   signedIn: boolean;
 }
@@ -111,6 +129,7 @@ interface NavItem {
 
 // Data list in the UI-SPEC order. The sign-in link and the sign-out form come last.
 export const NAV_ITEMS: readonly NavItem[] = [
+  { key: "messages", href: "/messages", label: "Messages", when: "signedIn" },
   { key: "contacts", href: "/contacts", label: "Contacts", when: "signedIn" },
   { key: "installer", href: "/installer", label: "Installer", when: "always" },
   {
@@ -292,6 +311,7 @@ export interface StatusPageProps {
   productName: string;
   shell?: "app" | "focus";
   nav?: NavState;
+  activeNav?: NavKey;
   // 429: the previous step of the flow; 500: omitted, an empty href reloads the same URL.
   actionHref?: string;
   // Fixed copy of a specific flow (the consent page): never request data or library text.
@@ -313,6 +333,7 @@ export function StatusPage(props: StatusPageProps) {
       productName={props.productName}
       shell={props.shell ?? "app"}
       nav={props.nav}
+      activeNav={props.activeNav}
     >
       <div class="status">
         <h1>{fr(copy.heading)}</h1>
@@ -356,6 +377,7 @@ export async function renderStatus(
       productName,
       shell: init.shell,
       nav: init.nav,
+      activeNav: init.activeNav,
       actionHref: init.actionHref,
       copy: init.copy,
     }),

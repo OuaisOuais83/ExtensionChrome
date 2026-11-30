@@ -1,189 +1,185 @@
-// The message page (UI-SPEC P15, minimal form of the plan 03-01 tracer; 03-08 completes it).
-// Recipient only: the sender, a stranger and an unknown id are the same 404 page, so the page
-// is no oracle (D12). Before the decision it shows metadata only and no text (O2). GET never
-// writes: link scanners and previews fetch it. The decision is a same-origin POST, then a
-// redirect back to the page, which shows the canonical Markdown of the accepted message.
-import {
-  type Brief,
-  briefDigest,
-  CANON_VERSION,
-  canonicalBriefMarkdown,
-} from "@relay/shared";
+// The message page of the recipient (UI-SPEC P15). Recipient only: the sender, a stranger and an
+// unknown id are the same 404 page, so the page is no oracle (D12). Before the decision it shows
+// metadata only and no text (O2, D13). GET never writes: link scanners and previews fetch it.
+// The decision is a same-origin POST, then a redirect back to the page. After the acceptance the
+// page shows the canonical Markdown, but only once its SHA-256, recomputed here, equals the one
+// of the sender's receipt.
 import type { Context } from "hono";
-import { z } from "zod";
-import { isSameOriginPost, readSession } from "../auth/internal.ts";
+import { isSameOriginPost } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import {
+  decideMessage,
+  getRecipientView,
+  type MessageMeta,
+  readAccepted,
+} from "../core/messages.ts";
+import { logEvent } from "../log.ts";
+import {
+  Alert,
   Button,
   Card,
   CommandBlock,
   DefinitionList,
+  UntrustedInline,
 } from "../ui/components.tsx";
-import { fr, Page, renderPage, renderStatus } from "../ui/page.tsx";
-import { type KeyWrap, keyringFromEnv, open } from "../vault/vault.ts";
+import {
+  fmtInt,
+  fr,
+  type NavState,
+  Page,
+  plural,
+  renderPage,
+  renderStatus,
+} from "../ui/page.tsx";
+import { keyringFromEnv } from "../vault/vault.ts";
+import { Moment, redirect, requireUser } from "./contacts.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 
 const MESSAGE_ID = /^msg_[A-Za-z0-9_-]{22}$/;
-const PARIS = "Europe/Paris";
 
 // One title for every variant: nothing written by the sender ever reaches <title> (D13).
 const PAGE_TITLE = "Message reçu";
+const SIGNED_IN: NavState = { signedIn: true };
 
 const COPY = {
   decisionHeading: "Vous avez reçu un message",
   sentBy: "Message envoyé par",
-  verifiedBy: "Adresse vérifiée par {PRODUCT_NAME}",
+  verifiedBy: (product: string) => `Adresse vérifiée par ${product}`,
+  nameLabel: "Nom choisi par l'expéditeur, non vérifié",
+  contactSince: "Dans vos contacts depuis le",
   receivedOn: "Reçu le",
   size: "Taille",
   readableUntil: "Lisible jusqu'au",
   noPreview: "Le texte du message ne s'affiche pas avant votre décision.",
+  consequences: "Ce qui se passe ensuite",
+  consequenceItems: [
+    "Si vous acceptez : le message s'affiche en entier sur cette page. Vous pouvez le lire, le copier et le télécharger.",
+    "Si vous refusez : le message reste fermé et ne pourra plus être accepté.",
+  ],
+  verify: "Acceptez seulement si vous attendiez un message de cette adresse.",
   accept: "Accepter ce message",
   refuse: "Refuser ce message",
   readingHeading: "Message reçu",
   from: "De",
+  acceptedOn: "Accepté le",
   copyLabel: "Texte complet, au format Markdown",
   hashLabel: "Empreinte SHA-256",
+  back: "Retour aux messages",
   refusedHeading: "Message refusé",
   refusedBody:
     "Vous avez refusé ce message. Il reste fermé : il ne peut plus être accepté.",
   refusedOn: "Refusé le",
+  flash: {
+    accepte: {
+      kind: "success",
+      text: "Message accepté. Il s'affiche ci-dessous.",
+    },
+    "deja-traite": {
+      kind: "info",
+      text: "Ce message avait déjà été traité depuis un autre onglet ou un autre appareil.",
+    },
+  },
+  notFound: {
+    heading: "Ce message est introuvable",
+    body: (email: string) =>
+      `Il n'existe pas, ou il n'est pas destiné au compte ${email}. Si vous avez plusieurs comptes, connectez-vous avec l'adresse qui a reçu l'e-mail.`,
+    bodySignedOut:
+      "Il n'existe pas, ou il n'est pas destiné à ce compte. Si vous avez plusieurs comptes, connectez-vous avec l'adresse qui a reçu l'e-mail.",
+    switchAccount: "Changer de compte",
+    signIn: "Se connecter",
+  },
+  unavailable: {
+    heading: "Ce message n'est plus disponible",
+    body: "Sa durée de validité est dépassée, ou son expéditeur l'a retiré. Demandez-lui de vous le renvoyer si besoin.",
+    action: "Retour aux messages",
+  },
+  corrupted: {
+    heading: "Ce message ne peut pas être affiché",
+    body: "Son contenu ne correspond pas à l'empreinte enregistrée, donc rien n'est affiché. Demandez à l'expéditeur de vous le renvoyer.",
+    action: "Retour aux messages",
+  },
 } as const;
 
-const DATE_TIME = new Intl.DateTimeFormat("fr-FR", {
-  dateStyle: "long",
-  timeStyle: "short",
-  timeZone: PARIS,
-});
-const DATE = new Intl.DateTimeFormat("fr-FR", {
-  dateStyle: "long",
-  timeZone: PARIS,
-});
+type FlashKey = keyof typeof COPY.flash;
 
-function Moment(props: { at: number; withTime?: boolean }) {
-  const date = new Date(props.at);
-  return (
-    <time datetime={date.toISOString()}>
-      {(props.withTime ? DATE_TIME : DATE).format(date)}
-    </time>
-  );
+function flashOf(c: Ctx): FlashKey | undefined {
+  const value = c.req.query("msg");
+  return value !== undefined && Object.hasOwn(COPY.flash, value)
+    ? (value as FlashKey)
+    : undefined;
 }
 
 function characters(count: number): string {
-  return `${count} ${count === 1 ? "caractère" : "caractères"}`;
+  return `${fmtInt(count)} ${plural(count, "caractère", "caractères")}`;
 }
 
-interface MessageRow {
-  id: string;
-  state: string;
-  content_sha256: string;
-  size_chars: number;
-  size_bytes: number;
-  canon_v: number;
-  created_at: number;
-  expires_at: number;
-  accepted_at: number | null;
-  refused_at: number | null;
-  sender_email: string;
-}
-
-// The recipient is part of the WHERE: the sender and a stranger match no row (T-03-02).
-async function loadMessage(
-  db: D1Database,
-  id: string,
-  recipientId: string,
-): Promise<MessageRow | null> {
-  return db
-    .prepare(
-      `SELECT m."id", m.state, m.content_sha256, m.size_chars, m.size_bytes, m.canon_v,
-              m.created_at, m.expires_at, m.accepted_at, m.refused_at, u."email" AS sender_email
-         FROM message m JOIN "user" u ON u."id" = m.sender_id
-        WHERE m."id" = ?1 AND m.recipient_id = ?2`,
-    )
-    .bind(id, recipientId)
-    .first<MessageRow>();
-}
-
-const SealedBriefSchema = z.strictObject({
-  v: z.literal(CANON_VERSION),
-  title: z.string(),
-  objective: z.string(),
-  context: z.string(),
-  decisions: z.string(),
-  constraints: z.string(),
-  openQuestions: z.string(),
-});
-
-function toBytes(value: unknown): Uint8Array {
-  return new Uint8Array(value as ArrayBuffer | number[]);
-}
-
-// Opens the message and proves the stored hash before anything is rendered. Any failure is
-// null: the caller shows an error page that carries nothing from the message.
-async function readCanonical(
-  env: Env,
-  row: MessageRow,
-): Promise<string | null> {
-  try {
-    const stored = await env.DB.prepare(
-      "SELECT ciphertext FROM message WHERE id = ?1 AND ciphertext IS NOT NULL",
-    )
-      .bind(row.id)
-      .first<{ ciphertext: unknown }>();
-    const keys = await env.DB.prepare(
-      "SELECT kind, key_ref, wrapped FROM message_key WHERE message_id = ?1 AND kind = 'kms'",
-    )
-      .bind(row.id)
-      .all<{ kind: string; key_ref: string; wrapped: unknown }>();
-    if (!stored) {
-      return null;
-    }
-    const wraps: KeyWrap[] = keys.results.map((key) => ({
-      kind: "kms",
-      keyRef: key.key_ref,
-      wrapped: toBytes(key.wrapped),
-    }));
-    const ring = await keyringFromEnv(env);
-    const clear = await open(ring, row.id, toBytes(stored.ciphertext), wraps);
-    const brief: Brief = SealedBriefSchema.parse(JSON.parse(clear));
-    const canonical = canonicalBriefMarkdown(brief);
-    const digest = await briefDigest(canonical);
-    return digest.sha256 === row.content_sha256 ? canonical : null;
-  } catch {
+function Flash(props: { flash: FlashKey | undefined; only?: FlashKey }) {
+  if (props.flash === undefined) {
     return null;
   }
+  if (props.only !== undefined && props.flash !== props.only) {
+    return null;
+  }
+  const copy = COPY.flash[props.flash];
+  return <Alert kind={copy.kind}>{fr(copy.text)}</Alert>;
 }
 
 function DecisionPage(props: {
   productName: string;
-  row: MessageRow;
+  meta: MessageMeta;
   action: string;
 }) {
-  const { productName, row, action } = props;
+  const { productName, meta, action } = props;
   return (
     <Page title={PAGE_TITLE} productName={productName} shell="focus">
       <div class="form-page">
         <h1>{COPY.decisionHeading}</h1>
         <Card>
-          <p>{COPY.sentBy}</p>
-          <p class="account-email">{row.sender_email}</p>
-          <p>{fr(COPY.verifiedBy.replace("{PRODUCT_NAME}", productName))}</p>
+          <p class="caption">{COPY.sentBy}</p>
+          <p class="account-name">{meta.senderEmail}</p>
+          <p class="caption">{fr(COPY.verifiedBy(productName))}</p>
           <DefinitionList
             items={[
+              ...(meta.senderName.trim() === ""
+                ? []
+                : [
+                    {
+                      term: COPY.nameLabel,
+                      detail: <UntrustedInline text={meta.senderName} />,
+                    },
+                  ]),
+              ...(meta.contactSince === null
+                ? []
+                : [
+                    {
+                      term: COPY.contactSince,
+                      detail: <Moment at={meta.contactSince} />,
+                    },
+                  ]),
               {
                 term: COPY.receivedOn,
-                detail: <Moment at={row.created_at} withTime />,
+                detail: <Moment at={meta.createdAt} withTime />,
               },
-              { term: COPY.size, detail: characters(row.size_chars) },
+              { term: COPY.size, detail: characters(meta.sizeChars) },
               {
                 term: COPY.readableUntil,
-                detail: <Moment at={row.expires_at} />,
+                detail: <Moment at={meta.expiresAt} />,
               },
             ]}
           />
         </Card>
-        <p>{COPY.noPreview}</p>
-        <div class="actions">
+        <p>{fr(COPY.noPreview)}</p>
+        <section class="consequences">
+          <h2>{COPY.consequences}</h2>
+          <ul class="scope-list">
+            {COPY.consequenceItems.map((item) => (
+              <li>{fr(item)}</li>
+            ))}
+          </ul>
+        </section>
+        <p class="verify">{fr(COPY.verify)}</p>
+        <div class="actions actions--pair">
           <form method="post" action={`${action}/accepter`}>
             <Button variant="primary">{COPY.accept}</Button>
           </form>
@@ -198,25 +194,28 @@ function DecisionPage(props: {
 
 function ReadingPage(props: {
   productName: string;
-  row: MessageRow;
+  meta: MessageMeta;
   canonical: string;
+  flash: FlashKey | undefined;
 }) {
-  const { productName, row, canonical } = props;
+  const { productName, meta, canonical } = props;
   return (
     <Page
       title={PAGE_TITLE}
       productName={productName}
       shell="app"
-      nav={{ signedIn: true }}
+      nav={SIGNED_IN}
+      activeNav="messages"
     >
       <div class="form-page">
         <h1>{COPY.readingHeading}</h1>
+        <Flash flash={props.flash} />
         <DefinitionList
           items={[
-            { term: COPY.from, detail: row.sender_email },
+            { term: COPY.from, detail: meta.senderEmail },
             {
               term: COPY.receivedOn,
-              detail: <Moment at={row.created_at} withTime />,
+              detail: <Moment at={meta.createdAt} withTime />,
             },
           ]}
         />
@@ -233,138 +232,188 @@ function ReadingPage(props: {
             {canonical}
           </textarea>
         </div>
-        <CommandBlock label={COPY.hashLabel} text={row.content_sha256} />
+        <CommandBlock label={COPY.hashLabel} text={meta.contentSha256} />
       </div>
     </Page>
   );
 }
 
-function RefusedPage(props: { productName: string; row: MessageRow }) {
-  const { productName, row } = props;
+function RefusedPage(props: {
+  productName: string;
+  meta: MessageMeta;
+  flash: FlashKey | undefined;
+}) {
+  const { productName, meta } = props;
   return (
     <Page
       title={PAGE_TITLE}
       productName={productName}
       shell="app"
-      nav={{ signedIn: true }}
+      nav={SIGNED_IN}
+      activeNav="messages"
     >
       <div class="form-page">
         <h1>{COPY.refusedHeading}</h1>
+        <Flash flash={props.flash} only="deja-traite" />
         <p>{fr(COPY.refusedBody)}</p>
         <DefinitionList
           items={[
-            { term: COPY.from, detail: row.sender_email },
+            { term: COPY.from, detail: meta.senderEmail },
             {
               term: COPY.receivedOn,
-              detail: <Moment at={row.created_at} withTime />,
+              detail: <Moment at={meta.createdAt} withTime />,
             },
-            ...(row.refused_at === null
+            ...(meta.refusedAt === null
               ? []
               : [
                   {
                     term: COPY.refusedOn,
-                    detail: <Moment at={row.refused_at} withTime />,
+                    detail: <Moment at={meta.refusedAt} withTime />,
                   },
                 ]),
           ]}
         />
+        <Button variant="link" href="/messages">
+          {COPY.back}
+        </Button>
       </div>
     </Page>
   );
 }
 
-// The same page for an unknown id, a stranger, the sender, an expired message and a malformed
-// id: one answer, no oracle.
-async function notFound(c: Ctx, signedIn: boolean): Promise<Response> {
-  return renderStatus(404, c.env.PRODUCT_NAME, { nav: { signedIn } });
-}
-
-async function signedInUser(c: Ctx) {
-  try {
-    return await readSession(c.env, c.req.raw);
-  } catch {
-    return null;
+// The same page for an unknown id, a stranger and the sender: one answer, no oracle. It names the
+// signed-in address so that someone who opened an e-mail link with the wrong account sees why.
+function notFound(c: Ctx, id: string, email: string | null): Promise<Response> {
+  const next = MESSAGE_ID.test(id) ? `/messages/${id}` : undefined;
+  const heading = COPY.notFound.heading;
+  if (email === null) {
+    return renderStatus(404, c.env.PRODUCT_NAME, {
+      shell: "app",
+      nav: { signedIn: false },
+      copy: {
+        heading,
+        body: COPY.notFound.bodySignedOut,
+        action: COPY.notFound.signIn,
+        actionHref: "/connexion",
+      },
+    });
   }
+  return renderStatus(404, c.env.PRODUCT_NAME, {
+    shell: "app",
+    nav: SIGNED_IN,
+    activeNav: "messages",
+    copy: {
+      heading,
+      body: COPY.notFound.body(email),
+      action: COPY.notFound.switchAccount,
+      actionPost: { path: "/deconnexion", next },
+    },
+  });
 }
 
-function signInRedirect(c: Ctx, id: string): Response {
-  return c.redirect(
-    `/connexion?next=${encodeURIComponent(`/messages/${id}`)}`,
-    302,
-  );
+function unavailable(c: Ctx): Promise<Response> {
+  return renderStatus(404, c.env.PRODUCT_NAME, {
+    shell: "app",
+    nav: SIGNED_IN,
+    activeNav: "messages",
+    copy: { ...COPY.unavailable, actionHref: "/messages" },
+  });
+}
+
+function corrupted(c: Ctx): Promise<Response> {
+  return renderStatus(500, c.env.PRODUCT_NAME, {
+    shell: "app",
+    nav: SIGNED_IN,
+    activeNav: "messages",
+    copy: { ...COPY.corrupted, actionHref: "/messages" },
+  });
 }
 
 export async function messageGet(c: Ctx): Promise<Response> {
   const id = c.req.param("id") ?? "";
+  const path = `/messages/${id}`;
+  const user = await requireUser(c, path);
+  if (user instanceof Response) {
+    // A malformed id is a 404 for anyone; a valid one sends a visitor to the sign-in page.
+    return MESSAGE_ID.test(id) ? user : notFound(c, id, null);
+  }
   if (!MESSAGE_ID.test(id)) {
-    return notFound(c, (await signedInUser(c)) !== null);
+    return notFound(c, id, user.email);
   }
-  const user = await readSession(c.env, c.req.raw);
-  if (!user) {
-    return signInRedirect(c, id);
+  const view = await getRecipientView(c.env.DB, id, user.id, Date.now());
+  if (view.kind === "not_found") {
+    return notFound(c, id, user.email);
   }
-  const row = await loadMessage(c.env.DB, id, user.id);
-  if (!row || row.expires_at <= Date.now()) {
-    return notFound(c, true);
+  if (view.kind === "unavailable") {
+    return unavailable(c);
   }
   const productName = c.env.PRODUCT_NAME;
-  if (row.state === "delivered") {
+  const { meta } = view;
+  if (view.kind === "delivered") {
     return renderPage(
-      <DecisionPage
-        productName={productName}
-        row={row}
-        action={`/messages/${id}`}
-      />,
+      <DecisionPage productName={productName} meta={meta} action={path} />,
     );
   }
-  if (row.state === "accepted" || row.state === "read") {
-    const canonical = await readCanonical(c.env, row);
-    if (canonical === null) {
-      // Nothing from the message is shown when it cannot be proven intact.
-      return renderStatus(500, productName, { nav: { signedIn: true } });
-    }
+  if (view.kind === "refused") {
     return renderPage(
-      <ReadingPage productName={productName} row={row} canonical={canonical} />,
+      <RefusedPage productName={productName} meta={meta} flash={flashOf(c)} />,
     );
   }
-  if (row.state === "refused") {
-    return renderPage(<RefusedPage productName={productName} row={row} />);
+  const ring = await keyringFromEnv(c.env).catch(() => null);
+  if (ring === null) {
+    return corrupted(c);
   }
-  return notFound(c, true);
+  const opened = await readAccepted(c.env.DB, ring, id);
+  // Nothing from the message is shown when it cannot be proven intact.
+  if (!opened.ok || opened.recomputedSha256 !== meta.contentSha256) {
+    return corrupted(c);
+  }
+  return renderPage(
+    <ReadingPage
+      productName={productName}
+      meta={meta}
+      canonical={opened.canonical}
+      flash={flashOf(c)}
+    />,
+  );
 }
 
-async function decide(c: Ctx, decision: "accepted" | "refused") {
+async function decide(
+  c: Ctx,
+  decision: "accepted" | "refused",
+): Promise<Response> {
   if (!isSameOriginPost(c.req.raw, c.env)) {
     return renderStatus(403, c.env.PRODUCT_NAME);
   }
   const id = c.req.param("id") ?? "";
+  const path = `/messages/${id}`;
+  const user = await requireUser(c, path);
+  if (user instanceof Response) {
+    return MESSAGE_ID.test(id) ? user : notFound(c, id, null);
+  }
   if (!MESSAGE_ID.test(id)) {
-    return notFound(c, (await signedInUser(c)) !== null);
+    return notFound(c, id, user.email);
   }
-  const user = await readSession(c.env, c.req.raw);
-  if (!user) {
-    return signInRedirect(c, id);
+  const result = await decideMessage(
+    c.env.DB,
+    id,
+    user.id,
+    decision,
+    Date.now(),
+  );
+  if (result.changed) {
+    logEvent({ event: "message_decision", messageDecision: decision });
+    return redirect(
+      decision === "accepted" ? `${path}?msg=accepte` : path,
+      303,
+    );
   }
-  const now = Date.now();
-  // One conditional UPDATE: the recipient, the state and the validity are all in the WHERE, so
-  // a double submit, a stranger and an expired message change nothing. The answer is the same
-  // redirect whatever the number of changed rows.
-  if (decision === "accepted") {
-    await c.env.DB.prepare(
-      `UPDATE message SET state = 'accepted', accepted_at = ?1, accepted_via = 'web'
-        WHERE id = ?2 AND recipient_id = ?3 AND state = 'delivered' AND expires_at > ?1`,
-    )
-      .bind(now, id, user.id)
-      .run();
-  } else {
-    await c.env.DB.prepare(
-      `UPDATE message SET state = 'refused', refused_at = ?1
-        WHERE id = ?2 AND recipient_id = ?3 AND state = 'delivered' AND expires_at > ?1`,
-    )
-      .bind(now, id, user.id)
-      .run();
+  if (result.alreadyDecided) {
+    logEvent({ event: "message_decision", messageDecision: "already_decided" });
+    return redirect(`${path}?msg=deja-traite`, 303);
   }
-  return c.redirect(`/messages/${id}`, 303);
+  // A stranger, the sender, an unknown or a closed message: the same redirect, the page answers.
+  return redirect(path, 303);
 }
 
 export function messageAcceptPost(c: Ctx): Promise<Response> {
