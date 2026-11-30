@@ -2,3 +2,6 @@ PUBLIC_BASE_URL=http://localhost:8787
 BETTER_AUTH_SECRET=dev-only-secret-change-me-0123456789abcdef
 RESEND_API_KEY=
 GOOGLE_CLIENT_SECRET=
+# Local development keyring only. Production uses a keyring generated at deploy time and
+# set with `wrangler secret put` (plan 03-09 adds the generator).
+VAULT_KEYRING='{"current":"dev1","keys":{"dev1":"HA4hiZEB7qgpXa_htXhnPSrtszrFaeGT_Qw0ZXG2U2w"}}'

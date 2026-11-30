@@ -19,6 +19,11 @@ export default defineConfig({
           GOOGLE_CLIENT_ID: "test-google-client.apps.googleusercontent.com",
           GOOGLE_CLIENT_SECRET: "test-google-secret-CANARY7F3A91",
           RESEND_API_KEY: "",
+          // test-only keyring
+          VAULT_KEYRING: JSON.stringify({
+            current: "t1",
+            keys: { t1: "q7n8jQNT7oN98TLQM6j_LF3x1wUUnGy0cfXuFUdMZTE" },
+          }),
           TEST_MIGRATIONS: migrations,
         },
       },
