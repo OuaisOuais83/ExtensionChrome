@@ -36,7 +36,7 @@ describe("whoami", () => {
     const result = await askWho(session.accessToken);
     expect(result.isError).toBeFalsy();
     expect(result.content[0]?.text).toBe(
-      `Ce Claude est relié au compte de ${TEST_NAME} (${TEST_EMAIL}) sur Relay.`,
+      `Ce Claude est relié au compte de ${TEST_NAME} (${TEST_EMAIL}) sur HopBrief.`,
     );
     expect(result.structuredContent).toEqual({
       name: TEST_NAME,
@@ -51,7 +51,7 @@ describe("whoami", () => {
       .run();
     const result = await askWho(session.accessToken);
     expect(result.content[0]?.text).toBe(
-      `Ce Claude est relié au compte de Nouveau Nom (${TEST_EMAIL}) sur Relay.`,
+      `Ce Claude est relié au compte de Nouveau Nom (${TEST_EMAIL}) sur HopBrief.`,
     );
   });
 
@@ -62,7 +62,7 @@ describe("whoami", () => {
       .run();
     const result = await askWho(session.accessToken);
     expect(result.content[0]?.text).toBe(
-      `Ce Claude est relié au compte ${TEST_EMAIL} sur Relay.`,
+      `Ce Claude est relié au compte ${TEST_EMAIL} sur HopBrief.`,
     );
   });
 

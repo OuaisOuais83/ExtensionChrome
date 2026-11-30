@@ -31,7 +31,7 @@ describe("GET /connexion", () => {
     expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
     expect(html).not.toContain("<nav");
     expect(text).toContain("Étape 1 sur 2");
-    expect(h1Of(html)).toBe("Se connecter à Relay");
+    expect(h1Of(html)).toBe("Se connecter à HopBrief");
     expect(text).toContain("Recevoir le code");
     expect(html).toMatch(/<input[^>]*name="next"[^>]*value="\/installer"/);
     const input = /<input[^>]*name="email"[^>]*>/.exec(html)?.[0] ?? "";
@@ -88,7 +88,7 @@ describe("POST /connexion/email", () => {
     expect(mail).toHaveLength(1);
     const message = mail[0];
     expect(message?.subject).toMatch(
-      /^[0-9]{6} est votre code de connexion Relay$/,
+      /^[0-9]{6} est votre code de connexion HopBrief$/,
     );
     const code = codeSentTo(email);
     expect(message?.text).toContain(code);

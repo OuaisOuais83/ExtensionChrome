@@ -274,7 +274,7 @@ describe("approval is bound to the account the page named", () => {
       whoamiBody(),
     );
     expect(whoami.body?.result?.content?.[0]?.text).toBe(
-      `Ce Claude est relié au compte de Bruno Durand (${emailB}) sur Relay.`,
+      `Ce Claude est relié au compte de Bruno Durand (${emailB}) sur HopBrief.`,
     );
   });
 });

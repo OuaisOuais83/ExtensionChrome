@@ -69,7 +69,7 @@ describe("installLink", () => {
 
   it("builds the Claude Code command from the lowercased letters and digits of the name", () => {
     expect(claudeCodeCommand(env)).toBe(
-      `claude mcp add --transport http relay ${env.PUBLIC_BASE_URL}/mcp`,
+      `claude mcp add --transport http hopbrief ${env.PUBLIC_BASE_URL}/mcp`,
     );
     expect(
       claudeCodeCommand({
@@ -323,7 +323,7 @@ describe("Claude Code and organisation sections", () => {
     expect(text).toContain("Vous utilisez Claude Code ?");
     expect(text).toContain("Dans un terminal, lancez cette commande.");
     expect(text).toContain(
-      `<code class="cmd" tabindex="0">claude mcp add --transport http relay ${env.PUBLIC_BASE_URL}/mcp</code>`,
+      `<code class="cmd" tabindex="0">claude mcp add --transport http hopbrief ${env.PUBLIC_BASE_URL}/mcp</code>`,
     );
     expect(text).toContain(
       `Puis, dans Claude Code, tapez /mcp et choisissez ${env.PRODUCT_NAME} pour vous connecter.`,

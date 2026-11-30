@@ -149,7 +149,7 @@ describe("tracer: sign in, consent naming the account, token, ping, whoami", () 
     const whoami = await mcpRpc(accessToken, toolCall(3, "whoami"), options);
     expect(whoami.status).toBe(200);
     expect(whoami.body?.result?.content?.[0]?.text).toBe(
-      `Ce Claude est relié au compte de ${TEST_NAME} (${TEST_EMAIL}) sur Relay.`,
+      `Ce Claude est relié au compte de ${TEST_NAME} (${TEST_EMAIL}) sur HopBrief.`,
     );
 
     const list = await mcpRpc(

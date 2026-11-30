@@ -324,7 +324,7 @@ describe("the probe status page in the shared shell", () => {
     expect((html.match(/<dt>/g) ?? []).length).toBe(2);
     expect((html.match(/<dd>/g) ?? []).length).toBe(2);
     expect(decode(html)).toContain(
-      "<title>Sonde d'image Markdown — Relay</title>",
+      "<title>Sonde d'image Markdown — HopBrief</title>",
     );
     expect(html).not.toContain('aria-current="page"');
   });

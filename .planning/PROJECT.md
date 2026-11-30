@@ -1,4 +1,4 @@
-# Relay (nom provisoire)
+# HopBrief
 
 ## What This Is
 
