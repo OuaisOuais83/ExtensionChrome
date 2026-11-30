@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: executing
-stopped_at: Completed 03-03-PLAN.md
-last_updated: "2026-11-30T16:07:36.889Z"
+stopped_at: Completed 03-04-PLAN.md
+last_updated: "2026-11-30T16:16:36.143Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: b779113b9c747184eecf5ebb31f8fca6e7829088
+state_head: b2104a98a465f36b38174a88021841c9dd22e9f8
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 30
-  completed_plans: 17
+  total_plans: 35
+  completed_plans: 18
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 3 (Envoi de brief entre contacts) — EXECUTING
-Plan: 4 of 10
+Plan: 5 of 10
 Status: Ready to execute
 Last activity: 2026-11-30 — Phase 3 execution started
 
@@ -73,6 +73,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 3 P01 | 8 min | 2 tasks | 14 files |
 | Phase 3 P02 | 5 min | 2 tasks | 8 files |
 | Phase 3 P03 | 7 min | 2 tasks | 11 files |
+| Phase 3 P04 | 6 min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -127,6 +128,8 @@ Recent decisions affecting current work:
 - [Phase 3]: 03-02: console guard is the first import of the Worker; only logEvent single-string output passes, every other console call becomes a level-only console_suppressed line; tests read the guard's sink via captureConsole (no console spies)
 - [Phase 3]: 03-03: a reused idempotency key is the same send only for the same content hash AND the same recipient; otherwise refused as a conflict
 - [Phase 3]: 03-03: credit_ledger has no FK to user; append-only triggers (migration 0006, removable) stop once the owner is gone; production D1 trigger support to confirm at 03-09 (A8)
+- [Phase 3]: 03-04: find_contacts and send_message share one server-side resolver; names are matched on the stored value but reach Claude only through safeLabel (letters, marks, apostrophe, space, dot, hyphen; at least one letter)
+- [Phase 3]: 03-04: tool-surface test names markdown_image_probe as the one allowed non-destructive write besides send_message; only send_message may be destructive
 
 ### Pending Todos
 
@@ -148,6 +151,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T16:07:36.838Z
-Stopped at: Completed 03-03-PLAN.md
+Last session: 2026-11-30T16:16:36.095Z
+Stopped at: Completed 03-04-PLAN.md
 Resume file: None

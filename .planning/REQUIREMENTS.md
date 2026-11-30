@@ -26,7 +26,7 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 
 - [ ] **CONT-01**: L'utilisateur peut inviter un utilisateur existant comme contact via un lien ; le contact n'existe qu'après acceptation des deux côtés
 - [ ] **CONT-02**: L'utilisateur peut supprimer ou bloquer un contact
-- [ ] **CONT-03**: Quand le destinataire nommé est ambigu, la résolution se fait côté serveur et Claude fait choisir parmi les candidats ; aucun outil ne liste tout le carnet
+- [x] **CONT-03**: Quand le destinataire nommé est ambigu, la résolution se fait côté serveur et Claude fait choisir parmi les candidats ; aucun outil ne liste tout le carnet
 
 ### Envoi
 
@@ -128,7 +128,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTH-05 | Phase 2 | Complete |
 | CONT-01 | Phase 3 | Pending |
 | CONT-02 | Phase 5 | Pending |
-| CONT-03 | Phase 3 | Pending |
+| CONT-03 | Phase 3 | Complete |
 | SEND-01 | Phase 3 | Pending |
 | SEND-02 | Phase 3 | Complete |
 | SEND-03 | Phase 3 | Complete |
