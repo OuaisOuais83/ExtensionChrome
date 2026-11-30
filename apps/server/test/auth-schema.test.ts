@@ -4,6 +4,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { type AuthMailer, createAuth } from "../src/auth/create-auth.ts";
+import { captureConsole } from "./helpers/oauth-flow.ts";
 
 const BASE = "http://localhost:8787";
 
@@ -141,6 +142,34 @@ describe("e-mail code sign-in on D1", () => {
       "INVALID_OTP",
     );
     expect(response.headers.getSetCookie()).toHaveLength(0);
+  });
+});
+
+describe("Better Auth logger", () => {
+  it("reaches the console as auth_log with the level only", async () => {
+    const email = "log-canary@relay.invalid";
+    const capture = captureConsole();
+    try {
+      const { mailer } = recordingMailer();
+      const response = await createAuth(env, mailer).handler(
+        authRequest(
+          "/email-otp/send-verification-otp",
+          { email, type: "sign-in" },
+          "203.0.113.21",
+          { origin: "https://evil.example" },
+        ),
+      );
+      expect(response.status).toBe(403);
+      const lines = capture.lines.filter((line) => line.length > 0);
+      expect(lines.length).toBeGreaterThan(0);
+      const parsed = lines.map((line) => JSON.parse(line) as { event: string });
+      expect(parsed.some((entry) => entry.event === "auth_log")).toBe(true);
+      const text = capture.text();
+      expect(text).not.toContain("evil.example");
+      expect(text).not.toContain(email);
+    } finally {
+      capture.restore();
+    }
   });
 });
 

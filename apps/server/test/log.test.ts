@@ -34,6 +34,16 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/spike/corpus/:size": "/spike/corpus/20000",
   "/securite": "/securite",
   "/security": "/security",
+  "/connexion": "/connexion",
+  "/connexion/email": "/connexion/email",
+  "/connexion/code": "/connexion/code",
+  "/connexion/google": "/connexion/google",
+  "/bienvenue": "/bienvenue",
+  "/deconnexion": "/deconnexion",
+  "/installer": "/installer",
+  "/appareils": "/appareils",
+  "/appareils/:grantId/retirer": "/appareils/AbCdEfGh01234567/retirer",
+  "/api/auth/*": "/api/auth/callback/google",
 };
 
 describe("GET / on the Worker", () => {
@@ -128,11 +138,86 @@ describe("ROUTE_TEMPLATES", () => {
       "/mcp/extra",
       "/securite/x",
       "",
+      "/appareils/x/retirer/y",
+      "/connexion/x",
+      "/api/auth",
+      "/bienvenue/x",
     ];
     for (const path of arbitrary) {
       expect(ROUTE_TEMPLATES).toContain(routeTemplate(path));
     }
     expect(routeTemplate("/nope?secret=CANARY7F3A91")).toBe("other");
     expect(routeTemplate("/p/a/b")).toBe("other");
+  });
+
+  it("maps every phase-2 path to its own template", () => {
+    const expected: Array<[string, string]> = [
+      ["/connexion", "/connexion"],
+      ["/connexion/email", "/connexion/email"],
+      ["/connexion/code", "/connexion/code"],
+      ["/connexion/google", "/connexion/google"],
+      ["/bienvenue", "/bienvenue"],
+      ["/deconnexion", "/deconnexion"],
+      ["/installer", "/installer"],
+      ["/appareils", "/appareils"],
+      ["/appareils/AbCdEfGh01234567/retirer", "/appareils/:grantId/retirer"],
+      ["/api/auth/callback/google", "/api/auth/*"],
+      ["/api/auth/sign-in/email-otp", "/api/auth/*"],
+    ];
+    for (const [path, template] of expected) {
+      expect(routeTemplate(path)).toBe(template);
+    }
+  });
+
+  it("keeps unknown shapes under the phase-2 prefixes in 'other'", () => {
+    for (const path of [
+      "/appareils/x/retirer/y",
+      "/connexion/x",
+      "/api/auth",
+      "/bienvenue/x",
+    ]) {
+      expect(routeTemplate(path)).toBe("other");
+    }
+  });
+
+  it("never lets a grant id reach a log line", () => {
+    expect(routeTemplate("/appareils/AbCdEfGh01234567/retirer")).not.toContain(
+      "AbCdEfGh01234567",
+    );
+  });
+});
+
+describe("logEvent phase-2 events", () => {
+  const accepted: Array<Parameters<typeof logEvent>[0]> = [
+    { event: "auth_log", authLevel: "error" },
+    { event: "signin", signinStep: "code_sent" },
+    { event: "email_send", emailTransport: "test", status: 200 },
+    { event: "grant_refresh", grantOutcome: "refused_revoked" },
+    { event: "grant_revoked" },
+    { event: "authorize_decision", decision: "account_changed" },
+    { event: "authorize_decision", decision: "no_session" },
+    { event: "authorize_decision", decision: "bad_code" },
+  ];
+
+  for (const event of accepted) {
+    it(`accepts ${JSON.stringify(event)}`, () => {
+      logEvent(event);
+      expect(captured).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string)).toEqual(event);
+    });
+  }
+
+  it("rejects an unknown signinStep and prints only log_rejected", () => {
+    logEvent({ event: "signin", signinStep: "typed_the_email" } as never);
+    expect(captured).toEqual(['{"event":"log_rejected"}']);
+  });
+
+  it("rejects an e-mail smuggled in a phase-2 event", () => {
+    logEvent({
+      event: "signin",
+      signinStep: "code_sent",
+      email: "canary7f3a91@relay.invalid",
+    } as never);
+    expect(captured).toEqual(['{"event":"log_rejected"}']);
   });
 });
