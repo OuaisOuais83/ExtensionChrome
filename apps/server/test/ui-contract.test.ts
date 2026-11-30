@@ -15,7 +15,9 @@ import {
   Field,
   Icon,
   type IconName,
+  ListRow,
   Tag,
+  UntrustedInline,
 } from "../src/ui/components.tsx";
 import { CSP_AUTHORIZE, CSP_PAGE } from "../src/ui/page.tsx";
 import { BASE } from "./helpers/oauth-flow.ts";
@@ -250,6 +252,89 @@ describe("relay.css token rule", () => {
   });
 });
 
+describe("relay.css phase-3 rules", () => {
+  async function css(): Promise<string> {
+    return (await getAsset("/assets/relay.css")).text();
+  }
+
+  // The declarations of the rule whose selector list is exactly `selector`.
+  function ruleOf(source: string, selector: string): Record<string, string> {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(
+      source,
+    );
+    expect(match, `rule ${selector}`).not.toBeNull();
+    const declarations: Record<string, string> = {};
+    for (const line of (match?.[1] ?? "").split(";")) {
+      const at = line.indexOf(":");
+      if (at > 0) {
+        declarations[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+      }
+    }
+    return declarations;
+  }
+
+  // A plain token (custom property of the light :root block) resolved to its value.
+  function resolve(source: string, value: string | undefined): string {
+    const reference = /^var\((--[a-z0-9-]+)\)$/.exec(value ?? "");
+    if (!reference?.[1]) {
+      return value ?? "";
+    }
+    const root = /:root\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
+    const found = new RegExp(`${reference[1]}:\\s*([^;]+);`).exec(root);
+    return found?.[1]?.trim() ?? "";
+  }
+
+  it("defines the untrusted box and the three status tags", async () => {
+    const source = await css();
+    for (const selector of [
+      ".untrusted",
+      ".untrusted--inline",
+      ".tag--attention",
+      ".tag--ok",
+      ".tag--neutral",
+    ]) {
+      expect(source, selector).toMatch(
+        new RegExp(`(?:^|\\n)${selector.replace(".", "\\.")}\\s*\\{`),
+      );
+    }
+  });
+
+  it("keeps third-party text at body size, weight 400 and ink colour (D17)", async () => {
+    const source = await css();
+    const inline = ruleOf(source, ".untrusted--inline");
+    expect(resolve(source, inline["font-weight"])).toBe("400");
+    expect(resolve(source, inline["font-size"])).toBe("1rem");
+    expect(inline.color).toBe("var(--color-ink)");
+    expect(
+      inline["overflow-wrap"] ?? ruleOf(source, ".untrusted")["overflow-wrap"],
+    ).toBe("anywhere");
+    expect(
+      inline["min-width"] ?? ruleOf(source, ".untrusted")["min-width"],
+    ).toBe("0");
+    expect(inline.display).toBe("inline-block");
+    expect(inline["max-width"]).toBe("100%");
+  });
+
+  it("draws the box with the sunken fill and the border token, never a literal", async () => {
+    const source = await css();
+    const box = ruleOf(source, ".untrusted");
+    expect(box.background).toBe("var(--color-sunken)");
+    expect(box.border).toBe("1px solid var(--color-border)");
+  });
+
+  it("colours the status tags by text and icon only, the border stays a token", async () => {
+    const source = await css();
+    expect(ruleOf(source, ".tag--attention").color).toBe("var(--color-warn)");
+    expect(ruleOf(source, ".tag--ok").color).toBe("var(--color-ok)");
+    for (const selector of [".tag--attention", ".tag--ok", ".tag--neutral"]) {
+      const rule = ruleOf(source, selector);
+      expect(rule["border-color"]).toBe("var(--color-border)");
+      expect(rule.background).toBeUndefined();
+    }
+  });
+});
+
 describe("self-hosted Geist", () => {
   async function sha256(
     response: Response,
@@ -384,6 +469,12 @@ describe("contrast of the token pairs", () => {
     ["danger-ink", "danger-hover", 4.5],
     ["ok", "paper", 4.5],
     ["ok", "surface", 4.5],
+    // Phase 3: status tags (tag background is sunken) and the box of third-party text.
+    ["warn", "paper", 4.5],
+    ["warn", "surface", 4.5],
+    ["warn", "sunken", 4.5],
+    ["ok", "sunken", 4.5],
+    ["border", "sunken", 3],
     ["warn", "warn-surface", 4.5],
     ["ink", "warn-surface", 4.5],
     ["ink", "danger-surface", 4.5],
@@ -762,6 +853,38 @@ describe("components", () => {
         expect(html).toContain('stroke-width="2"');
         expect(html).toContain('aria-hidden="true"');
       },
+    );
+  });
+
+  it("Tag keeps its plain form without a variant and adds the status variants", () => {
+    expect(render(Tag({ children: "x" }))).toBe('<span class="tag">x</span>');
+    for (const variant of ["attention", "ok", "neutral"] as const) {
+      const html = render(Tag({ variant, icon: "clock", children: "Mot" }));
+      expect(html).toContain(`class="tag tag--${variant}"`);
+      expect(html).toContain('class="icon"');
+      expect(html).toContain("Mot");
+    }
+  });
+
+  it("UntrustedInline escapes its text and never carries markup, a link or a style", () => {
+    const html = raw(
+      UntrustedInline({ text: '<b>x</b> \u202e "q" <a href="/">y</a>' }),
+    );
+    expect(html).toMatch(
+      /^<span class="untrusted untrusted--inline" dir="auto">/,
+    );
+    expect(html).not.toContain("<b>");
+    expect(html).not.toContain("<a ");
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(html).not.toContain(" style=");
+  });
+
+  it("ListRow renders h2 by default and h3 under a section heading", () => {
+    expect(raw(ListRow({ title: "t" }))).toContain(
+      '<h2 class="row-title">t</h2>',
+    );
+    expect(raw(ListRow({ title: "t", headingLevel: 3 }))).toContain(
+      '<h3 class="row-title">t</h3>',
     );
   });
 

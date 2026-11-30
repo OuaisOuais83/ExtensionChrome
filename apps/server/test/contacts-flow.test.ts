@@ -5,14 +5,15 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  hashToken,
   INVITATION_CREATE_PER_MINUTE,
   INVITATION_OPEN_MAX,
   INVITATION_TTL_DAYS,
 } from "../src/core/contacts.ts";
-import { fmtDay, fr } from "../src/ui/page.tsx";
+import { fmtDay, fmtTime, fr } from "../src/ui/page.tsx";
 import { openTicket, parseKeyring, sealTicket } from "../src/vault/vault.ts";
 import { BASE, captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
-import { countRows, sha256Hex } from "./helpers/phase3.ts";
+import { countRows, insertContactPair, sha256Hex } from "./helpers/phase3.ts";
 import {
   decode,
   freshEmail,
@@ -592,5 +593,697 @@ describe("display tickets of the vault", () => {
     const first = await sealTicket(ring, "invite-display", "user-a", "same");
     const second = await sealTicket(ring, "invite-display", "user-a", "same");
     expect(first).not.toBe(second);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Task 2: the invitee's page, accept and refuse, and the lists of /contacts.
+// ---------------------------------------------------------------------------------------------
+
+const GONE_HEADING = "Cette invitation n'est plus valable";
+
+// A link created through the real routes and read once, as the inviter would copy it.
+async function newLink(
+  inviter: Person,
+): Promise<{ token: string; path: string }> {
+  const created = await createLink(inviter);
+  const shown = await page(
+    created.headers.get("Location") ?? "",
+    inviter.cookie,
+  );
+  const link = shownLink(shown.html) ?? "";
+  const token = link.slice(`${BASE}/invitations/`.length);
+  return { token, path: `/invitations/${token}` };
+}
+
+// An invitation with a token the test knows, in any state, written straight into the table.
+async function seedKnown(
+  inviterId: string,
+  options: {
+    state: string;
+    inviteeId?: string;
+    createdAt?: number;
+    expiresAt?: number;
+  },
+): Promise<string> {
+  const token = btoa(
+    String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO contact_invitation
+       (id, inviter_id, token_hash, state, invitee_id, created_at, expires_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+  )
+    .bind(
+      `inv_${randomId22()}`,
+      inviterId,
+      await hashToken(token),
+      options.state,
+      options.inviteeId ?? null,
+      options.createdAt ?? now - 1000,
+      options.expiresAt ?? now + DAY_MS,
+    )
+    .run();
+  return token;
+}
+
+async function plainUsers(
+  prefix: string,
+  names: readonly string[],
+): Promise<{ id: string; email: string; name: string }[]> {
+  const users = names.map((name) => ({
+    id: `u_${crypto.randomUUID().replaceAll("-", "")}`,
+    email: freshEmail(prefix),
+    name,
+  }));
+  const stamp = new Date().toISOString();
+  await env.DB.batch(
+    users.map((user) =>
+      env.DB.prepare(
+        `INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+         VALUES (?1, ?2, ?3, 1, ?4, ?4)`,
+      ).bind(user.id, user.name, user.email, stamp),
+    ),
+  );
+  return users;
+}
+
+async function seedContacts(
+  ownerId: string,
+  users: readonly { id: string }[],
+  firstAt: number,
+): Promise<void> {
+  await env.DB.batch(
+    users.map((user, index) =>
+      env.DB.prepare(
+        `INSERT INTO contact (id, owner_id, contact_user_id, status, created_at)
+         VALUES (?1, ?2, ?3, 'active', ?4)`,
+      ).bind(`ct_${randomId22()}`, ownerId, user.id, firstAt + index * 1000),
+    ),
+  );
+}
+
+async function snapshot(): Promise<string> {
+  const parts: unknown[] = [];
+  for (const table of [
+    "contact_invitation",
+    "contact",
+    "notification",
+    "message",
+  ]) {
+    const result = await env.DB.prepare(
+      `SELECT * FROM ${table} ORDER BY rowid`,
+    ).all();
+    parts.push(result.results);
+  }
+  return JSON.stringify(parts);
+}
+
+// The page without the inline boxes: what is left must never carry third-party text.
+function outsideBoxes(html: string): string {
+  return html.replace(
+    /<span class="untrusted untrusted--inline" dir="auto">[\s\S]*?<\/span>/g,
+    "",
+  );
+}
+
+describe("GET /invitations/:token", () => {
+  it("sends a visitor without a session to sign in, whatever the token", async () => {
+    const a = await person("inv-gate");
+    const { token } = await newLink(a);
+    for (const candidate of [token, "A".repeat(43)]) {
+      const { response } = await page(`/invitations/${candidate}`);
+      expect(response.status).toBe(302);
+      expect(response.headers.get("Location")).toBe(
+        `/connexion?next=${encodeURIComponent(`/invitations/${candidate}`)}`,
+      );
+    }
+  });
+
+  it("sends a session without a display name to the welcome step", async () => {
+    const a = await person("inv-gate2");
+    const { token } = await newLink(a);
+    const { cookie } = await signIn(freshEmail("sans-nom"));
+    const { response } = await page(`/invitations/${token}`, cookie);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe(
+      `/bienvenue?next=${encodeURIComponent(`/invitations/${token}`)}`,
+    );
+  });
+
+  it("shows the inviter's verified identity first, the consequences, and two equal buttons", async () => {
+    const a = await person("inv-a", "Alice Inviteuse");
+    const b = await person("inv-b", "Bruno Invité");
+    const { token, path } = await newLink(a);
+    const row = (await invitationsOf(a.id))[0] as InvitationRow;
+    const { response, html, text } = await page(path, b.cookie);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(text).toContain(`<title>Invitation — ${env.PRODUCT_NAME}</title>`);
+    expect(html).not.toContain('aria-label="Navigation principale"');
+    expect(h1Of(html)).toBe("Invitation à devenir contact");
+    const body = plain(html);
+    // Identity card: order of the words on the page.
+    const order = [
+      "Invitation envoyée par",
+      a.email,
+      `Adresse vérifiée par ${env.PRODUCT_NAME}`,
+      "Nom choisi par l'expéditeur, non vérifié",
+      "Alice Inviteuse",
+      "Invitation créée le",
+      fmtDay(row.created_at),
+      "Valable jusqu'au",
+      fmtDay(row.expires_at),
+      "Ce qui se passe si vous acceptez",
+    ].map((part) => decode(part));
+    let cursor = -1;
+    for (const part of order) {
+      const at = body.indexOf(part, cursor + 1);
+      expect(at, `"${part}" after position ${cursor}`).toBeGreaterThan(cursor);
+      cursor = at;
+    }
+    expect(html).toContain(
+      '<span class="untrusted untrusted--inline" dir="auto">Alice Inviteuse</span>',
+    );
+    expect(text).toMatch(/<h2[^>]*>Ce qui se passe si vous acceptez<\/h2>/);
+    for (const item of [
+      "Cette personne devra confirmer de son côté : tant qu'elle ne l'a pas fait, aucun contact n'est créé.",
+      "Une fois le contact confirmé, chacun de vous peut envoyer des briefs à l'autre.",
+      "Vous déciderez d'accepter ou de refuser chaque message reçu de cette personne avant de pouvoir le lire.",
+    ]) {
+      expect(body).toContain(item);
+    }
+    expect(body).toContain(
+      "Si vous refusez, l'invitation est fermée et le lien ne fonctionne plus.",
+    );
+    expect(body).toContain(
+      "Vérifiez que vous connaissez cette personne avant d'accepter.",
+    );
+    expect(html).toContain(
+      `<form method="post" action="/invitations/${token}/accepter"><button class="btn btn--primary" type="submit">Accepter l&#39;invitation</button></form>`,
+    );
+    expect(html).toContain(
+      `<form method="post" action="/invitations/${token}/refuser"><button class="btn btn--secondary" type="submit">Refuser l&#39;invitation</button></form>`,
+    );
+    expect(html.match(/btn--primary/g)).toHaveLength(1);
+    expect(body).toContain(`Vous êtes connecté(e) avec ${b.email}.`);
+    expect(html).toContain(
+      `<form method="post" action="/deconnexion"><input type="hidden" name="next" value="/invitations/${token}"/><button class="btn btn--link" type="submit">Ce n&#39;est pas vous ? Changer de compte</button></form>`.replace(
+        " ?",
+        "\u00a0?",
+      ),
+    );
+  });
+
+  it("leaves every table identical after ten GETs", async () => {
+    const a = await person("inv-ro-a");
+    const b = await person("inv-ro-b");
+    const { path } = await newLink(a);
+    const before = await snapshot();
+    for (let index = 0; index < 10; index += 1) {
+      expect((await page(path, b.cookie)).response.status).toBe(200);
+    }
+    expect(await snapshot()).toBe(before);
+  });
+
+  it("omits the name row when the inviter has no display name", async () => {
+    const a = await person("inv-nn-a");
+    const b = await person("inv-nn-b");
+    const { path } = await newLink(a);
+    await env.DB.prepare('UPDATE "user" SET "name" = \'\' WHERE "id" = ?1')
+      .bind(a.id)
+      .run();
+    const { html, text } = await page(path, b.cookie);
+    expect(text).not.toContain("Nom choisi par l'expéditeur");
+    expect(html).not.toContain("untrusted");
+    expect(plain(html)).toContain(a.email);
+  });
+
+  it("answers the same 404 page for unknown, malformed, expired, declined and foreign-claimed links", async () => {
+    const a = await person("inv-404-a");
+    const b = await person("inv-404-b");
+    const c = await person("inv-404-c");
+    const now = Date.now();
+    const expired = await seedKnown(a.id, {
+      state: "open",
+      createdAt: now - 8 * DAY_MS,
+      expiresAt: now - DAY_MS,
+    });
+    const declined = await seedKnown(a.id, {
+      state: "declined",
+      inviteeId: c.id,
+    });
+    const claimed = await seedKnown(a.id, {
+      state: "claimed",
+      inviteeId: c.id,
+    });
+    const bodies: string[] = [];
+    for (const token of [
+      "B".repeat(43),
+      "short",
+      "C".repeat(44),
+      expired,
+      declined,
+      claimed,
+    ]) {
+      const result = await page(`/invitations/${token}`, b.cookie);
+      expect(result.response.status, token).toBe(404);
+      expect(h1Of(result.html), token).toBe(GONE_HEADING);
+      expect(result.html).not.toContain('aria-label="Navigation principale"');
+      bodies.push(result.html);
+    }
+    expect(new Set(bodies).size).toBe(1);
+    const sample = plain(bodies[0] ?? "");
+    expect(sample).toContain(
+      "Elle a peut-être expiré, déjà été utilisée ou été refusée. Demandez un nouveau lien à la personne qui vous l'a envoyé.",
+    );
+    expect(bodies[0]).toContain(
+      '<a class="btn btn--primary" href="/messages">',
+    );
+    expect(sample).toContain("Aller aux messages");
+  });
+
+  it("tells the inviter that this is their own invitation", async () => {
+    const a = await person("inv-own");
+    const { path } = await newLink(a);
+    const { response, html } = await page(path, a.cookie);
+    expect(response.status).toBe(200);
+    expect(h1Of(html)).toBe("C'est votre propre invitation");
+    expect(plain(html)).toContain(
+      "Ce lien est destiné à une autre personne. Envoyez-le-lui ; vous ne pouvez pas l'accepter vous-même.",
+    );
+    expect(html).toContain('<a class="btn btn--primary" href="/contacts">');
+    expect(plain(html)).toContain("Revenir aux contacts");
+    expect(html).not.toContain("/accepter");
+  });
+
+  it("tells someone already in contact with the inviter", async () => {
+    const a = await person("inv-known-a");
+    const b = await person("inv-known-b");
+    const { path } = await newLink(a);
+    await insertContactPair(a.id, b.id);
+    const { response, html } = await page(path, b.cookie);
+    expect(response.status).toBe(200);
+    expect(h1Of(html)).toBe("Vous êtes déjà en contact");
+    expect(plain(html)).toContain(
+      "Cette personne figure déjà dans vos contacts.",
+    );
+    expect(plain(html)).toContain("Voir mes contacts");
+    expect(html).not.toContain("/accepter");
+  });
+
+  it("tells an invitee who already accepted that the inviter has to confirm", async () => {
+    const a = await person("inv-again-a");
+    const b = await person("inv-again-b");
+    const { path } = await newLink(a);
+    await post(`${path}/accepter`, {}, { cookie: b.cookie });
+    const { response, html } = await page(path, b.cookie);
+    expect(response.status).toBe(200);
+    expect(h1Of(html)).toBe("Vous avez déjà accepté cette invitation");
+    expect(plain(html)).toContain(
+      "Elle attend maintenant la confirmation de la personne qui vous a invité(e).",
+    );
+    expect(plain(html)).toContain("Voir mes contacts");
+  });
+});
+
+describe("POST /invitations/:token/accepter and /refuser", () => {
+  it("refuses a cross-site post and changes nothing", async () => {
+    const a = await person("acc-csrf-a");
+    const b = await person("acc-csrf-b");
+    const { path } = await newLink(a);
+    const before = await snapshot();
+    for (const action of ["accepter", "refuser"]) {
+      const response = await post(
+        `${path}/${action}`,
+        {},
+        { cookie: b.cookie, withOrigin: false },
+      );
+      expect(response.status).toBe(403);
+    }
+    expect(await snapshot()).toBe(before);
+  });
+
+  it("sends a post without a session to sign in and changes nothing", async () => {
+    const a = await person("acc-nosess");
+    const { path } = await newLink(a);
+    const before = await snapshot();
+    const response = await post(`${path}/accepter`, {});
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toContain("/connexion?next=");
+    expect(await snapshot()).toBe(before);
+  });
+
+  it("claims the invitation for the invitee and creates no contact (O1)", async () => {
+    const a = await person("acc-a");
+    const b = await person("acc-b");
+    const { path } = await newLink(a);
+    const response = await post(`${path}/accepter`, {}, { cookie: b.cookie });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe(
+      "/contacts?msg=invitation-acceptee",
+    );
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const row = (await invitationsOf(a.id))[0] as InvitationRow;
+    expect(row.state).toBe("claimed");
+    expect(row.invitee_id).toBe(b.id);
+    expect(row.claimed_at).not.toBeNull();
+    expect(
+      await countRows(
+        "contact",
+        "owner_id IN (?1, ?2) OR contact_user_id IN (?1, ?2)",
+        [a.id, b.id],
+      ),
+    ).toBe(0);
+    // The second post, from another tab, ends on /contacts with no flash and changes nothing.
+    const before = await snapshot();
+    const again = await post(`${path}/accepter`, {}, { cookie: b.cookie });
+    expect(again.status).toBe(303);
+    expect(again.headers.get("Location")).toBe("/contacts");
+    expect(await snapshot()).toBe(before);
+  });
+
+  it("lets exactly one of two parallel posts win, and exactly one account claim", async () => {
+    const a = await person("acc-par-a");
+    const b = await person("acc-par-b");
+    const c = await person("acc-par-c");
+    const { path } = await newLink(a);
+    const same = await Promise.all([
+      post(`${path}/accepter`, {}, { cookie: b.cookie }),
+      post(`${path}/accepter`, {}, { cookie: b.cookie }),
+    ]);
+    expect(same.map((r) => r.headers.get("Location")).sort()).toEqual([
+      "/contacts",
+      "/contacts?msg=invitation-acceptee",
+    ]);
+
+    const second = await newLink(a);
+    const rivals = await Promise.all([
+      post(`${second.path}/accepter`, {}, { cookie: b.cookie }),
+      post(`${second.path}/accepter`, {}, { cookie: c.cookie }),
+    ]);
+    const winners = rivals.filter(
+      (r) => r.headers.get("Location") === "/contacts?msg=invitation-acceptee",
+    );
+    expect(winners).toHaveLength(1);
+    const claimed = (await invitationsOf(a.id)).filter(
+      (r) => r.state === "claimed",
+    );
+    expect(claimed).toHaveLength(2);
+    const last = (await invitationsOf(a.id)).at(-1) as InvitationRow;
+    expect([b.id, c.id]).toContain(last.invitee_id);
+  });
+
+  it("does nothing when the inviter posts on their own link", async () => {
+    const a = await person("acc-own");
+    const { path } = await newLink(a);
+    const before = await snapshot();
+    for (const action of ["accepter", "refuser"]) {
+      const response = await post(
+        `${path}/${action}`,
+        {},
+        { cookie: a.cookie },
+      );
+      expect(response.status).toBe(303);
+      expect(response.headers.get("Location")).toBe("/contacts");
+    }
+    expect(await snapshot()).toBe(before);
+  });
+
+  it("answers the invitation 404 page for a malformed token", async () => {
+    const b = await person("acc-bad");
+    const response = await post(
+      "/invitations/nope/accepter",
+      {},
+      { cookie: b.cookie },
+    );
+    expect(response.status).toBe(404);
+    expect(h1Of(await response.text())).toBe(GONE_HEADING);
+  });
+
+  it("closes the invitation on refusal and kills the link", async () => {
+    const a = await person("ref-a");
+    const b = await person("ref-b");
+    const { path } = await newLink(a);
+    const response = await post(`${path}/refuser`, {}, { cookie: b.cookie });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe(
+      "/contacts?msg=invitation-refusee",
+    );
+    const row = (await invitationsOf(a.id))[0] as InvitationRow;
+    expect(row.state).toBe("declined");
+    expect(row.invitee_id).toBe(b.id);
+    expect(row.resolved_at).not.toBeNull();
+    const dead = await page(path, b.cookie);
+    expect(dead.response.status).toBe(404);
+    expect(h1Of(dead.html)).toBe(GONE_HEADING);
+    const accept = await post(`${path}/accepter`, {}, { cookie: b.cookie });
+    expect(accept.headers.get("Location")).toBe("/contacts");
+    expect(((await invitationsOf(a.id))[0] as InvitationRow).state).toBe(
+      "declined",
+    );
+  });
+
+  it("refuses an expired invitation without changing it", async () => {
+    const a = await person("exp-a");
+    const b = await person("exp-b");
+    const now = Date.now();
+    const token = await seedKnown(a.id, {
+      state: "open",
+      createdAt: now - 8 * DAY_MS,
+      expiresAt: now - DAY_MS,
+    });
+    const response = await post(
+      `/invitations/${token}/accepter`,
+      {},
+      { cookie: b.cookie },
+    );
+    expect(response.headers.get("Location")).toBe("/contacts");
+    expect(((await invitationsOf(a.id))[0] as InvitationRow).state).toBe(
+      "open",
+    );
+  });
+
+  it("does not claim for someone already in contact with the inviter", async () => {
+    const a = await person("dup-a");
+    const b = await person("dup-b");
+    const { path } = await newLink(a);
+    await insertContactPair(a.id, b.id);
+    const response = await post(`${path}/accepter`, {}, { cookie: b.cookie });
+    expect(response.headers.get("Location")).toBe("/contacts");
+    expect(((await invitationsOf(a.id))[0] as InvitationRow).state).toBe(
+      "open",
+    );
+  });
+
+  it("records the decision as a step and never logs the token", async () => {
+    const capture = captureConsole();
+    try {
+      const a = await person("jr-a");
+      const b = await person("jr-b");
+      const c = await person("jr-c");
+      const first = await newLink(a);
+      const second = await newLink(a);
+      await page(first.path, b.cookie);
+      await post(`${first.path}/accepter`, {}, { cookie: b.cookie });
+      await post(`${second.path}/refuser`, {}, { cookie: c.cookie });
+      const text = capture.text();
+      expect(text).not.toContain(first.token);
+      expect(text).not.toContain(second.token);
+      expect(text).toContain('"contactStep":"invitation_accepted"');
+      expect(text).toContain('"contactStep":"invitation_declined"');
+      expect(text).toContain('"route":"/invitations/:token"');
+      expect(text).toContain('"route":"/invitations/:token/:action"');
+    } finally {
+      capture.restore();
+    }
+  });
+});
+
+describe("the lists of /contacts", () => {
+  it("shows the invitee the invitation they accepted, waiting for confirmation", async () => {
+    const a = await person("lst-a");
+    const b = await person("lst-b");
+    const { path } = await newLink(a);
+    await post(`${path}/accepter`, {}, { cookie: b.cookie });
+    const row = (await invitationsOf(a.id))[0] as InvitationRow;
+    const { html, text } = await page(
+      "/contacts?msg=invitation-acceptee",
+      b.cookie,
+    );
+    expect(text).toMatch(/<h2[^>]*>Invitations acceptées<\/h2>/);
+    expect(plain(html)).toContain(
+      "Le contact apparaît dans « Mes contacts » dès que la personne l'a confirmé ; un e-mail vous prévient.",
+    );
+    expect(html).toContain(`<h3 class="row-title">${a.email}</h3>`);
+    expect(html).toMatch(
+      /<span class="tag tag--neutral"><svg[^>]*>(?:(?!<\/svg>)[\s\S])*M12 6v6l4 2[\s\S]*?<\/svg>En attente de confirmation<\/span>/,
+    );
+    expect(plain(html)).toContain(
+      decode(
+        `Acceptée le ${fmtDay(row.claimed_at ?? 0)} à ${fmtTime(row.claimed_at ?? 0)}`,
+      ),
+    );
+    expect(plain(html)).toContain("Heures de Paris.");
+    expect(html).toMatch(/<div class="alert alert--success" role="status">/);
+    expect(plain(html)).toContain(
+      "Invitation acceptée. L'autre personne doit maintenant la confirmer de son côté ; un e-mail vous prévient à ce moment-là, et le contact apparaît dans cette liste.",
+    );
+    // Not the inviter's, and no contact yet.
+    expect(text).not.toContain("Invitations en attente");
+    expect(plain(html)).toContain("Aucun contact pour le moment.");
+  });
+
+  it("shows the refusal flash and ignores an unknown message code", async () => {
+    const b = await person("lst-flash");
+    const refused = await page("/contacts?msg=invitation-refusee", b.cookie);
+    expect(plain(refused.html)).toContain(
+      "Invitation refusée. Le lien ne fonctionne plus.",
+    );
+    const unknown = await page("/contacts?msg=%3Cb%3Ex", b.cookie);
+    expect(unknown.html).not.toContain("alert--success");
+    expect(unknown.html).not.toContain("alert--info");
+    expect(unknown.html).not.toContain("&lt;b&gt;x");
+  });
+
+  it("lists the links not used yet for the inviter, open and unexpired only", async () => {
+    const a = await person("lst-pend");
+    const b = await person("lst-pend-b");
+    const now = Date.now();
+    const open = await newLink(a);
+    await seedKnown(a.id, {
+      state: "open",
+      createdAt: now - 9 * DAY_MS,
+      expiresAt: now - 2 * DAY_MS,
+    });
+    await seedKnown(a.id, { state: "declined", inviteeId: b.id });
+    await post(`${(await newLink(a)).path}/accepter`, {}, { cookie: b.cookie });
+    const { html, text } = await page("/contacts", a.cookie);
+    expect(text).toMatch(/<h2[^>]*>Invitations en attente<\/h2>/);
+    const rows = html.match(/<li class="row card">/g) ?? [];
+    expect(rows).toHaveLength(1);
+    const row = (await invitationsOf(a.id)).find(
+      (r) => r.state === "open" && r.expires_at > now,
+    ) as InvitationRow;
+    expect(plain(html)).toContain(
+      decode(`Lien d'invitation créé le ${fmtDay(row.created_at)}`),
+    );
+    expect(html).toMatch(
+      /<span class="tag tag--neutral"><svg[^>]*>[\s\S]*?<\/svg>Pas encore utilisé<\/span>/,
+    );
+    expect(plain(html)).toContain(
+      decode(`Valable jusqu'au ${fmtDay(row.expires_at)}`),
+    );
+    expect(html).not.toContain(open.token);
+    expect(text).not.toContain("Invitations acceptées");
+  });
+
+  it("lists the confirmed contacts by verified e-mail, the chosen name only in a box", async () => {
+    const a = await person("lst-ct");
+    const since = Date.UTC(2026, 10, 3, 9, 30);
+    const [named, unnamed] = await plainUsers("ami", ["Paul Ami", ""]);
+    await seedContacts(a.id, [named, unnamed] as { id: string }[], since);
+    const { html, text } = await page("/contacts", a.cookie);
+    expect(html).toContain(`<h3 class="row-title">${named?.email}</h3>`);
+    expect(html).toContain(`<h3 class="row-title">${unnamed?.email}</h3>`);
+    expect(html).toMatch(
+      /<span class="tag tag--ok"><svg[^>]*>[\s\S]*?M20 6 9 17l-5-5[\s\S]*?<\/svg>Contact<\/span>/,
+    );
+    expect(plain(html)).toContain(decode(`Contact depuis le ${fmtDay(since)}`));
+    expect(html).toContain(
+      '<span class="untrusted untrusted--inline" dir="auto">Paul Ami</span>',
+    );
+    // Exactly one name line: the contact without a name has none.
+    expect(plain(html).match(/Nom affiché :/g)).toHaveLength(1);
+    expect(plain(html)).toContain(
+      `Chaque contact choisit son nom : il n'est pas vérifié. L'adresse e-mail, elle, est vérifiée par ${env.PRODUCT_NAME}.`,
+    );
+    expect(plain(html)).toContain(
+      "Pour envoyer un brief, dites à votre Claude : « Envoie ce brief à [nom du contact] ».",
+    );
+    expect(plain(html)).not.toContain("Aucun contact pour le moment.");
+    expect(text).not.toContain("Invitations en attente");
+  });
+
+  it("shows the 50 most recent rows of a section and a note when there are more", async () => {
+    const a = await person("lst-50");
+    const users = await plainUsers(
+      "cinquante",
+      Array.from({ length: 51 }, (_, index) => `Contact ${index}`),
+    );
+    const first = Date.UTC(2026, 9, 1);
+    await seedContacts(a.id, users, first);
+    const now = Date.now();
+    await seedInvitations(a.id, 51, {
+      createdAt: now - 5 * MINUTE_MS,
+      expiresAt: now + DAY_MS,
+    });
+    const { html } = await page("/contacts", a.cookie);
+    const contactsSection =
+      /<h2[^>]*>Mes contacts<\/h2>([\s\S]*?)(?=<h2|$)/.exec(html)?.[1] ?? "";
+    expect(contactsSection.match(/<li class="row card">/g)).toHaveLength(50);
+    // The oldest contact is the one left out.
+    expect(contactsSection).not.toContain(users[0]?.email ?? "never");
+    expect(contactsSection).toContain(users[50]?.email ?? "never");
+    expect(plain(contactsSection)).toContain(
+      "Les 50 plus récents sont affichés.",
+    );
+    const pendingSection =
+      /<h2[^>]*>Invitations en attente<\/h2>([\s\S]*?)(?=<h2|$)/.exec(
+        html,
+      )?.[1] ?? "";
+    expect(pendingSection.match(/<li class="row card">/g)).toHaveLength(50);
+    expect(plain(pendingSection)).toContain(
+      "Les 50 plus récents sont affichés.",
+    );
+  });
+
+  it("keeps a 50-row section free of the note", async () => {
+    const a = await person("lst-exact");
+    const users = await plainUsers(
+      "exact",
+      Array.from({ length: 50 }, (_, index) => `Ami ${index}`),
+    );
+    await seedContacts(a.id, users, Date.UTC(2026, 9, 1));
+    const { html } = await page("/contacts", a.cookie);
+    expect(html.match(/<li class="row card">/g)).toHaveLength(50);
+    expect(plain(html)).not.toContain("Les 50 plus récents sont affichés.");
+  });
+
+  it("confines an 80-character name with markup and U+202E to the inline boxes", async () => {
+    const hostile = `<b>CANARYNAME</b>\u202e${"x".repeat(60)}`.slice(0, 80);
+    expect(hostile).toHaveLength(80);
+    const a = await person("lst-host-a", "Alice");
+    const b = await person("lst-host-b");
+    await env.DB.prepare('UPDATE "user" SET "name" = ?1 WHERE "id" = ?2')
+      .bind(hostile, a.id)
+      .run();
+    const { path } = await newLink(a);
+    const landing = await page(path, b.cookie);
+    expect(landing.html).not.toContain("<b>");
+    expect(landing.html).toContain("&lt;b&gt;CANARYNAME&lt;/b&gt;");
+    expect(outsideBoxes(landing.html)).not.toContain("CANARYNAME");
+    expect(outsideBoxes(landing.html)).not.toContain("\u202e");
+    // The same name as a contact of B.
+    await insertContactPair(a.id, b.id);
+    const listing = await page("/contacts", b.cookie);
+    expect(listing.html).toContain("&lt;b&gt;CANARYNAME&lt;/b&gt;");
+    expect(outsideBoxes(listing.html)).not.toContain("CANARYNAME");
+    expect(outsideBoxes(listing.html)).not.toContain("\u202e");
+    // Never in a heading, a tag, a button, the title or a flash.
+    for (const result of [landing, listing]) {
+      for (const tag of ["h1", "h2", "h3", "button", "title"]) {
+        for (const match of result.html.matchAll(
+          new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "g"),
+        )) {
+          expect(match[1]).not.toContain("CANARYNAME");
+        }
+      }
+    }
   });
 });
