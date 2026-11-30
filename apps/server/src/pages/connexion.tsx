@@ -45,11 +45,22 @@ const COPY = {
   malformedCode: "Le code comporte 6 chiffres.",
   generic:
     "Une erreur est survenue de notre côté. Réessayez dans un instant. Si elle continue, prévenez la personne qui vous a invité(e).",
+  googleLink: "Continuer avec Google",
+  googleDivider: "ou",
+  googleFailed:
+    "La connexion avec Google n'a pas abouti. Réessayez, ou recevez un code par e-mail.",
+  googleUnverified:
+    "Google n'a pas confirmé cette adresse e-mail. Recevez plutôt un code par e-mail.",
 } as const;
+
+const GOOGLE_AUTH_ORIGIN = "https://accounts.google.com/";
 
 export type Notice = "authorize" | "deconnecte" | "session-expiree";
 
 export type EmailError = "invalid-email" | "send-failed" | "rate-limited";
+
+// Fixed set: the page never echoes the query parameter that selected one of them.
+export type GoogleError = "failed" | "unverified";
 
 export interface ConnexionPageProps {
   productName: string;
@@ -57,6 +68,9 @@ export interface ConnexionPageProps {
   email: string;
   notices: readonly Notice[];
   error?: EmailError;
+  // True when both Google credentials are set: only then do the divider and the link exist.
+  google: boolean;
+  googleError?: GoogleError;
 }
 
 function NoticeAlert(props: { notice: Notice }) {
@@ -105,6 +119,15 @@ export function ConnexionPage(props: ConnexionPageProps) {
             {fr(COPY.rateLimitSend)}
           </Alert>
         ) : null}
+        {props.googleError ? (
+          <Alert kind="error" id={SUMMARY_ID} tabindex={-1} autofocus>
+            {fr(
+              props.googleError === "unverified"
+                ? COPY.googleUnverified
+                : COPY.googleFailed,
+            )}
+          </Alert>
+        ) : null}
         <form method="post" action="/connexion/email">
           <input type="hidden" name="next" value={props.next} />
           <Field
@@ -122,6 +145,21 @@ export function ConnexionPage(props: ConnexionPageProps) {
             <Button variant="primary">Recevoir le code</Button>
           </div>
         </form>
+        {props.google ? (
+          <>
+            <p class="divider">
+              <span>{COPY.googleDivider}</span>
+            </p>
+            <div class="actions">
+              <Button
+                variant="secondary"
+                href={`/connexion/google?next=${encodeURIComponent(props.next)}`}
+              >
+                {COPY.googleLink}
+              </Button>
+            </div>
+          </>
+        ) : null}
       </div>
     </Page>
   );
@@ -278,6 +316,22 @@ async function errorCodeOf(response: Response): Promise<string | undefined> {
   return undefined;
 }
 
+function googleEnabled(env: Env): boolean {
+  return Boolean(env.GOOGLE_CLIENT_ID) && Boolean(env.GOOGLE_CLIENT_SECRET);
+}
+
+// Better Auth appends `error=<code>` to the error callback URL; only the one code that has its
+// own sentence is read, everything else is the generic Google failure.
+function googleErrorOf(
+  erreur: string | undefined,
+  error: string | undefined,
+): GoogleError | undefined {
+  if (erreur === "google-email" || error === "email_not_verified") {
+    return "unverified";
+  }
+  return erreur === "google" ? "failed" : undefined;
+}
+
 export async function connexionGet(c: Ctx): Promise<Response> {
   const next = safeNext(c.req.query("next"));
   const msg = c.req.query("msg");
@@ -288,13 +342,21 @@ export async function connexionGet(c: Ctx): Promise<Response> {
   if (next.startsWith("/authorize")) {
     notices.push("authorize");
   }
-  const email = (c.req.query("email") ?? "").slice(0, EMAIL_MAX);
+  // « Changer d'adresse e-mail » comes back here: the field is prefilled only with a valid
+  // address, anything else is dropped.
+  const email = parseEmail(c.req.query("email")) ?? "";
   return renderPage(
     <ConnexionPage
       productName={c.env.PRODUCT_NAME}
       next={next}
       email={email}
       notices={notices}
+      google={googleEnabled(c.env)}
+      googleError={
+        googleEnabled(c.env)
+          ? googleErrorOf(c.req.query("erreur"), c.req.query("error"))
+          : undefined
+      }
     />,
   );
 }
@@ -316,6 +378,7 @@ export async function connexionEmailPost(c: Ctx): Promise<Response> {
         email={(form.email ?? "").trim().slice(0, EMAIL_MAX)}
         notices={[]}
         error="invalid-email"
+        google={googleEnabled(c.env)}
       />,
       { status: 400 },
     );
@@ -362,6 +425,7 @@ export async function connexionEmailPost(c: Ctx): Promise<Response> {
           email={email}
           notices={[]}
           error="rate-limited"
+          google={googleEnabled(c.env)}
         />
       ),
       { status: 429, retryAfter },
@@ -384,6 +448,7 @@ export async function connexionEmailPost(c: Ctx): Promise<Response> {
         email={email}
         notices={[]}
         error="send-failed"
+        google={googleEnabled(c.env)}
       />
     ),
     { status: 502 },
@@ -485,6 +550,62 @@ export async function connexionCodePost(c: Ctx): Promise<Response> {
           : "code_rejected",
   });
   return renderPage(page("generic"), { status: 500 });
+}
+
+// The Google link: Better Auth builds the Google URL and the state cookie; the page
+// only relays them. The destination is rebuilt from safeNext and the welcome step, so a Google
+// sign-in lands where an e-mail code would.
+export async function connexionGoogleGet(c: Ctx): Promise<Response> {
+  const next = safeNext(c.req.query("next"));
+  const errorUrl = `/connexion?erreur=google&next=${encodeURIComponent(next)}`;
+  const refused = () => {
+    logEvent({ event: "signin", signinStep: "google_refused" });
+    return new Response(null, {
+      status: 302,
+      headers: { Location: errorUrl, "Cache-Control": "no-store" },
+    });
+  };
+  if (!googleEnabled(c.env)) {
+    return refused();
+  }
+  let response: Response;
+  try {
+    response = await callAuth(
+      c.env,
+      createAuth(c.env, NO_MAIL),
+      c.req.raw,
+      "/sign-in/social",
+      {
+        provider: "google",
+        callbackURL: `/bienvenue?next=${encodeURIComponent(next)}`,
+        errorCallbackURL: errorUrl,
+      },
+    );
+  } catch {
+    return refused();
+  }
+  let target = "";
+  if (response.ok) {
+    try {
+      const body: unknown = await response.json();
+      if (typeof body === "object" && body !== null && "url" in body) {
+        target = typeof body.url === "string" ? body.url : "";
+      }
+    } catch {
+      // No JSON body: refused below.
+    }
+  }
+  // Only Google's own authorisation endpoint is ever a redirect target.
+  if (!target.startsWith(GOOGLE_AUTH_ORIGIN)) {
+    return refused();
+  }
+  logEvent({ event: "signin", signinStep: "google_started" });
+  const headers = new Headers({
+    Location: target,
+    "Cache-Control": "no-store",
+  });
+  forwardSetCookies(response, headers);
+  return new Response(null, { status: 302, headers });
 }
 
 // Sign-out: the library deletes the session row and clears the cookies; the old cookie is then

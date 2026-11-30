@@ -638,6 +638,24 @@ main:focus {
   margin: 0;
 }
 
+/* « ou » between the e-mail form and the Google link: a rule on each side of the word */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--color-border);
+}
+
 .caption {
   color: var(--color-muted);
   font-size: var(--text-sm);

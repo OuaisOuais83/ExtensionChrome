@@ -2,18 +2,21 @@
 // discovery document. Mounts the consent page and keeps the plan-01 status page and 404.
 import { generateSpikeCorpus, SPIKE_CORPUS_SIZES } from "@relay/shared";
 import { type Context, Hono } from "hono";
+import { createAuth, NO_MAIL } from "./auth/create-auth.ts";
 import { readSession } from "./auth/internal.ts";
 import {
   type AuthorizeBindings,
   authorizeGet,
   authorizePost,
 } from "./authorize.tsx";
+import { logEvent } from "./log.ts";
 import { bienvenueGet, bienvenuePost } from "./pages/bienvenue.tsx";
 import {
   connexionCodeGet,
   connexionCodePost,
   connexionEmailPost,
   connexionGet,
+  connexionGoogleGet,
   deconnexionPost,
 } from "./pages/connexion.tsx";
 import { installerGet } from "./pages/installer.tsx";
@@ -52,6 +55,19 @@ async function navFor(c: Context): Promise<NavState> {
   }
 }
 
+// Where a redirect answer points, resolved against the request URL; null for anything else.
+function redirectTarget(response: Response, requestUrl: string): URL | null {
+  const location = response.headers.get("Location");
+  if (location === null) {
+    return null;
+  }
+  try {
+    return new URL(location, requestUrl);
+  } catch {
+    return null;
+  }
+}
+
 // Browser navigations get the French status pages; every other client keeps plain text.
 function wantsHtml(c: Context): boolean {
   return (c.req.header("Accept") ?? "").includes("text/html");
@@ -84,6 +100,41 @@ app.get("/connexion", connexionGet);
 app.post("/connexion/email", connexionEmailPost);
 app.get("/connexion/code", connexionCodeGet);
 app.post("/connexion/code", connexionCodePost);
+app.get("/connexion/google", connexionGoogleGet);
+// The only Better Auth endpoint reachable from outside: the browser comes back from Google here
+// (a top-level GET, so no session and no same-origin check; the library validates the state
+// cookie and PKCE). Every other /api/auth path is closed: our pages reach the library only
+// through callAuth, after their own checks.
+app.get("/api/auth/callback/google", async (c) => {
+  const response = await createAuth(c.env, NO_MAIL).handler(c.req.raw);
+  const target = redirectTarget(response, c.req.url);
+  const refused = target === null || target.pathname !== "/bienvenue";
+  logEvent({
+    event: "signin",
+    signinStep: refused ? "google_refused" : "google_accepted",
+  });
+  // A failure the library cannot attribute to a destination (unknown state, no state) is sent
+  // to its own error page under /api/auth, which is closed: bring the visitor to the sign-in
+  // page with the generic Google sentence instead.
+  if (
+    target?.pathname.startsWith("/api/auth/") ||
+    (response.status >= 400 && target === null)
+  ) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: "/connexion?erreur=google",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+  return response;
+});
+app.all("/api/auth/*", async (c) =>
+  wantsHtml(c)
+    ? renderStatus(404, c.env.PRODUCT_NAME, { nav: await navFor(c) })
+    : c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN }),
+);
 app.get("/bienvenue", bienvenueGet);
 app.post("/bienvenue", bienvenuePost);
 app.post("/deconnexion", deconnexionPost);
