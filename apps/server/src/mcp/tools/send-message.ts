@@ -42,6 +42,7 @@ const SendMessageOutputSchema = z.object({
   sizeBytes: z.number(),
   sha256: z.string(),
   sentAt: z.string(),
+  sendsTotal: z.number(),
 });
 
 // Every refusal is an isError result with one text item and no structuredContent: the SDK
@@ -102,6 +103,7 @@ export function registerSendMessageTool(
     async (args) => {
       const account = await resolveAccount(deps.env.DB, deps.props.userId);
       if (!account) {
+        logEvent({ event: "message_send", sendOutcome: "refused_account" });
         return refusal("Compte inconnu : reconnectez ce Claude.");
       }
       const brief = {
@@ -121,6 +123,7 @@ export function registerSendMessageTool(
       try {
         ring = await keyringFromEnv(deps.env);
       } catch {
+        logEvent({ event: "message_send", sendOutcome: "failed" });
         return refusal(
           "L'envoi est indisponible pour le moment : rien n'a été envoyé.",
         );
@@ -137,26 +140,32 @@ export function registerSendMessageTool(
         );
       } catch {
         // Never echoed: an internal error can carry request data.
-        return refusal(
-          "L'envoi a échoué : rien n'a été envoyé. Réessayez dans un instant.",
-        );
+        logEvent({ event: "message_send", sendOutcome: "failed" });
+        return refusal("L'envoi a échoué de notre côté : rien n'a été envoyé.");
       }
       if (!result.ok) {
         if (result.reason === "invalid") {
           logEvent({ event: "message_send", sendOutcome: "refused_invalid" });
           return refusal(briefRefusalText(result.refusal));
         }
+        if (result.reason === "unknown_recipient") {
+          logEvent({ event: "message_send", sendOutcome: "refused_unknown" });
+          return refusal(
+            "Aucun contact confirmé ne correspond à ce destinataire : rien n'a été envoyé.",
+          );
+        }
+        logEvent({ event: "message_send", sendOutcome: "refused_conflict" });
         return refusal(
-          result.reason === "unknown_recipient"
-            ? "Aucun contact confirmé ne correspond à ce destinataire : rien n'a été envoyé."
-            : "Cette clé d'idempotence a déjà servi pour un autre contenu : rien n'a été envoyé.",
+          "Cette clé d'idempotence a déjà servi pour un autre brief : rien n'a été envoyé.",
         );
       }
+      logEvent({ event: "message_send", sendOutcome: result.status });
       const { receipt } = result;
+      const count = `Envois effectués : ${fmt(receipt.sendsTotal)}.`;
       const sentence =
         result.status === "duplicate"
-          ? `Brief déjà envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}.`
-          : `Brief envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}.`;
+          ? `Brief déjà envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}`
+          : `Brief envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}`;
       return {
         content: [{ type: "text" as const, text: sentence }],
         structuredContent: { status: result.status, ...receipt },

@@ -351,46 +351,65 @@ describe("send_message receipt, duplicates and conflicts", () => {
   });
 
   it("is atomic: a failing statement in the batch leaves no message, wrap or ledger row", async () => {
-    const args = sampleBrief("ATOMIC");
-    const failing = new Proxy(env.DB, {
+    // The proxy forwards every call; when `failing` is set, its batch() appends a statement that
+    // fails, so the three inserts of the send run first and must be rolled back.
+    let failing = false;
+    const proxy = new Proxy(env.DB, {
       get(target, property) {
         if (property === "batch") {
           return (statements: D1PreparedStatement[]) =>
-            target.batch([
-              ...statements,
-              target.prepare(
-                "INSERT INTO table_that_does_not_exist VALUES (1)",
-              ),
-            ]);
+            target.batch(
+              failing
+                ? [
+                    ...statements,
+                    target.prepare(
+                      "INSERT INTO table_that_does_not_exist VALUES (1)",
+                    ),
+                  ]
+                : statements,
+            );
         }
         const value = Reflect.get(target, property);
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
     const ring = await parseKeyring(env.VAULT_KEYRING);
-    await expect(
-      sendMessage(
-        { db: failing, ring, senderId: sender.id },
-        { to: recipient.email, brief: briefOf(args) },
-      ),
-    ).rejects.toThrow();
-    const canonical = canonicalBriefMarkdown(briefOf(args));
-    const hash = await sha256Hex(canonical);
-    expect(await countRows("message", "content_sha256 = ?1", [hash])).toBe(0);
-    expect(
-      await countRows(
+    const counts = async () => ({
+      messages: await countRows("message", "sender_id = ?1", [sender.id]),
+      keys: await countRows(
         "message_key",
-        "message_id IN (SELECT id FROM message WHERE content_sha256 = ?1)",
-        [hash],
-      ),
-    ).toBe(0);
-    // The ledger has no message to point at either: every row of the sender still has one.
-    expect(
-      await countRows(
-        "credit_ledger",
-        "user_id = ?1 AND ref_id NOT IN (SELECT id FROM message)",
+        "message_id IN (SELECT id FROM message WHERE sender_id = ?1)",
         [sender.id],
       ),
-    ).toBe(0);
+      ledger: await countRows("credit_ledger", "user_id = ?1", [sender.id]),
+    });
+    const deps = { db: proxy, ring, senderId: sender.id };
+    const before = await counts();
+
+    // Control: through the proxy without the failing statement, the send writes its three rows.
+    const control = await sendMessage(deps, {
+      to: recipient.email,
+      brief: briefOf(sampleBrief("ATOMIC-CONTROL")),
+    });
+    expect(control.ok).toBe(true);
+    const afterControl = await counts();
+    expect(afterControl).toEqual({
+      messages: before.messages + 1,
+      keys: before.keys + 1,
+      ledger: before.ledger + 1,
+    });
+
+    failing = true;
+    await expect(
+      sendMessage(deps, {
+        to: recipient.email,
+        brief: briefOf(sampleBrief("ATOMIC")),
+      }),
+    ).rejects.toThrow();
+    expect(await counts()).toEqual(afterControl);
+    const hash = await sha256Hex(
+      canonicalBriefMarkdown(briefOf(sampleBrief("ATOMIC"))),
+    );
+    expect(await countRows("message", "content_sha256 = ?1", [hash])).toBe(0);
   });
 });

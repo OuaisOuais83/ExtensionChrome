@@ -13,6 +13,7 @@ import {
   validateBrief,
 } from "@relay/shared";
 import { type Keyring, seal } from "../vault/vault.ts";
+import { countSends } from "./credits.ts";
 
 // A1: a message is readable for 30 days from the send. Read-side enforcement is in the pages;
 // the purge itself arrives in phase 5.
@@ -40,11 +41,13 @@ export interface Receipt {
   sizeBytes: number;
   sha256: string;
   sentAt: string;
+  // The sender's running count of sends (credit ledger), this one included.
+  sendsTotal: number;
 }
 
 export type SendResult =
   | { ok: true; status: "sent" | "duplicate"; receipt: Receipt }
-  | { ok: false; reason: "unknown_recipient" | "idempotency_conflict" }
+  | { ok: false; reason: "unknown_recipient" | "conflict" }
   | { ok: false; reason: "invalid"; refusal: BriefRefusal };
 
 interface ResolvedContact {
@@ -112,6 +115,78 @@ function blob(bytes: Uint8Array): ArrayBuffer {
   ) as ArrayBuffer;
 }
 
+interface StoredMessage {
+  id: string;
+  recipient_id: string;
+  content_sha256: string;
+  size_chars: number;
+  size_bytes: number;
+  created_at: number;
+}
+
+const CONFLICT = { ok: false, reason: "conflict" } as const;
+
+const STORED_COLUMNS =
+  "id, recipient_id, content_sha256, size_chars, size_bytes, created_at";
+
+function findById(
+  db: D1Database,
+  senderId: string,
+  id: string,
+): Promise<StoredMessage | null> {
+  return db
+    .prepare(
+      `SELECT ${STORED_COLUMNS} FROM message WHERE id = ?1 AND sender_id = ?2`,
+    )
+    .bind(id, senderId)
+    .first<StoredMessage>();
+}
+
+function findByKey(
+  db: D1Database,
+  senderId: string,
+  idemKey: string,
+): Promise<StoredMessage | null> {
+  return db
+    .prepare(
+      `SELECT ${STORED_COLUMNS} FROM message WHERE sender_id = ?1 AND idem_key = ?2`,
+    )
+    .bind(senderId, idemKey)
+    .first<StoredMessage>();
+}
+
+// The same send: the same person and the same canonical content. A key reused for another
+// brief, or for the same brief to someone else, is not the same send.
+function sameSend(
+  row: StoredMessage,
+  target: {
+    recipient: ResolvedContact;
+    digest: { sha256: string };
+  },
+): boolean {
+  return (
+    row.content_sha256 === target.digest.sha256 &&
+    row.recipient_id === target.recipient.userId
+  );
+}
+
+async function storedReceipt(
+  db: D1Database,
+  senderId: string,
+  recipient: ResolvedContact,
+  row: StoredMessage,
+): Promise<Receipt> {
+  return {
+    messageId: row.id,
+    recipient: { contactId: recipient.contactId, email: recipient.email },
+    sizeChars: row.size_chars,
+    sizeBytes: row.size_bytes,
+    sha256: row.content_sha256,
+    sentAt: new Date(row.created_at).toISOString(),
+    sendsTotal: await countSends(db, senderId),
+  };
+}
+
 export async function sendMessage(
   deps: SendDeps,
   input: SendInput,
@@ -140,6 +215,23 @@ export async function sendMessage(
   const messageId = `msg_${base64Url(await sha256(`relay/msg/v1|${deps.senderId}|${autoKey}`)).slice(0, 22)}`;
   const idemKey = input.idempotencyKey ?? autoKey;
 
+  const target = { messageId, recipient, digest };
+  const receiptOf = async (row: StoredMessage): Promise<SendResult> => ({
+    ok: true,
+    status: "duplicate",
+    receipt: await storedReceipt(deps.db, deps.senderId, recipient, row),
+  });
+
+  // A key the caller already used: the same brief to the same person is the same send (nothing
+  // is written); anything else under that key is a conflict. Without a caller key the effective
+  // key is derived from the content, so the batch below is what makes a repeat idempotent.
+  if (input.idempotencyKey !== undefined) {
+    const prior = await findByKey(deps.db, deps.senderId, input.idempotencyKey);
+    if (prior) {
+      return sameSend(prior, target) ? receiptOf(prior) : CONFLICT;
+    }
+  }
+
   const sealed = await seal(
     deps.ring,
     messageId,
@@ -151,6 +243,9 @@ export async function sendMessage(
   }
   const ciphertext = blob(sealed.ciphertext);
 
+  // One transaction: the message, the wrap of its key and its ledger row land together or not at
+  // all. Every statement is INSERT OR IGNORE keyed by the deterministic id, so a repeat adds
+  // nothing, in particular no second ledger row (UNIQUE (kind, ref_id)).
   const [inserted] = await deps.db.batch([
     deps.db
       .prepare(
@@ -189,49 +284,39 @@ export async function sendMessage(
         now,
         ciphertext,
       ),
+    // One ledger row per message, only when the message exists (a skipped insert never leaves
+    // a row without a message). Nothing here reads a balance: sending is never blocked.
+    deps.db
+      .prepare(
+        `INSERT OR IGNORE INTO credit_ledger (user_id, kind, delta, ref_id, created_at)
+         SELECT ?1, 'send', -1, ?2, ?3
+          WHERE EXISTS (SELECT 1 FROM message WHERE id = ?2 AND sender_id = ?1)`,
+      )
+      .bind(deps.senderId, messageId, now),
   ]);
+  const created = inserted?.meta.changes === 1;
 
-  if (inserted?.meta.changes === 1) {
-    return {
-      ok: true,
-      status: "sent",
-      receipt: {
-        messageId,
-        recipient: { contactId: recipient.contactId, email: recipient.email },
-        sizeChars: digest.sizeChars,
-        sizeBytes: digest.sizeBytes,
-        sha256: digest.sha256,
-        sentAt: new Date(now).toISOString(),
-      },
-    };
+  // Re-read what is stored: it covers a concurrent call that won the UNIQUE (sender_id,
+  // idem_key) with another id, and it gives a duplicate the first call's receipt values.
+  const stored = await findById(deps.db, deps.senderId, messageId);
+  if (stored) {
+    if (!sameSend(stored, target)) {
+      return CONFLICT;
+    }
+    if (created) {
+      return {
+        ok: true,
+        status: "sent",
+        receipt: await storedReceipt(deps.db, deps.senderId, recipient, stored),
+      };
+    }
+    return receiptOf(stored);
   }
-
-  // Already stored: answer with the stored values. 03-03 adds the conflict rule on the hash.
-  const stored = await deps.db
-    .prepare(
-      `SELECT content_sha256, size_chars, size_bytes, created_at
-         FROM message WHERE id = ?1 AND sender_id = ?2 AND recipient_id = ?3`,
-    )
-    .bind(messageId, deps.senderId, recipient.userId)
-    .first<{
-      content_sha256: string;
-      size_chars: number;
-      size_bytes: number;
-      created_at: number;
-    }>();
-  if (!stored || stored.content_sha256 !== digest.sha256) {
-    return { ok: false, reason: "idempotency_conflict" };
+  const byKey = await findByKey(deps.db, deps.senderId, idemKey);
+  if (byKey) {
+    return sameSend(byKey, target) ? receiptOf(byKey) : CONFLICT;
   }
-  return {
-    ok: true,
-    status: "duplicate",
-    receipt: {
-      messageId,
-      recipient: { contactId: recipient.contactId, email: recipient.email },
-      sizeChars: stored.size_chars,
-      sizeBytes: stored.size_bytes,
-      sha256: stored.content_sha256,
-      sentAt: new Date(stored.created_at).toISOString(),
-    },
-  };
+  // Nothing stored and nobody holds the key: the insert was refused by a constraint. Never
+  // report a send that did not happen.
+  throw new Error("send_not_stored");
 }
