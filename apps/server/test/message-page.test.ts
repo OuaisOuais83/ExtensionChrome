@@ -1,15 +1,18 @@
 // The recipient's message page in every state (UI-SPEC P15-A to P15-D; plan 03-08 task 1): a
 // metadata-only decision page, single same-origin decisions, and one honest page per closed
 // state. Nothing the sender wrote may appear before the acceptance.
+
+import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
+import { BASE, captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
   type ClaudeAccount,
   callTool,
   insertContactPair,
   sampleBrief,
+  sha256Hex,
 } from "./helpers/phase3.ts";
 import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
 
@@ -407,5 +410,373 @@ describe("the decision page and the decisions", () => {
     } finally {
       capture.restore();
     }
+  });
+});
+
+// The sender of the reading tests: a hostile display name, and briefs full of markup.
+const HOSTILE_NAME = "Alice CANARY-NAME <script>alert(1)</script> & co";
+const MARKUP =
+  "[x](https://evil.example) ![i](https://evil.example/p.png) <b>CANARY</b>";
+
+function untrustedBox(html: string): string {
+  return (
+    /<section class="untrusted"[^>]*>[\s\S]*?<\/section>/.exec(html)?.[0] ?? ""
+  );
+}
+
+function copyText(html: string): string {
+  const match = /<textarea[^>]*id="copie"[^>]*>([\s\S]*?)<\/textarea>/.exec(
+    html,
+  );
+  return decode(match?.[1] ?? "");
+}
+
+// What the page says outside the box, the inline names and the copy field.
+function outsideConfinement(html: string): string {
+  return html
+    .replace(untrustedBox(html), "")
+    .replace(/<textarea[\s\S]*?<\/textarea>/g, "")
+    .replace(
+      /<span class="untrusted untrusted--inline"[^>]*>[\s\S]*?<\/span>/g,
+      "",
+    );
+}
+
+describe("the reading page after the acceptance", () => {
+  let alice: ClaudeAccount;
+  let bruno: Person;
+  let carole: Person;
+  let hostile: Sent;
+  let canonical: string;
+  let html: string;
+  let text: string;
+
+  async function accept(sent: Sent, who: Person = bruno): Promise<void> {
+    const answer = await post(
+      `${sent.path}/accepter`,
+      {},
+      { cookie: who.cookie },
+    );
+    expect(answer.status).toBe(303);
+  }
+
+  beforeAll(async () => {
+    alice = await accountWithClaude("alice-read", "Alice Lectrice");
+    bruno = await person("bruno-read", "Bruno Lecteur");
+    carole = await person("carole-read");
+    await insertContactPair(alice.id, bruno.id);
+    await env.DB.prepare('UPDATE "user" SET "name" = ?2 WHERE "id" = ?1')
+      .bind(alice.id, HOSTILE_NAME)
+      .run();
+    const brief = {
+      title: `Titre ${CANARY} <i>x</i>`,
+      objective: MARKUP,
+      context: `Ligne un\n\nLigne deux ${CANARY}`,
+      decisions: "Aucune",
+      constraints: "Aucune",
+      open_questions: `Quoi ? ${CANARY}`,
+    };
+    const result = await callTool(alice.token, "send_message", {
+      to: bruno.email,
+      ...brief,
+    });
+    expect(result.isError).toBe(false);
+    const body = result.structured as Record<string, string | number>;
+    hostile = {
+      id: String(body.messageId),
+      path: `/messages/${body.messageId}`,
+      sha256: String(body.sha256),
+      sizeChars: Number(body.sizeChars),
+      sizeBytes: Number(body.sizeBytes),
+    };
+    canonical = [
+      `# ${brief.title}`,
+      "",
+      "## Objectif",
+      brief.objective,
+      "",
+      "## Contexte",
+      brief.context,
+      "",
+      "## Décisions",
+      brief.decisions,
+      "",
+      "## Contraintes",
+      brief.constraints,
+      "",
+      "## Questions ouvertes",
+      brief.open_questions,
+      "",
+    ].join("\n");
+    await accept(hostile);
+    const shown = await page(hostile.path, bruno.cookie);
+    expect(shown.response.status).toBe(200);
+    html = shown.html;
+    text = shown.text;
+  });
+
+  it("starts with the facts, the jump links and a target for each of them", () => {
+    expect(h1Of(html)).toBe("Message reçu");
+    expect(html).toContain('aria-current="page"');
+    for (const term of [
+      "De",
+      "Nom choisi par l'expéditeur, non vérifié",
+      "Reçu le",
+      "Accepté le",
+    ]) {
+      expect(html).toContain(`<dt>${term.replace("'", "&#39;")}</dt>`);
+    }
+    expect(html).toMatch(/<nav class="jump" aria-label="Sur cette page">/);
+    for (const [target, label] of [
+      ["texte", "Texte du message"],
+      ["copier", "Copier ou télécharger"],
+      ["verification", "Vérifier l'empreinte"],
+    ] as const) {
+      expect(html).toMatch(
+        new RegExp(`<a href="#${target}">${label.replace("'", "&#39;")}</a>`),
+      );
+      expect(html).toMatch(
+        new RegExp(`<h2 id="${target}">${label.replace("'", "&#39;")}</h2>`),
+      );
+    }
+    expect(text).toContain(
+      "Ce texte est affiché tel qu'il a été reçu. Les liens ne sont pas cliquables et les images ne sont pas chargées.",
+    );
+    // Reading comes first: the page has no primary button.
+    expect(html).not.toContain("btn--primary");
+  });
+
+  it("puts the text in a labelled, unverified box with our headings only", () => {
+    const box = untrustedBox(html);
+    expect(box).not.toBe("");
+    expect(box).toContain('role="group"');
+    expect(box).toContain('aria-labelledby="untrusted-label"');
+    expect(box).toMatch(/<p id="untrusted-label" class="untrusted-label">/);
+    expect(decode(box)).toMatch(
+      /Écrit par\s*<span class="untrusted-who" dir="auto">/,
+    );
+    expect(decode(box)).toContain(`${HOSTILE_NAME}</span>`);
+    expect(decode(box)).toContain(", contenu non vérifié");
+    const headings = [
+      ...box.matchAll(/<h3 class="untrusted-heading">(.*?)<\/h3>/g),
+    ].map((m) => decode(m[1] ?? ""));
+    expect(headings).toEqual([
+      "Titre",
+      "Objectif",
+      "Contexte",
+      "Décisions",
+      "Contraintes",
+      "Questions ouvertes",
+    ]);
+    expect(box.match(/<p class="untrusted-text" dir="auto">/g)).toHaveLength(6);
+    // A field of « Aucune » is shown as received.
+    expect(box).toContain('dir="auto">Aucune</p>');
+  });
+
+  it("renders markup and links as literal text: no link, image or tag inside the box", () => {
+    const box = untrustedBox(html);
+    expect(box).not.toMatch(/<a[\s>]/);
+    expect(box).not.toMatch(/<img[\s>]/);
+    expect(box).not.toMatch(/<(?:button|form|input|script)[\s>]/);
+    expect(box).toContain("[x](https://evil.example)");
+    expect(box).toContain("![i](https://evil.example/p.png)");
+    expect(box).toContain("&lt;b&gt;CANARY&lt;/b&gt;");
+    expect(box).not.toContain("<b>");
+    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/<img[\s>]/);
+    expect(html).not.toMatch(/\sstyle=/);
+  });
+
+  it("keeps everything the sender wrote inside the box, the inline names and the copy field", () => {
+    const outside = outsideConfinement(html);
+    for (const word of [
+      CANARY,
+      "CANARY-NAME",
+      "evil.example",
+      "Quoi ?",
+      "Ligne deux",
+    ]) {
+      expect(outside, word).not.toContain(word);
+    }
+    expect(outside).not.toContain("Alice CANARY");
+    expect(html).toContain("<title>Message reçu — ");
+    expect(outside).not.toContain("<i>");
+  });
+
+  it("gives the copy field the exact canonical text, its label and its helper", () => {
+    expect(copyText(html)).toBe(canonical);
+    expect(copyText(html).startsWith("# ")).toBe(true);
+    const field = /<textarea[^>]*>/.exec(html)?.[0] ?? "";
+    for (const attribute of [
+      'id="copie"',
+      "readonly",
+      'rows="12"',
+      'spellcheck="false"',
+      'autocomplete="off"',
+      'wrap="soft"',
+      'dir="auto"',
+      'aria-describedby="copie-aide"',
+    ]) {
+      expect(field, attribute).toContain(attribute);
+    }
+    expect(field).toMatch(/class="[^"]*\bcopyfield\b/);
+    expect(html).toContain(
+      '<label for="copie">Texte complet, au format Markdown</label>',
+    );
+    expect(html).toMatch(/<p[^>]*id="copie-aide"[^>]*>/);
+    expect(text).toContain(
+      "Dans le cadre, sélectionnez tout le texte (Ctrl+A ou Cmd+A), puis copiez-le (Ctrl+C ou Cmd+C). Sur mobile, appuyez longuement dans le cadre.",
+    );
+  });
+
+  it("offers the download as a secondary link-button", () => {
+    expect(html).toMatch(
+      new RegExp(
+        `<a class="btn btn--secondary" href="${hostile.path}/original.md" download[^>]*>`,
+      ),
+    );
+    expect(text).toContain("Télécharger le fichier .md");
+  });
+
+  it("shows both fingerprints, equal to the receipt, with the file size and the two commands", async () => {
+    expect(await sha256Hex(canonical)).toBe(hostile.sha256);
+    expect(text).toContain("Empreinte du reçu d'envoi");
+    expect(text).toContain("Empreinte recalculée à l'affichage");
+    expect(html.split(`>${hostile.sha256}</code>`)).toHaveLength(3);
+    expect(text).toContain("Les deux empreintes sont identiques.");
+    expect(text).toContain(`Taille du fichier : ${hostile.sizeBytes} octets.`);
+    expect(text).toContain(
+      "L'expéditeur a reçu cette même empreinte dans le reçu de son envoi : vous pouvez la lui demander pour comparer.",
+    );
+    expect(text).toContain("Calculer l'empreinte vous-même");
+    expect(text).toContain(`shasum -a 256 brief-${hostile.id}.md`);
+    expect(text).toContain(`certutil -hashfile brief-${hostile.id}.md SHA256`);
+  });
+
+  it("has no invisible-character warning when there is none", () => {
+    expect(text).not.toContain("caractère invisible");
+    expect(text).not.toContain("caractères invisibles");
+    expect(html).not.toContain('class="marker"');
+  });
+
+  it("marks invisible and bidi characters in the box only, and leaves the copy and the hash intact", async () => {
+    const hidden = "Titre \u202E\u200B caché \u{E0001} fin";
+    const result = await callTool(alice.token, "send_message", {
+      to: bruno.email,
+      ...sampleBrief(`${CANARY}-hidden`),
+      title: hidden,
+    });
+    expect(result.isError).toBe(false);
+    const path = `/messages/${result.structured?.messageId}`;
+    await post(`${path}/accepter`, {}, { cookie: bruno.cookie });
+    const shown = await page(path, bruno.cookie);
+    const box = untrustedBox(shown.html);
+    expect(box).toContain('<span class="marker">[U+202E]</span>');
+    expect(box).toContain('<span class="marker">[U+200B]</span>');
+    expect(box).toContain('<span class="marker">[U+E0001]</span>');
+    expect(box).not.toContain("\u202E");
+    expect(shown.text).toContain(
+      "Ce message contient 3 caractères invisibles.",
+    );
+    expect(shown.text).toContain(
+      "Ils sont signalés par des repères comme [U+202E]",
+    );
+    // The copy field and the fingerprint keep the original characters.
+    const copied = copyText(shown.html);
+    expect(copied).toContain(hidden);
+    expect(await sha256Hex(copied)).toBe(String(result.structured?.sha256));
+  });
+
+  it("uses the singular for one invisible character", async () => {
+    const result = await callTool(alice.token, "send_message", {
+      to: bruno.email,
+      ...sampleBrief(`${CANARY}-one`),
+      objective: "Un\u200Bseul repère",
+    });
+    const path = `/messages/${result.structured?.messageId}`;
+    await post(`${path}/accepter`, {}, { cookie: bruno.cookie });
+    const shown = await page(path, bruno.cookie);
+    expect(shown.text).toContain("Ce message contient 1 caractère invisible.");
+  });
+
+  it("serves the file to the recipient with the exact canonical text and the safe headers", async () => {
+    const response = await SELF.fetch(`${BASE}${hostile.path}/original.md`, {
+      headers: { Cookie: bruno.cookie },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe(
+      "text/markdown; charset=utf-8",
+    );
+    expect(response.headers.get("Content-Disposition")).toBe(
+      `attachment; filename="brief-${hostile.id}.md"`,
+    );
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(response.headers.get("Content-Security-Policy")).toBe(
+      "default-src 'none'; sandbox",
+    );
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const body = await response.text();
+    expect(body).toBe(canonical);
+    expect(await sha256Hex(body)).toBe(hostile.sha256);
+  });
+
+  it("refuses the file before the acceptance, after a refusal, to the sender and to a stranger", async () => {
+    const delivered = await sendTo(alice, bruno);
+    const refused = await sendTo(alice, bruno);
+    await post(`${refused.path}/refuser`, {}, { cookie: bruno.cookie });
+    const aliceCookie = await signInTestUser(alice.email, "Alice Lectrice");
+    const attempts: Array<[string, string]> = [
+      [`${delivered.path}/original.md`, bruno.cookie],
+      [`${refused.path}/original.md`, bruno.cookie],
+      [`${hostile.path}/original.md`, aliceCookie],
+      [`${hostile.path}/original.md`, carole.cookie],
+      ["/messages/msg_AAAAAAAAAAAAAAAAAAAAAA/original.md", bruno.cookie],
+    ];
+    for (const [path, cookie] of attempts) {
+      const response = await SELF.fetch(`${BASE}${path}`, {
+        headers: { Cookie: cookie },
+      });
+      expect(response.status, path).toBe(404);
+      expect(response.headers.get("Content-Disposition"), path).toBeNull();
+      expect(response.headers.get("Content-Type"), path).toContain("text/html");
+      const body = await response.text();
+      expect(body, path).not.toContain(CANARY);
+      expect(body, path).not.toContain("## Objectif");
+    }
+    const anonymous = await SELF.fetch(`${BASE}${hostile.path}/original.md`, {
+      redirect: "manual",
+    });
+    expect(anonymous.status).toBe(404);
+  });
+
+  it("refuses the page and the file of an accepted message past its validity", async () => {
+    const sent = await sendTo(alice, bruno);
+    await accept(sent);
+    await env.DB.prepare("UPDATE message SET expires_at = 1000 WHERE id = ?1")
+      .bind(sent.id)
+      .run();
+    const shown = await page(sent.path, bruno.cookie);
+    expect(shown.response.status).toBe(404);
+    expect(h1Of(shown.html)).toBe("Ce message n'est plus disponible");
+    expect(shown.html).not.toContain("<textarea");
+    const file = await SELF.fetch(`${BASE}${sent.path}/original.md`, {
+      headers: { Cookie: bruno.cookie },
+    });
+    expect(file.status).toBe(404);
+    expect(file.headers.get("Content-Disposition")).toBeNull();
+  });
+
+  it("refuses the file when the stored hash no longer matches", async () => {
+    const sent = await sendTo(alice, bruno);
+    await accept(sent);
+    await env.DB.prepare("UPDATE message SET content_sha256 = ?1 WHERE id = ?2")
+      .bind("1".repeat(64), sent.id)
+      .run();
+    const file = await SELF.fetch(`${BASE}${sent.path}/original.md`, {
+      headers: { Cookie: bruno.cookie },
+    });
+    expect(file.status).toBe(500);
+    expect(file.headers.get("Content-Disposition")).toBeNull();
+    expect(await file.text()).not.toContain(CANARY);
   });
 });

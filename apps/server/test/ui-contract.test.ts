@@ -5,18 +5,24 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { Hono } from "hono";
+import { jsx } from "hono/jsx";
 import { describe, expect, it } from "vitest";
 import { handleUnexpectedError } from "../src/app.ts";
 import {
   Alert,
   Button,
   CommandBlock,
+  CopyField,
+  countInvisible,
   DefinitionList,
   Field,
   Icon,
   type IconName,
+  JumpLinks,
   ListRow,
+  markInvisible,
   Tag,
+  UntrustedBlock,
   UntrustedInline,
 } from "../src/ui/components.tsx";
 import { CSP_AUTHORIZE, CSP_PAGE } from "../src/ui/page.tsx";
@@ -321,6 +327,75 @@ describe("relay.css phase-3 rules", () => {
     const box = ruleOf(source, ".untrusted");
     expect(box.background).toBe("var(--color-sunken)");
     expect(box.border).toBe("1px solid var(--color-border)");
+  });
+
+  it("keeps the label words ours and the sender's name, the text and the copy field at body size, weight 400 and ink (D17)", async () => {
+    const source = await css();
+    for (const selector of [
+      ".untrusted-who",
+      ".untrusted-text",
+      ".copyfield",
+    ]) {
+      const rule = ruleOf(source, selector);
+      expect(resolve(source, rule["font-weight"]), selector).toBe("400");
+      expect(resolve(source, rule["font-size"]), selector).toBe("1rem");
+      expect(rule.color, selector).toBe("var(--color-ink)");
+      expect(rule["font-family"] ?? "var(--font-sans)", selector).toBe(
+        "var(--font-sans)",
+      );
+    }
+    const text = ruleOf(source, ".untrusted-text");
+    expect(text["white-space"]).toBe("pre-wrap");
+    expect(text["overflow-wrap"]).toBe("anywhere");
+    expect(text["max-width"]).toBe("var(--measure)");
+    expect(ruleOf(source, ".untrusted-who")["overflow-wrap"]).toBe("anywhere");
+    const label = ruleOf(source, ".untrusted-label");
+    expect(resolve(source, label["font-weight"])).toBe("700");
+    expect(resolve(source, label["font-size"])).toBe("0.875rem");
+    expect(label["border-bottom"]).toBe("1px solid var(--color-rule)");
+    const heading = ruleOf(source, ".untrusted-heading");
+    expect(heading.color).toBe("var(--color-muted)");
+  });
+
+  it("never gives weight 700 to a rule of third-party text", async () => {
+    const source = await css();
+    for (const selector of [
+      ".untrusted--inline",
+      ".untrusted-who",
+      ".untrusted-text",
+      ".copyfield",
+    ]) {
+      expect(
+        resolve(source, ruleOf(source, selector)["font-weight"]),
+        selector,
+      ).not.toBe("700");
+    }
+  });
+
+  it("defines the marker, the copy field and the jump links with their sizes", async () => {
+    const source = await css();
+    const marker = ruleOf(source, ".marker");
+    expect(marker["white-space"]).toBe("nowrap");
+    expect(marker.border).toBe("1px solid var(--color-border)");
+    expect(marker.background).toBe("var(--color-surface)");
+    const field = ruleOf(source, ".copyfield");
+    expect(field.width).toBe("100%");
+    expect(field.resize).toBe("vertical");
+    expect(field.border).toBe("1px solid var(--color-border)");
+    expect(field.background).toBe("var(--color-surface)");
+    expect(source).toMatch(/\n\.copyfield:focus-visible\s*\{/);
+    expect(source).toMatch(/\.copyfield:hover/);
+    expect(ruleOf(source, ".jump a")["min-height"]).toBe("var(--control-h)");
+    expect(resolve(source, "var(--control-h)")).toBe("3rem");
+    expect(source).toMatch(/\n\.jump\s*\{/);
+  });
+
+  it("carries the phase-3 Hallmark stamp once, under the first line", async () => {
+    const source = await css();
+    expect(source.split("phase 3: no new token")).toHaveLength(2);
+    expect(source.split("\n")[1]).toBe(
+      "/* phase 3: no new token · components added: Untrusted, CopyField, JumpLinks, Tag status variants · pre-emit critique: P4 H4 E4 S4 R5 V4 */",
+    );
   });
 
   it("colours the status tags by text and icon only, the border stays a token", async () => {
@@ -877,6 +952,67 @@ describe("components", () => {
     expect(html).not.toContain("<a ");
     expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
     expect(html).not.toContain(" style=");
+  });
+
+  it("markInvisible turns each format character into a marker and escapes the rest", () => {
+    const html = raw(
+      jsx("p", {}, ...markInvisible("a\u202Eb\u200B<c>\u{E0001}")),
+    );
+    expect(html).toBe(
+      '<p>a<span class="marker">[U+202E]</span>b<span class="marker">[U+200B]</span>&lt;c&gt;<span class="marker">[U+E0001]</span></p>',
+    );
+    expect(raw(jsx("p", {}, ...markInvisible("plain")))).toBe("<p>plain</p>");
+    expect(countInvisible("a\u202Eb\u200B\u{E0001}")).toBe(3);
+    expect(countInvisible("é ç 😀")).toBe(0);
+  });
+
+  it("UntrustedBlock is a labelled group of escaped text with our headings", () => {
+    const html = raw(
+      UntrustedBlock({
+        who: "<i>Nom</i>",
+        parts: [
+          { label: "Titre", text: "<a href='x'>l</a>" },
+          { label: "Objectif", text: "Aucune" },
+        ],
+      }),
+    );
+    expect(html).toContain(
+      '<section class="untrusted" role="group" aria-labelledby="untrusted-label">',
+    );
+    expect(html).toContain('<p id="untrusted-label" class="untrusted-label">');
+    expect(html).toContain(
+      '<span class="untrusted-who" dir="auto">&lt;i&gt;Nom&lt;/i&gt;</span>',
+    );
+    expect(html).toContain('<h3 class="untrusted-heading">Titre</h3>');
+    expect(html).toContain('<p class="untrusted-text" dir="auto">Aucune</p>');
+    expect(html).not.toMatch(/<a[\s>]|<img|<button|<form/);
+    expect(html).not.toContain(" style=");
+  });
+
+  it("CopyField is a readonly, focusable text area with its label and helper", () => {
+    const html = raw(
+      CopyField({
+        id: "copie",
+        label: "Texte",
+        value: "# T\n<x>",
+        hint: "Aide",
+      }),
+    );
+    expect(html).toContain('<label for="copie">Texte</label>');
+    expect(html).toMatch(/<textarea id="copie" class="copyfield" readonly/);
+    expect(html).toContain('rows="12"');
+    expect(html).toContain('aria-describedby="copie-aide"');
+    expect(html).toContain("# T\n&lt;x&gt;</textarea>");
+    expect(html).toContain('id="copie-aide"');
+  });
+
+  it("JumpLinks is a labelled nav of in-page anchors", () => {
+    const html = raw(
+      JumpLinks({ links: [{ href: "#texte", label: "Texte du message" }] }),
+    );
+    expect(html).toContain('<nav class="jump" aria-label="Sur cette page">');
+    expect(html).toContain("Sur cette page :");
+    expect(html).toContain('<a href="#texte">Texte du message</a>');
   });
 
   it("ListRow renders h2 by default and h3 under a section heading", () => {
