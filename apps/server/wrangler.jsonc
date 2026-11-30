@@ -52,5 +52,10 @@
       "bucket_name": "relay-content",
       "jurisdiction": "eu"
     }
-  ]
+  ],
+  // Hourly Vault maintenance (plan 03-09): rewraps data keys under the current master key after
+  // a rotation. Phase 5 adds message expiry to the same scheduled handler.
+  "triggers": {
+    "crons": ["17 * * * *"]
+  }
 }

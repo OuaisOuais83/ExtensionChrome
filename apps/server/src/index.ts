@@ -4,6 +4,7 @@ import "./console-guard.ts";
 
 import { type LogEvent, logEvent, routeTemplate } from "./log.ts";
 import { getOAuthProvider } from "./oauth.ts";
+import { runVaultMaintenance } from "./vault/rewrap.ts";
 
 type GrantType = NonNullable<LogEvent["grantType"]>;
 
@@ -53,5 +54,15 @@ export default {
       grantType,
     });
     return response;
+  },
+
+  // Hourly cron (wrangler.jsonc triggers.crons): Vault key rotation. Phase 5 adds message expiry
+  // to this same handler.
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    ctx.waitUntil(runVaultMaintenance(env));
   },
 } satisfies ExportedHandler<Env>;

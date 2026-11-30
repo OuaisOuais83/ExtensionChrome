@@ -234,6 +234,60 @@ export async function open(
   }
 }
 
+// Key rotation: the data key of a message is unwrapped with the key its wrap names and wrapped
+// again under the current key of the ring. The content is never decrypted and the ciphertext is
+// not touched. The new wrap binds the message id and the NEW key reference, so a wrap cannot be
+// relabelled or moved. A wrap whose key is not in the ring is reported as vault_no_usable_wrap
+// (the caller counts it as orphaned and leaves it as it is).
+export async function rewrapKey(
+  ring: Keyring,
+  messageId: string,
+  wrap: KeyWrap,
+): Promise<KeyWrap> {
+  const from = wrap.kind === KMS_KIND ? ring.keks.get(wrap.keyRef) : undefined;
+  if (!from) {
+    throw new Error("vault_no_usable_wrap");
+  }
+  const to = ring.keks.get(ring.current);
+  if (!to) {
+    throw new Error("vault_keyring_invalid");
+  }
+  let dataKey: Uint8Array | undefined;
+  try {
+    dataKey = new Uint8Array(
+      await crypto.subtle.decrypt(
+        {
+          name: "AES-GCM",
+          iv: wrap.wrapped.slice(0, IV_BYTES),
+          additionalData: wrapAad(messageId, wrap.keyRef),
+        },
+        from,
+        wrap.wrapped.slice(IV_BYTES),
+      ),
+    );
+    const wrapIv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+    const wrapped = concat(
+      wrapIv,
+      new Uint8Array(
+        await crypto.subtle.encrypt(
+          {
+            name: "AES-GCM",
+            iv: wrapIv,
+            additionalData: wrapAad(messageId, ring.current),
+          },
+          to,
+          dataKey,
+        ),
+      ),
+    );
+    return { kind: KMS_KIND, keyRef: ring.current, wrapped };
+  } catch {
+    throw new Error("vault_open_failed");
+  } finally {
+    dataKey?.fill(0);
+  }
+}
+
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) {
