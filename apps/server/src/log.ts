@@ -3,10 +3,12 @@
 // else: no content, no query string, no identifier, no secret.
 import { z } from "zod";
 
-// Single source for the route enum and the matcher below. The phase-2 seam is complete for the
-// phase (sign-in, install, devices and the Better Auth endpoints): a later phase adds its own
-// routes here and in routeTemplate(), nowhere else. Parametrised segments (grant id, Better Auth
-// sub-path) are folded into the template and never reach a log line.
+// Single source for the route enum and the matcher below. The seam is complete for phases 2 and
+// 3 (sign-in, install, devices, contacts, invitations, messages and the Better Auth endpoints):
+// a later phase adds its own routes here and in routeTemplate(), nowhere else. Parametrised
+// segments (grant id, invitation token, display ticket, request id, message id, Better Auth
+// sub-path) are folded into the template and never reach a log line. Never log an e-mail, a
+// name, a token, a ticket, a message or invitation id, or any brief text.
 export const ROUTE_TEMPLATES = [
   "/",
   "/authorize",
@@ -30,6 +32,17 @@ export const ROUTE_TEMPLATES = [
   "/appareils",
   "/appareils/:grantId/retirer",
   "/api/auth/*",
+  "/contacts",
+  "/contacts/invitations",
+  "/contacts/invitations/lien/:ticket",
+  "/contacts/demandes/:id",
+  "/contacts/demandes/:id/:action",
+  "/invitations/:token",
+  "/invitations/:token/:action",
+  "/messages",
+  "/messages/:id",
+  "/messages/:id/:action",
+  "/messages/:id/original.md",
   "other",
 ] as const;
 
@@ -47,6 +60,12 @@ export const LogEventSchema = z.strictObject({
     "email_send",
     "grant_refresh",
     "grant_revoked",
+    "message_send",
+    "message_decision",
+    "contact_step",
+    "notification",
+    "vault_rewrap",
+    "console_suppressed",
   ]),
   method: z
     .enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
@@ -121,6 +140,44 @@ export const LogEventSchema = z.strictObject({
       "d1_unavailable",
     ])
     .optional(),
+  sendOutcome: z
+    .enum([
+      "sent",
+      "duplicate",
+      "refused_unknown",
+      "refused_ambiguous",
+      "refused_invalid",
+      "refused_conflict",
+      "refused_account",
+      "failed",
+    ])
+    .optional(),
+  messageDecision: z
+    .enum(["accepted", "refused", "already_decided"])
+    .optional(),
+  contactStep: z
+    .enum([
+      "invitation_created",
+      "invitation_displayed",
+      "invitation_display_refused",
+      "invitation_accepted",
+      "invitation_declined",
+      "request_confirmed",
+      "request_rejected",
+      "rate_limited",
+      "cap_reached",
+    ])
+    .optional(),
+  notifyKind: z
+    .enum(["message_received", "contact_request", "contact_confirmed"])
+    .optional(),
+  notifyOutcome: z.enum(["queued", "suppressed", "sent", "failed"]).optional(),
+  rewrapped: z.number().int().nonnegative().optional(),
+  remaining: z.number().int().nonnegative().optional(),
+  orphaned: z.number().int().nonnegative().optional(),
+  consoleLevel: z
+    .enum(["log", "info", "warn", "error", "debug", "trace", "dir", "table"])
+    .optional(),
 });
 
 export type LogEvent = z.input<typeof LogEventSchema>;
@@ -153,6 +210,9 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/deconnexion",
   "/installer",
   "/appareils",
+  "/contacts",
+  "/contacts/invitations",
+  "/messages",
 ]);
 
 const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
@@ -162,6 +222,18 @@ const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
     [/^\/spike\/corpus\/[^/]+$/, "/spike/corpus/:size"],
     [/^\/appareils\/[^/]+\/retirer$/, "/appareils/:grantId/retirer"],
     [/^\/api\/auth\/.+$/, "/api/auth/*"],
+    // Most specific first: the first match wins.
+    [
+      /^\/contacts\/invitations\/lien\/[^/]+$/,
+      "/contacts/invitations/lien/:ticket",
+    ],
+    [/^\/contacts\/demandes\/[^/]+\/[^/]+$/, "/contacts/demandes/:id/:action"],
+    [/^\/contacts\/demandes\/[^/]+$/, "/contacts/demandes/:id"],
+    [/^\/invitations\/[^/]+\/[^/]+$/, "/invitations/:token/:action"],
+    [/^\/invitations\/[^/]+$/, "/invitations/:token"],
+    [/^\/messages\/[^/]+\/original\.md$/, "/messages/:id/original.md"],
+    [/^\/messages\/[^/]+\/[^/]+$/, "/messages/:id/:action"],
+    [/^\/messages\/[^/]+$/, "/messages/:id"],
   ];
 
 // Receives the pathname only (never a query string) and returns a member of ROUTE_TEMPLATES.
