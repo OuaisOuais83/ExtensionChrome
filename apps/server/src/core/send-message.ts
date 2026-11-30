@@ -1,7 +1,8 @@
 // The send use case (plan 03-01). The MCP tool is a thin adapter over sendMessage(): everything
 // that matters (who may receive, what is stored, what the receipt says) is decided here.
 //
-// One send is: resolve the recipient among the sender's active contacts, canonicalise the
+// One send is: resolve the recipient among the sender's active contacts (exactly one match, else
+// nothing is sent), canonicalise the
 // brief, derive a deterministic message id, seal the brief with a fresh key, and write the
 // message and its wrapped key in one atomic D1 batch. Nothing readable is ever stored.
 import {
@@ -14,6 +15,7 @@ import {
 } from "@relay/shared";
 import { type Keyring, seal } from "../vault/vault.ts";
 import { countSends } from "./credits.ts";
+import { type ContactCandidate, resolveContacts } from "./resolve-contact.ts";
 
 // A1: a message is readable for 30 days from the send. Read-side enforcement is in the pages;
 // the purge itself arrives in phase 5.
@@ -36,7 +38,8 @@ export interface SendInput {
 
 export interface Receipt {
   messageId: string;
-  recipient: { contactId: string; email: string };
+  // The name is present only when it passed safeLabel.
+  recipient: { contactId: string; email: string; name?: string };
   sizeChars: number;
   sizeBytes: number;
   sha256: string;
@@ -47,40 +50,10 @@ export interface Receipt {
 
 export type SendResult =
   | { ok: true; status: "sent" | "duplicate"; receipt: Receipt }
-  | { ok: false; reason: "unknown_recipient" | "conflict" }
+  | { ok: false; reason: "unknown_recipient" | "conflict" | "too_many" }
+  // Several contacts match: nothing was written, the caller lists the candidates (at most 5).
+  | { ok: false; reason: "ambiguous"; candidates: ContactCandidate[] }
   | { ok: false; reason: "invalid"; refusal: BriefRefusal };
-
-interface ResolvedContact {
-  contactId: string;
-  userId: string;
-  email: string;
-}
-
-// Exactly one active contact of the sender, by contact id or by e-mail (any case). Zero or
-// several rows mean "unknown": nothing is sent when there is the slightest doubt.
-async function resolveContact(
-  db: D1Database,
-  senderId: string,
-  to: string,
-): Promise<ResolvedContact | null> {
-  const rows = await db
-    .prepare(
-      `SELECT c."id" AS contact_id, u."id" AS user_id, u."email" AS email
-         FROM contact c JOIN "user" u ON u."id" = c.contact_user_id
-        WHERE c.owner_id = ?1 AND c.status = 'active'
-          AND (c."id" = ?2 OR lower(u."email") = lower(?2))
-        LIMIT 2`,
-    )
-    .bind(senderId, to)
-    .all<{ contact_id: string; user_id: string; email: string }>();
-  if (rows.results.length !== 1) {
-    return null;
-  }
-  const row = rows.results[0];
-  return row
-    ? { contactId: row.contact_id, userId: row.user_id, email: row.email }
-    : null;
-}
 
 async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(
@@ -160,7 +133,7 @@ function findByKey(
 function sameSend(
   row: StoredMessage,
   target: {
-    recipient: ResolvedContact;
+    recipient: ContactCandidate;
     digest: { sha256: string };
   },
 ): boolean {
@@ -173,12 +146,16 @@ function sameSend(
 async function storedReceipt(
   db: D1Database,
   senderId: string,
-  recipient: ResolvedContact,
+  recipient: ContactCandidate,
   row: StoredMessage,
 ): Promise<Receipt> {
   return {
     messageId: row.id,
-    recipient: { contactId: recipient.contactId, email: recipient.email },
+    recipient: {
+      contactId: recipient.contactId,
+      email: recipient.email,
+      ...(recipient.name === undefined ? {} : { name: recipient.name }),
+    },
     sizeChars: row.size_chars,
     sizeBytes: row.size_bytes,
     sha256: row.content_sha256,
@@ -199,9 +176,18 @@ export async function sendMessage(
   }
   const brief = validated.brief;
 
-  const recipient = await resolveContact(deps.db, deps.senderId, input.to);
+  // Nothing is sent when there is the slightest doubt: zero matches, several matches or too
+  // many to list all refuse, before any write.
+  const found = await resolveContacts(deps.db, deps.senderId, input.to);
+  if (found.moreMatches) {
+    return { ok: false, reason: "too_many" };
+  }
+  const [recipient, ...others] = found.candidates;
   if (!recipient) {
     return { ok: false, reason: "unknown_recipient" };
+  }
+  if (others.length > 0) {
+    return { ok: false, reason: "ambiguous", candidates: found.candidates };
   }
 
   const canonical = canonicalBriefMarkdown(brief);

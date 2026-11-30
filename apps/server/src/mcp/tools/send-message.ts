@@ -7,6 +7,7 @@ import {
 } from "@relay/shared";
 import { z } from "zod";
 import { type AccountProps, resolveAccount } from "../../auth/account.ts";
+import { candidateLine, MAX_CANDIDATES } from "../../core/resolve-contact.ts";
 import { sendMessage } from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
@@ -37,7 +38,11 @@ const SendMessageInputSchema = z.object({
 const SendMessageOutputSchema = z.object({
   status: z.enum(["sent", "duplicate"]),
   messageId: z.string(),
-  recipient: z.object({ contactId: z.string(), email: z.string() }),
+  recipient: z.object({
+    contactId: z.string(),
+    email: z.string(),
+    name: z.string().optional(),
+  }),
   sizeChars: z.number(),
   sizeBytes: z.number(),
   sha256: z.string(),
@@ -152,6 +157,22 @@ export function registerSendMessageTool(
           logEvent({ event: "message_send", sendOutcome: "refused_unknown" });
           return refusal(
             "Aucun contact confirmé ne correspond à ce destinataire : rien n'a été envoyé.",
+          );
+        }
+        if (result.reason === "ambiguous") {
+          logEvent({ event: "message_send", sendOutcome: "refused_ambiguous" });
+          // Candidate names already passed safeLabel; at most MAX_CANDIDATES lines.
+          return refusal(
+            [
+              "Plusieurs contacts correspondent à ce destinataire : rien n'a été envoyé. Candidats :",
+              ...result.candidates.map(candidateLine),
+            ].join("\n"),
+          );
+        }
+        if (result.reason === "too_many") {
+          logEvent({ event: "message_send", sendOutcome: "refused_ambiguous" });
+          return refusal(
+            `Plus de ${MAX_CANDIDATES} contacts correspondent à ce destinataire : rien n'a été envoyé. Précisez le nom ou l'adresse e-mail.`,
           );
         }
         logEvent({ event: "message_send", sendOutcome: "refused_conflict" });
