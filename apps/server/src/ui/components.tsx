@@ -262,3 +262,88 @@ export function DefinitionList(props: {
 export function Tag(props: { children?: Child }) {
   return <span class="tag">{props.children}</span>;
 }
+
+export interface StepItem {
+  number: number;
+  title: string;
+  done: boolean;
+  body?: Child;
+}
+
+// Ordered install steps. The number is real text in the DOM (not a CSS counter); a completed
+// step shows the check icon and a visually hidden « Étape terminée » instead.
+export function Steps(props: { items: readonly StepItem[] }) {
+  return (
+    <ol class="steps">
+      {props.items.map((item) => (
+        <li class={item.done ? "step step--done" : "step"}>
+          <span class="step-marker">
+            {item.done ? (
+              <>
+                <Icon name="check" />
+                <span class="sr-only">Étape terminée</span>
+              </>
+            ) : (
+              item.number
+            )}
+          </span>
+          <div class="step-main">
+            <h3>{item.title}</h3>
+            {item.body}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const SELECT_HINT =
+  "Touchez ou cliquez le texte pour le sélectionner, puis copiez-le.";
+
+// A selectable block: visible label, the text, then the hint. The block is focusable so a
+// keyboard user can select it. No terminal chrome.
+export function CommandBlock(props: { label: string; text: string }) {
+  return (
+    <div class="cmd-block">
+      <p class="cmd-label">{props.label}</p>
+      <code class="cmd" tabindex={0}>
+        {props.text}
+      </code>
+      <p class="cmd-hint">{SELECT_HINT}</p>
+    </div>
+  );
+}
+
+// A screenshot slot. Never rendered without a specific alt sentence; the caller decides
+// whether the file exists, so an absent capture leaves no empty frame.
+export function Figure(props: { src: string; alt: string; caption?: string }) {
+  if (props.alt.trim() === "") {
+    return null;
+  }
+  return (
+    <figure class="shot">
+      <img
+        src={props.src}
+        width={1280}
+        height={800}
+        alt={props.alt}
+        loading="lazy"
+        decoding="async"
+      />
+      {props.caption ? <figcaption>{props.caption}</figcaption> : null}
+    </figure>
+  );
+}
+
+// Native disclosure: keyboard and screen reader behaviour come from the browser.
+export function Details(props: { summary: string; children?: Child }) {
+  return (
+    <details class="details">
+      <summary>
+        <span>{props.summary}</span>
+        <Icon name="chevron-down" />
+      </summary>
+      <div class="details-body">{props.children}</div>
+    </details>
+  );
+}

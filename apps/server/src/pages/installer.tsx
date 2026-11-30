@@ -1,0 +1,302 @@
+// Install guide (UI-SPEC P5), the front door of the service: "/" redirects here. The steps are
+// a data list and the announced count is computed from it, never written by hand (UI-SPEC D7,
+// research A8). The page cannot know what the visitor did inside Claude, so only step 1 can
+// ever be shown as done.
+import type { Context } from "hono";
+import type { Child } from "hono/jsx";
+import { readSession, type SessionUser } from "../auth/internal.ts";
+import type { AuthorizeBindings } from "../authorize.tsx";
+import {
+  Alert,
+  Button,
+  CommandBlock,
+  Details,
+  Figure,
+  Steps,
+} from "../ui/components.tsx";
+import { fr, Page, renderPage } from "../ui/page.tsx";
+
+type InstallEnv = Pick<Env, "PRODUCT_NAME" | "PUBLIC_BASE_URL">;
+
+function baseOf(env: InstallEnv): string {
+  return env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+}
+
+// The official prefill link of claude.ai (research Code Example 6). The connector URL is built
+// from PUBLIC_BASE_URL only, the same value as the protected-resource metadata `resource`.
+export function installLink(env: InstallEnv): string {
+  const name = encodeURIComponent(env.PRODUCT_NAME);
+  const address = encodeURIComponent(`${baseOf(env)}/mcp`);
+  return `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${name}&connectorUrl=${address}`;
+}
+
+// Slug of the product name for `claude mcp add`: lowercase letters and digits only.
+function connectorSlug(env: InstallEnv): string {
+  const slug = env.PRODUCT_NAME.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return slug === "" ? "connecteur" : slug;
+}
+
+export function claudeCodeCommand(env: InstallEnv): string {
+  return `claude mcp add --transport http ${connectorSlug(env)} ${baseOf(env)}/mcp`;
+}
+
+export type InstallStepId =
+  | "account"
+  | "open"
+  | "add"
+  | "warning"
+  | "authorize"
+  | "verify";
+
+export interface InstallStep {
+  id: InstallStepId;
+  title: string;
+  body: string;
+  // Step 1 only: what it says once the visitor is signed in.
+  done?: { title: string; body: string };
+  // Alt sentence of the step's screenshot. Without one, no figure is ever rendered.
+  alt?: string;
+}
+
+// {PRODUCT_NAME} and {EMAIL} are filled at render time in a single pass.
+// [À CONFIRMER] — reconcile steps 3 and 4 (button and warning wording of Claude) with the
+// SPIKE-LOG measurement before the first external user.
+export const INSTALL_STEPS: readonly InstallStep[] = [
+  {
+    id: "account",
+    title: "Créez votre compte",
+    body: "Connectez-vous avec votre e-mail ou avec Google.",
+    done: {
+      title: "Votre compte est créé",
+      body: "Connecté en tant que {EMAIL}.",
+    },
+  },
+  {
+    id: "open",
+    title: "Ouvrez Claude avec le connecteur prérempli",
+    body: "Ce bouton ouvre claude.ai dans un nouvel onglet, sur la fenêtre « Ajouter un connecteur personnalisé ».",
+    alt: "Capture de claude.ai : fenêtre « Ajouter un connecteur personnalisé » avec le nom et l'adresse déjà remplis.",
+  },
+  {
+    id: "add",
+    title: "Ajoutez le connecteur dans Claude",
+    body: "Vérifiez que l'adresse est bien celle de l'étape 2, puis validez avec le bouton d'ajout de Claude.",
+  },
+  {
+    id: "warning",
+    title: "Lisez l'avertissement de Claude",
+    body: "Claude peut signaler que ce connecteur n'est pas vérifié : c'est normal pour un service en phase de test. Continuez seulement si l'adresse est la bonne.",
+  },
+  {
+    id: "authorize",
+    title: "Connectez-vous à {PRODUCT_NAME}",
+    body: "Claude vous envoie sur l'écran d'autorisation de {PRODUCT_NAME}. Vérifiez le compte affiché, puis cliquez sur « Autoriser l'accès ».",
+  },
+  {
+    id: "verify",
+    title: "Vérifiez la connexion",
+    body: "Dans Claude, posez cette question. Claude doit répondre avec votre nom et votre adresse e-mail.",
+  },
+];
+
+// [À CONFIRMER] — Free-plan limit (research A10) and the Owner-only rule: reconcile with the
+// SPIKE-LOG measurement of a real account before the first external user.
+const COPY = {
+  leadRest:
+    "La première se fait ici, les autres dans Claude. Le lien de l'étape 2 prépare la fenêtre d'ajout, mais vous devez la valider vous-même.",
+  phase:
+    "Le service est en phase de test : relier votre Claude permet pour l'instant de vérifier la connexion. L'envoi et la lecture de messages ouvriront ensuite.",
+  freePlan:
+    "Sur le plan gratuit de Claude, un seul connecteur personnalisé est possible. Si vous en avez déjà un, il faudra le retirer pour ajouter celui-ci.",
+  signIn: "Se connecter",
+  openButton: "Ouvrir Claude et préparer le connecteur",
+  fallback:
+    "Si la fenêtre ne s'ouvre pas, ajoutez le connecteur à la main avec ce nom et cette adresse.",
+  nameLabel: "Nom du connecteur",
+  addressLabel: "Adresse du connecteur",
+  questionLabel: "Question à poser à Claude",
+  question: "À quel compte {PRODUCT_NAME} suis-je relié ?",
+  codeSummary: "Vous utilisez Claude Code ?",
+  codeIntro: "Dans un terminal, lancez cette commande.",
+  codeLabel: "Commande à copier",
+  codeOutro:
+    "Puis, dans Claude Code, tapez /mcp et choisissez {PRODUCT_NAME} pour vous connecter.",
+  orgSummary: "Votre Claude fait partie d'une organisation ?",
+  orgBody:
+    "Seul le propriétaire de l'organisation peut ajouter un connecteur personnalisé. Envoyez-lui cette page.",
+} as const;
+
+const SIGN_IN_LINK = `/connexion?next=${encodeURIComponent("/installer")}`;
+
+function screenshotPath(number: number): string {
+  return `/installer/etape-${number}.png`;
+}
+
+// One pass, so a value never gets re-read as a placeholder (an e-mail cannot inject one).
+function fill(
+  text: string,
+  values: { PRODUCT_NAME: string; EMAIL?: string },
+): string {
+  return text.replace(/\{(PRODUCT_NAME|EMAIL)\}/g, (_match, key: string) =>
+    key === "EMAIL" ? (values.EMAIL ?? "") : values.PRODUCT_NAME,
+  );
+}
+
+export interface InstallerPageProps {
+  env: InstallEnv;
+  account: SessionUser | null;
+  steps?: readonly InstallStep[];
+  // Step numbers whose screenshot file exists. Default: none.
+  screenshots?: ReadonlySet<number>;
+}
+
+export function InstallerPage(props: InstallerPageProps) {
+  const { env, account } = props;
+  const steps = props.steps ?? INSTALL_STEPS;
+  const screenshots = props.screenshots ?? new Set<number>();
+  const productName = env.PRODUCT_NAME;
+  const base = baseOf(env);
+  const values = { PRODUCT_NAME: productName, EMAIL: account?.email };
+
+  const items = steps.map((step, index) => {
+    const number = index + 1;
+    const done = step.id === "account" && account !== null && !!step.done;
+    const title = fill(
+      done && step.done ? step.done.title : step.title,
+      values,
+    );
+    const bodyText = fill(
+      done && step.done ? step.done.body : step.body,
+      values,
+    );
+    const figure =
+      screenshots.has(number) && step.alt ? (
+        <Figure src={screenshotPath(number)} alt={fr(step.alt)} />
+      ) : null;
+    let extra: Child = null;
+    switch (step.id) {
+      case "account":
+        extra = done ? null : (
+          <div class="actions">
+            <Button variant="secondary" href={SIGN_IN_LINK}>
+              {COPY.signIn}
+            </Button>
+          </div>
+        );
+        break;
+      case "open":
+        extra = (
+          <>
+            <div class="actions">
+              <Button variant="primary" href={installLink(env)} external>
+                {COPY.openButton}
+              </Button>
+            </div>
+            <p>{fr(COPY.fallback)}</p>
+            <CommandBlock label={COPY.nameLabel} text={productName} />
+            <CommandBlock label={COPY.addressLabel} text={`${base}/mcp`} />
+          </>
+        );
+        break;
+      case "verify":
+        extra = (
+          <CommandBlock
+            label={COPY.questionLabel}
+            text={fr(fill(COPY.question, values))}
+          />
+        );
+        break;
+      default:
+        break;
+    }
+    return {
+      number,
+      title: fr(title),
+      done,
+      body: (
+        <>
+          <p>{fr(bodyText)}</p>
+          {extra}
+          {figure}
+        </>
+      ),
+    };
+  });
+
+  return (
+    <Page
+      title="Installer"
+      productName={productName}
+      shell="app"
+      nav={{ signedIn: account !== null }}
+      activeNav="installer"
+    >
+      <div class="install">
+        <div class="install-head">
+          <h1>{fr(`Relier votre Claude à ${productName}`)}</h1>
+          <p>
+            {fr(
+              `Voici les ${steps.length} étapes, dans l'ordre. ${COPY.leadRest}`,
+            )}
+          </p>
+          <p>{fr(COPY.phase)}</p>
+          <Alert kind="info">{fr(COPY.freePlan)}</Alert>
+        </div>
+        <Steps items={items} />
+        <Details summary={fr(COPY.codeSummary)}>
+          <p>{fr(COPY.codeIntro)}</p>
+          <CommandBlock label={COPY.codeLabel} text={claudeCodeCommand(env)} />
+          <p>{fr(fill(COPY.codeOutro, values))}</p>
+        </Details>
+        <Details summary={fr(COPY.orgSummary)}>
+          <p>{fr(COPY.orgBody)}</p>
+        </Details>
+      </div>
+    </Page>
+  );
+}
+
+// A step shows its screenshot only when the file exists and the step has an alt sentence: a
+// dropped PNG needs no code change. Paths come from step numbers only, never from the request.
+async function presentScreenshots(
+  env: Env,
+  requestUrl: string,
+  steps: readonly InstallStep[],
+): Promise<Set<number>> {
+  const present = new Set<number>();
+  await Promise.all(
+    steps.map(async (step, index) => {
+      if (!step.alt) {
+        return;
+      }
+      const number = index + 1;
+      try {
+        const response = await env.ASSETS.fetch(
+          new Request(new URL(screenshotPath(number), requestUrl), {
+            method: "HEAD",
+          }),
+        );
+        const type = response.headers.get("content-type") ?? "";
+        if (response.ok && type.startsWith("image/")) {
+          present.add(number);
+        }
+      } catch {
+        // A failing asset lookup reads as "no capture": the page stays up.
+      }
+    }),
+  );
+  return present;
+}
+
+export async function installerGet(
+  c: Context<{ Bindings: AuthorizeBindings }>,
+): Promise<Response> {
+  let account: SessionUser | null = null;
+  try {
+    account = await readSession(c.env, c.req.raw);
+  } catch {
+    account = null;
+  }
+  const screenshots = await presentScreenshots(c.env, c.req.url, INSTALL_STEPS);
+  return renderPage(InstallerPage({ env: c.env, account, screenshots }));
+}

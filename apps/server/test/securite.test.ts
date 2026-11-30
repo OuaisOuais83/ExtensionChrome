@@ -85,12 +85,13 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
 });
 
 describe("GET /", () => {
-  it("stays text/plain and points to the security page", async () => {
+  it("redirects to the install guide, which links to the security page", async () => {
     const response = await SELF.fetch(`${BASE}/`, { redirect: "manual" });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toContain("text/plain");
-    expect(await response.text()).toContain(
-      `Sécurité et confidentialité : ${env.PUBLIC_BASE_URL}/securite`,
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/installer");
+    const guide = await getPage("/installer");
+    expect(guide.html).toContain(
+      '<a href="/securite">Sécurité et confidentialité</a>',
     );
   });
 });

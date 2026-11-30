@@ -47,11 +47,12 @@ const SAMPLE_PATHS: Record<string, string> = {
 };
 
 describe("GET / on the Worker", () => {
-  it("returns the French status page as text/plain", async () => {
-    const res = await SELF.fetch("http://localhost:8787/");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
-    expect(await res.text()).toContain("Relay — service en cours de test.");
+  it("redirects to the install guide", async () => {
+    const res = await SELF.fetch("http://localhost:8787/", {
+      redirect: "manual",
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe("/installer");
   });
 
   it("answers 404 elsewhere and logs one metadata-only line without the query string", async () => {

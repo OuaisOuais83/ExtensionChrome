@@ -286,6 +286,23 @@ async function main(): Promise<void> {
     });
   }
 
+  // 0c. Install guide: the front door. The prefill link must carry this host's /mcp URL.
+  await step("installer", async () => {
+    const root = await fetch(`${base}/`, { redirect: "manual" });
+    if (root.status !== 302 || root.headers.get("location") !== "/installer") {
+      fail(`/ answered ${root.status}, expected a 302 to /installer`);
+    }
+    const response = await fetch(`${base}/installer`, { redirect: "manual" });
+    if (response.status !== 200) {
+      fail(`/installer answered ${response.status}`);
+    }
+    const html = (await response.text()).replaceAll("&amp;", "&");
+    const expected = `connectorUrl=${encodeURIComponent(`${base}/mcp`)}`;
+    if (!html.includes(expected)) {
+      fail("the install link does not carry this host's /mcp URL");
+    }
+  });
+
   // 1. Unauthenticated call: a real 401 that points at the protected resource metadata.
   const metadataUrl = await step("unauthenticated-401", async () => {
     const response = await fetch(`${base}/mcp`, {

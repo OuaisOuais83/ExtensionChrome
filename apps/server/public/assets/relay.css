@@ -692,6 +692,168 @@ main:focus {
   font-weight: var(--weight-bold);
 }
 
+/* Install guide: ordered steps, the number is text in the DOM */
+.install {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.install-head {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  column-gap: var(--space-4);
+  min-width: 0;
+}
+
+.step-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-bold);
+  line-height: 1;
+}
+
+.step--done .step-marker {
+  color: var(--color-ok);
+  border-color: var(--color-ok);
+}
+
+.step-main {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-block-start: 0.25rem;
+}
+
+.step-main .actions {
+  align-items: flex-start;
+}
+
+/* Selectable text blocks: wrap, never scroll sideways */
+.cmd-block {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.cmd-label {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  line-height: var(--lh-label);
+}
+
+.cmd {
+  display: block;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-sunken);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--lh-body);
+  -webkit-user-select: all;
+  user-select: all;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cmd-hint {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
+}
+
+/* Screenshot slot: only rendered when the file exists */
+.shot {
+  margin: 0;
+  min-width: 0;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+  background: var(--color-sunken);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+}
+
+.shot figcaption {
+  margin-block-start: var(--space-2);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
+}
+
+/* Native disclosure, bordered like a card */
+.details {
+  min-width: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+}
+
+.details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-h);
+  padding-inline: var(--space-4);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  list-style: none;
+}
+
+.details summary::-webkit-details-marker {
+  display: none;
+}
+
+.details summary span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.details summary .icon {
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.details[open] summary .icon {
+  transform: rotate(180deg);
+}
+
+.details-body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  padding-block-start: var(--space-1);
+}
+
 /* Sign-out is a real button in a POST form, drawn like the other navigation items */
 .nav form {
   display: inline-flex;
@@ -792,6 +954,10 @@ main:focus {
     transform: none;
   }
 
+  .details summary .icon {
+    transition-duration: 0ms;
+  }
+
   *,
   *::before,
   *::after {
@@ -803,7 +969,10 @@ main:focus {
   .card,
   .skip-link,
   .alert,
-  .tag {
+  .tag,
+  .cmd,
+  .details,
+  .step-marker {
     border: 1px solid CanvasText;
   }
 

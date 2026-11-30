@@ -80,9 +80,10 @@ interface NavItem {
   method?: "post";
 }
 
-// Data list in the UI-SPEC order; later plans insert Installer and Claudes connectés before
-// Sécurité. The sign-in link and the sign-out form come last.
+// Data list in the UI-SPEC order; a later plan inserts Claudes connectés before Sécurité.
+// The sign-in link and the sign-out form come last.
 export const NAV_ITEMS: readonly NavItem[] = [
+  { key: "installer", href: "/installer", label: "Installer", when: "always" },
   { key: "securite", href: "/securite", label: "Sécurité", when: "always" },
   {
     key: "connexion",

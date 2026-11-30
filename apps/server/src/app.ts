@@ -16,6 +16,7 @@ import {
   connexionGet,
   deconnexionPost,
 } from "./pages/connexion.tsx";
+import { installerGet } from "./pages/installer.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -68,13 +69,9 @@ export function handleUnexpectedError(
 }
 app.onError(handleUnexpectedError);
 
-app.get("/", (c) =>
-  c.text(
-    `${c.env.PRODUCT_NAME} — service en cours de test.\nSécurité et confidentialité : ${c.env.PUBLIC_BASE_URL}/securite`,
-    200,
-    { "Content-Type": TEXT_PLAIN },
-  ),
-);
+// The front door is the install guide. Fixed relative target, no user input.
+app.get("/", (c) => c.redirect("/installer", 302));
+app.get("/installer", installerGet);
 // Public confidentiality page; both paths serve the same page, no redirect.
 app.get("/securite", async (c) =>
   renderSecuritePage(c.env.PRODUCT_NAME, await navFor(c)),
