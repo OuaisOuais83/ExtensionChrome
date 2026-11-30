@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: executing
-stopped_at: Completed 03-08-PLAN.md
-last_updated: "2026-11-30T17:06:16.982Z"
+stopped_at: Completed 03-09-PLAN.md
+last_updated: "2026-11-30T17:15:26.297Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: 58a6730e492e68138c9d3d8593087156ea2a10c1
+state_head: bec7be31bf8244c85c80db6edf788439658c3a47
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 38
-  completed_plans: 22
+  total_plans: 44
+  completed_plans: 23
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 3 (Envoi de brief entre contacts) — EXECUTING
-Plan: 9 of 10
+Plan: 10 of 10
 Status: Ready to execute
 Last activity: 2026-11-30 — Phase 3 execution started
 
@@ -78,6 +78,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 03 P06 | 16 min | 2 tasks | 10 files |
 | Phase 3 P07 | 6 min | 2 tasks | 9 files |
 | Phase 3 P03-08 | 13 min | 3 tasks | 11 files |
+| Phase 3 P09 | 9 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -145,6 +146,8 @@ Recent decisions affecting current work:
 - [Phase 3]: 03-08: unavailable (past validity, recalled, expired, purged) takes precedence over every stored state in the page, the download and the inbox tag; decideMessage also requires ciphertext IS NOT NULL
 - [Phase 3]: 03-08: a decision that changed a message redirects to ?msg=accepte (accept) or the bare page (refuse); an already decided message gives ?msg=deja-traite; strangers and the sender get the bare page (no oracle)
 - [Phase 3]: 03-08: original.md without session answers the 404 page (not in the next allow-list); a hash mismatch answers the 500 corrupted page, never any byte of the message
+- [Phase 3]: 03-09: Vault rotation job skips an unreadable wrap and stops the run on a failing D1 batch; orphans are selected out and counted so they cannot starve rotation
+- [Phase 3]: 03-09: remote-only checks (A8 triggers, remote migrations, VAULT_KEYRING secret, hourly trigger) recorded as deploy-time checks in 03-USER-SETUP.md and WINDOWS.md; nothing deployed
 
 ### Pending Todos
 
@@ -166,6 +169,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T17:06:16.930Z
-Stopped at: Completed 03-08-PLAN.md
+Last session: 2026-11-30T17:15:26.242Z
+Stopped at: Completed 03-09-PLAN.md
 Resume file: None
