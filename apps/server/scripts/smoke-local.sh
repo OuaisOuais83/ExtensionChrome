@@ -11,6 +11,25 @@ PROBE="$BASE/.well-known/oauth-authorization-server"
 if [ ! -f "$SERVER_DIR/.dev.vars" ]; then
   cp "$SERVER_DIR/.dev.vars.example" "$SERVER_DIR/.dev.vars"
 fi
+# A .dev.vars written by an older checkout may lack keys the example gained since: append each
+# missing key with the example value (never overwrite a key that is present).
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in
+    ''|'#'*) continue ;;
+  esac
+  key="${line%%=*}"
+  if ! grep -q "^${key}=" "$SERVER_DIR/.dev.vars"; then
+    if [ -n "$(tail -c1 "$SERVER_DIR/.dev.vars")" ]; then
+      printf '\n' >>"$SERVER_DIR/.dev.vars"
+    fi
+    printf '%s\n' "$line" >>"$SERVER_DIR/.dev.vars"
+  fi
+done <"$SERVER_DIR/.dev.vars.example"
+
+# The sign-in step needs the auth tables: apply the local D1 migrations (idempotent) before
+# wrangler dev starts or is reused. No fallback: a failing migration fails the run.
+cd "$ROOT"
+pnpm --filter @relay/server exec wrangler d1 migrations apply relay-db --local >/dev/null
 
 answers() {
   curl -fsS --max-time 2 -o /dev/null "$PROBE" 2>/dev/null

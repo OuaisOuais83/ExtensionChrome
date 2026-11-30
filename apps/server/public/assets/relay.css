@@ -623,6 +623,39 @@ main:focus {
   min-width: 0;
 }
 
+/* Form pages (sign-in, name): one narrow column, left edge shared with the wordmark */
+.form-page {
+  display: grid;
+  gap: var(--space-6);
+  max-width: var(--w-form);
+  min-width: 0;
+}
+
+.form-page form {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+}
+
+.caption {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
+}
+
+/* Sign-out is a real button in a POST form, drawn like the other navigation items */
+.nav form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.nav .btn--link {
+  min-width: 0;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
 @media (min-width: 40rem) {
   .wrap {
     padding-inline-start: max(var(--space-8), env(safe-area-inset-left));

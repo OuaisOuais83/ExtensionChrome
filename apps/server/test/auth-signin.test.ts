@@ -1,0 +1,501 @@
+// E-mail code sign-in end to end through the Worker (SELF.fetch, redirects manual): pages,
+// the internal bridge to Better Auth's handler, the rate limiter, the same-origin rule, the
+// transports and the console hygiene (plan 02-03).
+import { SELF } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { app } from "../src/app.ts";
+import {
+  buildSignInMail,
+  selectSender,
+  testOutbox,
+} from "../src/email/sender.ts";
+import { CSP_PAGE } from "../src/ui/page.tsx";
+import { BASE, captureConsole } from "./helpers/oauth-flow.ts";
+import {
+  codeSentTo,
+  decode,
+  freshEmail,
+  freshIp,
+  h1Of,
+  page,
+  post,
+  signIn,
+} from "./helpers/signin.ts";
+
+describe("GET /connexion", () => {
+  it("renders the e-mail step in the focus shell with the exact header set", async () => {
+    const { response, html, text } = await page("/connexion");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
+    expect(html).not.toContain("<nav");
+    expect(text).toContain("Étape 1 sur 2");
+    expect(h1Of(html)).toBe("Se connecter à Relay");
+    expect(text).toContain("Recevoir le code");
+    expect(html).toMatch(/<input[^>]*name="next"[^>]*value="\/installer"/);
+    const input = /<input[^>]*name="email"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(input).toContain('type="email"');
+    expect(input).toContain('autocomplete="email"');
+    expect(input).toContain('inputmode="email"');
+    expect(input).toContain('autocapitalize="none"');
+    expect(input).toContain('spellcheck="false"');
+    expect(input).toContain("required");
+    expect(input).toContain('maxlength="254"');
+    expect(input).toContain('placeholder="prenom@societe.fr"');
+    expect(html.match(/btn--primary/g)?.length).toBe(1);
+  });
+
+  it("keeps an allow-listed next and explains the consent context", async () => {
+    const next = "/authorize?client_id=x&state=y";
+    const { html, text } = await page(
+      `/connexion?next=${encodeURIComponent(next)}`,
+    );
+    expect(text).toContain(
+      "Vous êtes en train de relier un Claude à votre compte. Connectez-vous d'abord pour continuer.",
+    );
+    const hidden = /<input[^>]*name="next"[^>]*value="([^"]*)"/.exec(html)?.[1];
+    expect(decode(hidden ?? "")).toBe(next);
+  });
+
+  it("falls back to /installer for an external next", async () => {
+    const { html } = await page(
+      `/connexion?next=${encodeURIComponent("https://evil.example")}`,
+    );
+    expect(html).toMatch(/<input[^>]*name="next"[^>]*value="\/installer"/);
+    expect(html).not.toContain("evil.example");
+  });
+});
+
+describe("POST /connexion/email", () => {
+  it("shows the code page and mails a six-digit code with the fixed template", async () => {
+    const email = freshEmail();
+    const response = await post("/connexion/email", {
+      email,
+      next: "/installer",
+    });
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(h1Of(html)).toBe("Entrez votre code");
+    const text = decode(html);
+    expect(text).toContain("Étape 2 sur 2");
+    expect(text).toContain(email);
+    expect(text).toContain("Il est valable 10 minutes.");
+    expect(html).toMatch(/<input[^>]*name="email"[^>]*value="/);
+    expect(html).toMatch(/<input[^>]*name="next"[^>]*value="\/installer"/);
+
+    const mail = testOutbox().filter((message) => message.to === email);
+    expect(mail).toHaveLength(1);
+    const message = mail[0];
+    expect(message?.subject).toMatch(
+      /^[0-9]{6} est votre code de connexion Relay$/,
+    );
+    const code = codeSentTo(email);
+    expect(message?.text).toContain(code);
+    expect(message?.html).toContain(code);
+    expect(message?.text).not.toContain("http");
+    expect(message?.html).not.toContain("http");
+  });
+
+  it("rejects an invalid address with a 400 that keeps the typed value", async () => {
+    const response = await post("/connexion/email", {
+      email: "pas une adresse",
+    });
+    const html = await response.text();
+    expect(response.status).toBe(400);
+    expect(decode(html)).toContain(
+      "Cette adresse e-mail n'est pas valide. Vérifiez-la, par exemple prenom@societe.fr.",
+    );
+    expect(html).toContain('value="pas une adresse"');
+    expect(html).toContain('aria-invalid="true"');
+  });
+
+  it("refuses a post that is neither same-origin nor from our origin", async () => {
+    const email = freshEmail();
+    const noHeaders = await post(
+      "/connexion/email",
+      { email },
+      { withOrigin: false },
+    );
+    expect(noHeaders.status).toBe(403);
+    expect(decode(await noHeaders.text())).toContain(
+      "Cette action a été bloquée",
+    );
+    const foreign = await post(
+      "/connexion/email",
+      { email },
+      { headers: { Origin: "https://evil.example" } },
+    );
+    expect(foreign.status).toBe(403);
+    const crossSite = await post(
+      "/connexion/email",
+      { email },
+      { headers: { Origin: BASE, "Sec-Fetch-Site": "cross-site" } },
+    );
+    expect(crossSite.status).toBe(403);
+    const nullOrigin = await post(
+      "/connexion/email",
+      { email },
+      { headers: { Origin: "null" } },
+    );
+    expect(nullOrigin.status).toBe(403);
+    expect(testOutbox().filter((message) => message.to === email)).toHaveLength(
+      0,
+    );
+  });
+
+  it("accepts the Origin: null that browsers send under no-referrer when Sec-Fetch-Site is same-origin", async () => {
+    const email = freshEmail();
+    const response = await post(
+      "/connexion/email",
+      { email },
+      { headers: { Origin: "null", "Sec-Fetch-Site": "same-origin" } },
+    );
+    expect(response.status).toBe(200);
+    expect(testOutbox().filter((message) => message.to === email)).toHaveLength(
+      1,
+    );
+  });
+
+  it("answers a known and an unknown address identically", async () => {
+    const known = (await signIn()).email;
+    const first = await post("/connexion/email", { email: known });
+    const second = await post("/connexion/email", { email: freshEmail() });
+    expect(first.status).toBe(second.status);
+    expect(h1Of(await first.text())).toBe(h1Of(await second.text()));
+  });
+
+  it("answers 429 with Retry-After on the fourth request from one address within a minute", async () => {
+    const ip = freshIp();
+    const statuses: number[] = [];
+    let last: Response | undefined;
+    const email = freshEmail();
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      last = await post("/connexion/email", { email }, { ip });
+      statuses.push(last.status);
+    }
+    expect(statuses).toEqual([200, 200, 200, 429]);
+    const retryAfter = Number(last?.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThan(0);
+    const html = (await last?.text()) ?? "";
+    expect(decode(html)).toContain(
+      "Trop de demandes pour le moment. Patientez une minute, puis demandez un nouveau code.",
+    );
+    expect(html).toContain(`value="${email}"`);
+  });
+
+  it("serves a resend request on the code page with a confirmation", async () => {
+    const email = freshEmail();
+    const ip = freshIp();
+    await post("/connexion/email", { email }, { ip });
+    const response = await post(
+      "/connexion/email",
+      { email, resend: "1" },
+      { ip },
+    );
+    const text = decode(await response.text());
+    expect(response.status).toBe(200);
+    expect(text).toContain(`Un nouveau code vient d'être envoyé à ${email}.`);
+  });
+});
+
+describe("GET /connexion/code", () => {
+  it("has no state to restore and goes back to the first step", async () => {
+    const response = await SELF.fetch(`${BASE}/connexion/code`, {
+      redirect: "manual",
+    });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/connexion");
+  });
+});
+
+describe("POST /connexion/code", () => {
+  it("signs a new visitor in, forwarding every Set-Cookie of Better Auth", async () => {
+    const email = freshEmail();
+    const ip = freshIp();
+    await post("/connexion/email", { email, next: "/installer" }, { ip });
+    const response = await post(
+      "/connexion/code",
+      { email, code: codeSentTo(email), next: "/installer" },
+      { ip },
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "/bienvenue?next=%2Finstaller",
+    );
+    const cookies = response.headers.getSetCookie();
+    expect(cookies.some((line) => line.includes("session_token="))).toBe(true);
+    expect(cookies.every((line) => /HttpOnly/i.test(line))).toBe(true);
+  });
+
+  it("answers a wrong code with a focused summary and a field error, and no cookie", async () => {
+    const email = freshEmail();
+    const ip = freshIp();
+    await post("/connexion/email", { email }, { ip });
+    const real = codeSentTo(email);
+    const wrong = real === "000000" ? "111111" : "000000";
+    const response = await post(
+      "/connexion/code",
+      { email, code: wrong },
+      { ip },
+    );
+    const html = await response.text();
+    const text = decode(html);
+    expect(response.status).toBe(400);
+    expect(response.headers.getSetCookie()).toHaveLength(0);
+    expect(text).toContain("Code incorrect.");
+    expect(text).toContain("Ce code n'est pas le bon.");
+    expect(html).toMatch(
+      /<div[^>]*role="alert"[^>]*tabindex="-1"[^>]*autofocus/,
+    );
+    expect(html).toMatch(/<input[^>]*name="code"[^>]*aria-invalid="true"/);
+    // The summary takes the focus: the code field does not autofocus at the same time.
+    expect(html.match(/autofocus/g)).toHaveLength(1);
+  });
+
+  it("refuses a code that is not six digits before calling the library", async () => {
+    const response = await post("/connexion/code", {
+      email: freshEmail(),
+      code: "12ab",
+    });
+    expect(response.status).toBe(400);
+    expect(decode(await response.text())).toContain(
+      "Le code comporte 6 chiffres.",
+    );
+  });
+
+  it("refuses a cross-origin post", async () => {
+    const response = await post(
+      "/connexion/code",
+      { email: freshEmail(), code: "123456" },
+      { headers: { Origin: "https://evil.example" } },
+    );
+    expect(response.status).toBe(403);
+  });
+
+  it("accepts a pasted code with a space in the middle", async () => {
+    const email = freshEmail();
+    const ip = freshIp();
+    await post("/connexion/email", { email }, { ip });
+    const code = codeSentTo(email);
+    const response = await post(
+      "/connexion/code",
+      { email, code: `${code.slice(0, 3)} ${code.slice(3)}` },
+      { ip },
+    );
+    expect(response.status).toBe(302);
+  });
+
+  it("never sends the user outside the allow-list after sign-in", async () => {
+    const email = freshEmail();
+    const ip = freshIp();
+    await post("/connexion/email", { email }, { ip });
+    const response = await post(
+      "/connexion/code",
+      { email, code: codeSentTo(email), next: "https://evil.example" },
+      { ip },
+    );
+    expect(response.headers.get("location")).toBe(
+      "/bienvenue?next=%2Finstaller",
+    );
+  });
+});
+
+describe("send failure", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("answers 502 with the French sentence and no provider text when the transport fails", async () => {
+    const providerText = "PROVIDER-SECRET-ERROR-TEXT";
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : (input as Request).url;
+      if (url === "https://api.resend.com/emails") {
+        return new Response(providerText, { status: 500 });
+      }
+      return realFetch(input, init);
+    });
+    const email = freshEmail();
+    const response = await app.request(
+      "/connexion/email",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: BASE,
+          "CF-Connecting-IP": freshIp(),
+        },
+        body: new URLSearchParams({ email }).toString(),
+      },
+      { ...env, EMAIL_TRANSPORT: "resend", RESEND_API_KEY: "re_test_key" },
+    );
+    const text = decode(await response.text());
+    expect(response.status).toBe(502);
+    expect(text).toContain(
+      "Nous n'avons pas pu envoyer l'e-mail. Réessayez dans un instant.",
+    );
+    expect(text).not.toContain(providerText);
+    expect(text).toContain(email);
+  });
+
+  it("answers 502 when the transport is misconfigured, not a crash", async () => {
+    const response = await app.request(
+      "/connexion/email",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: BASE,
+          "CF-Connecting-IP": freshIp(),
+        },
+        body: new URLSearchParams({ email: freshEmail() }).toString(),
+      },
+      { ...env, EMAIL_TRANSPORT: "carrier-pigeon" },
+    );
+    expect(response.status).toBe(502);
+  });
+});
+
+describe("console hygiene", () => {
+  it("never logs an address, a code or a secret during a whole sign-in", async () => {
+    const email = freshEmail("canary-signin");
+    const capture = captureConsole();
+    try {
+      const ip = freshIp();
+      await post("/connexion/email", { email }, { ip });
+      const code = codeSentTo(email);
+      await post("/connexion/code", { email, code: "000000" }, { ip });
+      await post("/connexion/code", { email, code }, { ip });
+      await post("/connexion/email", { email: "pas-une-adresse" }, { ip });
+      await post(
+        "/connexion/email",
+        { email },
+        { ip, headers: { Origin: "https://evil.example" } },
+      );
+      const logged = capture.text();
+      expect(logged).not.toContain(email);
+      expect(logged).not.toContain("canary-signin");
+      expect(logged).not.toContain(code);
+      expect(logged).not.toContain(env.BETTER_AUTH_SECRET);
+      expect(logged).not.toContain("CANARY7F3A91");
+      expect(logged).toContain('"signinStep":"code_sent"');
+      expect(logged).toContain('"event":"email_send"');
+    } finally {
+      capture.restore();
+    }
+  });
+});
+
+describe("selectSender", () => {
+  const remote = { ...env, PUBLIC_BASE_URL: "https://relay.example" };
+
+  it("refuses the test and dev-mailbox transports on a deployed host", () => {
+    expect(() =>
+      selectSender({ ...remote, EMAIL_TRANSPORT: "test" }),
+    ).toThrow();
+    expect(() =>
+      selectSender({ ...remote, EMAIL_TRANSPORT: "dev-mailbox" }),
+    ).toThrow();
+  });
+
+  it("accepts them on localhost and 127.0.0.1 over http", () => {
+    for (const base of ["http://localhost:8787", "http://127.0.0.1:8787"]) {
+      expect(
+        selectSender({ ...env, PUBLIC_BASE_URL: base, EMAIL_TRANSPORT: "test" })
+          .transport,
+      ).toBe("test");
+    }
+    expect(() =>
+      selectSender({
+        ...env,
+        PUBLIC_BASE_URL: "https://localhost:8787",
+        EMAIL_TRANSPORT: "test",
+      }),
+    ).toThrow();
+  });
+
+  it("throws on an unknown transport and on an unconfigured resend", () => {
+    expect(() => selectSender({ ...env, EMAIL_TRANSPORT: "smtp" })).toThrow(
+      "email_transport_invalid",
+    );
+    expect(() =>
+      selectSender({ ...env, EMAIL_TRANSPORT: "resend", RESEND_API_KEY: "" }),
+    ).toThrow();
+    expect(() =>
+      selectSender({
+        ...env,
+        EMAIL_TRANSPORT: "resend",
+        RESEND_API_KEY: "re_key",
+        EMAIL_FROM: "",
+      }),
+    ).toThrow();
+  });
+
+  describe("resend", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const configured = {
+      ...remote,
+      EMAIL_TRANSPORT: "resend",
+      RESEND_API_KEY: "re_key_CANARY",
+    };
+
+    it("posts the message to the Resend endpoint with a bearer key", async () => {
+      const calls: { url: string; init: RequestInit | undefined }[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        calls.push({ url: String(input), init });
+        return new Response('{"id":"x"}', { status: 200 });
+      });
+      const message = buildSignInMail("Relay", "a@relay.invalid", "123456");
+      await selectSender(configured).send(message);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toBe("https://api.resend.com/emails");
+      const headers = new Headers(calls[0]?.init?.headers);
+      expect(headers.get("authorization")).toBe("Bearer re_key_CANARY");
+      expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+        from: env.EMAIL_FROM,
+        to: ["a@relay.invalid"],
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      });
+    });
+
+    it("throws a bare error on a non-2xx answer, without provider text", async () => {
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () => new Response("provider says: bad key", { status: 403 }),
+      );
+      const message = buildSignInMail("Relay", "a@relay.invalid", "123456");
+      await expect(selectSender(configured).send(message)).rejects.toThrow(
+        new Error("email_send_failed"),
+      );
+    });
+  });
+
+  it("creates the dev_mailbox table on first use and stores the message", async () => {
+    await env.DB.prepare("DROP TABLE IF EXISTS dev_mailbox").run();
+    const message = buildSignInMail("Relay", "dev@relay.invalid", "654321");
+    await selectSender({ ...env, EMAIL_TRANSPORT: "dev-mailbox" }).send(
+      message,
+    );
+    const rows = await env.DB.prepare(
+      "SELECT to_address, subject FROM dev_mailbox",
+    ).all<{ to_address: string; subject: string }>();
+    expect(rows.results).toEqual([
+      { to_address: "dev@relay.invalid", subject: message.subject },
+    ]);
+    await env.DB.prepare("DROP TABLE dev_mailbox").run();
+  });
+});
+
+describe("buildSignInMail", () => {
+  it("carries the fixed subject, the code on its own line and no link or image", () => {
+    const message = buildSignInMail("Relay", "a@relay.invalid", "987654");
+    expect(message.subject).toBe("987654 est votre code de connexion Relay");
+    expect(message.text.split("\n")).toContain("987654");
+    expect(message.html).not.toMatch(/<a |<img|http/i);
+    expect(message.html).toContain("#101818");
+  });
+});

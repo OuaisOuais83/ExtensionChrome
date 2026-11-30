@@ -139,6 +139,8 @@ export interface FieldProps {
   label: string;
   kind?: "text" | "email" | "code";
   value?: string;
+  // Format example only, never an instruction.
+  placeholder?: string;
   helper?: string;
   error?: string;
   autocomplete?: string;
@@ -166,6 +168,7 @@ export function Field(props: FieldProps) {
         name={props.name}
         type={kind === "email" ? "email" : "text"}
         value={props.value}
+        placeholder={props.placeholder}
         autocomplete={isCode ? "one-time-code" : props.autocomplete}
         inputmode={
           isCode

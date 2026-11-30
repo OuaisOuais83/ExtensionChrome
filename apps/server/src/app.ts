@@ -7,6 +7,12 @@ import {
   authorizeGet,
   authorizePost,
 } from "./authorize.tsx";
+import {
+  connexionCodeGet,
+  connexionCodePost,
+  connexionEmailPost,
+  connexionGet,
+} from "./pages/connexion.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -58,6 +64,11 @@ app.get("/", (c) =>
 // Public confidentiality page; both paths serve the same page, no redirect.
 app.get("/securite", (c) => renderSecuritePage(c.env.PRODUCT_NAME));
 app.get("/security", (c) => renderSecuritePage(c.env.PRODUCT_NAME));
+// Sign-in by e-mail code (plan 02-03). Writes check the same origin before any state change.
+app.get("/connexion", connexionGet);
+app.post("/connexion/email", connexionEmailPost);
+app.get("/connexion/code", connexionCodeGet);
+app.post("/connexion/code", connexionCodePost);
 app.get("/authorize", authorizeGet);
 app.post("/authorize", authorizePost);
 // Public probe image. Only an existing row is updated; the query string is ignored and the

@@ -4,6 +4,7 @@
 //   node apps/server/scripts/smoke.ts --from-config   (PUBLIC_BASE_URL from wrangler.jsonc)
 //   node apps/server/scripts/smoke.ts --print-base
 // Never prints a token, an authorization code, a PKCE verifier or the access code.
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -15,6 +16,7 @@ import {
 import { CONFIDENTIALITY_STATEMENT_FR } from "../../../packages/shared/src/confidentiality.ts";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(SCRIPT_DIR, "../../..");
 const CLAUDE_BUDGET_MS = 10_000;
 const timings = new Map<string, number>();
 
@@ -86,6 +88,81 @@ function readAccessCode(): string {
   return fail(
     "no access code: set SPIKE_ACCESS_CODE or add it to apps/server/.dev.vars",
   );
+}
+
+function isLocalBase(base: string): boolean {
+  const { hostname } = new URL(base);
+  return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
+// Local bases only: the dev transport stores the sign-in mail in the local D1 table dev_mailbox,
+// and `wrangler d1 execute --local` reads the same state directory as `wrangler dev`. The
+// address is generated here (hex only), so it is safe to inline in the statement. Neither the
+// address nor the code is ever printed.
+function newestDevMailboxSubject(address: string): string {
+  if (!/^smoke-[0-9a-f]{12}@relay\.invalid$/.test(address)) {
+    return fail("refusing to query the mailbox for an unexpected address");
+  }
+  const output = execFileSync(
+    "pnpm",
+    [
+      "--filter",
+      "@relay/server",
+      "exec",
+      "wrangler",
+      "d1",
+      "execute",
+      "relay-db",
+      "--local",
+      "--json",
+      "--command",
+      `SELECT subject FROM dev_mailbox WHERE to_address = '${address}' ORDER BY id DESC LIMIT 1`,
+    ],
+    { cwd: REPO_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  );
+  const start = output.indexOf("[");
+  const parsed: unknown = JSON.parse(output.slice(start));
+  const results =
+    Array.isArray(parsed) && typeof parsed[0] === "object" && parsed[0] !== null
+      ? (parsed[0] as { results?: unknown }).results
+      : undefined;
+  const subject =
+    Array.isArray(results) &&
+    typeof results[0] === "object" &&
+    results[0] !== null
+      ? (results[0] as { subject?: unknown }).subject
+      : undefined;
+  return typeof subject === "string"
+    ? subject
+    : fail("no sign-in mail in the dev mailbox");
+}
+
+function cookieHeader(response: Response): string {
+  return response.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0])
+    .join("; ");
+}
+
+function formPost(
+  base: string,
+  path: string,
+  fields: Record<string, string>,
+  cookie?: string,
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    Origin: new URL(base).origin,
+  };
+  if (cookie) {
+    headers.Cookie = cookie;
+  }
+  return fetch(`${base}${path}`, {
+    method: "POST",
+    redirect: "manual",
+    headers,
+    body: new URLSearchParams(fields).toString(),
+  });
 }
 
 async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
@@ -176,6 +253,43 @@ async function main(): Promise<void> {
       fail(`unexpected content-type for /assets/relay.css: ${stylesheetType}`);
     }
   });
+
+  // 0b. Sign-in by e-mail code through the local dev mailbox (local bases only): a fresh
+  // address asks for a code, reads it from the dev mailbox table and opens a session.
+  if (isLocalBase(base)) {
+    await step("signin", async () => {
+      const form = await fetch(`${base}/connexion`, { redirect: "manual" });
+      if (form.status !== 200) {
+        fail(`/connexion answered ${form.status}`);
+      }
+      const address = `smoke-${randomBytes(6).toString("hex")}@relay.invalid`;
+      const sent = await formPost(base, "/connexion/email", {
+        email: address,
+        next: "/installer",
+      });
+      if (sent.status !== 200) {
+        fail(`code request answered ${sent.status}`);
+      }
+      const code = /^([0-9]{6}) /.exec(newestDevMailboxSubject(address))?.[1];
+      if (!code) {
+        fail("the dev mailbox subject carries no six-digit code");
+      }
+      const accepted = await formPost(base, "/connexion/code", {
+        email: address,
+        code,
+        next: "/installer",
+      });
+      const location = accepted.headers.get("location") ?? "";
+      if (accepted.status !== 302 || !location.startsWith("/bienvenue")) {
+        fail(`code answered ${accepted.status}`);
+      }
+      const cookie = cookieHeader(accepted);
+      if (!cookie.includes("session_token=")) {
+        fail("no session cookie after the code");
+      }
+      return cookie;
+    });
+  }
 
   // 1. Unauthenticated call: a real 401 that points at the protected resource metadata.
   const metadataUrl = await step("unauthenticated-401", async () => {
