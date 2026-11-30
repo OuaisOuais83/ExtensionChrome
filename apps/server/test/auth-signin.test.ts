@@ -5,6 +5,7 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/app.ts";
+import { createAuth, NO_MAIL } from "../src/auth/create-auth.ts";
 import {
   buildSignInMail,
   selectSender,
@@ -685,5 +686,23 @@ describe("navigation follows the session", () => {
     });
     expect(response.status).toBe(404);
     expect(await response.text()).toContain("Se déconnecter");
+  });
+});
+
+describe("Better Auth's own origin check", () => {
+  it("refuses a foreign Origin on a request that carries a cookie", async () => {
+    const response = await createAuth(env, NO_MAIL).handler(
+      new Request(`${BASE}/api/auth/sign-in/email-otp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://evil.example",
+          cookie: "better-auth.session_token=forged",
+          "cf-connecting-ip": freshIp(),
+        },
+        body: JSON.stringify({ email: freshEmail(), otp: "123456" }),
+      }),
+    );
+    expect(response.status).toBe(403);
   });
 });
