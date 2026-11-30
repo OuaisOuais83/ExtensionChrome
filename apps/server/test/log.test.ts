@@ -19,6 +19,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const REQUEST_ID = "inv_AbCdEfGhIjKlMnOpQrStUv";
+const MESSAGE_ID = "msg_AbCdEfGhIjKlMnOpQrStUv";
+const INVITATION_TOKEN = "A".repeat(43);
+
 const SAMPLE_PATHS: Record<string, string> = {
   "/": "/",
   "/authorize": "/authorize",
@@ -44,6 +48,17 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/appareils": "/appareils",
   "/appareils/:grantId/retirer": "/appareils/AbCdEfGh01234567/retirer",
   "/api/auth/*": "/api/auth/callback/google",
+  "/contacts": "/contacts",
+  "/contacts/invitations": "/contacts/invitations",
+  "/contacts/invitations/lien/:ticket": "/contacts/invitations/lien/t1.AbCd",
+  "/contacts/demandes/:id": `/contacts/demandes/${REQUEST_ID}`,
+  "/contacts/demandes/:id/:action": `/contacts/demandes/${REQUEST_ID}/confirmer`,
+  "/invitations/:token": `/invitations/${INVITATION_TOKEN}`,
+  "/invitations/:token/:action": `/invitations/${INVITATION_TOKEN}/accepter`,
+  "/messages": "/messages",
+  "/messages/:id": `/messages/${MESSAGE_ID}`,
+  "/messages/:id/:action": `/messages/${MESSAGE_ID}/accepter`,
+  "/messages/:id/original.md": `/messages/${MESSAGE_ID}/original.md`,
 };
 
 describe("GET / on the Worker", () => {
@@ -143,6 +158,10 @@ describe("ROUTE_TEMPLATES", () => {
       "/connexion/x",
       "/api/auth",
       "/bienvenue/x",
+      "/messages/x/y/z",
+      "/contacts/x",
+      "/invitations",
+      "/contacts/demandes",
     ];
     for (const path of arbitrary) {
       expect(ROUTE_TEMPLATES).toContain(routeTemplate(path));
@@ -224,5 +243,86 @@ describe("logEvent phase-2 events", () => {
       email: "canary7f3a91@relay.invalid",
     } as never);
     expect(captured).toEqual(['{"event":"log_rejected"}']);
+  });
+});
+
+describe("phase-3 routes", () => {
+  it("collapses every token, ticket and id into its template", () => {
+    for (const [template, sample] of Object.entries(SAMPLE_PATHS)) {
+      expect(routeTemplate(sample)).toBe(template);
+    }
+  });
+
+  it("keeps unknown shapes under the phase-3 prefixes in 'other'", () => {
+    for (const path of ["/messages/x/y/z", "/contacts/x", "/invitations"]) {
+      expect(routeTemplate(path)).toBe("other");
+    }
+    expect(ROUTE_TEMPLATES).toContain(routeTemplate("/contacts/demandes"));
+  });
+
+  it("never lets a token, a ticket or an id reach an http_request line", () => {
+    for (const sample of [
+      `/invitations/${INVITATION_TOKEN}`,
+      `/invitations/${INVITATION_TOKEN}/accepter`,
+      "/contacts/invitations/lien/t1.AbCd",
+      `/contacts/demandes/${REQUEST_ID}`,
+      `/messages/${MESSAGE_ID}`,
+      `/messages/${MESSAGE_ID}/original.md`,
+    ]) {
+      captured = [];
+      logEvent({
+        event: "http_request",
+        method: "GET",
+        route: routeTemplate(sample),
+        status: 200,
+        ms: 1,
+      });
+      const line = captured.join("\n");
+      expect(line).not.toContain(INVITATION_TOKEN);
+      expect(line).not.toContain("t1.AbCd");
+      expect(line).not.toContain("inv_");
+      expect(line).not.toContain("msg_");
+      expect(line).not.toContain("log_rejected");
+    }
+  });
+});
+
+describe("logEvent phase-3 events", () => {
+  const accepted: Array<Parameters<typeof logEvent>[0]> = [
+    { event: "message_send", sendOutcome: "duplicate" },
+    { event: "message_decision", messageDecision: "accepted" },
+    { event: "contact_step", contactStep: "invitation_created" },
+    {
+      event: "notification",
+      notifyKind: "message_received",
+      notifyOutcome: "suppressed",
+      emailTransport: "test",
+    },
+    { event: "vault_rewrap", rewrapped: 3, remaining: 0, orphaned: 0 },
+    { event: "console_suppressed", consoleLevel: "warn" },
+  ];
+
+  for (const event of accepted) {
+    it(`accepts ${JSON.stringify(event)}`, () => {
+      logEvent(event);
+      expect(captured).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string)).toEqual(event);
+    });
+  }
+
+  it("rejects an unknown sendOutcome and prints only log_rejected", () => {
+    logEvent({ event: "message_send", sendOutcome: "sent_to_paul" } as never);
+    expect(captured).toEqual(['{"event":"log_rejected"}']);
+  });
+
+  it("rejects free text smuggled in a phase-3 field", () => {
+    logEvent({
+      event: "contact_step",
+      contactStep: "invitation_created",
+      email: "canary@relay.invalid",
+    } as never);
+    expect(captured).toEqual(['{"event":"log_rejected"}']);
+    logEvent({ event: "vault_rewrap", rewrapped: -1 } as never);
+    expect(captured[1]).toBe('{"event":"log_rejected"}');
   });
 });
