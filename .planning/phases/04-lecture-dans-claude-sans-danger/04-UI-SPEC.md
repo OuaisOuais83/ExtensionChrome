@@ -1,7 +1,8 @@
 ---
 phase: "04"
 slug: lecture-dans-claude-sans-danger
-status: draft
+status: approved
+reviewed_at: 2026-11-30
 shadcn_initialized: false
 preset: none
 created: "2026-11-30"
@@ -34,7 +35,7 @@ foundation: ../02-compte-et-connecteur/02-UI-SPEC.md
 | D25 | **Routes:** `GET /confirmer/:id` (confirmation page), `POST /confirmer/:id/envoyer` and `POST /confirmer/:id/annuler`, `GET /envois-en-attente` (pending list). `:id` = the 32-character lowercase hex of `pending_send.id`. The research's "accessible depuis `/compte`" is replaced by `/envois-en-attente` (no `/compte` exists; D6 of phase 2). The research's `/m/:id` acceptance route is superseded by phase 3's `/messages/:id/accepter`. | One verb per route like phases 2–3; French URLs. | Rename in `app.ts` and `log.ts` only. |
 | D26 | **The pending list is always reachable without a link written by Claude:** the signed-in nav shows an extra item « Envois en attente ({n}) » **only while n ≥ 1** (after « Messages »), and the e-mail of D33 links to the list. Item absent at n = 0 (no empty-state nav clutter). A failure of the count query omits the item, never breaks the page. | Research: the human must never be forced to click a link produced by the model. D19 flagged nav height: the item is conditional and rare; measure at 320 px at the phase gate (≤ 4 rows). | Always show the item. |
 | D27 | **On the confirmation page the safe option comes first in the DOM and on screen:** `Annuler l'envoi` (secondary) **above** `Confirmer l'envoi` (primary), equal size. This inverts the order of P12b/P13a/P15-A (accept first) on purpose, and matches P7 (revoke: « Garder l'accès » first). | An irreversible outbound action requested by a model that may have been steered: the first focusable control must be the harmless one. Equal size and contrast keep Extension rule 2. Cancel is **never red** and needs no second confirmation (nothing is deleted, D22). | Swap the two buttons (no other change). |
-| D28 | **The text that would leave is shown in an `Untrusted` block** labelled « Écrit par votre Claude, contenu non vérifié » (the `.untrusted-who` slot holds our fixed words « votre Claude »). | Phase-3 Extension rule (a): any text the viewer did not write is shown with this label wording. The viewer did not write it; Claude did, after reading third-party content, so it may carry some of it. Same escaped, pre-wrap, no link, no image, body-size 400 text. | — |
+| D28 | **The text that would leave is shown in an `Untrusted` block** labelled « Écrit par votre Claude, contenu non vérifié » (« votre Claude » is our own fixed wording: it belongs to the fixed-label part, 14 px / 700, and **no `.untrusted-who` element is rendered in this variant**). | Phase-3 Extension rule (a): any text the viewer did not write is shown with this label wording. The viewer did not write it; Claude did, after reading third-party content, so it may carry some of it. Same escaped, pre-wrap, no link, no image, body-size 400 text. | — |
 | D29 | **Model-facing text conventions** (everything in "Model-facing text contract"): French; plain text only (no Markdown, no emoji, no HTML); ASCII space and ASCII apostrophe (no `fr()`, no U+00A0, no `fmtInt()`); integers without separators; timestamps ISO-8601 UTC (`2026-12-01T09:12:00Z`) and clock times as `HH:MM UTC`; declarative sentences about facts, never an imperative addressed to Claude and never a sentence that could read as coming from the sender; at most one URL, always `{PUBLIC_BASE_URL}` + a path of ours. | Anthropic guidance cited in 04-RESEARCH: instructions placed in tool results « might be ignored or flagged as a potential injection »; directory policy forbids behavioural instructions and promotion. | One constants file `model-text.ts`. |
 | D30 | The **pending-send tool result is NOT an error** (`isError` absent) and its first words are « ENVOI NON EFFECTUÉ ». | Research A4; fallback `isError: true` if the live test shows Claude claims success. The fallback changes one flag, not the text. | Flip `isError`. |
 | D31 | `/securite` gains **two new `h2` sections**, in the present tense (these mechanisms are delivered by phase 4), inserted between « Ce que nous ne faisons pas » and « Où sont vos données ». No existing sentence is rewritten. | The research asks that the residual limits be said in plain words on `/securite`. | Move or merge the sections. |
@@ -119,7 +120,7 @@ Mobile-first checks (320 / 375 / 414 / 768, 200 % zoom): single column; `ListRow
 
 | Component | Delta | States / accessibility |
 |-----------|-------|------------------------|
-| `Untrusted` (block) | Gains an optional prop `author: "sender" \| "self-claude"`. With `self-claude` the label reads « Écrit par <span class="untrusted-who">votre Claude</span>, contenu non vérifié » (same markup, same class `.untrusted-who`, 16 px / 400 / ink, `dir="auto"` not needed but harmless; our fixed words 14 px 700). Everything else — box, padding, escaped pre-wrap text, part headings `h3.untrusted-heading` (« Titre », « Objectif », « Contexte », « Décisions », « Contraintes », « Questions ouvertes »), no link/image/button/form inside, `Marker` for invisible characters — is identical. No new class. | `role="group"` named by its label; same states as phase 3 (no interactive state). |
+| `Untrusted` (block) | Gains an optional prop `author: "sender" \| "self-claude"`. With `self-claude` the label reads « Écrit par votre Claude, contenu non vérifié » as **one run of our fixed wording** (14 px, 700, ink, same as « Écrit par » and « , contenu non vérifié » in the `sender` variant); « votre Claude » is ours, not third-party text, so it sits outside `.untrusted-who` and **`.untrusted-who` is not rendered at all in this variant** (the 16 px / 400 / ink rule of D17 applies wherever `.untrusted-who` is rendered, i.e. the `sender` variant only). Everything else — box, padding, escaped pre-wrap text, part headings `h3.untrusted-heading` (« Titre », « Objectif », « Contexte », « Décisions », « Contraintes », « Questions ouvertes »), no link/image/button/form inside, `Marker` for invisible characters — is identical. No new class. | `role="group"` named by its label; same states as phase 3 (no interactive state). |
 | Signed-in nav | One conditional item (D26). | Item name = visible text. |
 | `Tag` | No new variant. « À confirmer » = `tag--attention` + icon `mail` (already allowed); « Transmis à Claude » = `tag--ok` + icon `check` (already allowed). | Icon + word + colour. |
 | `Details` | Used twice on the confirmation page (technical details, why this confirmation). | Native. |
@@ -191,6 +192,7 @@ Pending page, top to bottom (trust-critical pattern, Extension rule 4: the fact 
 | Success cancel | status `refused` | 303 `/envois-en-attente?msg=annule` |
 
 Decided and 404 pages (shell `app`): `h1` → one or two sentences → `DefinitionList` where it helps (« Destinataire » = verified e-mail, « Taille », the decision date; **never** the text) → one link-button. They contain no primary button.
+**Ancre visuelle per variant (shell `app`, no focal button):** *confirmed, cancelled, expired* — the `h1` stating the outcome (Display 28 px), with the one link-button under the sentence; *recipient no longer valid* — the `h1` « Cet envoi ne peut plus partir » then the link « Voir mes contacts »; *uniform 404* — the `h1` « Cet envoi est introuvable », then the single « Changer de compte » action (the only interactive element besides the nav); *content mismatch (500)* — the `h1` « Ce texte ne peut pas être affiché » and its sentence, in an `Alert error` (`role="alert"`) directly under the `h1`, with « Retour aux messages » as the only action. In every variant nothing else carries weight or accent, and no third-party text is shown.
 
 ### P19 · `/envois-en-attente` — pending list (shell `app`)
 
@@ -256,7 +258,7 @@ Vocabulary additions: « envoi » (an outbound message awaiting or having had a 
 | decision line | « Vous confirmez l'envoi de ce texte ({n} caractère(s)) à {e-mail}. » |
 | buttons (DOM order) | « Annuler l'envoi » then « Confirmer l'envoi » |
 | account line | « Vous êtes connecté(e) avec {e-mail}. » + « Ce n'est pas vous ? Changer de compte » |
-| why `Details` | summary « Pourquoi cette confirmation ? » · body « Le texte d'un message reçu peut contenir des consignes écrites pour votre Claude. Nous ne pouvons pas savoir si c'est le cas ici. C'est pourquoi, pendant {TAINT_WINDOW} après chaque lecture, vos envois attendent votre confirmation sur cette page. Aucun outil de votre Claude ne peut la donner à votre place. » · link « Lire les limites de ce contrôle » (→ `/securite#limites`) |
+| why `Details` | summary « Pourquoi cette confirmation ? » · body « Le texte d'un message reçu peut contenir des consignes écrites pour votre Claude. Nous ne pouvons pas savoir si c'est le cas ici. C'est pourquoi, pendant {TAINT_WINDOW} après chaque lecture, vos envois attendent votre confirmation sur cette page. Aucun outil du service ne peut la donner à votre place. Un agent qui pilote votre navigateur reste toutefois une limite connue de ce contrôle. » · link « Lire les limites de ce contrôle » (→ `/securite#limites`, the section that states the browser-driving-agent limit) |
 | timezone caption | « Heures de Paris. » |
 
 **Limit at confirmation (409 `Alert error`: lead + one sentence + consequence).** Lead always « L'envoi n'a pas pu partir. ». Then one of (numbers from `LIMITS`, via `fmtInt()`):
@@ -313,7 +315,7 @@ Vocabulary additions: « envoi » (an outbound message awaiting or having had a 
 
 **h2 « Quand votre Claude lit un message reçu »**
 
-1. « Votre Claude ne peut lire un message reçu qu'après que vous l'avez accepté vous-même, sur une page web de ce service. Aucun outil du service ne permet d'accepter un message. Avant l'acceptation, votre Claude ne voit que des informations produites par le service : l'adresse e-mail vérifiée de l'expéditeur, le nom qu'il a choisi (filtré et limité en longueur), la date et la taille. »
+1. « Votre Claude ne peut lire un message reçu qu'après que vous l'avez accepté vous-même, sur une page web de ce service. Aucun outil du service ne permet d'accepter un message. Avant l'acceptation, votre Claude ne voit que des informations produites par le service (l'adresse e-mail vérifiée de l'expéditeur, la date et la taille), et le nom que l'expéditeur a lui-même choisi, présenté comme non vérifié, filtré et limité en longueur. »
 2. « Quand votre Claude lit un message accepté, le texte lui arrive présenté comme écrit par quelqu'un d'autre, entre des repères choisis au hasard à chaque lecture. Nous retirons d'abord les caractères invisibles et nous neutralisons les images et les liens écrits en Markdown. »
 3. « Après chaque lecture d'un message, tout envoi demandé par votre Claude reste en attente pendant {TAINT_WINDOW} : il ne part que si vous le confirmez sur une page web de ce service, où vous voyez le destinataire et le texte exact. Aucun outil du service ne peut donner cette confirmation. »
 4. « Les envois sont aussi plafonnés par compte, par heure, par jour et par destinataire. Au-delà, l'envoi est refusé et rien ne part. »
@@ -466,7 +468,7 @@ Added for later phases: **(a)** a *model-facing text* convention (D29 and the "m
 Run after the pages are built, on rendered HTML (vitest snapshots plus `relay.css`):
 
 1. **Token, CSP and header tests** of phases 2–3, extended to `/confirmer/:id`, its two POSTs' responses and `/envois-en-attente` (exact CSP of the non-`/authorize` row, no `<style`, no `style=`, no `<script`, no remote URL, no colour literal outside `:root`, `no-store`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`); plus: the set of CSS class names is identical before and after phase 4.
-2. **Trust confinement test** (D13/D28): a canary in the recipient's display name and in every part of the pending payload appears only inside `.untrusted` elements; `<title>` is static; no `<a>` or `<img>` inside `.untrusted`; the pending list and the e-mail contain none of it; `font-weight`, `font-size` and colour of `.untrusted-who`, `.untrusted-text` and `.untrusted--inline` are 400 / 16 px / ink (D17).
+2. **Trust confinement test** (D13/D28): a canary in the recipient's display name and in every part of the pending payload appears only inside `.untrusted` elements; `<title>` is static; no `<a>` or `<img>` inside `.untrusted`; the pending list and the e-mail contain none of it; `font-weight`, `font-size` and colour of `.untrusted-who`, `.untrusted-text` and `.untrusted--inline` are 400 / 16 px / ink (D17) wherever they are rendered; **and the `self-claude` variant renders no `.untrusted-who` element** (assert on the confirmation page that its label is a single fixed-wording run in 14 px / 700).
 3. **Exact-payload test:** the text rendered in the box (with `Marker`s removed) is byte-identical to the stored canonical text; its recomputed SHA-256 equals `content_sha256` and the value shown in the `Details`; after `envoyer` the created message's canonical text and receipt hash equal them; a tampered stored payload renders only the 500 page and sends nothing.
 4. **No-side-effect and capability tests:** ten `GET /confirmer/:id` leave every table identical; a bearer header alone gets the sign-in redirect; bearer + cookie ignores the bearer; a foreign user, an unknown id and a malformed id return byte-identical 404 pages; `POST` without a same-origin `Origin` → 403 and nothing changes; two simultaneous `envoyer` POSTs create exactly one message.
 5. **Button-order test:** in the pending page's HTML, the `annuler` form precedes the `envoyer` form, both buttons have the same computed height and width class, only `envoyer` carries `btn--primary`, and no element on any phase-4 page uses `btn--danger`.
@@ -493,12 +495,12 @@ Component Inventory: omitted by rule (`Tool: none`, no design-system package to 
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+- [x] Dimension 1 Copywriting: FLAG → resolved (`/securite` first paragraph separates service-produced facts from the sender-chosen name, labelled unverified; « Aucun outil du service ne peut la donner à votre place » with a link to `/securite#limites` for the browser-driving-agent limit)
+- [x] Dimension 2 Visuals: FLAG → resolved (one « Ancre visuelle » per P18 variant: decided pages, recipient-no-longer-valid, uniform 404, content-mismatch page)
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: BLOCK → resolved (in the `self-claude` variant « votre Claude » is our fixed wording, 14 px / 700, and `.untrusted-who` is not rendered; gate point 2 asserts it)
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS
+- [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-11-30
