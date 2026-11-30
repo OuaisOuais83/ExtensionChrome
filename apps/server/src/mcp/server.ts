@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import type { AccountProps } from "../auth/account.ts";
+import { registerFindContactsTool } from "./tools/find-contacts.ts";
 import { registerImageProbeTool } from "./tools/image-probe.ts";
 import { registerMeasureTextTool } from "./tools/measure-text.ts";
 import { registerPingTool } from "./tools/ping.ts";
@@ -33,6 +34,7 @@ export function buildMcpServer({
   });
   registerPingTool(server, { props, env, meta });
   registerWhoamiTool(server, { props, env });
+  registerFindContactsTool(server, { props, env });
   registerSendMessageTool(server, { props, env });
   registerImageProbeTool(server, { env });
   registerMeasureTextTool(server);
