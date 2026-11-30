@@ -644,6 +644,54 @@ main:focus {
   line-height: var(--lh-label);
 }
 
+/* Consent page: the account is the heaviest block under the title */
+.consent {
+  max-width: var(--w-page);
+}
+
+.consent form {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+  margin: 0;
+}
+
+.account-name {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  line-height: var(--lh-heading);
+  overflow-wrap: anywhere;
+}
+
+.account-email {
+  overflow-wrap: anywhere;
+}
+
+.consent .card form {
+  display: block;
+}
+
+.scope-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-6);
+}
+
+.scope-list li {
+  overflow-wrap: anywhere;
+}
+
+.consequences {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.verify {
+  font-weight: var(--weight-bold);
+}
+
 /* Sign-out is a real button in a POST form, drawn like the other navigation items */
 .nav form {
   display: inline-flex;

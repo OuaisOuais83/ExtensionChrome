@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SpikePropsSchema } from "../src/spike/identity.ts";
+import { AccountPropsSchema } from "../src/auth/account.ts";
+import { CSP_AUTHORIZE } from "../src/ui/page.tsx";
 import {
   BASE,
   CLAUDE_CALLBACK,
@@ -13,10 +14,12 @@ import {
   registerClient,
   startAuthorize,
   submitConsent,
+  TEST_EMAIL,
+  TEST_NAME,
 } from "./helpers/oauth-flow.ts";
+import { decode } from "./helpers/signin.ts";
 
-const ACCESS_CODE = "test-access-code-CANARY7F3A91";
-const ACCOUNT = "canary7f3a91@relay.invalid";
+const BETTER_AUTH_SECRET = "test-secret-CANARY7F3A91-0123456789abcdef";
 
 let capture: ConsoleCapture;
 
@@ -41,17 +44,17 @@ function initializeBody() {
   };
 }
 
-function pingBody() {
+function toolCall(id: number, name: string) {
   return {
     jsonrpc: "2.0",
-    id: 2,
+    id,
     method: "tools/call",
-    params: { name: "ping", arguments: {} },
+    params: { name, arguments: {} },
   };
 }
 
-describe("tracer: register, consent, token, ping", () => {
-  it("lets a Claude-style DCR client reach pong over the legacy era", async () => {
+describe("tracer: sign in, consent naming the account, token, ping, whoami", () => {
+  it("connects a Claude-style DCR client to the signed-in account and names it", async () => {
     const { status, client } = await registerClient([CLAUDE_CALLBACK]);
     expect(status).toBe(201);
 
@@ -65,29 +68,49 @@ describe("tracer: register, consent, token, ping", () => {
     });
     expect(start.status).toBe(200);
     expect(start.html).toContain('<html lang="fr">');
-    expect(start.html).toContain("Claude (test)");
-    expect(start.html).toContain("claude.ai");
-    expect(start.html).toContain(ACCOUNT);
+    const text = decode(start.html);
+    expect(text).toContain("Relier un Claude à votre compte");
+    expect(text).toContain("Cet accès sera relié au compte");
+    expect(text).toContain(TEST_NAME);
+    expect(text).toContain(TEST_EMAIL);
+    expect(text).toContain("Claude (test)");
+    expect(text).toContain("claude.ai");
+    expect(text).toContain("Autoriser l'accès");
+    expect(text).toContain("Refuser l'accès");
     expect(start.handle).not.toBe("");
+    expect(start.accountProof).not.toBe("");
+    // The account is named before the application and before the buttons.
+    const body = text.slice(text.indexOf("<main"));
+    expect(body.indexOf(TEST_EMAIL)).toBeLessThan(
+      body.indexOf("Claude (test)"),
+    );
+    expect(body.indexOf(TEST_EMAIL)).toBeLessThan(
+      body.indexOf("Autoriser l'accès"),
+    );
+    expect(start.headers.get("content-security-policy")).toBe(CSP_AUTHORIZE);
+    expect(start.headers.get("content-security-policy")).not.toContain(
+      "form-action",
+    );
+    expect(start.headers.get("x-frame-options")).toBe("DENY");
 
-    // A wrong access code re-renders the page and does not consume the handle.
-    const wrong = await submitConsent({
+    // A tampered proof is refused, the page is shown again, the handle is not consumed.
+    const tampered = await submitConsent({
       url: start.url,
       cookie: start.cookie,
       handle: start.handle,
       decision: "approve",
-      accessCode: "not-the-access-code-at-all",
+      accountProof: `${start.accountProof}x`,
     });
-    expect(wrong.status).toBe(400);
-    expect(wrong.location).toBeNull();
-    expect(wrong.html).toContain("incorrect");
+    expect(tampered.status).toBe(400);
+    expect(tampered.location).toBeNull();
+    expect(decode(tampered.html)).toContain("Votre compte a changé");
 
     const approved = await submitConsent({
       url: start.url,
       cookie: start.cookie,
       handle: start.handle,
       decision: "approve",
-      accessCode: ACCESS_CODE,
+      accountProof: start.accountProof,
     });
     expect(approved.status).toBe(302);
     expect(approved.location).not.toBeNull();
@@ -114,63 +137,111 @@ describe("tracer: register, consent, token, ping", () => {
     expect(init.status).toBe(200);
     expect(init.body?.result?.protocolVersion).toBeTruthy();
 
-    const ping = await mcpRpc(accessToken, pingBody(), {
-      protocolVersion: "2025-06-18",
-    });
+    const options = { protocolVersion: "2025-06-18" };
+    const ping = await mcpRpc(accessToken, toolCall(2, "ping"), options);
     expect(ping.status).toBe(200);
-    const text = ping.body?.result?.content?.[0]?.text as string;
-    expect(text).toContain("pong");
-    expect(text).toContain(ACCOUNT);
-    expect(text).toContain("protocole : legacy");
+    const pingText = ping.body?.result?.content?.[0]?.text as string;
+    expect(pingText).toContain("pong");
+    expect(pingText).toContain(TEST_EMAIL);
+    expect(pingText).toContain("protocole : legacy");
     expect(ping.body?.result?.structuredContent?.pong).toBe(true);
 
-    // The whole flow, wrong code included, left no secret or account value in the console.
+    const whoami = await mcpRpc(accessToken, toolCall(3, "whoami"), options);
+    expect(whoami.status).toBe(200);
+    expect(whoami.body?.result?.content?.[0]?.text).toBe(
+      `Ce Claude est relié au compte de ${TEST_NAME} (${TEST_EMAIL}) sur Relay.`,
+    );
+
+    const list = await mcpRpc(
+      accessToken,
+      { jsonrpc: "2.0", id: 4, method: "tools/list" },
+      options,
+    );
+    const tools = list.body?.result?.tools as {
+      name: string;
+      title?: string;
+      annotations?: Record<string, unknown>;
+    }[];
+    const tool = tools.find((candidate) => candidate.name === "whoami");
+    expect(tool?.title).toBeTruthy();
+    expect(tool?.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+
+    // The whole flow left no secret or account value in the console.
     const output = capture.text();
-    const lowered = output.toLowerCase();
-    expect(lowered).not.toContain("canary7f3a91");
-    expect(output).not.toContain(ACCESS_CODE);
-    expect(output).not.toContain("not-the-access-code-at-all");
+    expect(output.toLowerCase()).not.toContain("canary7f3a91");
+    expect(output).not.toContain(TEST_NAME);
+    expect(output).not.toContain(BETTER_AUTH_SECRET);
     expect(output).not.toContain(code as string);
     expect(output).not.toContain(verifier);
     expect(output).not.toContain(accessToken);
     expect(output).not.toContain(refreshToken);
+    expect(output).not.toContain(start.accountProof);
     expect(capture.lines.length).toBeGreaterThan(0);
   });
 
   it("keeps every personal datum out of OAUTH_KV", async () => {
     const session = await connectAndGetToken();
     // Make sure props are read back at least once before scanning.
-    const ping = await mcpRpc(session.accessToken, pingBody());
+    const ping = await mcpRpc(session.accessToken, toolCall(2, "ping"));
     expect(ping.status).toBe(200);
 
     let scanned = 0;
+    let grants = 0;
     let cursor: string | undefined;
     do {
       const page = await env.OAUTH_KV.list({ cursor });
       for (const key of page.keys) {
         expect(key.name.toLowerCase()).not.toContain("canary7f3a91");
+        expect(key.name).not.toContain(TEST_NAME);
         const value = await env.OAUTH_KV.get(key.name, "text");
         if (value !== null) {
           expect(value.toLowerCase()).not.toContain("canary7f3a91");
+          expect(value).not.toContain(TEST_NAME);
+          if (key.name.startsWith("grant:")) {
+            grants += 1;
+            const record = JSON.parse(value) as {
+              metadata?: Record<string, unknown>;
+            };
+            const keys = Object.keys(record.metadata ?? {});
+            expect(keys.length).toBeGreaterThan(0);
+            for (const metadataKey of keys) {
+              expect(["v", "client", "domain", "surface"]).toContain(
+                metadataKey,
+              );
+            }
+          }
         }
         scanned += 1;
       }
       cursor = page.list_complete ? undefined : page.cursor;
     } while (cursor);
     expect(scanned).toBeGreaterThan(0);
+    expect(grants).toBeGreaterThan(0);
   });
 
-  it("rejects grant props that carry anything but userId and authorizedAt", () => {
+  it("rejects grant props that carry anything but userId and authorizedAt", async () => {
+    await connectAndGetToken();
+    const row = await env.DB.prepare(
+      'SELECT "id" FROM "user" WHERE "email" = ?1',
+    )
+      .bind(TEST_EMAIL)
+      .first<{ id: string }>();
+    expect(row?.id).toBeTruthy();
     const valid = {
-      userId: `spike_${"a".repeat(24)}`,
+      userId: row?.id as string,
       authorizedAt: new Date().toISOString(),
     };
-    expect(SpikePropsSchema.safeParse(valid).success).toBe(true);
+    expect(AccountPropsSchema.safeParse(valid).success).toBe(true);
     expect(
-      SpikePropsSchema.safeParse({ ...valid, email: ACCOUNT }).success,
+      AccountPropsSchema.safeParse({ ...valid, email: TEST_EMAIL }).success,
     ).toBe(false);
     expect(
-      SpikePropsSchema.safeParse({ ...valid, userId: ACCOUNT }).success,
+      AccountPropsSchema.safeParse({ ...valid, userId: TEST_EMAIL }).success,
     ).toBe(false);
   });
 

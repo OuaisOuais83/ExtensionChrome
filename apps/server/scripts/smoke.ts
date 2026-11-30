@@ -1,9 +1,12 @@
-// Real-HTTP smoke test of the connector: discovery, DCR, consent, token, then `ping` over both
-// MCP protocol eras. Run by Node 22 type stripping (erasable TypeScript only):
+// Real-HTTP smoke test of the connector: sign-in, discovery, DCR, consent for the account that
+// signed in, token, then `ping` and `whoami` over both MCP protocol eras. Run by Node 22 type stripping (erasable TypeScript only):
 //   node apps/server/scripts/smoke.ts http://localhost:8787
 //   node apps/server/scripts/smoke.ts --from-config   (PUBLIC_BASE_URL from wrangler.jsonc)
 //   node apps/server/scripts/smoke.ts --print-base
-// Never prints a token, an authorization code, a PKCE verifier or the access code.
+// Never prints a token, an authorization code, a PKCE verifier, an account proof, a cookie or a
+// sign-in code. A non-local base has no dev mailbox: pass an existing session cookie of an
+// account in the SMOKE_SESSION_COOKIE environment variable (its display name must be
+// "Relay Smoke" for the whoami check).
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -67,27 +70,6 @@ function baseFromConfig(): string {
     fail("wrangler.jsonc has no vars.PUBLIC_BASE_URL");
   }
   return base.replace(/\/+$/, "");
-}
-
-function readAccessCode(): string {
-  const fromEnv = process.env.SPIKE_ACCESS_CODE;
-  if (fromEnv) {
-    return fromEnv;
-  }
-  try {
-    const path = resolve(SCRIPT_DIR, "../.dev.vars");
-    for (const line of readFileSync(path, "utf8").split("\n")) {
-      const match = /^\s*SPIKE_ACCESS_CODE\s*=\s*(.*?)\s*$/.exec(line);
-      if (match?.[1]) {
-        return match[1].replace(/^(["'])(.*)\1$/, "$2");
-      }
-    }
-  } catch {
-    // Fall through to the failure below.
-  }
-  return fail(
-    "no access code: set SPIKE_ACCESS_CODE or add it to apps/server/.dev.vars",
-  );
 }
 
 function isLocalBase(base: string): boolean {
@@ -226,7 +208,6 @@ async function main(): Promise<void> {
       ? baseFromConfig()
       : (args.find((arg) => !arg.startsWith("--")) ?? fail("no base URL given"))
   ).replace(/\/+$/, "");
-  const accessCode = readAccessCode();
 
   // 0. Public confidentiality page: the single statement must be served.
   await step("securite", async () => {
@@ -256,8 +237,9 @@ async function main(): Promise<void> {
 
   // 0b. Sign-in by e-mail code through the local dev mailbox (local bases only): a fresh
   // address asks for a code, reads it from the dev mailbox table and opens a session.
+  let sessionCookie = process.env.SMOKE_SESSION_COOKIE ?? "";
   if (isLocalBase(base)) {
-    await step("signin", async () => {
+    sessionCookie = await step("signin", async () => {
       const form = await fetch(`${base}/connexion`, { redirect: "manual" });
       if (form.status !== 200) {
         fail(`/connexion answered ${form.status}`);
@@ -400,32 +382,44 @@ async function main(): Promise<void> {
       resource: `${base}/mcp`,
     });
     const authorizeUrl = `${server.authorization}?${query.toString()}`;
-    const page = await fetch(authorizeUrl, { redirect: "manual" });
+    if (!sessionCookie) {
+      fail("no session: run against a local base or set SMOKE_SESSION_COOKIE");
+    }
+    const page = await fetch(authorizeUrl, {
+      redirect: "manual",
+      headers: { Cookie: sessionCookie },
+    });
     if (page.status !== 200) {
       fail(`consent page answered ${page.status}`);
     }
     const html = await page.text();
-    const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1];
-    const cookie = page.headers
-      .getSetCookie()
-      .map((line) => line.split(";")[0])
-      .join("; ");
-    if (!handle || !cookie.startsWith("__Host-")) {
-      fail("consent page carries no handle or no __Host- cookie");
+    const consentCookie = cookieHeader(page);
+    if (!consentCookie.startsWith("__Host-")) {
+      fail("consent page sets no __Host- binding cookie");
     }
-    const form = new URLSearchParams({
-      handle,
-      decision: "approve",
-      access_code: accessCode,
-    });
-    form.append("scope", "mcp:tools");
-    form.append("scope", "offline_access");
+    if (!html.includes("Cet accès sera relié au compte")) {
+      fail("consent page does not name the account");
+    }
+    if (isLocalBase(base) && !html.includes("Relay Smoke")) {
+      fail("consent page does not show the display name of the account");
+    }
+    // Every hidden field of the consent form, none of the sign-out form.
+    const form = new URLSearchParams({ decision: "approve" });
+    for (const input of html.matchAll(
+      /<input type="hidden" name="(handle|scope|account_proof)" value="([^"]*)"\/>/g,
+    )) {
+      form.append(input[1] ?? "", input[2] ?? "");
+    }
+    if (!form.get("handle") || !form.get("account_proof")) {
+      fail("consent page carries no handle or no account proof");
+    }
     const approved = await fetch(authorizeUrl, {
       method: "POST",
       redirect: "manual",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        Cookie: cookie,
+        Cookie: `${sessionCookie}; ${consentCookie}`,
+        Origin: new URL(base).origin,
       },
       body: form.toString(),
     });
@@ -486,6 +480,9 @@ async function main(): Promise<void> {
       const tools = await client.listTools();
       if (!tools.tools.some((tool) => tool.name === "ping")) {
         fail("tools/list does not contain ping");
+      }
+      if (!tools.tools.some((tool) => tool.name === "whoami")) {
+        fail("tools/list does not contain whoami");
       }
       const result = await client.callTool({ name: "ping", arguments: {} });
       const text = JSON.stringify(result.content ?? "");
@@ -549,6 +546,26 @@ async function main(): Promise<void> {
     const text = JSON.stringify((await rpcResult(call)).result?.content ?? "");
     if (!text.includes("pong")) {
       fail("ping did not answer pong");
+    }
+    const who = await fetch(`${base}/mcp`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { ...headers, "MCP-Protocol-Version": "2025-06-18" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "whoami", arguments: {} },
+      }),
+    });
+    if (who.status !== 200) {
+      fail(`whoami answered ${who.status}`);
+    }
+    const whoText = JSON.stringify(
+      (await rpcResult(who)).result?.content ?? "",
+    );
+    if (!whoText.includes("Relay Smoke")) {
+      fail("whoami does not name the account that signed in");
     }
   });
 

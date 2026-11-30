@@ -248,6 +248,8 @@ export interface StatusPageProps {
   nav?: NavState;
   // 429: the previous step of the flow; 500: omitted, an empty href reloads the same URL.
   actionHref?: string;
+  // Fixed copy of a specific flow (the consent page): never request data or library text.
+  copy?: { heading: string; body: string };
 }
 
 function defaultActionHref(status: StatusCode): string {
@@ -255,7 +257,7 @@ function defaultActionHref(status: StatusCode): string {
 }
 
 export function StatusPage(props: StatusPageProps) {
-  const copy = STATUS_COPY[props.status];
+  const copy = { ...STATUS_COPY[props.status], ...props.copy };
   return (
     <Page
       title={fr(copy.heading)}
@@ -281,6 +283,7 @@ export function StatusPage(props: StatusPageProps) {
 
 export interface StatusInit extends StatusPageProps {
   retryAfter?: number;
+  csp?: "page" | "authorize";
 }
 
 export async function renderStatus(
@@ -296,7 +299,8 @@ export async function renderStatus(
       shell: init.shell,
       nav: init.nav,
       actionHref: init.actionHref,
+      copy: init.copy,
     }),
-    { status, retryAfter },
+    { status, retryAfter, csp: init.csp },
   );
 }

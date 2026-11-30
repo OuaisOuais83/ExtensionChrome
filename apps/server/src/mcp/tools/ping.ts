@@ -1,11 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { resolveSpikeAccount, type SpikeProps } from "../../spike/identity.ts";
+import { type AccountProps, resolveAccount } from "../../auth/account.ts";
 import type { RequestMeta } from "../server.ts";
 
 export interface PingDeps {
-  props: SpikeProps;
-  env: Pick<Env, "SPIKE_ACCOUNT_EMAIL">;
+  props: AccountProps;
+  env: Pick<Env, "DB">;
   meta: RequestMeta;
 }
 
@@ -36,7 +36,7 @@ export function registerPingTool(server: McpServer, deps: PingDeps): void {
     },
     async () => {
       // Resolved at request time: the grant only stores an opaque identifier.
-      const account = await resolveSpikeAccount(deps.env, deps.props.userId);
+      const account = await resolveAccount(deps.env.DB, deps.props.userId);
       if (!account) {
         return {
           isError: true,
@@ -55,12 +55,12 @@ export function registerPingTool(server: McpServer, deps: PingDeps): void {
         content: [
           {
             type: "text" as const,
-            text: `pong — compte relié : ${account.label} — heure du serveur : ${serverTime} — protocole : ${era} — capacités déclarées : ${clientCaps || "inconnues"}`,
+            text: `pong — compte relié : ${account.email} — heure du serveur : ${serverTime} — protocole : ${era} — capacités déclarées : ${clientCaps || "inconnues"}`,
           },
         ],
         structuredContent: {
           pong: true as const,
-          account: account.label,
+          account: account.email,
           serverTime,
           era,
           clientCaps,

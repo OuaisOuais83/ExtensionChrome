@@ -1,6 +1,13 @@
-// Spike consent page (phase 1 only). Follows the library's docs/consent-page.md: the page shows
-// the client name, the redirect host and the linked account in plain text, and approval needs the
-// spike access code. Phase 2 replaces the access code by a real sign-in (AUTH-03).
+// Consent page (UI-SPEC P4), the trust-critical moment of the product: Claude asks for access
+// and the signed-in user sees, in plain words, which account will be linked.
+//
+// Gate order: parse the request (library) -> no session -> /connexion -> unverified e-mail ->
+// 403 -> empty display name -> /bienvenue -> consent page. The approval is bound to the account
+// the page named by an HMAC proof (research Pattern 4): if the browser session changed between
+// display and click, the approval is refused and the page is shown again for the current account.
+//
+// Follows the library's docs/consent-page.md. The texts the library attaches to its failures are
+// English and attacker-influenced: they are never rendered, only mapped to fixed French pages.
 import {
   AuthorizationError,
   CimdFetchError,
@@ -8,22 +15,65 @@ import {
   type OAuthHelpers,
 } from "@cloudflare/workers-oauth-provider";
 import type { Context } from "hono";
-import { logEvent } from "./log.ts";
 import {
-  isAccessCodeValid,
-  SpikePropsSchema,
-  spikeUserId,
-} from "./spike/identity.ts";
+  AccountPropsSchema,
+  grantMetadataFor,
+  signAccountProof,
+  verifyAccountProof,
+} from "./auth/account.ts";
+import {
+  isSameOriginPost,
+  readSession,
+  type SessionUser,
+} from "./auth/internal.ts";
+import { safeNext } from "./auth/next-url.ts";
+import { logEvent } from "./log.ts";
+import { Alert, Button, Card, DefinitionList } from "./ui/components.tsx";
+import { fr, Page, renderPage, renderStatus } from "./ui/page.tsx";
 
 export type AuthorizeBindings = Env & { OAUTH_PROVIDER: OAuthHelpers };
 type AuthorizeContext = Context<{ Bindings: AuthorizeBindings }>;
 
 const GRANTABLE_SCOPES: readonly string[] = ["mcp:tools", "offline_access"];
 
-// No form-action directive on purpose: Chrome applies it to the redirect that follows the
-// submit, which goes to the client callback.
-const CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
+const COPY = {
+  title: "Autoriser l'accès",
+  heading: "Relier un Claude à votre compte",
+  accountLabel: "Cet accès sera relié au compte",
+  changeAccount: "Ce n'est pas vous ? Changer de compte",
+  application: "Application",
+  publisher: "Éditeur",
+  destination: "L'accès sera envoyé à",
+  unverifiedPublisher: "nom déclaré par l'application, non vérifié",
+  loopback:
+    "Cet accès part vers une application de votre ordinateur (Claude Code par exemple). Continuez seulement si vous venez de lancer la connexion.",
+  consequences: "Ce que cette application pourra faire",
+  removal:
+    "Vous pourrez retirer cet accès à tout moment depuis « Claudes connectés ».",
+  verify: "Vérifiez que le compte ci-dessus est le vôtre avant d'autoriser.",
+  approve: "Autoriser l'accès",
+  deny: "Refuser l'accès",
+  accountChanged:
+    "Votre compte a changé depuis l'affichage de cette page. Vérifiez le compte ci-dessus, puis autorisez à nouveau.",
+  invalidRequest: {
+    heading: "Cette demande de connexion n'est pas valide",
+    body: "Retournez dans Claude et relancez l'ajout du connecteur.",
+  },
+  expired: {
+    heading: "Cette demande a expiré",
+    body: "Retournez dans Claude et relancez l'ajout du connecteur.",
+  },
+  unverifiable: {
+    heading: "Cette application n'a pas pu être vérifiée",
+    body: "Retournez dans Claude et réessayez. Si cela continue, prévenez la personne qui vous a invité(e).",
+  },
+} as const;
+
+function scopeLine(scope: string, productName: string): string {
+  return scope === "mcp:tools"
+    ? `Utiliser ${productName} en votre nom, depuis vos conversations avec Claude.`
+    : "Rester connectée sans vous redemander votre accord, jusqu'à ce que vous retiriez l'accès.";
+}
 
 function intersectScopes(requested: readonly string[]): string[] {
   return requested.filter((scope) => GRANTABLE_SCOPES.includes(scope));
@@ -33,115 +83,119 @@ function clientKindOf(clientId: string): "cimd" | "dcr" {
   return clientId.startsWith("https://") ? "cimd" : "dcr";
 }
 
-function escapeText(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+// The consent URL as the browser sent it: the sign-in and sign-out pages bring the user back to
+// exactly this request, which the library then validates again from scratch.
+function consentPath(request: Request): string {
+  return `/authorize${new URL(request.url).search}`;
 }
 
-interface PageProps {
+export interface ConsentPageProps {
   productName: string;
-  accountLabel: string;
+  user: { name: string; email: string };
   details: ConsentDescription;
   handle: string;
-  errorMessage?: string;
+  proof: string;
+  returnTo: string;
+  error?: "account-changed";
 }
 
-// hono/jsx escapes every interpolated string: client metadata never reaches the page raw.
-function ConsentPage(props: PageProps) {
-  const { details } = props;
+// hono/jsx escapes every interpolated string: client metadata never reaches the page raw. Long
+// values wrap through the shared classes (overflow-wrap: anywhere), nothing is truncated.
+export function ConsentPage(props: ConsentPageProps) {
+  const { details, user, productName } = props;
   const scopes = intersectScopes(details.scope);
+  const hasName = user.name.trim() !== "";
   return (
-    <html lang="fr">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{`Relier un Claude — ${props.productName} (spike)`}</title>
-        <style>
-          {
-            "body{font-family:system-ui,sans-serif;max-width:34rem;margin:2rem auto;padding:0 1rem;line-height:1.5}button{font-size:1rem;padding:.5rem 1rem;margin-right:.5rem}.err{color:#b00020}"
-          }
-        </style>
-      </head>
-      <body>
-        <h1>{`Relier un Claude — ${props.productName} (spike)`}</h1>
-        <p>{`Application : ${details.clientName}`}</p>
-        <p>
-          {details.clientDomain
-            ? `publiée par ${details.clientDomain}`
-            : "nom déclaré par l'application, non vérifié"}
-        </p>
-        <p>{`L'accès sera envoyé à : ${details.redirectHost}`}</p>
-        {details.redirectIsLoopback ? (
-          <p>
-            Cet accès part vers une application de votre ordinateur (Claude Code
-            par exemple). Continuez seulement si vous venez de lancer la
-            connexion.
-          </p>
+    <Page title={fr(COPY.title)} productName={productName} shell="focus">
+      <div class="form-page consent">
+        <h1>{fr(COPY.heading)}</h1>
+        {props.error === "account-changed" ? (
+          <Alert kind="error" id="resume-erreurs">
+            {fr(COPY.accountChanged)}
+          </Alert>
         ) : null}
-        <p>{`Compte relié : ${props.accountLabel}`}</p>
-        {props.errorMessage ? <p class="err">{props.errorMessage}</p> : null}
+        <Card>
+          <p class="caption">{fr(COPY.accountLabel)}</p>
+          {hasName ? <p class="account-name">{user.name}</p> : null}
+          <p class={hasName ? "account-email" : "account-name"}>{user.email}</p>
+          <form method="post" action="/deconnexion">
+            <input type="hidden" name="next" value={props.returnTo} />
+            <Button variant="link">{fr(COPY.changeAccount)}</Button>
+          </form>
+        </Card>
+        <DefinitionList
+          items={[
+            { term: fr(COPY.application), detail: details.clientName },
+            {
+              term: fr(COPY.publisher),
+              detail: details.clientDomain
+                ? fr(`publiée par ${details.clientDomain}`)
+                : fr(COPY.unverifiedPublisher),
+            },
+            { term: fr(COPY.destination), detail: details.redirectHost },
+          ]}
+        />
+        {details.redirectIsLoopback ? (
+          <Alert kind="warn">{fr(COPY.loopback)}</Alert>
+        ) : null}
         <form method="post">
           <input type="hidden" name="handle" value={props.handle} />
           {scopes.map((scope) => (
             <input type="hidden" name="scope" value={scope} />
           ))}
-          <p>
-            <label>
-              Code d'accès du spike{" "}
-              <input
-                type="password"
-                name="access_code"
-                autocomplete="off"
-                required
-              />
-            </label>
-          </p>
-          <p>
-            <button type="submit" name="decision" value="approve">
-              Autoriser
-            </button>
-            <button type="submit" name="decision" value="deny" formnovalidate>
-              Refuser
-            </button>
-          </p>
+          <input type="hidden" name="account_proof" value={props.proof} />
+          <section class="consequences">
+            <h2>{fr(COPY.consequences)}</h2>
+            <ul class="scope-list">
+              {scopes.map((scope) => (
+                <li>{fr(scopeLine(scope, productName))}</li>
+              ))}
+            </ul>
+            <p>{fr(COPY.removal)}</p>
+          </section>
+          <p class="verify">{fr(COPY.verify)}</p>
+          <div class="actions">
+            <Button variant="primary" name="decision" value="approve">
+              {fr(COPY.approve)}
+            </Button>
+            <Button
+              variant="secondary"
+              name="decision"
+              value="deny"
+              formnovalidate
+            >
+              {fr(COPY.deny)}
+            </Button>
+          </div>
         </form>
-      </body>
-    </html>
+      </div>
+    </Page>
   );
 }
 
-function pageHeaders(base?: Headers): Headers {
-  const headers = new Headers(base);
-  headers.set("Content-Type", "text/html; charset=utf-8");
-  headers.set("Content-Security-Policy", CSP);
-  headers.set("Referrer-Policy", "no-referrer");
-  headers.set("X-Content-Type-Options", "nosniff");
-  headers.set("Cache-Control", "no-store");
-  return headers;
-}
+type StatusKey = "invalidRequest" | "expired" | "unverifiable";
 
-async function renderPage(
-  props: PageProps,
-  status: number,
-  base?: Headers,
-): Promise<Response> {
-  const html = await Promise.resolve(ConsentPage(props).toString());
-  return new Response(`<!doctype html>${html}`, {
-    status,
-    headers: pageHeaders(base),
+// Every failure page of the consent flow: fixed French copy, focus shell, the consent CSP.
+function failurePage(c: AuthorizeContext, key: StatusKey): Promise<Response> {
+  return renderStatus(400, c.env.PRODUCT_NAME, {
+    shell: "focus",
+    csp: "authorize",
+    copy: COPY[key],
   });
 }
 
-function textError(status: number, message: string): Response {
-  return new Response(escapeText(message), {
-    status,
-    headers: {
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-    },
+function refusedPage(c: AuthorizeContext): Promise<Response> {
+  return renderStatus(403, c.env.PRODUCT_NAME, {
+    shell: "focus",
+    csp: "authorize",
   });
 }
 
-function mapError(error: unknown): Response {
+// Maps a library failure of the request phase. The library's own wording is never rendered.
+function mapRequestError(
+  error: unknown,
+  c: AuthorizeContext,
+): Response | Promise<Response> {
   if (error instanceof AuthorizationError && error.redirectTo) {
     return new Response(null, {
       status: 302,
@@ -149,49 +203,123 @@ function mapError(error: unknown): Response {
     });
   }
   if (error instanceof AuthorizationError) {
-    return textError(
-      400,
-      `Demande d'autorisation refusée : ${error.description}`,
-    );
+    return failurePage(c, "invalidRequest");
   }
   if (error instanceof CimdFetchError) {
-    return textError(400, "Cette application n'a pas pu être vérifiée.");
+    return failurePage(c, "unverifiable");
   }
   throw error;
+}
+
+function redirect(location: string, base?: Headers): Response {
+  const headers = new Headers(base);
+  headers.set("Location", location);
+  headers.set("Cache-Control", "no-store");
+  return new Response(null, { status: 302, headers });
+}
+
+function signInUrl(returnTo: string, message?: "session-expiree"): string {
+  const next = safeNext(returnTo, "");
+  const query = [
+    next === "" ? "" : `next=${encodeURIComponent(next)}`,
+    message ? `msg=${message}` : "",
+  ]
+    .filter((part) => part !== "")
+    .join("&");
+  return query === "" ? "/connexion" : `/connexion?${query}`;
+}
+
+function welcomeUrl(returnTo: string): string {
+  return `/bienvenue?next=${encodeURIComponent(safeNext(returnTo))}`;
+}
+
+// Account gates shared by the page and the decision: the e-mail must be verified and the
+// display name set, otherwise the consent page could not name the account.
+function gateFor(
+  user: SessionUser,
+  returnTo: string,
+): { kind: "forbidden" } | { kind: "welcome"; to: string } | null {
+  if (!user.emailVerified) {
+    return { kind: "forbidden" };
+  }
+  if (user.name.trim() === "") {
+    return { kind: "welcome", to: welcomeUrl(returnTo) };
+  }
+  return null;
 }
 
 export async function authorizeGet(c: AuthorizeContext): Promise<Response> {
   const oauth = c.env.OAUTH_PROVIDER;
   try {
+    // Validation first: a malformed request, an unregistered redirect or a missing PKCE
+    // challenge is answered before any session is looked at.
     const authRequest = await oauth.parseAuthRequest(c.req.raw);
+    const returnTo = consentPath(c.req.raw);
+    if (safeNext(returnTo, "") === "") {
+      return await failurePage(c, "invalidRequest");
+    }
+    const user = await readSession(c.env, c.req.raw);
+    if (!user) {
+      logEvent({
+        event: "authorize_decision",
+        decision: "no_session",
+        clientKind: clientKindOf(authRequest.clientId),
+      });
+      return redirect(signInUrl(returnTo));
+    }
+    const gate = gateFor(user, returnTo);
+    if (gate?.kind === "forbidden") {
+      return await refusedPage(c);
+    }
+    if (gate?.kind === "welcome") {
+      return redirect(gate.to);
+    }
     // describeConsent first: a failed client lookup leaves nothing in KV.
     const details = await oauth.describeConsent(authRequest);
     const consent = await oauth.beginConsent(authRequest);
+    const proof = await signAccountProof(
+      c.env.BETTER_AUTH_SECRET,
+      consent.handle,
+      user.id,
+    );
     return await renderPage(
-      {
-        productName: c.env.PRODUCT_NAME,
-        accountLabel: c.env.SPIKE_ACCOUNT_EMAIL,
-        details,
-        handle: consent.handle,
-      },
-      200,
-      consent.headers,
+      <ConsentPage
+        productName={c.env.PRODUCT_NAME}
+        user={user}
+        details={details}
+        handle={consent.handle}
+        proof={proof}
+        returnTo={returnTo}
+      />,
+      { headers: consent.headers, csp: "authorize" },
     );
   } catch (error) {
-    return mapError(error);
+    return mapRequestError(error, c);
   }
 }
 
 export async function authorizePost(c: AuthorizeContext): Promise<Response> {
   const oauth = c.env.OAUTH_PROVIDER;
   const request = c.req.raw;
+  // Before anything else, and without touching the handle: a foreign page cannot spend it.
+  if (!isSameOriginPost(request, c.env)) {
+    return refusedPage(c);
+  }
   try {
     const form = await request.formData();
     const handle = String(form.get("handle") ?? "");
     const decision = String(form.get("decision") ?? "");
 
     if (decision !== "approve") {
-      const denied = await oauth.denyConsent(request, handle);
+      let denied: Awaited<ReturnType<OAuthHelpers["denyConsent"]>>;
+      try {
+        denied = await oauth.denyConsent(request, handle);
+      } catch (error) {
+        if (error instanceof AuthorizationError) {
+          return await failurePage(c, "expired");
+        }
+        throw error;
+      }
       logEvent({
         event: "authorize_decision",
         decision: "deny",
@@ -200,26 +328,51 @@ export async function authorizePost(c: AuthorizeContext): Promise<Response> {
       return new Response(null, { status: 302, headers: denied.headers });
     }
 
-    // The access code is checked BEFORE approveConsent: a wrong code must not consume the
-    // handle, so the owner can try again on the same page.
-    const accessCode = String(form.get("access_code") ?? "");
-    if (!(await isAccessCodeValid(accessCode, c.env.SPIKE_ACCESS_CODE))) {
+    const returnTo = consentPath(request);
+    const user = await readSession(c.env, request);
+    if (!user) {
+      logEvent({ event: "authorize_decision", decision: "no_session" });
+      return redirect(signInUrl(returnTo, "session-expiree"));
+    }
+    const gate = gateFor(user, returnTo);
+    if (gate?.kind === "forbidden") {
+      return await refusedPage(c);
+    }
+    if (gate?.kind === "welcome") {
+      return redirect(gate.to);
+    }
+
+    // The proof is checked BEFORE approveConsent, which consumes the handle: a refused
+    // approval leaves the handle usable for the account the page is shown again for.
+    const proof = String(form.get("account_proof") ?? "");
+    if (
+      !(await verifyAccountProof(
+        c.env.BETTER_AUTH_SECRET,
+        handle,
+        user.id,
+        proof,
+      ))
+    ) {
       const authRequest = await oauth.parseAuthRequest(request);
       const details = await oauth.describeConsent(authRequest);
       logEvent({
         event: "authorize_decision",
-        decision: "bad_code",
+        decision: "account_changed",
         clientKind: clientKindOf(authRequest.clientId),
       });
       return await renderPage(
-        {
-          productName: c.env.PRODUCT_NAME,
-          accountLabel: c.env.SPIKE_ACCOUNT_EMAIL,
-          details,
-          handle,
-          errorMessage: "Code d'accès incorrect.",
-        },
-        400,
+        <ConsentPage
+          productName={c.env.PRODUCT_NAME}
+          user={user}
+          details={details}
+          handle={handle}
+          proof={
+            await signAccountProof(c.env.BETTER_AUTH_SECRET, handle, user.id)
+          }
+          returnTo={returnTo}
+          error="account-changed"
+        />,
+        { status: 400, csp: "authorize" },
       );
     }
 
@@ -227,15 +380,25 @@ export async function authorizePost(c: AuthorizeContext): Promise<Response> {
       .getAll("scope")
       .map(String)
       .filter((value) => GRANTABLE_SCOPES.includes(value));
-    const approved = await oauth.approveConsent(request, handle, { scope });
-    const userId = await spikeUserId(c.env.SPIKE_ACCOUNT_EMAIL);
+    let approved: Awaited<ReturnType<OAuthHelpers["approveConsent"]>>;
+    try {
+      approved = await oauth.approveConsent(request, handle, { scope });
+    } catch (error) {
+      if (error instanceof AuthorizationError) {
+        return await failurePage(c, "expired");
+      }
+      throw error;
+    }
+    const details = await oauth.describeConsent(approved.request);
+    // The user's earlier grants are kept: replacing them would sign out their other Claude
+    // installations (research Pitfall 9).
     const { redirectTo } = await oauth.completeAuthorization({
       request: approved.request,
-      userId,
-      metadata: { kind: "spike" },
+      userId: user.id,
+      metadata: grantMetadataFor(details),
       scope: approved.request.scope,
-      props: SpikePropsSchema.parse({
-        userId,
+      props: AccountPropsSchema.parse({
+        userId: user.id,
         authorizedAt: new Date().toISOString(),
       }),
     });
@@ -247,6 +410,6 @@ export async function authorizePost(c: AuthorizeContext): Promise<Response> {
     approved.headers.set("Location", redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });
   } catch (error) {
-    return mapError(error);
+    return mapRequestError(error, c);
   }
 }

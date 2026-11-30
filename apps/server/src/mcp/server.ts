@@ -1,8 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import type { SpikeProps } from "../spike/identity.ts";
+import type { AccountProps } from "../auth/account.ts";
 import { registerImageProbeTool } from "./tools/image-probe.ts";
 import { registerMeasureTextTool } from "./tools/measure-text.ts";
 import { registerPingTool } from "./tools/ping.ts";
+import { registerWhoamiTool } from "./tools/whoami.ts";
 
 // Per-request metadata holder: filled by the handler (client capabilities read from the request)
 // and by the server factory (protocol era), read by tools.
@@ -12,7 +13,7 @@ export interface RequestMeta {
 }
 
 export interface BuildMcpServerArgs {
-  props: SpikeProps;
+  props: AccountProps;
   env: Env;
   meta: RequestMeta;
 }
@@ -30,6 +31,7 @@ export function buildMcpServer({
     title: env.PRODUCT_NAME,
   });
   registerPingTool(server, { props, env, meta });
+  registerWhoamiTool(server, { props, env });
   registerImageProbeTool(server, { env });
   registerMeasureTextTool(server);
   return server;

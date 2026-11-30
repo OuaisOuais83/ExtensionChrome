@@ -1,11 +1,17 @@
-// Shared OAuth + MCP flow helpers for the Worker test suites (plans 02-05).
+// Shared OAuth + MCP flow helpers for the Worker test suites (plans 01-02 to 02-04).
 // Every call goes through SELF.fetch with redirect "manual": the Worker answers inside workerd
 // exactly as it does for a real client, redirects included.
 import { SELF } from "cloudflare:test";
 import { vi } from "vitest";
+import { testOutbox } from "../../src/email/sender.ts";
 
 export const BASE = "http://localhost:8787";
 export const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
+
+// The canary account of the suites: its address and display name must never reach the console,
+// OAUTH_KV or a response other than the consent page and the tools that name the account.
+export const TEST_EMAIL = "canary7f3a91@relay.invalid";
+export const TEST_NAME = "Canary Test";
 
 const CONSOLE_METHODS = ["log", "info", "warn", "error", "debug"] as const;
 
@@ -59,6 +65,95 @@ export async function registerClient(
   return { status: response.status, client: await response.json() };
 }
 
+// A random address of the benchmarking range 198.18.0.0/15, so every sign-in has its own
+// Better Auth rate-limit bucket.
+export function testIp(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(3));
+  return `198.${18 + ((bytes[0] ?? 0) % 2)}.${bytes[1] ?? 0}.${bytes[2] ?? 0}`;
+}
+
+function cookieMap(lines: readonly string[]): Map<string, string> {
+  const jar = new Map<string, string>();
+  for (const line of lines) {
+    const pair = line.split(";")[0] ?? "";
+    const at = pair.indexOf("=");
+    if (at > 0) {
+      jar.set(pair.slice(0, at), pair.slice(at + 1));
+    }
+  }
+  return jar;
+}
+
+function jarString(jar: Map<string, string>): string {
+  return Array.from(jar, ([name, value]) => `${name}=${value}`).join("; ");
+}
+
+async function formPost(
+  path: string,
+  fields: Record<string, string>,
+  ip: string,
+  cookie?: string,
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "CF-Connecting-IP": ip,
+    Origin: BASE,
+  };
+  if (cookie) {
+    headers.Cookie = cookie;
+  }
+  return SELF.fetch(`${BASE}${path}`, {
+    method: "POST",
+    redirect: "manual",
+    headers,
+    body: new URLSearchParams(fields).toString(),
+  });
+}
+
+// Signs the canary account in through the real routes (code request, in-memory outbox, code,
+// then the welcome step for a new account) and returns the session cookie string.
+export async function signInTestUser(
+  email: string = TEST_EMAIL,
+  name: string = TEST_NAME,
+): Promise<string> {
+  const ip = testIp();
+  const next = "/installer";
+  const sent = await formPost("/connexion/email", { email, next }, ip);
+  if (sent.status !== 200) {
+    throw new Error(`sign-in code request failed: ${sent.status}`);
+  }
+  const message = testOutbox()
+    .filter((candidate) => candidate.to === email)
+    .at(-1);
+  const code = /^([0-9]{6}) /.exec(message?.subject ?? "")?.[1];
+  if (!code) {
+    throw new Error("sign-in mail carried no code");
+  }
+  const accepted = await formPost("/connexion/code", { email, code, next }, ip);
+  if (accepted.status !== 302) {
+    throw new Error(`sign-in code refused: ${accepted.status}`);
+  }
+  const jar = cookieMap(accepted.headers.getSetCookie());
+  if ((accepted.headers.get("Location") ?? "").startsWith("/bienvenue")) {
+    const named = await formPost(
+      "/bienvenue",
+      { name, next },
+      ip,
+      jarString(jar),
+    );
+    if (named.status !== 302) {
+      throw new Error(`welcome step refused: ${named.status}`);
+    }
+    for (const [key, value] of cookieMap(named.headers.getSetCookie())) {
+      jar.set(key, value);
+    }
+  }
+  if (jar.size === 0) {
+    throw new Error("sign-in produced no session cookie");
+  }
+  return jarString(jar);
+}
+
 export interface AuthorizeParams {
   clientId: string;
   redirectUri: string;
@@ -73,13 +168,19 @@ export interface AuthorizeStart {
   status: number;
   html: string;
   url: string;
+  // The session cookie followed by the consent binding cookie lines of the page.
   cookie: string;
   handle: string;
+  accountProof: string;
   location: string | null;
+  headers: Headers;
 }
 
+// Signs the canary account in by default (`session` undefined); `session: null` stays anonymous
+// and a string reuses an existing session cookie.
 export async function startAuthorize(
   params: AuthorizeParams,
+  options: { session?: string | null } = {},
 ): Promise<AuthorizeStart> {
   const query = new URLSearchParams({
     response_type: "code",
@@ -92,20 +193,30 @@ export async function startAuthorize(
     resource: params.resource ?? `${BASE}/mcp`,
   });
   const url = `${BASE}/authorize?${query.toString()}`;
-  const response = await SELF.fetch(url, { redirect: "manual" });
+  const session =
+    options.session === undefined ? await signInTestUser() : options.session;
+  const response = await SELF.fetch(url, {
+    redirect: "manual",
+    headers: session ? { Cookie: session } : {},
+  });
   const html = await response.text();
-  const cookie = response.headers
+  const consentCookies = response.headers
     .getSetCookie()
     .map((line) => line.split(";")[0])
     .join("; ");
+  const cookie = [session, consentCookies].filter(Boolean).join("; ");
   const handle = /name="handle" value="([^"]*)"/.exec(html)?.[1] ?? "";
+  const accountProof =
+    /name="account_proof" value="([^"]*)"/.exec(html)?.[1] ?? "";
   return {
     status: response.status,
     html,
     url,
     cookie,
     handle,
+    accountProof,
     location: response.headers.get("Location"),
+    headers: response.headers,
   };
 }
 
@@ -116,27 +227,36 @@ export interface ConsentResult {
 }
 
 // The form has no action attribute, so a browser posts to the same URL, query string included.
+// Origin is the service's own by default (a browser form post is same-origin); `origin: null`
+// sends none and a string sends that value.
 export async function submitConsent(args: {
   url: string;
   cookie: string;
   handle: string;
   decision: "approve" | "deny";
-  accessCode?: string;
+  accountProof?: string;
+  origin?: string | null;
 }): Promise<ConsentResult> {
   const form = new URLSearchParams({
     handle: args.handle,
     decision: args.decision,
-    access_code: args.accessCode ?? "",
   });
+  if (args.accountProof !== undefined) {
+    form.append("account_proof", args.accountProof);
+  }
   form.append("scope", "mcp:tools");
   form.append("scope", "offline_access");
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    Cookie: args.cookie,
+  };
+  if (args.origin !== null) {
+    headers.Origin = args.origin ?? BASE;
+  }
   const response = await SELF.fetch(args.url, {
     method: "POST",
     redirect: "manual",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Cookie: args.cookie,
-    },
+    headers,
     body: form.toString(),
   });
   return {
@@ -279,9 +399,7 @@ export interface ConnectedSession {
 
 // Happy path in one call for suites that only need a token. Throws with a step name on failure.
 export async function connectAndGetToken(
-  options: { accessCode: string; redirectUri?: string } = {
-    accessCode: "test-access-code-CANARY7F3A91",
-  },
+  options: { redirectUri?: string; email?: string } = {},
 ): Promise<ConnectedSession> {
   const redirectUri = options.redirectUri ?? CLAUDE_CALLBACK;
   const { status: registerStatus, client } = await registerClient([
@@ -292,12 +410,15 @@ export async function connectAndGetToken(
   }
   const { verifier, challenge } = await pkcePair();
   const state = base64Url(crypto.getRandomValues(new Uint8Array(12)));
-  const start = await startAuthorize({
-    clientId: client.client_id,
-    redirectUri,
-    challenge,
-    state,
-  });
+  const start = await startAuthorize(
+    {
+      clientId: client.client_id,
+      redirectUri,
+      challenge,
+      state,
+    },
+    { session: await signInTestUser(options.email) },
+  );
   if (start.status !== 200 || !start.handle) {
     throw new Error(`authorize failed: ${start.status}`);
   }
@@ -306,7 +427,7 @@ export async function connectAndGetToken(
     cookie: start.cookie,
     handle: start.handle,
     decision: "approve",
-    accessCode: options.accessCode,
+    accountProof: start.accountProof,
   });
   if (consent.status !== 302 || !consent.location) {
     throw new Error(`consent failed: ${consent.status}`);
@@ -368,16 +489,19 @@ export interface AuthorizedCode {
 export async function authorizeAndApprove(args: {
   clientId: string;
   redirectUri: string;
-  accessCode?: string;
+  session?: string | null;
 }): Promise<AuthorizedCode> {
   const { verifier, challenge } = await pkcePair();
   const state = base64Url(crypto.getRandomValues(new Uint8Array(12)));
-  const start = await startAuthorize({
-    clientId: args.clientId,
-    redirectUri: args.redirectUri,
-    challenge,
-    state,
-  });
+  const start = await startAuthorize(
+    {
+      clientId: args.clientId,
+      redirectUri: args.redirectUri,
+      challenge,
+      state,
+    },
+    args.session === undefined ? {} : { session: args.session },
+  );
   if (start.status !== 200 || !start.handle) {
     throw new Error(`authorize failed: ${start.status}`);
   }
@@ -386,7 +510,7 @@ export async function authorizeAndApprove(args: {
     cookie: start.cookie,
     handle: start.handle,
     decision: "approve",
-    accessCode: args.accessCode ?? "test-access-code-CANARY7F3A91",
+    accountProof: start.accountProof,
   });
   if (consent.status !== 302 || !consent.location) {
     throw new Error(`consent failed: ${consent.status}`);

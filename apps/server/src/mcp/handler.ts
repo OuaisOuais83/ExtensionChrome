@@ -12,8 +12,8 @@ import {
   originValidationResponse,
   validateHostHeader,
 } from "@modelcontextprotocol/server";
+import { type AccountProps, AccountPropsSchema } from "../auth/account.ts";
 import { logEvent, routeTemplate } from "../log.ts";
-import { type SpikeProps, SpikePropsSchema } from "../spike/identity.ts";
 import { buildMcpServer, type RequestMeta } from "./server.ts";
 
 const MAX_BODY_BYTES = 4_194_304;
@@ -27,7 +27,7 @@ const MAX_CAPS_LENGTH = 128;
 const encoder = new TextEncoder();
 
 interface McpExtra {
-  props: SpikeProps;
+  props: AccountProps;
   env: Env;
   meta: RequestMeta;
 }
@@ -198,7 +198,7 @@ export const mcpApiHandler = {
     }
 
     const rawProps = (ctx as ExecutionContext<unknown>).props;
-    const props = SpikePropsSchema.safeParse(rawProps);
+    const props = AccountPropsSchema.safeParse(rawProps);
     const auth = (ctx as Partial<OAuthResourceContext<unknown>>).auth;
     if (!props.success || !auth) {
       return finish(internalError());
