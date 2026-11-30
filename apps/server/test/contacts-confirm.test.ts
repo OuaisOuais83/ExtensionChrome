@@ -3,8 +3,23 @@
 // batch. Expected copy is built from env.PRODUCT_NAME, never hardcoded.
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { confirmRequest, rejectRequest } from "../src/core/contacts.ts";
-import { fmtDay, fmtTime } from "../src/ui/page.tsx";
+import {
+  acceptInvitation,
+  confirmRequest,
+  hashToken,
+  rejectRequest,
+} from "../src/core/contacts.ts";
+import {
+  dispatchNotification,
+  notificationId,
+  notificationStatement,
+} from "../src/core/notify.ts";
+import {
+  buildContactConfirmedMail,
+  buildContactRequestMail,
+} from "../src/email/notifications.ts";
+import { testOutbox } from "../src/email/sender.ts";
+import { fmtDay, fmtTime, fr } from "../src/ui/page.tsx";
 import { BASE, captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -710,5 +725,385 @@ describe("a contact made by this flow", () => {
     });
     expect(back.isError).toBe(false);
     expect(back.structured?.status).toBe("sent");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Task 2: each side hears about the other's decision.
+// ---------------------------------------------------------------------------------------------
+
+interface NotificationRow {
+  id: string;
+  kind: string;
+  ref_id: string;
+  user_id: string;
+  actor_id: string | null;
+  state: string;
+  error_class: string | null;
+}
+
+async function notificationsFor(
+  kind: string,
+  refId: string,
+): Promise<NotificationRow[]> {
+  const result = await env.DB.prepare(
+    "SELECT * FROM notification WHERE kind = ?1 AND ref_id = ?2",
+  )
+    .bind(kind, refId)
+    .all<NotificationRow>();
+  return result.results;
+}
+
+function mailsTo(address: string, subject: string) {
+  return testOutbox().filter(
+    (mail) => mail.to === address && mail.subject === subject,
+  );
+}
+
+const REQUEST_SUBJECT = `Une personne a accepté votre invitation sur ${env.PRODUCT_NAME}`;
+const CONFIRMED_SUBJECT = `Votre contact est confirmé sur ${env.PRODUCT_NAME}`;
+const FOOTER = fr(
+  `${env.PRODUCT_NAME} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic.`,
+);
+
+function urlsOf(text: string): string[] {
+  return text.match(/https?:\/\/\S+/g) ?? [];
+}
+
+function hrefsOf(html: string): string[] {
+  return [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1] ?? "");
+}
+
+describe("the e-mail to the inviter when the invitation is accepted", () => {
+  it("sends one factual e-mail with the invitee's verified address and one link to the request page", async () => {
+    const capture = captureConsole();
+    try {
+      const a = await person("mail-req-a", "Alice Nominée");
+      const b = await person("mail-req-b", "Brigitte Choisie");
+      const id = await claimedRequest(a, b);
+      await vi.waitFor(() => {
+        expect(mailsTo(a.email, REQUEST_SUBJECT)).toHaveLength(1);
+      });
+      const mail = mailsTo(a.email, REQUEST_SUBJECT)[0];
+      if (!mail) {
+        throw new Error("no mail");
+      }
+      const url = `${env.PUBLIC_BASE_URL}/contacts/demandes/${id}`;
+      expect(mail.text).toContain(
+        fr(`${b.email} a accepté votre invitation à devenir contact.`),
+      );
+      expect(mail.text).toContain(
+        fr(
+          "Rien n'est créé tant que vous n'avez pas confirmé. Pour confirmer ou refuser, ouvrez cette page :",
+        ),
+      );
+      expect(mail.text.split("\n")).toContain(url);
+      expect(mail.text).toContain(
+        fr(
+          "Vous ne reconnaissez pas cette adresse ? Refusez la demande depuis la page, ou ignorez cet e-mail.",
+        ),
+      );
+      expect(mail.text).toContain(FOOTER);
+      expect(urlsOf(mail.text)).toEqual([url]);
+      expect(hrefsOf(mail.html)).toEqual([url]);
+      expect(mail.html).toContain(`>${url}</a>`);
+      expect(mail.html).not.toContain("<img");
+      // No display name of either person (D14).
+      for (const name of [a.name, b.name]) {
+        expect(mail.text).not.toContain(name);
+        expect(mail.html).not.toContain(name);
+      }
+      const rows = await notificationsFor("contact_request", id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        id: await notificationId("contact_request", id),
+        user_id: a.id,
+        actor_id: b.id,
+        state: "sent",
+      });
+      const log = capture.text();
+      expect(log).toContain('"notifyKind":"contact_request"');
+      expect(log).toContain('"notifyOutcome":"sent"');
+      expect(log).not.toContain(a.email);
+      expect(log).not.toContain(b.email);
+    } finally {
+      capture.restore();
+    }
+  });
+
+  it("sends nothing more on a second accept post", async () => {
+    const a = await person("mail-twice-a");
+    const b = await person("mail-twice-b");
+    const { path } = await newLink(a);
+    await post(`${path}/accepter`, {}, { cookie: b.cookie });
+    await vi.waitFor(() => {
+      expect(mailsTo(a.email, REQUEST_SUBJECT)).toHaveLength(1);
+    });
+    const again = await post(`${path}/accepter`, {}, { cookie: b.cookie });
+    expect(again.headers.get("Location")).toBe("/contacts");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(mailsTo(a.email, REQUEST_SUBJECT)).toHaveLength(1);
+    expect(await countRows("notification", "user_id = ?1", [a.id])).toBe(1);
+  });
+
+  it("is never throttled by the message limits", async () => {
+    const a = await person("mail-free-a");
+    const b = await person("mail-free-b");
+    const senders = await plainUsers("mail-free-s", ["Expéditeur"]);
+    const now = Date.now();
+    await env.DB.batch(
+      Array.from({ length: 10 }, (_, index) =>
+        env.DB.prepare(
+          `INSERT INTO notification
+             (id, kind, ref_id, user_id, actor_id, state, attempts, created_at, sent_at)
+           VALUES (?1, 'message_received', ?2, ?3, ?4, 'sent', 1, ?5, ?5)`,
+        ).bind(
+          `ntf_${randomId22()}`,
+          `msg_${randomId22()}`,
+          a.id,
+          senders[0]?.id,
+          now - index * 1000,
+        ),
+      ),
+    );
+    const id = await claimedRequest(a, b);
+    await vi.waitFor(() => {
+      expect(mailsTo(a.email, REQUEST_SUBJECT)).toHaveLength(1);
+    });
+    expect((await notificationsFor("contact_request", id))[0]?.state).toBe(
+      "sent",
+    );
+  });
+
+  it("writes no notification when the acceptance changed nothing", async () => {
+    const a = await person("mail-none-a");
+    const b = await person("mail-none-b");
+    const c = await person("mail-none-c");
+    const { path } = await newLink(a);
+    const token = path.slice("/invitations/".length);
+    const hash = await hashToken(token);
+    // The inviter's own link, then a rival after the winner: no change, no notification.
+    expect(await acceptInvitation(env.DB, hash, a.id, Date.now())).toEqual({
+      changed: false,
+      notificationId: null,
+    });
+    const won = await acceptInvitation(env.DB, hash, b.id, Date.now());
+    expect(won.changed).toBe(true);
+    expect(won.notificationId).toMatch(/^ntf_/);
+    expect(await acceptInvitation(env.DB, hash, c.id, Date.now())).toEqual({
+      changed: false,
+      notificationId: null,
+    });
+    expect(await countRows("notification", "user_id = ?1", [a.id])).toBe(1);
+    expect(await countRows("notification", "actor_id = ?1", [c.id])).toBe(0);
+  });
+
+  it("leaves the contact flow intact when the transport is unknown", async () => {
+    const a = await person("mail-pigeon-a");
+    const b = await person("mail-pigeon-b");
+    const { path } = await newLink(a);
+    const hash = await hashToken(path.slice("/invitations/".length));
+    const result = await acceptInvitation(env.DB, hash, b.id, Date.now());
+    const pigeon = { ...env, EMAIL_TRANSPORT: "carrier-pigeon" } as Env;
+    await dispatchNotification(pigeon, String(result.notificationId));
+    const invitation = (await invitationsOf(a.id))[0] as InvitationRow;
+    expect(invitation.state).toBe("claimed");
+    const [row] = await notificationsFor("contact_request", invitation.id);
+    expect(row).toMatchObject({
+      state: "failed",
+      error_class: "transport_invalid",
+    });
+    // The page is the source of truth: the request is still there to confirm.
+    const { html } = await page("/contacts", a.cookie);
+    expect(html).toContain(`<h3 class="row-title">${b.email}</h3>`);
+  });
+});
+
+describe("the e-mail to the invitee when the contact is confirmed", () => {
+  it("sends one factual e-mail with the inviter's verified address and the link to /contacts", async () => {
+    const a = await person("mail-conf-a", "Alice Nominée");
+    const b = await person("mail-conf-b", "Brigitte Choisie");
+    const id = await claimedRequest(a, b);
+    await post(`/contacts/demandes/${id}/confirmer`, {}, { cookie: a.cookie });
+    await vi.waitFor(() => {
+      expect(mailsTo(b.email, CONFIRMED_SUBJECT)).toHaveLength(1);
+    });
+    const mail = mailsTo(b.email, CONFIRMED_SUBJECT)[0];
+    if (!mail) {
+      throw new Error("no mail");
+    }
+    const url = `${env.PUBLIC_BASE_URL}/contacts`;
+    expect(mail.text).toContain(
+      fr(
+        `${a.email} a confirmé votre demande : vous êtes maintenant en contact.`,
+      ),
+    );
+    expect(mail.text).toContain(
+      fr("Vous pouvez voir vos contacts sur cette page :"),
+    );
+    expect(mail.text.split("\n")).toContain(url);
+    expect(mail.text).toContain(
+      fr(
+        "Chacun de vous peut désormais envoyer des briefs à l'autre. Vous déciderez d'accepter ou de refuser chaque message reçu avant de pouvoir le lire.",
+      ),
+    );
+    expect(mail.text).toContain(
+      fr(
+        "Vous ne reconnaissez pas cette adresse ? Vous pouvez refuser chacun de ses messages.",
+      ),
+    );
+    expect(mail.text).toContain(FOOTER);
+    expect(urlsOf(mail.text)).toEqual([url]);
+    expect(hrefsOf(mail.html)).toEqual([url]);
+    for (const name of [a.name, b.name]) {
+      expect(mail.text).not.toContain(name);
+      expect(mail.html).not.toContain(name);
+    }
+    const rows = await notificationsFor("contact_confirmed", id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: await notificationId("contact_confirmed", id),
+      user_id: b.id,
+      actor_id: a.id,
+      state: "sent",
+    });
+    // A repeat confirms nothing and sends nothing.
+    await post(`/contacts/demandes/${id}/confirmer`, {}, { cookie: a.cookie });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(mailsTo(b.email, CONFIRMED_SUBJECT)).toHaveLength(1);
+  });
+
+  it("sends nothing to the invitee when the request is refused", async () => {
+    const a = await person("mail-refus-a");
+    const b = await person("mail-refus-b");
+    const id = await claimedRequest(a, b);
+    await post(`/contacts/demandes/${id}/refuser`, {}, { cookie: a.cookie });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(mailsTo(b.email, CONFIRMED_SUBJECT)).toHaveLength(0);
+    expect(await notificationsFor("contact_confirmed", id)).toHaveLength(0);
+    // Nor after the fact: a late confirmation changes nothing.
+    await post(`/contacts/demandes/${id}/confirmer`, {}, { cookie: a.cookie });
+    expect(await notificationsFor("contact_confirmed", id)).toHaveLength(0);
+  });
+
+  it("leaves the contacts in place when the transport is unknown", async () => {
+    const a = await person("mail-conf-pigeon-a");
+    const b = await person("mail-conf-pigeon-b");
+    const id = await claimedRequest(a, b);
+    const result = await confirmRequest(env.DB, id, a.id, Date.now());
+    expect(result.changed).toBe(true);
+    const pigeon = { ...env, EMAIL_TRANSPORT: "carrier-pigeon" } as Env;
+    await dispatchNotification(pigeon, String(result.notificationId));
+    expect(await contactsBetween(a.id, b.id)).toHaveLength(2);
+    expect((await notificationsFor("contact_confirmed", id))[0]).toMatchObject({
+      state: "failed",
+      error_class: "transport_invalid",
+    });
+  });
+
+  it("announces only a state change that happened, to the right person", async () => {
+    const a = await person("mail-batch-a");
+    const b = await person("mail-batch-b");
+    const c = await person("mail-batch-c");
+    // A claimed invitation written straight into the table: no notification exists for it.
+    const invitationId = `inv_${randomId22()}`;
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO contact_invitation
+         (id, inviter_id, token_hash, state, invitee_id, created_at, expires_at, claimed_at)
+       VALUES (?1, ?2, ?3, 'claimed', ?4, ?5, ?6, ?5)`,
+    )
+      .bind(invitationId, a.id, randomHex64(), b.id, now, now + 86_400_000)
+      .run();
+    const announce = (
+      kind: "contact_request" | "contact_confirmed",
+      userId: string,
+      actorId: string,
+    ) =>
+      notificationStatement(env.DB, {
+        id: `ntf_${randomId22()}`,
+        kind,
+        refId: invitationId,
+        userId,
+        actorId,
+        now,
+      });
+    await env.DB.batch([
+      // The confirmation of an invitation that is only claimed.
+      announce("contact_confirmed", b.id, a.id),
+      // The request announced for someone who is not the invitee, then to a non-inviter.
+      announce("contact_request", a.id, c.id),
+      announce("contact_request", c.id, b.id),
+    ]);
+    expect(await countRows("notification", "ref_id = ?1", [invitationId])).toBe(
+      0,
+    );
+    await env.DB.batch([announce("contact_request", a.id, b.id)]);
+    expect(
+      (await notificationsFor("contact_request", invitationId)).map(
+        (row) => row.state,
+      ),
+    ).toEqual(["pending"]);
+    // Once confirmed, only the invitee is told, by the inviter's action.
+    await env.DB.prepare(
+      "UPDATE contact_invitation SET state = 'confirmed', resolved_at = ?2 WHERE id = ?1",
+    )
+      .bind(invitationId, now)
+      .run();
+    await env.DB.batch([
+      announce("contact_confirmed", a.id, b.id),
+      announce("contact_confirmed", b.id, c.id),
+    ]);
+    expect(await notificationsFor("contact_confirmed", invitationId)).toEqual(
+      [],
+    );
+    await env.DB.batch([announce("contact_confirmed", b.id, a.id)]);
+    expect(
+      (await notificationsFor("contact_confirmed", invitationId)).map((row) => [
+        row.user_id,
+        row.actor_id,
+      ]),
+    ).toEqual([[b.id, a.id]]);
+  });
+});
+
+describe("buildContactRequestMail and buildContactConfirmedMail", () => {
+  const request = {
+    productName: env.PRODUCT_NAME,
+    baseUrl: "https://app.example.test/",
+    to: "paul@example.test",
+    inviteeEmail: "a&b+c@example.test",
+    invitationId: "inv_AAAAAAAAAAAAAAAAAAAAAA",
+  };
+
+  it("builds the request mail with the fixed subject, one link and an escaped address", () => {
+    const mail = buildContactRequestMail(request);
+    expect(mail.subject).toBe(REQUEST_SUBJECT);
+    expect(mail.to).toBe("paul@example.test");
+    expect(mail.text).toContain(
+      "https://app.example.test/contacts/demandes/inv_AAAAAAAAAAAAAAAAAAAAAA",
+    );
+    expect(urlsOf(mail.text)).toHaveLength(1);
+    expect(hrefsOf(mail.html)).toHaveLength(1);
+    expect(mail.html).toContain("a&#38;b+c@example.test");
+    expect(mail.html).not.toContain("a&b+c");
+    expect(Object.keys(mail).sort()).toEqual(["html", "subject", "text", "to"]);
+  });
+
+  it("builds the confirmation mail with the fixed subject and the link to /contacts", () => {
+    const mail = buildContactConfirmedMail({
+      productName: env.PRODUCT_NAME,
+      baseUrl: "https://app.example.test/",
+      to: "paul@example.test",
+      inviterEmail: "a&b+c@example.test",
+    });
+    expect(mail.subject).toBe(CONFIRMED_SUBJECT);
+    expect(mail.text.split("\n")).toContain(
+      "https://app.example.test/contacts",
+    );
+    expect(urlsOf(mail.text)).toHaveLength(1);
+    expect(hrefsOf(mail.html)).toEqual(["https://app.example.test/contacts"]);
+    expect(mail.html).toContain("a&#38;b+c@example.test");
+    expect(Object.keys(mail).sort()).toEqual(["html", "subject", "text", "to"]);
   });
 });
