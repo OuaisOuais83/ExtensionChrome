@@ -499,3 +499,191 @@ describe("buildSignInMail", () => {
     expect(message.html).toContain("#101818");
   });
 });
+
+async function databaseNameOf(email: string): Promise<string | undefined> {
+  const row = await env.DB.prepare('SELECT name FROM "user" WHERE email = ?1')
+    .bind(email)
+    .first<{ name: string }>();
+  return row?.name;
+}
+
+describe("GET /bienvenue", () => {
+  it("sends a visitor without a session to /connexion with an allow-listed next", async () => {
+    const { response } = await page("/bienvenue");
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "/connexion?next=%2Fbienvenue",
+    );
+  });
+
+  it("asks a signed-in user without a name for one, in the focus shell", async () => {
+    const { cookie } = await signIn();
+    const { response, html, text } = await page("/bienvenue", cookie);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
+    expect(html).not.toContain("<nav");
+    expect(h1Of(html)).toBe("Votre nom");
+    expect(text).toContain("Prénom et nom");
+    expect(text).toContain("Au moins 2 caractères.");
+    expect(text).toContain("Enregistrer et continuer");
+    const input = /<input[^>]*name="name"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(input).toContain('autocomplete="name"');
+    expect(input).toContain("required");
+    expect(input).toContain('minlength="2"');
+    expect(input).toContain('maxlength="80"');
+    expect(html.match(/btn--primary/g)?.length).toBe(1);
+  });
+
+  it("sends a user who already has a name on to the allow-listed next", async () => {
+    const { cookie } = await signIn();
+    await post("/bienvenue", { name: "Camille Exemple" }, { cookie });
+    const named = await page(
+      `/bienvenue?next=${encodeURIComponent("/appareils")}`,
+      cookie,
+    );
+    expect(named.response.status).toBe(302);
+    expect(named.response.headers.get("location")).toBe("/appareils");
+    const external = await page(
+      `/bienvenue?next=${encodeURIComponent("https://evil.example")}`,
+      cookie,
+    );
+    expect(external.response.headers.get("location")).toBe("/installer");
+  });
+});
+
+describe("POST /bienvenue", () => {
+  it("saves the name and goes to the allow-listed next", async () => {
+    const { email, cookie } = await signIn();
+    const next = "/authorize?client_id=x&state=y";
+    const response = await post(
+      "/bienvenue",
+      { name: "  Camille Exemple ", next },
+      { cookie },
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(next);
+    expect(await databaseNameOf(email)).toBe("Camille Exemple");
+  });
+
+  it("never redirects outside the allow-list", async () => {
+    const { cookie } = await signIn();
+    const response = await post(
+      "/bienvenue",
+      { name: "Camille Exemple", next: "https://evil.example" },
+      { cookie },
+    );
+    expect(response.headers.get("location")).toBe("/installer");
+  });
+
+  it.each([
+    ["one character", "A"],
+    ["81 characters", "a".repeat(81)],
+    ["blank", "   "],
+    ["a control character", "Camille\u0007Exemple"],
+  ])("refuses a name of %s", async (_label, name) => {
+    const { email, cookie } = await signIn();
+    const response = await post("/bienvenue", { name }, { cookie });
+    const html = await response.text();
+    expect(response.status).toBe(400);
+    expect(decode(html)).toContain(
+      "Indiquez votre nom (2 caractères minimum, 80 maximum).",
+    );
+    expect(html).toMatch(/<input[^>]*name="name"[^>]*aria-invalid="true"/);
+    expect(await databaseNameOf(email)).toBe("");
+  });
+
+  it("refuses a cross-origin post and a post without a session", async () => {
+    const { cookie } = await signIn();
+    const foreign = await post(
+      "/bienvenue",
+      { name: "Camille Exemple" },
+      { cookie, headers: { Origin: "https://evil.example" } },
+    );
+    expect(foreign.status).toBe(403);
+    const anonymous = await post("/bienvenue", { name: "Camille Exemple" });
+    expect(anonymous.status).toBe(302);
+    expect(anonymous.headers.get("location")).toBe(
+      "/connexion?next=%2Fbienvenue",
+    );
+  });
+});
+
+describe("POST /deconnexion", () => {
+  it("signs out, clears the cookie and invalidates the old session", async () => {
+    const { cookie } = await signIn();
+    expect((await page("/bienvenue", cookie)).response.status).toBe(200);
+    const response = await post("/deconnexion", {}, { cookie });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/connexion?msg=deconnecte");
+    const cleared = response.headers
+      .getSetCookie()
+      .filter((line) => line.includes("session_token="));
+    expect(cleared.length).toBeGreaterThan(0);
+    expect(cleared.every((line) => /Max-Age=0/i.test(line))).toBe(true);
+    const after = await page("/bienvenue", cookie);
+    expect(after.response.status).toBe(302);
+    expect(after.response.headers.get("location")).toBe(
+      "/connexion?next=%2Fbienvenue",
+    );
+  });
+
+  it("keeps only an allow-listed next on the way back to the sign-in page", async () => {
+    const { cookie } = await signIn();
+    const next = "/authorize?client_id=x";
+    const kept = await post("/deconnexion", { next }, { cookie });
+    expect(kept.headers.get("location")).toBe(
+      `/connexion?msg=deconnecte&next=${encodeURIComponent(next)}`,
+    );
+    const dropped = await post(
+      "/deconnexion",
+      { next: "https://evil.example" },
+      { cookie },
+    );
+    expect(dropped.headers.get("location")).toBe("/connexion?msg=deconnecte");
+  });
+
+  it("refuses a cross-origin post", async () => {
+    const { cookie } = await signIn();
+    const response = await post(
+      "/deconnexion",
+      {},
+      { cookie, headers: { Origin: "https://evil.example" } },
+    );
+    expect(response.status).toBe(403);
+    expect((await page("/bienvenue", cookie)).response.status).toBe(200);
+  });
+
+  it("shows the signed-out confirmation as a status message", async () => {
+    const { html, text } = await page("/connexion?msg=deconnecte");
+    expect(text).toContain("Vous êtes déconnecté.");
+    expect(html).toMatch(/role="status"[^>]*>[\s\S]*Vous êtes déconnecté\./);
+  });
+});
+
+describe("navigation follows the session", () => {
+  it("offers « Se connecter » to a visitor and no sign-out control", async () => {
+    const { html } = await page("/securite");
+    expect(html).toMatch(/<a href="\/connexion"[^>]*>Se connecter<\/a>/);
+    expect(html).not.toContain("/deconnexion");
+  });
+
+  it("offers a POST sign-out form to a signed-in user and no « Se connecter » link", async () => {
+    const { cookie } = await signIn();
+    const { html } = await page("/securite", cookie);
+    expect(html).toMatch(
+      /<form[^>]*method="post"[^>]*action="\/deconnexion"[^>]*>[\s\S]*Se déconnecter/,
+    );
+    expect(html).not.toContain(">Se connecter<");
+    expect(html).not.toMatch(/href="\/connexion"/);
+  });
+
+  it("also computes the navigation on the HTML 404 page", async () => {
+    const { cookie } = await signIn();
+    const response = await SELF.fetch(`${BASE}/n-existe-pas`, {
+      redirect: "manual",
+      headers: { Accept: "text/html", Cookie: cookie },
+    });
+    expect(response.status).toBe(404);
+    expect(await response.text()).toContain("Se déconnecter");
+  });
+});
