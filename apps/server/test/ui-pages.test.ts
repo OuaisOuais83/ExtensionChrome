@@ -2,10 +2,13 @@
 // every HTML page of the phase is fetched through the Worker and held to the same contract —
 // exact CSP and header set, one h1, French, skip link, footer sentence, noindex, at most one
 // primary button, and no inline style, no script and no cross-origin asset. The pages are
-// listed as one data table; a new page of the product joins the sweep by adding a row.
+// listed as one data table; a new page of the product joins the sweep by adding a row. Phase 3
+// (plan 03-10) adds every contact and message page, each in its states, with its shell and its
+// primary-button count, plus the redirects of a visitor without a session.
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { safeNext } from "../src/auth/next-url.ts";
 import { CSP_AUTHORIZE, CSP_PAGE } from "../src/ui/page.tsx";
 import {
   authorizeAndApprove,
@@ -18,6 +21,7 @@ import {
   signInTestUser,
   startAuthorize,
 } from "./helpers/oauth-flow.ts";
+import { buildJourney, type Journey } from "./helpers/phase3-journey.ts";
 import { decode, freshEmail, freshIp, page, post } from "./helpers/signin.ts";
 
 const BROWSER = { Accept: "text/html,application/xhtml+xml" };
@@ -33,7 +37,14 @@ interface PageCase {
   name: string;
   status: number;
   csp?: "authorize";
-  load: (f: Fixtures) => Promise<{ response: Response; html: string }>;
+  // Phase-3 pages: which shell the page uses (focus has no navigation) and, when set, the exact
+  // number of primary buttons (the reading, link and refused pages carry none).
+  shell?: "focus" | "app";
+  primary?: number;
+  load: (
+    f: Fixtures,
+    j: Journey,
+  ) => Promise<{ response: Response; html: string }>;
 }
 
 async function fetched(path: string, cookie?: string) {
@@ -141,6 +152,110 @@ const CASES: PageCase[] = [
       });
       return { response, html: await response.text() };
     },
+  },
+  // Phase 3: contacts.
+  {
+    name: "/contacts (a request to confirm, a contact)",
+    status: 200,
+    shell: "app",
+    load: (_f, j) => fetched("/contacts", j.alice.cookie),
+  },
+  {
+    name: "the one-time link page",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (_f, j) => {
+      const created = await post(
+        "/contacts/invitations",
+        {},
+        { cookie: j.alice.cookie },
+      );
+      return fetched(created.headers.get("Location") ?? "", j.alice.cookie);
+    },
+  },
+  {
+    name: "the « déjà affiché » page",
+    status: 200,
+    shell: "app",
+    load: (_f, j) => fetched(j.usedTicketPath, j.alice.cookie),
+  },
+  {
+    name: "/invitations/:token",
+    status: 200,
+    shell: "focus",
+    load: (_f, j) => fetched(j.openInvitationPath, j.dora.cookie),
+  },
+  {
+    name: "/invitations/:token, unknown link (404)",
+    status: 404,
+    shell: "focus",
+    load: (_f, j) => fetched(`/invitations/${"A".repeat(43)}`, j.dora.cookie),
+  },
+  {
+    name: "/contacts/demandes/:id",
+    status: 200,
+    shell: "focus",
+    load: (_f, j) => fetched(j.requestPath, j.alice.cookie),
+  },
+  {
+    name: "/contacts/demandes/:id, unknown request (404)",
+    status: 404,
+    shell: "app",
+    load: (_f, j) =>
+      fetched("/contacts/demandes/inv_AAAAAAAAAAAAAAAAAAAAAA", j.alice.cookie),
+  },
+  // Phase 3: messages.
+  {
+    name: "/messages, empty",
+    status: 200,
+    shell: "app",
+    load: (_f, j) => fetched("/messages", j.dora.cookie),
+  },
+  {
+    name: "/messages, populated",
+    status: 200,
+    shell: "app",
+    load: (_f, j) => fetched("/messages", j.bruno.cookie),
+  },
+  {
+    name: "/messages/:id, decision",
+    status: 200,
+    shell: "focus",
+    load: (_f, j) => fetched(j.delivered.path, j.bruno.cookie),
+  },
+  {
+    name: "/messages/:id, reading",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: (_f, j) => fetched(j.accepted.path, j.bruno.cookie),
+  },
+  {
+    name: "/messages/:id, refused",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: (_f, j) => fetched(j.refused.path, j.bruno.cookie),
+  },
+  {
+    name: "/messages/:id, no longer available",
+    status: 404,
+    shell: "app",
+    load: (_f, j) => fetched(j.unavailable.path, j.bruno.cookie),
+  },
+  {
+    name: "/messages/:id, unknown message (404)",
+    status: 404,
+    shell: "app",
+    load: (_f, j) =>
+      fetched("/messages/msg_AAAAAAAAAAAAAAAAAAAAAA", j.bruno.cookie),
+  },
+  {
+    name: "/messages/:id, hash mismatch (500)",
+    status: 500,
+    shell: "app",
+    load: (_f, j) => fetched(j.corrupted.path, j.bruno.cookie),
   },
 ];
 
@@ -282,6 +397,18 @@ function violations(
     (html.match(/btn--primary/g) ?? []).length <= 1,
     "more than one primary button",
   );
+  if (testCase.primary !== undefined) {
+    rule(
+      (html.match(/btn--primary/g) ?? []).length === testCase.primary,
+      `expected exactly ${testCase.primary} primary buttons`,
+    );
+  }
+  if (testCase.shell) {
+    rule(
+      html.includes('<nav class="nav"') === (testCase.shell === "app"),
+      `not in the ${testCase.shell} shell`,
+    );
+  }
   rule(!html.includes("<style"), "inline <style>");
   rule(!html.includes(" style="), "style attribute");
   rule(!html.includes("<script"), "script element");
@@ -300,18 +427,114 @@ function violations(
 describe("page contract sweep", () => {
   it("holds every HTML page of the phase to the same contract", async () => {
     const fixtures = await buildFixtures();
+    const journey = await buildJourney();
     expect(fixtures.grantId).toMatch(/^[A-Za-z0-9_-]{16}$/);
     expect(fixtures.probeId).toMatch(/^[0-9a-f]{32}$/);
     const all: string[] = [];
     for (const testCase of CASES) {
-      const { response, html } = await testCase.load(fixtures);
+      const { response, html } = await testCase.load(fixtures, journey);
       all.push(...violations(testCase.name, testCase, response, html));
     }
     expect(all).toEqual([]);
   });
 
-  it("lists the thirteen pages of the phase", () => {
-    expect(CASES).toHaveLength(13);
+  it("lists the thirteen pages of phase 2 and the fifteen page states of phase 3", () => {
+    expect(CASES).toHaveLength(13 + 15);
+    expect(CASES.filter((testCase) => testCase.shell)).toHaveLength(15);
+  });
+
+  it("serves the downloaded file with the file header set, not as a page", async () => {
+    const journey = await buildJourney();
+    const response = await SELF.fetch(
+      `${BASE}${journey.accepted.path}/original.md`,
+      { redirect: "manual", headers: { Cookie: journey.bruno.cookie } },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(
+      "text/markdown; charset=utf-8",
+    );
+    expect(response.headers.get("content-disposition")).toMatch(
+      /^attachment; filename="brief-msg_[A-Za-z0-9_-]{22}\.md"$/,
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; sandbox",
+    );
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await response.arrayBuffer();
+  });
+});
+
+describe("visitors without a session on the phase-3 pages", () => {
+  it("are sent to /connexion?next= with an allow-listed path and its context sentence", async () => {
+    const journey = await buildJourney();
+    const rows: { path: string; next: string; sentence: RegExp }[] = [
+      {
+        path: "/contacts",
+        next: "/contacts",
+        sentence: /Connectez-vous pour continuer\./,
+      },
+      {
+        path: journey.usedTicketPath,
+        next: "/contacts",
+        sentence: /Connectez-vous pour continuer\./,
+      },
+      {
+        path: journey.openInvitationPath,
+        next: journey.openInvitationPath,
+        sentence: /Vous avez reçu une invitation à devenir contact\./,
+      },
+      {
+        path: journey.requestPath,
+        next: journey.requestPath,
+        sentence: /Quelqu'un a répondu à votre invitation\./,
+      },
+      {
+        path: "/messages",
+        next: "/messages",
+        sentence: /Connectez-vous pour continuer\./,
+      },
+      {
+        path: journey.delivered.path,
+        next: journey.delivered.path,
+        sentence: /Vous avez reçu un message\./,
+      },
+      {
+        path: journey.accepted.path,
+        next: journey.accepted.path,
+        sentence: /Vous avez reçu un message\./,
+      },
+    ];
+    for (const row of rows) {
+      const anonymous = await SELF.fetch(`${BASE}${row.path}`, {
+        redirect: "manual",
+      });
+      await anonymous.text();
+      expect(anonymous.status, row.path).toBe(302);
+      const location = anonymous.headers.get("location") ?? "";
+      expect(location, row.path).toBe(
+        `/connexion?next=${encodeURIComponent(row.next)}`,
+      );
+      expect(safeNext(row.next), row.path).toBe(row.next);
+      const signIn = await page(location);
+      expect(signIn.response.status).toBe(200);
+      expect(decode(signIn.html), row.path).toMatch(row.sentence);
+    }
+  });
+
+  it("never sign anybody in by a link: a GET without cookie sets no cookie and shows no content", async () => {
+    const journey = await buildJourney();
+    for (const path of [
+      journey.openInvitationPath,
+      journey.requestPath,
+      journey.delivered.path,
+    ]) {
+      const anonymous = await SELF.fetch(`${BASE}${path}`, {
+        redirect: "manual",
+      });
+      await anonymous.text();
+      expect(anonymous.headers.getSetCookie(), path).toEqual([]);
+    }
   });
 });
 
