@@ -263,6 +263,29 @@ export function Tag(props: { children?: Child }) {
   return <span class="tag">{props.children}</span>;
 }
 
+// One row of a list inside <ul class="rows"> (UI-SPEC "ListRow"): title, optional tag, metadata
+// lines, and an action area below the text on mobile, to its right from 40 rem. One row is one
+// region; the action's accessible name must carry the row subject (sr-only suffix).
+export interface ListRowProps {
+  title: string;
+  tag?: Child;
+  meta?: Child;
+  action?: Child;
+}
+
+export function ListRow(props: ListRowProps) {
+  return (
+    <li class="row card">
+      <div class="row-main">
+        <h2 class="row-title">{props.title}</h2>
+        {props.tag}
+        <div class="row-meta">{props.meta}</div>
+      </div>
+      <div class="row-action">{props.action}</div>
+    </li>
+  );
+}
+
 export interface StepItem {
   number: number;
   title: string;

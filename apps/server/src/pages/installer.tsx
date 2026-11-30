@@ -6,6 +6,7 @@ import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import { readSession, type SessionUser } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import { listConnectedClaudes } from "../oauth/grants.ts";
 import {
   Alert,
   Button,
@@ -108,6 +109,8 @@ const COPY = {
     "Le service est en phase de test : relier votre Claude permet pour l'instant de vérifier la connexion. L'envoi et la lecture de messages ouvriront ensuite.",
   freePlan:
     "Sur le plan gratuit de Claude, un seul connecteur personnalisé est possible. Si vous en avez déjà un, il faudra le retirer pour ajouter celui-ci.",
+  connected: "Un Claude est déjà relié à votre compte.",
+  connectedLink: "Voir les Claudes connectés",
   signIn: "Se connecter",
   openButton: "Ouvrir Claude et préparer le connecteur",
   fallback:
@@ -148,6 +151,8 @@ export interface InstallerPageProps {
   steps?: readonly InstallStep[];
   // Step numbers whose screenshot file exists. Default: none.
   screenshots?: ReadonlySet<number>;
+  // Signed in with at least one connected Claude: a banner above the steps, which all stay.
+  connected?: boolean;
 }
 
 export function InstallerPage(props: InstallerPageProps) {
@@ -241,6 +246,14 @@ export function InstallerPage(props: InstallerPageProps) {
           </p>
           <p>{fr(COPY.phase)}</p>
           <Alert kind="info">{fr(COPY.freePlan)}</Alert>
+          {account !== null && props.connected === true ? (
+            <Alert kind="success">
+              <p>{fr(COPY.connected)}</p>
+              <p>
+                <a href="/appareils">{COPY.connectedLink}</a>
+              </p>
+            </Alert>
+          ) : null}
         </div>
         <Steps items={items} />
         <Details summary={fr(COPY.codeSummary)}>
@@ -298,5 +311,21 @@ export async function installerGet(
     account = null;
   }
   const screenshots = await presentScreenshots(c.env, c.req.url, INSTALL_STEPS);
-  return renderPage(InstallerPage({ env: c.env, account, screenshots }));
+  // The banner is a convenience: a failing lookup never takes the guide down.
+  let connected = false;
+  if (account) {
+    try {
+      const { items } = await listConnectedClaudes(
+        c.env,
+        c.env.OAUTH_PROVIDER,
+        account.id,
+      );
+      connected = items.length > 0;
+    } catch {
+      connected = false;
+    }
+  }
+  return renderPage(
+    InstallerPage({ env: c.env, account, screenshots, connected }),
+  );
 }

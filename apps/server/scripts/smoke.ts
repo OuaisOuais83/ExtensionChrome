@@ -1,5 +1,5 @@
 // Real-HTTP smoke test of the connector: sign-in, discovery, DCR, consent for the account that
-// signed in, token, then `ping` and `whoami` over both MCP protocol eras. Run by Node 22 type stripping (erasable TypeScript only):
+// signed in, token, then `ping` and `whoami` over both MCP protocol eras, then a revocation from /appareils. Run by Node 22 type stripping (erasable TypeScript only):
 //   node apps/server/scripts/smoke.ts http://localhost:8787
 //   node apps/server/scripts/smoke.ts --from-config   (PUBLIC_BASE_URL from wrangler.jsonc)
 //   node apps/server/scripts/smoke.ts --print-base
@@ -586,7 +586,71 @@ async function main(): Promise<void> {
     }
   });
 
-  // 8. Claude's own budget: 10 s for discovery, registration and the token endpoint.
+  // 8. Revocation from the connected-Claudes page (AUTH-05): the account lists this connection,
+  // the confirmation page cuts it off, and /mcp refuses the access token right away.
+  await step("revoke", async () => {
+    if (!sessionCookie) {
+      fail("no session: run against a local base or set SMOKE_SESSION_COOKIE");
+    }
+    const list = await fetch(`${base}/appareils`, {
+      redirect: "manual",
+      headers: { Cookie: sessionCookie, Accept: "text/html" },
+    });
+    if (list.status !== 200) {
+      fail(`/appareils answered ${list.status}`);
+    }
+    const html = await list.text();
+    const row = html
+      .split('<li class="row card">')
+      .slice(1)
+      .find((chunk) => chunk.includes("Relay smoke test"));
+    if (!row) {
+      fail("/appareils does not list the smoke connection");
+    }
+    const link = /href="(\/appareils\/[A-Za-z0-9_-]{16}\/retirer)"/.exec(
+      row,
+    )?.[1];
+    if (!link) {
+      fail("the smoke connection has no revoke link");
+    }
+    const confirmation = await fetch(`${base}${link}`, {
+      redirect: "manual",
+      headers: { Cookie: sessionCookie, Accept: "text/html" },
+    });
+    if (confirmation.status !== 200) {
+      fail(`the confirmation page answered ${confirmation.status}`);
+    }
+    await confirmation.text();
+    const revoked = await formPost(base, link, {}, sessionCookie);
+    if (revoked.status !== 302) {
+      fail(`the revoke answered ${revoked.status}`);
+    }
+    if (revoked.headers.get("location") !== "/appareils?retire=1") {
+      fail("the revoke did not return to the list");
+    }
+    const after = await fetch(`${base}/mcp`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${accessToken}`,
+        "MCP-Protocol-Version": "2025-06-18",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: { name: "ping", arguments: {} },
+      }),
+    });
+    await after.text();
+    if (after.status !== 401) {
+      fail(`/mcp answered ${after.status} after the revoke, expected 401`);
+    }
+  });
+
+  // 9. Claude's own budget: 10 s for discovery, registration and the token endpoint.
   await step("budgets", async () => {
     for (const name of ["discovery", "registration", "token"]) {
       const ms = timings.get(name) ?? Number.POSITIVE_INFINITY;

@@ -10,6 +10,7 @@ import {
   authorizePost,
 } from "./authorize.tsx";
 import { logEvent } from "./log.ts";
+import { appareilsGet, retirerGet, retirerPost } from "./pages/appareils.tsx";
 import { bienvenueGet, bienvenuePost } from "./pages/bienvenue.tsx";
 import {
   connexionCodeGet,
@@ -88,6 +89,11 @@ app.onError(handleUnexpectedError);
 // The front door is the install guide. Fixed relative target, no user input.
 app.get("/", (c) => c.redirect("/installer", 302));
 app.get("/installer", installerGet);
+// Connected Claudes and the revoke confirmation (plan 02-07). GET never changes state; the POST
+// checks the same origin and takes the user from the session only.
+app.get("/appareils", appareilsGet);
+app.get("/appareils/:grantId/retirer", retirerGet);
+app.post("/appareils/:grantId/retirer", retirerPost);
 // Public confidentiality page; both paths serve the same page, no redirect.
 app.get("/securite", async (c) =>
   renderSecuritePage(c.env.PRODUCT_NAME, await navFor(c)),

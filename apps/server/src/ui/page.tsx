@@ -80,10 +80,15 @@ interface NavItem {
   method?: "post";
 }
 
-// Data list in the UI-SPEC order; a later plan inserts Claudes connectés before Sécurité.
-// The sign-in link and the sign-out form come last.
+// Data list in the UI-SPEC order. The sign-in link and the sign-out form come last.
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: "installer", href: "/installer", label: "Installer", when: "always" },
+  {
+    key: "appareils",
+    href: "/appareils",
+    label: "Claudes connectés",
+    when: "signedIn",
+  },
   { key: "securite", href: "/securite", label: "Sécurité", when: "always" },
   {
     key: "connexion",
@@ -250,7 +255,7 @@ export interface StatusPageProps {
   // 429: the previous step of the flow; 500: omitted, an empty href reloads the same URL.
   actionHref?: string;
   // Fixed copy of a specific flow (the consent page): never request data or library text.
-  copy?: { heading: string; body: string };
+  copy?: { heading: string; body: string; action?: string };
 }
 
 function defaultActionHref(status: StatusCode): string {
