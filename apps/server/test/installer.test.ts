@@ -104,7 +104,9 @@ describe("GET /installer signed out", () => {
     expect(text).toContain(
       "Le service est en phase de test : depuis votre Claude relié, vous pouvez envoyer un brief à l'un de vos contacts, qui le lit sur le web après l'avoir accepté. La lecture directement dans Claude ouvrira ensuite.",
     );
-    expect(text).not.toContain("permet pour l'instant de vérifier la connexion");
+    expect(text).not.toContain(
+      "permet pour l'instant de vérifier la connexion",
+    );
     expect(text).toContain(
       "Sur le plan gratuit de Claude, un seul connecteur personnalisé est possible.",
     );

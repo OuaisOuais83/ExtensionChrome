@@ -106,7 +106,7 @@ const COPY = {
   leadRest:
     "La première se fait ici, les autres dans Claude. Le lien de l'étape 2 prépare la fenêtre d'ajout, mais vous devez la valider vous-même.",
   phase:
-    "Le service est en phase de test : relier votre Claude permet pour l'instant de vérifier la connexion. L'envoi et la lecture de messages ouvriront ensuite.",
+    "Le service est en phase de test : depuis votre Claude relié, vous pouvez envoyer un brief à l'un de vos contacts, qui le lit sur le web après l'avoir accepté. La lecture directement dans Claude ouvrira ensuite.",
   freePlan:
     "Sur le plan gratuit de Claude, un seul connecteur personnalisé est possible. Si vous en avez déjà un, il faudra le retirer pour ajouter celui-ci.",
   connected: "Un Claude est déjà relié à votre compte.",
