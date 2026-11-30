@@ -21,6 +21,11 @@ import {
   deconnexionPost,
 } from "./pages/connexion.tsx";
 import { installerGet } from "./pages/installer.tsx";
+import {
+  messageAcceptPost,
+  messageGet,
+  messageRefusePost,
+} from "./pages/message.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -94,6 +99,11 @@ app.get("/installer", installerGet);
 app.get("/appareils", appareilsGet);
 app.get("/appareils/:grantId/retirer", retirerGet);
 app.post("/appareils/:grantId/retirer", retirerPost);
+// Message page of the recipient (plan 03-01). GET never changes state; the two POSTs check the
+// same origin first and take the user from the session only.
+app.get("/messages/:id", messageGet);
+app.post("/messages/:id/accepter", messageAcceptPost);
+app.post("/messages/:id/refuser", messageRefusePost);
 // Public confidentiality page; both paths serve the same page, no redirect.
 app.get("/securite", async (c) =>
   renderSecuritePage(c.env.PRODUCT_NAME, await navFor(c)),
