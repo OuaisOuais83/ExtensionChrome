@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: executing
-stopped_at: Completed 03-04-PLAN.md
-last_updated: "2026-11-30T16:16:36.143Z"
+stopped_at: Completed 03-05-PLAN.md
+last_updated: "2026-11-30T16:25:29.555Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: b2104a98a465f36b38174a88021841c9dd22e9f8
+state_head: a69ce4f533df5d9774d96e376ae857836896a06f
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 35
-  completed_plans: 18
+  total_plans: 37
+  completed_plans: 19
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 3 (Envoi de brief entre contacts) — EXECUTING
-Plan: 5 of 10
+Plan: 6 of 10
 Status: Ready to execute
 Last activity: 2026-11-30 — Phase 3 execution started
 
@@ -74,6 +74,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 3 P02 | 5 min | 2 tasks | 8 files |
 | Phase 3 P03 | 7 min | 2 tasks | 11 files |
 | Phase 3 P04 | 6 min | 2 tasks | 7 files |
+| Phase 3 P05 | 9 min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -130,6 +131,8 @@ Recent decisions affecting current work:
 - [Phase 3]: 03-03: credit_ledger has no FK to user; append-only triggers (migration 0006, removable) stop once the owner is gone; production D1 trigger support to confirm at 03-09 (A8)
 - [Phase 3]: 03-04: find_contacts and send_message share one server-side resolver; names are matched on the stored value but reach Claude only through safeLabel (letters, marks, apostrophe, space, dot, hyphen; at least one letter)
 - [Phase 3]: 03-04: tool-surface test names markdown_image_probe as the one allowed non-destructive write besides send_message; only send_message may be destructive
+- [Phase 3]: 03-05: arrival e-mail is an outbox row written in the send batch (state computed in the INSERT), claimed and sent in waitUntil after the answer; dispatched only when the read-back row is pending, error classes only
+- [Phase 3]: 03-05: next allow-list anchors each phase-3 destination with its exact identifier format; the /connexion context sentence follows the validated next only
 
 ### Pending Todos
 
@@ -151,6 +154,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T16:16:36.095Z
-Stopped at: Completed 03-04-PLAN.md
+Last session: 2026-11-30T16:25:29.495Z
+Stopped at: Completed 03-05-PLAN.md
 Resume file: None
