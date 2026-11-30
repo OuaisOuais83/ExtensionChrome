@@ -21,6 +21,11 @@ import {
   deconnexionPost,
 } from "./pages/connexion.tsx";
 import {
+  contactRequestConfirmPost,
+  contactRequestGet,
+  contactRequestRefusePost,
+} from "./pages/contact-request.tsx";
+import {
   contactsGet,
   invitationCreatePost,
   invitationLinkGet,
@@ -114,6 +119,11 @@ app.post("/appareils/:grantId/retirer", retirerPost);
 app.get("/contacts", contactsGet);
 app.post("/contacts/invitations", invitationCreatePost);
 app.get("/contacts/invitations/lien/:ticket", invitationLinkGet);
+// The inviter's side of a request (plan 03-07): GET shows who accepted and never writes;
+// confirming creates the two contact rows, refusing creates nothing; both are POSTs.
+app.get("/contacts/demandes/:id", contactRequestGet);
+app.post("/contacts/demandes/:id/confirmer", contactRequestConfirmPost);
+app.post("/contacts/demandes/:id/refuser", contactRequestRefusePost);
 // The invitee's side: GET shows who invites and never writes; accept and refuse are POSTs.
 app.get("/invitations/:token", invitationGet);
 app.post("/invitations/:token/accepter", invitationAcceptPost);

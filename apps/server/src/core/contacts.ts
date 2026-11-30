@@ -329,7 +329,15 @@ export interface AcceptedRow {
   claimedAt: number;
 }
 
+export interface RequestRow {
+  id: string;
+  inviteeEmail: string;
+  inviteeName: string;
+  claimedAt: number;
+}
+
 export interface ContactsPageData {
+  requests: Section<RequestRow>;
   contacts: Section<ContactRow>;
   pendingLinks: Section<PendingLinkRow>;
   acceptedByMe: Section<AcceptedRow>;
@@ -339,42 +347,59 @@ function capped<T>(rows: readonly T[]): Section<T> {
   return { rows: rows.slice(0, LIST_LIMIT), more: rows.length > LIST_LIMIT };
 }
 
-// Three lists, newest first, one more row than shown so the page can say there are more.
-// Requests to confirm (inviter side) come in 03-07.
+// Four lists, newest first, one more row than shown so the page can say there are more. The
+// requests are the invitations other people accepted and the user, as inviter, still has to
+// confirm.
 export async function listContactsPage(
   db: D1Database,
   userId: string,
   now: number,
 ): Promise<ContactsPageData> {
   const take = LIST_LIMIT + 1;
-  const [contacts, pending, accepted] = await db.batch<Record<string, unknown>>(
-    [
-      db
-        .prepare(
-          `SELECT c.id, c.created_at, u."email" AS email, u."name" AS name
+  const [requests, contacts, pending, accepted] = await db.batch<
+    Record<string, unknown>
+  >([
+    db
+      .prepare(
+        `SELECT ci.id, ci.claimed_at, u."email" AS email, u."name" AS name
+           FROM contact_invitation ci JOIN "user" u ON u."id" = ci.invitee_id
+          WHERE ci.inviter_id = ?1 AND ci.state = 'claimed'
+          ORDER BY ci.claimed_at DESC, ci.id LIMIT ?2`,
+      )
+      .bind(userId, take),
+    db
+      .prepare(
+        `SELECT c.id, c.created_at, u."email" AS email, u."name" AS name
            FROM contact c JOIN "user" u ON u."id" = c.contact_user_id
           WHERE c.owner_id = ?1 AND c.status = 'active'
           ORDER BY c.created_at DESC, c.id LIMIT ?2`,
-        )
-        .bind(userId, take),
-      db
-        .prepare(
-          `SELECT id, created_at, expires_at FROM contact_invitation
+      )
+      .bind(userId, take),
+    db
+      .prepare(
+        `SELECT id, created_at, expires_at FROM contact_invitation
           WHERE inviter_id = ?1 AND state = 'open' AND expires_at > ?2
           ORDER BY created_at DESC, id LIMIT ?3`,
-        )
-        .bind(userId, now, take),
-      db
-        .prepare(
-          `SELECT ci.id, ci.claimed_at, u."email" AS email
+      )
+      .bind(userId, now, take),
+    db
+      .prepare(
+        `SELECT ci.id, ci.claimed_at, u."email" AS email
            FROM contact_invitation ci JOIN "user" u ON u."id" = ci.inviter_id
           WHERE ci.invitee_id = ?1 AND ci.state = 'claimed'
           ORDER BY ci.claimed_at DESC, ci.id LIMIT ?2`,
-        )
-        .bind(userId, take),
-    ],
-  );
+      )
+      .bind(userId, take),
+  ]);
   return {
+    requests: capped(
+      (requests?.results ?? []).map((row) => ({
+        id: String(row.id),
+        inviteeEmail: String(row.email),
+        inviteeName: String(row.name ?? ""),
+        claimedAt: Number(row.claimed_at),
+      })),
+    ),
     contacts: capped(
       (contacts?.results ?? []).map((row) => ({
         id: String(row.id),
@@ -398,4 +423,128 @@ export async function listContactsPage(
       })),
     ),
   };
+}
+
+// The request the inviter has to decide: a claimed invitation of theirs, nothing else. Reads
+// only. An unknown, malformed, foreign, open, confirmed or refused id is one answer (null).
+export async function getRequestForInviter(
+  db: D1Database,
+  id: string,
+  inviterId: string,
+): Promise<RequestRow | null> {
+  if (!INVITATION_ID_PATTERN.test(id)) {
+    return null;
+  }
+  const row = await db
+    .prepare(
+      `SELECT ci.id, ci.claimed_at, u."email" AS email, u."name" AS name
+         FROM contact_invitation ci JOIN "user" u ON u."id" = ci.invitee_id
+        WHERE ci.id = ?1 AND ci.inviter_id = ?2 AND ci.state = 'claimed'`,
+    )
+    .bind(id, inviterId)
+    .first<{
+      id: string;
+      claimed_at: number;
+      email: string;
+      name: string | null;
+    }>();
+  return row
+    ? {
+        id: row.id,
+        inviteeEmail: row.email,
+        inviteeName: row.name ?? "",
+        claimedAt: Number(row.claimed_at),
+      }
+    : null;
+}
+
+function newContactId(): string {
+  return `ct_${toBase64Url(crypto.getRandomValues(new Uint8Array(16)))}`;
+}
+
+// One contact row of the pair, read from the invitation itself. It exists only if THIS batch
+// already moved the invitation to 'confirmed' (same resolved_at), so no row can appear for a
+// request that was refused, repeated later or never claimed. OR IGNORE: a repeat inside the
+// same millisecond meets the primary key and adds nothing.
+function contactFromInvitation(
+  db: D1Database,
+  direction: "inviter_to_invitee" | "invitee_to_inviter",
+  contactId: string,
+  invitationId: string,
+  inviterId: string,
+  now: number,
+): D1PreparedStatement {
+  const [owner, other] =
+    direction === "inviter_to_invitee"
+      ? ["inviter_id", "invitee_id"]
+      : ["invitee_id", "inviter_id"];
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO contact
+         (id, owner_id, contact_user_id, status, invitation_id, created_at)
+       SELECT ?1, ${owner}, ${other}, 'active', id, ?4
+         FROM contact_invitation
+        WHERE id = ?2 AND inviter_id = ?3 AND state = 'confirmed' AND resolved_at = ?4
+          AND invitee_id IS NOT NULL`,
+    )
+    .bind(contactId, invitationId, inviterId, now);
+}
+
+// The inviter says yes. The state change and both directed contact rows are one batch (one D1
+// transaction): either the contact exists on both sides or on neither. Only the inviter's own
+// claimed invitation can change; anything else changes nothing.
+export async function confirmRequest(
+  db: D1Database,
+  id: string,
+  inviterId: string,
+  now: number,
+): Promise<{ changed: boolean }> {
+  if (!INVITATION_ID_PATTERN.test(id)) {
+    return { changed: false };
+  }
+  const [update] = await db.batch([
+    db
+      .prepare(
+        `UPDATE contact_invitation SET state = 'confirmed', resolved_at = ?3
+          WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'`,
+      )
+      .bind(id, inviterId, now),
+    contactFromInvitation(
+      db,
+      "inviter_to_invitee",
+      newContactId(),
+      id,
+      inviterId,
+      now,
+    ),
+    contactFromInvitation(
+      db,
+      "invitee_to_inviter",
+      newContactId(),
+      id,
+      inviterId,
+      now,
+    ),
+  ]);
+  return { changed: update?.meta.changes === 1 };
+}
+
+// The inviter says no: the request is closed and nothing else is written.
+export async function rejectRequest(
+  db: D1Database,
+  id: string,
+  inviterId: string,
+  now: number,
+): Promise<{ changed: boolean }> {
+  if (!INVITATION_ID_PATTERN.test(id)) {
+    return { changed: false };
+  }
+  const result = await db
+    .prepare(
+      `UPDATE contact_invitation SET state = 'rejected', resolved_at = ?3
+        WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'`,
+    )
+    .bind(id, inviterId, now)
+    .run();
+  return { changed: result.meta.changes === 1 };
 }

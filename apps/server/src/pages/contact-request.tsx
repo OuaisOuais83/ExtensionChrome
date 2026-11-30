@@ -1,0 +1,171 @@
+// The inviter's side of a request (UI-SPEC P13a, trust-critical pattern; plan 03-07). Once the
+// invitee has accepted, only the inviter can turn the request into a contact, here, with a
+// same-origin POST. GET never writes (mail scanners and link previews fetch links). Every query
+// carries the signed-in user as inviter, and an unknown, foreign or already handled request is
+// one 404 page: the page is no oracle on invitation ids. The name the invitee chose sits in a
+// labelled, boxed, body-weight element so it can never out-rank the verified address (D13, D17).
+import type { Context } from "hono";
+import { isSameOriginPost } from "../auth/internal.ts";
+import type { AuthorizeBindings } from "../authorize.tsx";
+import {
+  confirmRequest,
+  getRequestForInviter,
+  type RequestRow,
+  rejectRequest,
+} from "../core/contacts.ts";
+import { logEvent } from "../log.ts";
+import {
+  Button,
+  Card,
+  DefinitionList,
+  UntrustedInline,
+} from "../ui/components.tsx";
+import { fr, Page, renderPage, renderStatus } from "../ui/page.tsx";
+import { Moment, redirect, requireUser } from "./contacts.tsx";
+
+type Ctx = Context<{ Bindings: AuthorizeBindings }>;
+
+const COPY = {
+  title: "Confirmer un contact",
+  heading: "Confirmer ce contact ?",
+  accepted: "Cette personne a accepté votre invitation",
+  verifiedBy: (product: string) => `Adresse vérifiée par ${product}`,
+  nameLabel: "Nom choisi par cette personne, non vérifié",
+  acceptedOn: "A accepté le",
+  consequences: "Ce qui se passe si vous confirmez",
+  consequenceItems: [
+    "Cette personne apparaît dans vos contacts, et vous dans les siens.",
+    "Vous pourrez vous envoyer des briefs l'un à l'autre.",
+    "Vous déciderez d'accepter ou de refuser chaque message reçu de cette personne avant de pouvoir le lire.",
+  ],
+  refuseNote:
+    "Si vous refusez, la demande est fermée et cette personne ne devient pas votre contact.",
+  verify:
+    "Vérifiez que cette adresse est bien celle de la personne que vous avez invitée.",
+  confirm: "Confirmer ce contact",
+  refuse: "Refuser cette demande",
+  gone: {
+    heading: "Cette demande n'existe plus",
+    body: "Elle a déjà été traitée, ou elle n'est pas liée à votre compte.",
+    action: "Voir mes contacts",
+  },
+} as const;
+
+function RequestPage(props: { productName: string; request: RequestRow }) {
+  const { productName, request } = props;
+  const action = `/contacts/demandes/${request.id}`;
+  const hasName = request.inviteeName.trim() !== "";
+  return (
+    <Page title={COPY.title} productName={productName} shell="focus">
+      <div class="form-page">
+        <h1>{COPY.heading}</h1>
+        <Card>
+          <p class="caption">{COPY.accepted}</p>
+          <p class="account-name">{request.inviteeEmail}</p>
+          <p class="caption">{fr(COPY.verifiedBy(productName))}</p>
+          <DefinitionList
+            items={[
+              ...(hasName
+                ? [
+                    {
+                      term: COPY.nameLabel,
+                      detail: <UntrustedInline text={request.inviteeName} />,
+                    },
+                  ]
+                : []),
+              {
+                term: COPY.acceptedOn,
+                detail: <Moment at={request.claimedAt} withTime />,
+              },
+            ]}
+          />
+        </Card>
+        <section class="consequences">
+          <h2>{COPY.consequences}</h2>
+          <ul class="scope-list">
+            {COPY.consequenceItems.map((item) => (
+              <li>{fr(item)}</li>
+            ))}
+          </ul>
+        </section>
+        <p class="verify">{fr(COPY.verify)}</p>
+        <div class="actions actions--pair">
+          <form method="post" action={`${action}/confirmer`}>
+            <Button variant="primary">{COPY.confirm}</Button>
+          </form>
+          <form method="post" action={`${action}/refuser`}>
+            <Button variant="secondary">{COPY.refuse}</Button>
+          </form>
+        </div>
+        <p class="caption">{fr(COPY.refuseNote)}</p>
+      </div>
+    </Page>
+  );
+}
+
+// Unknown, malformed, foreign, not yet accepted, confirmed or refused: the same page.
+function gonePage(c: Ctx): Promise<Response> {
+  return renderStatus(404, c.env.PRODUCT_NAME, {
+    shell: "app",
+    nav: { signedIn: true },
+    copy: COPY.gone,
+    actionHref: "/contacts",
+  });
+}
+
+export async function contactRequestGet(c: Ctx): Promise<Response> {
+  const id = c.req.param("id") ?? "";
+  const user = await requireUser(c, `/contacts/demandes/${id}`);
+  if (user instanceof Response) {
+    return user;
+  }
+  const request = await getRequestForInviter(c.env.DB, id, user.id);
+  if (!request) {
+    return gonePage(c);
+  }
+  return renderPage(
+    <RequestPage productName={c.env.PRODUCT_NAME} request={request} />,
+  );
+}
+
+async function decide(
+  c: Ctx,
+  decision: "confirm" | "reject",
+): Promise<Response> {
+  if (!isSameOriginPost(c.req.raw, c.env)) {
+    return renderStatus(403, c.env.PRODUCT_NAME);
+  }
+  const id = c.req.param("id") ?? "";
+  const user = await requireUser(c, `/contacts/demandes/${id}`);
+  if (user instanceof Response) {
+    return user;
+  }
+  const now = Date.now();
+  const { changed } =
+    decision === "confirm"
+      ? await confirmRequest(c.env.DB, id, user.id, now)
+      : await rejectRequest(c.env.DB, id, user.id, now);
+  if (!changed) {
+    // A second tab, a request already handled, someone else's id: nothing changed, no flash.
+    return redirect("/contacts", 303);
+  }
+  logEvent({
+    event: "contact_step",
+    contactStep:
+      decision === "confirm" ? "request_confirmed" : "request_rejected",
+  });
+  return redirect(
+    decision === "confirm"
+      ? "/contacts?msg=contact-confirme"
+      : "/contacts?msg=demande-refusee",
+    303,
+  );
+}
+
+export function contactRequestConfirmPost(c: Ctx): Promise<Response> {
+  return decide(c, "confirm");
+}
+
+export function contactRequestRefusePost(c: Ctx): Promise<Response> {
+  return decide(c, "reject");
+}

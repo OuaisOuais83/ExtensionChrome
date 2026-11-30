@@ -92,6 +92,10 @@ const COPY = {
   acceptedOn: "Acceptée le",
   acceptedHelper:
     "Le contact apparaît dans « Mes contacts » dès que la personne l'a confirmé ; un e-mail vous prévient.",
+  requestsHeading: "Demandes à confirmer",
+  requestTag: "À confirmer",
+  requestAcceptedOn: "A accepté le",
+  requestExamine: "Examiner la demande",
   limit: "Les 50 plus récents sont affichés.",
   timezone: "Heures de Paris.",
   flash: {
@@ -102,6 +106,14 @@ const COPY = {
     "invitation-refusee": {
       kind: "info",
       text: "Invitation refusée. Le lien ne fonctionne plus.",
+    },
+    "contact-confirme": {
+      kind: "success",
+      text: "Contact confirmé. Cette personne peut désormais vous envoyer des messages, et vous pouvez lui en envoyer.",
+    },
+    "demande-refusee": {
+      kind: "info",
+      text: "Demande refusée. Cette personne n'est pas devenue votre contact.",
     },
   },
 } as const;
@@ -190,8 +202,9 @@ export function ContactsPage(props: ContactsPageProps) {
   // The links the cap counts: open and not expired (at most 50 are listed, far above the cap).
   const atCap = data.pendingLinks.rows.length >= INVITATION_OPEN_MAX;
   const flashCopy = flash ? COPY.flash[flash] : undefined;
-  // Only the accepted invitations carry a time of day; the other rows show dates.
-  const withTimes = data.acceptedByMe.rows.length > 0;
+  // Only the requests and the accepted invitations carry a time of day; the other rows show dates.
+  const withTimes =
+    data.requests.rows.length > 0 || data.acceptedByMe.rows.length > 0;
   return (
     <Page
       title={COPY.title}
@@ -212,6 +225,48 @@ export function ContactsPage(props: ContactsPageProps) {
         {props.notice?.kind === "rate" ? (
           <Alert kind="error">{fr(COPY.rate)}</Alert>
         ) : null}
+        {data.requests.rows.length === 0 ? null : (
+          <section class="flow-section">
+            <h2>{COPY.requestsHeading}</h2>
+            <ul class="rows">
+              {data.requests.rows.map((row) => (
+                <ListRow
+                  headingLevel={3}
+                  title={row.inviteeEmail}
+                  tag={
+                    <Tag variant="attention" icon="user">
+                      {COPY.requestTag}
+                    </Tag>
+                  }
+                  meta={
+                    <>
+                      <p>
+                        {COPY.requestAcceptedOn}{" "}
+                        <Moment at={row.claimedAt} withTime />
+                      </p>
+                      {row.inviteeName.trim() === "" ? null : (
+                        <p>
+                          {fr(COPY.displayedName)}{" "}
+                          <UntrustedInline text={row.inviteeName} />
+                        </p>
+                      )}
+                    </>
+                  }
+                  action={
+                    <Button
+                      variant="secondary"
+                      href={`/contacts/demandes/${row.id}`}
+                    >
+                      {COPY.requestExamine}
+                      <span class="sr-only"> de {row.inviteeEmail}</span>
+                    </Button>
+                  }
+                />
+              ))}
+            </ul>
+            <LimitNote more={data.requests.more} />
+          </section>
+        )}
         <section class="flow-section">
           <h2>{COPY.inviteHeading}</h2>
           <p>{fr(COPY.inviteBody(INVITATION_TTL_DAYS))}</p>

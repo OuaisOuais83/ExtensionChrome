@@ -1165,7 +1165,9 @@ describe("the lists of /contacts", () => {
     await post(`${(await newLink(a)).path}/accepter`, {}, { cookie: b.cookie });
     const { html, text } = await page("/contacts", a.cookie);
     expect(text).toMatch(/<h2[^>]*>Invitations en attente<\/h2>/);
-    const rows = html.match(/<li class="row card">/g) ?? [];
+    // The invitation b accepted is a request to confirm (03-07), listed above this section.
+    const pendingSection = html.slice(html.indexOf(">Invitations en attente<"));
+    const rows = pendingSection.match(/<li class="row card">/g) ?? [];
     expect(rows).toHaveLength(1);
     const row = (await invitationsOf(a.id)).find(
       (r) => r.state === "open" && r.expires_at > now,
