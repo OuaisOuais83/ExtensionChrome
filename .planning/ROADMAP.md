@@ -68,7 +68,32 @@ Plans:
   2. Depuis la page d'installation (lien de préremplissage officiel, captures d'écran, nombre d'étapes annoncé honnêtement), un utilisateur non technique ajoute le connecteur à son Claude, voit un écran de consentement qui nomme son compte en clair, puis son Claude lui confirme à quel compte il est relié.
   3. 24 heures plus tard, et après redémarrage du navigateur ou de l'app, le connecteur répond toujours sans redemander d'autorisation.
   4. L'utilisateur voit sur le web la liste des Claude connectés à son compte et en révoque un ; ce Claude perd l'accès et doit se reconnecter.
-**Plans**: TBD
+**Plans:** 8 plans
+
+Plans:
+**Wave 1**
+- [ ] 02-01-PLAN.md — Contrôle de légitimité (better-auth, kysely, polices Geist), Better Auth sur D1 (migration 0002, fabrique, configuration de la phase), traceur connexion par code au niveau bibliothèque, journal complet pour la phase (vague 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 02-02-PLAN.md — Fondation du design system : `/securite` dans le gabarit, Geist auto-hébergée, jetons et contrastes testés, pages 404/500 en français, composants de formulaire (vague 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 02-03-PLAN.md — Compte par code e-mail : `/connexion`, code, session, `/bienvenue` (nom), déconnexion, transports d'e-mail fermés par défaut, fumée HTTP via la boîte de développement (vague 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 02-04-PLAN.md — Consentement qui nomme le compte, preuve de compte HMAC, outil `whoami`, identité du spike retirée du code, aides de test et fumée sur un vrai compte (vague 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 02-05-PLAN.md — Page d'installation guidée : lien de préremplissage officiel, nombre d'étapes calculé, emplacements de captures, Claude Code et organisations, `/` → `/installer` (vague 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 02-06-PLAN.md — Connexion Google hors ligne en test, liste blanche `/api/auth/*`, tous les états d'erreur du code (blocage, expiration, 429, renvoi, échec d'envoi) (vague 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 02-07-PLAN.md — Connexion durable (durées des jetons, miroir D1 des accès, plafond absolu, garde de révocation) et page « Claudes connectés » avec retrait d'accès (vague 7)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 02-08-PLAN.md — Clôture : fumée publique pour l'hôte déployé, configuration du spike retirée, plan 01-07 mis à jour, balayage du contrat UI, revue après construction et vérification de fin de phase (vague 8)
 **UI hint**: yes
 **Research flag**: ciblée : détails OAuth propres à Claude (CIMD avec DCR en repli, découverte, rotation des refresh tokens, taille de jeton, délai de 10 secondes sur `/token`), câblage `workers-oauth-provider` + Better Auth selon le résultat du spike de la phase 1.
 
@@ -139,7 +164,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
-| 2. Compte et connecteur | 0/0 | Not started | - |
+| 2. Compte et connecteur | 0/8 | Not started | - |
 | 3. Envoi de brief entre contacts | 0/0 | Not started | - |
 | 4. Lecture dans Claude sans danger | 0/0 | Not started | - |
 | 5. Suivi, rappel et blocage | 0/0 | Not started | - |
