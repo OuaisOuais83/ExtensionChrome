@@ -2,6 +2,7 @@
 // goes through logEvent(), which accepts a strict whitelist of metadata fields and nothing
 // else: no content, no query string, no identifier, no secret.
 import { z } from "zod";
+import { emitAllowed } from "./console-guard.ts";
 
 // Single source for the route enum and the matcher below. The seam is complete for phases 2 and
 // 3 (sign-in, install, devices, contacts, invitations, messages and the Better Auth endpoints):
@@ -184,11 +185,12 @@ export type LogEvent = z.input<typeof LogEventSchema>;
 
 export function logEvent(event: LogEvent): void {
   const parsed = LogEventSchema.safeParse(event);
+  // emitAllowed is the only path that passes the console guard (src/console-guard.ts).
   if (parsed.success) {
-    console.log(JSON.stringify(parsed.data));
+    emitAllowed(() => console.log(JSON.stringify(parsed.data)));
   } else {
     // Never echo the rejected payload or the validation issues: they may carry content.
-    console.log('{"event":"log_rejected"}');
+    emitAllowed(() => console.log('{"event":"log_rejected"}'));
   }
 }
 

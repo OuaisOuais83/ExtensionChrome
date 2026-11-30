@@ -142,9 +142,9 @@ describe("a real library warning", () => {
     expect(start.status).not.toBe(200);
 
     const lines = parsed(capture.lines);
-    expect(
-      lines.some((line) => line.event === "console_suppressed"),
-    ).toBe(true);
+    expect(lines.some((line) => line.event === "console_suppressed")).toBe(
+      true,
+    );
     expect(
       lines.some(
         (line) => line.event === "http_request" && line.route === "/authorize",
@@ -240,8 +240,7 @@ describe("a brief carrying a canary through the real send path", () => {
     // Positive controls: the expected request lines exist.
     expect(
       lines.some(
-        (line) =>
-          line.event === "mcp_request" && line.tool === "send_message",
+        (line) => line.event === "mcp_request" && line.tool === "send_message",
       ),
     ).toBe(true);
     for (const route of ["/messages/:id", "/messages/:id/:action"]) {

@@ -2,7 +2,10 @@
 // Every call goes through SELF.fetch with redirect "manual": the Worker answers inside workerd
 // exactly as it does for a real client, redirects included.
 import { SELF } from "cloudflare:test";
-import { vi } from "vitest";
+import {
+  installConsoleGuard,
+  setConsoleSink,
+} from "../../src/console-guard.ts";
 import { testOutbox } from "../../src/email/sender.ts";
 
 export const BASE = "http://localhost:8787";
@@ -12,8 +15,6 @@ export const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 // OAUTH_KV or a response other than the consent page and the tools that name the account.
 export const TEST_EMAIL = "canary7f3a91@relay.invalid";
 export const TEST_NAME = "Canary Test";
-
-const CONSOLE_METHODS = ["log", "info", "warn", "error", "debug"] as const;
 
 function base64Url(bytes: ArrayBuffer | Uint8Array): string {
   const array = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -370,20 +371,20 @@ export interface ConsoleCapture {
   restore(): void;
 }
 
+// Reads what the console guard would let reach the platform (research Pitfall 9): a spy on the
+// console methods would be overwritten by the guard, or would bypass its filter. Installing the
+// guard here makes the capture independent of when the Worker first loads.
 export function captureConsole(): ConsoleCapture {
+  installConsoleGuard();
   const lines: string[] = [];
-  const spies = CONSOLE_METHODS.map((method) =>
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      lines.push(args.map(String).join(" "));
-    }),
-  );
+  setConsoleSink((line) => {
+    lines.push(line);
+  });
   return {
     lines,
     text: () => lines.join("\n"),
     restore: () => {
-      for (const spy of spies) {
-        spy.mockRestore();
-      }
+      setConsoleSink(null);
     },
   };
 }

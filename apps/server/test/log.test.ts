@@ -1,22 +1,19 @@
 import { SELF } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { logEvent, ROUTE_TEMPLATES, routeTemplate } from "../src/log.ts";
+import { type ConsoleCapture, captureConsole } from "./helpers/oauth-flow.ts";
 
-const CONSOLE_METHODS = ["log", "info", "warn", "error", "debug"] as const;
-
+let capture: ConsoleCapture;
 let captured: string[] = [];
 
+// Reads the console guard's sink: what the platform would receive, after filtering.
 beforeEach(() => {
-  captured = [];
-  for (const method of CONSOLE_METHODS) {
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      captured.push(args.map(String).join(" "));
-    });
-  }
+  capture = captureConsole();
+  captured = capture.lines;
 });
 
 afterEach(() => {
-  vi.restoreAllMocks();
+  capture.restore();
 });
 
 const REQUEST_ID = "inv_AbCdEfGhIjKlMnOpQrStUv";
@@ -269,7 +266,7 @@ describe("phase-3 routes", () => {
       `/messages/${MESSAGE_ID}`,
       `/messages/${MESSAGE_ID}/original.md`,
     ]) {
-      captured = [];
+      captured.length = 0;
       logEvent({
         event: "http_request",
         method: "GET",

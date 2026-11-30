@@ -1,3 +1,7 @@
+// Must stay the first import: libraries print to the console on their own (research Pattern 7),
+// so the guard has to be evaluated before any of them.
+import "./console-guard.ts";
+
 import { type LogEvent, logEvent, routeTemplate } from "./log.ts";
 import { getOAuthProvider } from "./oauth.ts";
 
