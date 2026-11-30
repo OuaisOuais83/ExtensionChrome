@@ -92,7 +92,7 @@ Phase 3 builds each test with its task (tdd), so Wave 0 is the shared scaffoldin
 | « Envoie ce brief à Paul » from claude.ai web, the mobile app, Desktop and Claude Code | SEND-01, CONT-03 | Needs real Claude surfaces (Claude Code works locally; the others need the deployed host) | 03-10 human check items 2 and « après le déploiement » |
 | E-mail link opened from a phone's mail app without a session, back to the message after sign-in | RECV-01, RECV-02 | Real mail client and in-app browser | 03-10 human check, after plan 01-07 |
 | Copy-and-compare of the SHA-256 on a phone and with `shasum` / `certutil` | RECV-06 | Real devices and OS tools | 03-10 human check item 3 |
-| Extra approval prompt caused by `destructiveHint: true` on send_message | SEND-01 (A3) | Depends on Claude's client behaviour | 03-10 human check item 2; owner decision |
+| Extra approval prompt caused by `destructiveHint: true` on send_message | SEND-01 (A3) | Depends on Claude's client behaviour | 03-10 human check item 2; observation recorded in the SUMMARY (A3 already decided: the annotation stays) |
 | Widths 320/375/414/768, 200 % zoom, keyboard only, screen reader on the decision pages, dark, forced-colors, throttled double submit, nav height at 320 px | RECV-02, CONT-01 (UI) | Visual and assistive-technology checks | 03-10 human check item 4; post-build Critique and accessibility review recorded in 03-10-SUMMARY.md |
 | Production `VAULT_KEYRING` generated, backed up and set; remote migrations with triggers accepted | SEC-01, CRED-01 | Deploy-time owner action | 03-VAULT-RUNBOOK.md, user_setup of 03-09, plan 01-07 |
 
