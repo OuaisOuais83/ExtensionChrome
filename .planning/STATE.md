@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Compte et connecteur
 status: executing
-stopped_at: Completed 02-02-PLAN.md
-last_updated: "2026-11-30T14:42:25.838Z"
+stopped_at: Completed 02-03-PLAN.md
+last_updated: "2026-11-30T14:55:31.047Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 2 execution started
-state_head: bdc4efcaad3a39e41eba3c379e18a4a1400a1b1b
+state_head: 5501cfb890a0a1a9636bfcb5a7c8645d89596b70
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 15
-  completed_plans: 8
+  completed_plans: 9
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 2 (Compte et connecteur) — EXECUTING
-Plan: 3 of 8
+Plan: 4 of 8
 Status: Ready to execute
 Last activity: 2026-11-30 — Phase 2 execution started
 
@@ -64,6 +64,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 1 P06 | 5 min | 2 tasks | 8 files |
 | Phase 2 P01 | 8 min | 3 tasks | 12 files |
 | Phase 2 P02-02 | 9min | 2 tasks | 15 files |
+| Phase 2 P03 | 10 min | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -98,6 +99,7 @@ Recent decisions affecting current work:
 - [Phase 2]: 02-01: no Drizzle, built-in D1 (Kysely) dialect + raw SQL migration 0002_auth.sql; Better Auth logger rerouted to log seam with level only; Google mapProfileToUser returns image: undefined (installed type is string | undefined)
 - [Phase 2]: biome.json ignores apps/server/public so the verbatim UI-SPEC token block (three-decimal oklch chroma) is never reformatted
 - [Phase 2]: Status pages and the error handler render fixed copy only; the 404 and 500 pages are served to Accept text/html, machine routes keep plain text
+- [Phase 2]: 02-03: isSameOriginPost lets Sec-Fetch-Site decide when present; safeNext refuses encoded slashes in the path part only, because the /authorize query carries URL-encoded slashes; a tracked mailer decides the send outcome because Better Auth swallows sender errors
 
 ### Pending Todos
 
@@ -119,6 +121,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T14:42:25.802Z
-Stopped at: Completed 02-02-PLAN.md
+Last session: 2026-11-30T14:55:31.012Z
+Stopped at: Completed 02-03-PLAN.md
 Resume file: None
