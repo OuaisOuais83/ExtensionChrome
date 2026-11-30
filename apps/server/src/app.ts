@@ -27,6 +27,11 @@ import {
 } from "./pages/contacts.tsx";
 import { installerGet } from "./pages/installer.tsx";
 import {
+  invitationAcceptPost,
+  invitationGet,
+  invitationRefusePost,
+} from "./pages/invitation.tsx";
+import {
   messageAcceptPost,
   messageGet,
   messageRefusePost,
@@ -109,6 +114,10 @@ app.post("/appareils/:grantId/retirer", retirerPost);
 app.get("/contacts", contactsGet);
 app.post("/contacts/invitations", invitationCreatePost);
 app.get("/contacts/invitations/lien/:ticket", invitationLinkGet);
+// The invitee's side: GET shows who invites and never writes; accept and refuse are POSTs.
+app.get("/invitations/:token", invitationGet);
+app.post("/invitations/:token/accepter", invitationAcceptPost);
+app.post("/invitations/:token/refuser", invitationRefusePost);
 // Message page of the recipient (plan 03-01). GET never changes state; the two POSTs check the
 // same origin first and take the user from the session only.
 app.get("/messages/:id", messageGet);

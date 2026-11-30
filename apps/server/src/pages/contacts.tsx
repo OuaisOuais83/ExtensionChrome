@@ -10,15 +10,31 @@ import {
 } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import {
+  type ContactsPageData,
   consumeDisplay,
   createInvitation,
   INVITATION_OPEN_MAX,
   INVITATION_TTL_DAYS,
+  listContactsPage,
   openInvitationsCount,
 } from "../core/contacts.ts";
 import { logEvent } from "../log.ts";
-import { Alert, Button, CommandBlock } from "../ui/components.tsx";
-import { fmtDay, fr, Page, renderPage, renderStatus } from "../ui/page.tsx";
+import {
+  Alert,
+  Button,
+  CommandBlock,
+  ListRow,
+  Tag,
+  UntrustedInline,
+} from "../ui/components.tsx";
+import {
+  fmtDay,
+  fmtTime,
+  fr,
+  Page,
+  renderPage,
+  renderStatus,
+} from "../ui/page.tsx";
 import { keyringFromEnv } from "../vault/vault.ts";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
@@ -60,9 +76,43 @@ const COPY = {
   shownBody:
     "Pour votre sécurité, un lien d'invitation ne s'affiche qu'une seule fois, et cette page ne peut plus le montrer. Créez-en un nouveau si vous en avez encore besoin.",
   createAgain: "Créer un nouveau lien",
+  namesNote: (product: string) =>
+    `Chaque contact choisit son nom : il n'est pas vérifié. L'adresse e-mail, elle, est vérifiée par ${product}.`,
+  howToSend:
+    "Pour envoyer un brief, dites à votre Claude : « Envoie ce brief à [nom du contact] ».",
+  contactTag: "Contact",
+  contactSince: "Contact depuis le",
+  displayedName: "Nom affiché :",
+  pendingHeading: "Invitations en attente",
+  pendingTitle: (date: string) => `Lien d'invitation créé le ${date}`,
+  pendingTag: "Pas encore utilisé",
+  pendingUntil: "Valable jusqu'au",
+  acceptedHeading: "Invitations acceptées",
+  acceptedTag: "En attente de confirmation",
+  acceptedOn: "Acceptée le",
+  acceptedHelper:
+    "Le contact apparaît dans « Mes contacts » dès que la personne l'a confirmé ; un e-mail vous prévient.",
+  limit: "Les 50 plus récents sont affichés.",
+  timezone: "Heures de Paris.",
+  flash: {
+    "invitation-acceptee": {
+      kind: "success",
+      text: "Invitation acceptée. L'autre personne doit maintenant la confirmer de son côté ; un e-mail vous prévient à ce moment-là, et le contact apparaît dans cette liste.",
+    },
+    "invitation-refusee": {
+      kind: "info",
+      text: "Invitation refusée. Le lien ne fonctionne plus.",
+    },
+  },
 } as const;
 
-function redirect(location: string, status: 302 | 303 = 302): Response {
+type FlashKey = keyof typeof COPY.flash;
+
+function isFlashKey(value: string | undefined): value is FlashKey {
+  return value !== undefined && Object.hasOwn(COPY.flash, value);
+}
+
+export function redirect(location: string, status: 302 | 303 = 302): Response {
   return new Response(null, {
     status,
     headers: { Location: location, "Cache-Control": "no-store" },
@@ -71,7 +121,7 @@ function redirect(location: string, status: 302 | 303 = 302): Response {
 
 // A visitor without a session signs in and comes back; an account without a display name goes
 // through the welcome step first (the name is what the other person sees).
-async function requireUser(
+export async function requireUser(
   c: Ctx,
   next: string,
 ): Promise<SessionUser | Response> {
@@ -89,12 +139,28 @@ function baseUrl(env: Env): string {
   return env.PUBLIC_BASE_URL.replace(/\/+$/, "");
 }
 
+// A date, or a date and a time, as a <time> element in Paris time.
+export function Moment(props: { at: number; withTime?: boolean }) {
+  return (
+    <time datetime={new Date(props.at).toISOString()}>
+      {props.withTime
+        ? `${fmtDay(props.at)} à ${fmtTime(props.at)}`
+        : fmtDay(props.at)}
+    </time>
+  );
+}
+
 type Notice = { kind: "cap" } | { kind: "rate" };
 
 interface ContactsPageProps {
   productName: string;
-  openCount: number;
+  data: ContactsPageData;
   notice?: Notice;
+  flash?: FlashKey;
+}
+
+function LimitNote(props: { more: boolean }) {
+  return props.more ? <p class="caption">{fr(COPY.limit)}</p> : null;
 }
 
 function CapReason() {
@@ -120,7 +186,12 @@ function CreateForm(props: { atCap: boolean; label: string }) {
 }
 
 export function ContactsPage(props: ContactsPageProps) {
-  const atCap = props.openCount >= INVITATION_OPEN_MAX;
+  const { data, flash } = props;
+  // The links the cap counts: open and not expired (at most 50 are listed, far above the cap).
+  const atCap = data.pendingLinks.rows.length >= INVITATION_OPEN_MAX;
+  const flashCopy = flash ? COPY.flash[flash] : undefined;
+  // Only the accepted invitations carry a time of day; the other rows show dates.
+  const withTimes = data.acceptedByMe.rows.length > 0;
   return (
     <Page
       title={COPY.title}
@@ -132,6 +203,9 @@ export function ContactsPage(props: ContactsPageProps) {
       <div class="flow-page">
         <h1>{COPY.title}</h1>
         <p>{fr(COPY.lead)}</p>
+        {flashCopy ? (
+          <Alert kind={flashCopy.kind}>{fr(flashCopy.text)}</Alert>
+        ) : null}
         {props.notice?.kind === "cap" ? (
           <Alert kind="error">{fr(COPY.cap(INVITATION_OPEN_MAX))}</Alert>
         ) : null}
@@ -146,11 +220,95 @@ export function ContactsPage(props: ContactsPageProps) {
         </section>
         <section class="flow-section">
           <h2>{COPY.contactsHeading}</h2>
-          <section class="empty">
-            <h3>{fr(COPY.emptyHeading)}</h3>
-            <p>{fr(COPY.emptyBody)}</p>
-          </section>
+          {data.contacts.rows.length === 0 ? (
+            <section class="empty">
+              <h3>{fr(COPY.emptyHeading)}</h3>
+              <p>{fr(COPY.emptyBody)}</p>
+            </section>
+          ) : (
+            <>
+              <ul class="rows">
+                {data.contacts.rows.map((row) => (
+                  <ListRow
+                    headingLevel={3}
+                    title={row.email}
+                    tag={
+                      <Tag variant="ok" icon="check">
+                        {COPY.contactTag}
+                      </Tag>
+                    }
+                    meta={
+                      <>
+                        <p>
+                          {COPY.contactSince} <Moment at={row.since} />
+                        </p>
+                        {row.name.trim() === "" ? null : (
+                          <p>
+                            {fr(COPY.displayedName)}{" "}
+                            <UntrustedInline text={row.name} />
+                          </p>
+                        )}
+                      </>
+                    }
+                  />
+                ))}
+              </ul>
+              <LimitNote more={data.contacts.more} />
+              <p class="caption">{fr(COPY.namesNote(props.productName))}</p>
+              <p>{fr(COPY.howToSend)}</p>
+            </>
+          )}
         </section>
+        {data.pendingLinks.rows.length === 0 ? null : (
+          <section class="flow-section">
+            <h2>{COPY.pendingHeading}</h2>
+            <ul class="rows">
+              {data.pendingLinks.rows.map((row) => (
+                <ListRow
+                  headingLevel={3}
+                  title={fr(COPY.pendingTitle(fmtDay(row.createdAt)))}
+                  tag={
+                    <Tag variant="neutral" icon="clock">
+                      {COPY.pendingTag}
+                    </Tag>
+                  }
+                  meta={
+                    <p>
+                      {COPY.pendingUntil} <Moment at={row.expiresAt} />
+                    </p>
+                  }
+                />
+              ))}
+            </ul>
+            <LimitNote more={data.pendingLinks.more} />
+          </section>
+        )}
+        {data.acceptedByMe.rows.length === 0 ? null : (
+          <section class="flow-section">
+            <h2>{COPY.acceptedHeading}</h2>
+            <p>{fr(COPY.acceptedHelper)}</p>
+            <ul class="rows">
+              {data.acceptedByMe.rows.map((row) => (
+                <ListRow
+                  headingLevel={3}
+                  title={row.inviterEmail}
+                  tag={
+                    <Tag variant="neutral" icon="clock">
+                      {COPY.acceptedTag}
+                    </Tag>
+                  }
+                  meta={
+                    <p>
+                      {COPY.acceptedOn} <Moment at={row.claimedAt} withTime />
+                    </p>
+                  }
+                />
+              ))}
+            </ul>
+            <LimitNote more={data.acceptedByMe.more} />
+          </section>
+        )}
+        {withTimes ? <p class="caption">{COPY.timezone}</p> : null}
       </div>
     </Page>
   );
@@ -159,14 +317,20 @@ export function ContactsPage(props: ContactsPageProps) {
 async function renderContacts(
   c: Ctx,
   user: SessionUser,
-  init: { status?: number; notice?: Notice; retryAfter?: number } = {},
+  init: {
+    status?: number;
+    notice?: Notice;
+    flash?: FlashKey;
+    retryAfter?: number;
+  } = {},
 ): Promise<Response> {
-  const openCount = await openInvitationsCount(c.env.DB, user.id, Date.now());
+  const data = await listContactsPage(c.env.DB, user.id, Date.now());
   return renderPage(
     <ContactsPage
       productName={c.env.PRODUCT_NAME}
-      openCount={openCount}
+      data={data}
       notice={init.notice}
+      flash={init.flash}
     />,
     { status: init.status, retryAfter: init.retryAfter },
   );
@@ -177,7 +341,8 @@ export async function contactsGet(c: Ctx): Promise<Response> {
   if (user instanceof Response) {
     return user;
   }
-  return renderContacts(c, user);
+  const msg = c.req.query("msg");
+  return renderContacts(c, user, { flash: isFlashKey(msg) ? msg : undefined });
 }
 
 export async function invitationCreatePost(c: Ctx): Promise<Response> {

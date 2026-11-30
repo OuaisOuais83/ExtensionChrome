@@ -1256,7 +1256,7 @@ describe("the lists of /contacts", () => {
   });
 
   it("confines an 80-character name with markup and U+202E to the inline boxes", async () => {
-    const hostile = `<b>CANARYNAME</b>\u202e${"x".repeat(60)}`.slice(0, 80);
+    const hostile = `<b>CANARYNAME</b>\u202e${"x".repeat(80)}`.slice(0, 80);
     expect(hostile).toHaveLength(80);
     const a = await person("lst-host-a", "Alice");
     const b = await person("lst-host-b");

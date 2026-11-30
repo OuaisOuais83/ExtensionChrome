@@ -623,6 +623,30 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+/* Text written by another person: a flat sunken box with a 1px border token, so the boundary
+   survives forced colours and grayscale. Body size, weight 400, ink colour (UI-SPEC D13, D17). */
+.untrusted {
+  min-width: 0;
+  background: var(--color-sunken);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.untrusted--inline {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-base);
+  font-weight: var(--weight-regular);
+  line-height: var(--lh-body);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
 /* Phase 3 pages (contacts, invitation link): one column of sections, 32px apart */
 .flow-page {
   display: grid;
@@ -641,15 +665,25 @@ main:focus {
   min-width: 0;
 }
 
-.flow-section > form {
-  display: grid;
-  gap: var(--space-4);
-  margin: 0;
-}
-
 /* Two equal buttons: stacked on mobile, side by side from 40rem */
 .actions--pair > form {
   min-width: 0;
+}
+
+/* Status tags: text and icon take the colour, the border stays a token */
+.tag--attention {
+  border-color: var(--color-border);
+  color: var(--color-warn);
+}
+
+.tag--ok {
+  border-color: var(--color-border);
+  color: var(--color-ok);
+}
+
+.tag--neutral {
+  border-color: var(--color-border);
+  color: var(--color-muted);
 }
 
 /* Connected Claudes: rows, not a table. The action sits below the text, to its right from 40rem */

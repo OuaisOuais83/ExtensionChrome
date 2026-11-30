@@ -312,8 +312,32 @@ export function DefinitionList(props: {
   );
 }
 
-export function Tag(props: { children?: Child }) {
-  return <span class="tag">{props.children}</span>;
+// A status is icon + word + colour, never colour alone. Without a variant it is the plain tag of
+// phase 2 (a label such as a client kind); the three variants are the phase-3 statuses.
+export type TagVariant = "neutral" | "attention" | "ok";
+
+export function Tag(props: {
+  variant?: TagVariant;
+  icon?: IconName;
+  children?: Child;
+}) {
+  return (
+    <span class={props.variant ? `tag tag--${props.variant}` : "tag"}>
+      {props.icon ? <Icon name={props.icon} /> : null}
+      {props.children}
+    </span>
+  );
+}
+
+// Text written by another person (a display name they chose), shown beside a label that says it
+// is not verified. Escaped text only: no markup, no link, never in a heading, tag or button.
+// Body size and weight 400 so it can never imitate our emphasis (UI-SPEC D13, D17).
+export function UntrustedInline(props: { text: string }) {
+  return (
+    <span class="untrusted untrusted--inline" dir="auto">
+      {props.text}
+    </span>
+  );
 }
 
 // One row of a list inside <ul class="rows"> (UI-SPEC "ListRow"): title, optional tag, metadata
@@ -324,13 +348,16 @@ export interface ListRowProps {
   tag?: Child;
   meta?: Child;
   action?: Child;
+  // 2 on a page whose rows follow the h1, 3 under a section heading.
+  headingLevel?: 2 | 3;
 }
 
 export function ListRow(props: ListRowProps) {
+  const Heading = props.headingLevel === 3 ? "h3" : "h2";
   return (
     <li class="row card">
       <div class="row-main">
-        <h2 class="row-title">{props.title}</h2>
+        <Heading class="row-title">{props.title}</Heading>
         {props.tag}
         <div class="row-meta">{props.meta}</div>
       </div>
