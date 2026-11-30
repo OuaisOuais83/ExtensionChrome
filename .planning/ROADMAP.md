@@ -110,7 +110,7 @@ Plans:
   3. L'expéditeur reçoit un reçu (identifiant, taille, empreinte SHA-256) ; renvoyer le même message ne crée ni doublon ni seconde ligne au registre, et le compteur d'envois visible sur le web augmente d'une seule unité.
   4. Le destinataire reçoit un e-mail à l'arrivée, ouvre la page web du message, voit l'aperçu, l'accepte ou le refuse ; après acceptation, il lit et copie le texte intact (même empreinte SHA-256) sans connecteur.
   5. Le contenu est stocké chiffré (clé par message) ; une chaîne canari envoyée dans un message n'apparaît dans aucun journal ni en clair dans la base.
-**Plans:** 6/10 plans executed
+**Plans:** 7/10 plans executed
 
 Plans:
 **Wave 1**
@@ -132,7 +132,7 @@ Plans:
 - [x] 03-06-PLAN.md — Contacts par lien, première moitié : lien affiché une seule fois, page de l'invité, acceptation ou refus par POST ; icônes vendues après contrôle npm automatique (vague 6)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 03-07-PLAN.md — Contacts, seconde moitié : confirmation par l'invitant, deux carnets dans un seul lot, e-mails de demande et de confirmation (vague 7)
+- [x] 03-07-PLAN.md — Contacts, seconde moitié : confirmation par l'invitant, deux carnets dans un seul lot, e-mails de demande et de confirmation (vague 7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 03-08-PLAN.md — Pages de message complètes : décision sur métadonnées, lecture dans la boîte non vérifiée, copie, téléchargement, empreintes, repères de caractères invisibles, boîte de réception et compteur d'envois (vague 8)
@@ -239,7 +239,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 |-------|----------------|--------|-----------|
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
 | 2. Compte et connecteur | 8/8 | In Progress | - |
-| 3. Envoi de brief entre contacts | 6/10 | In Progress | - |
+| 3. Envoi de brief entre contacts | 7/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 0/12 | Planned | - |
 | 5. Suivi, rappel et blocage | 0/0 | Not started | - |
 | 6. Invitation par lien magique | 0/0 | Not started | - |

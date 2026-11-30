@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: executing
-stopped_at: Completed 03-06-PLAN.md
-last_updated: "2026-11-30T16:43:12.798Z"
+stopped_at: Completed 03-07-PLAN.md
+last_updated: "2026-11-30T16:52:12.821Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: 691a1d2cc32943128089497fea876464b71a57a4
+state_head: 1b904caf65a01e0ba2fbb3965b3da5e2dd25a207
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 37
-  completed_plans: 20
+  completed_plans: 21
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 3 (Envoi de brief entre contacts) — EXECUTING
-Plan: 7 of 10
+Plan: 8 of 10
 Status: Ready to execute
 Last activity: 2026-11-30 — Phase 3 execution started
 
@@ -76,6 +76,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 3 P04 | 6 min | 2 tasks | 7 files |
 | Phase 3 P05 | 9 min | 2 tasks | 12 files |
 | Phase 03 P06 | 16 min | 2 tasks | 10 files |
+| Phase 3 P07 | 6 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -138,6 +139,8 @@ Recent decisions affecting current work:
 - [Phase 03]: Accounts without a display name are sent to /bienvenue on /contacts, the link page and the invitation routes
 - [Phase 03]: Tag without a variant stays the plain phase-2 tag; status variants (attention, ok, neutral) are explicit and carry an icon
 - [Phase 03]: Heures de Paris caption only under rows that show a time of day; no Hallmark stamp line added to relay.css before 03-08
+- [Phase 3]: 03-07: confirmRequest writes the UPDATE, both directed contact rows (INSERT OR IGNORE ... SELECT conditioned on state confirmed and this batch's resolved_at) and the contact_confirmed notice in one batch; notices exist only for the invitation state they report
+- [Phase 3]: 03-07: a POST that changes nothing (repeat, foreign or unknown id) redirects 303 to /contacts with no flash; only the GET shows the uniform 404 « Cette demande n'existe plus »
 
 ### Pending Todos
 
@@ -159,6 +162,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T16:43:12.742Z
-Stopped at: Completed 03-06-PLAN.md
+Last session: 2026-11-30T16:52:12.768Z
+Stopped at: Completed 03-07-PLAN.md
 Resume file: None
