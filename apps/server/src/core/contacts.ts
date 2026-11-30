@@ -5,6 +5,7 @@
 // ticket, and nothing here logs it.
 import { z } from "zod";
 import { type Keyring, openTicket, sealTicket } from "../vault/vault.ts";
+import { notificationId, notificationStatement } from "./notify.ts";
 
 export const INVITATION_TTL_DAYS = 7;
 export const INVITATION_OPEN_MAX = 10;
@@ -256,27 +257,50 @@ export async function getInvitationForViewer(
 
 // Single use: of any number of concurrent posts exactly one changes the row. The viewer is not
 // the inviter and is not already in contact with them. Acceptance creates NO contact (owner
-// decision O1): the inviter still has to confirm (03-07).
+// decision O1): the inviter still has to confirm (03-07). The notice to the inviter is written
+// by the same batch and only if the UPDATE took effect (its WHERE reads the claimed row), so an
+// e-mail never announces an acceptance that did not happen. The id is returned only on a change:
+// that is the caller's cue to dispatch.
 export async function acceptInvitation(
   db: D1Database,
   tokenHash: string,
   viewerId: string,
   now: number,
-): Promise<{ changed: boolean }> {
-  const result = await db
+): Promise<{ changed: boolean; notificationId: string | null }> {
+  const invitation = await db
     .prepare(
-      `UPDATE contact_invitation
-          SET state = 'claimed', invitee_id = ?2, claimed_at = ?3
-        WHERE token_hash = ?1 AND state = 'open' AND expires_at > ?3
-          AND inviter_id <> ?2
-          AND NOT EXISTS (
-            SELECT 1 FROM contact c
-             WHERE c.owner_id = contact_invitation.inviter_id
-               AND c.contact_user_id = ?2 AND c.status = 'active')`,
+      "SELECT id, inviter_id FROM contact_invitation WHERE token_hash = ?1",
     )
-    .bind(tokenHash, viewerId, now)
-    .run();
-  return { changed: result.meta.changes === 1 };
+    .bind(tokenHash)
+    .first<{ id: string; inviter_id: string }>();
+  if (!invitation) {
+    return { changed: false, notificationId: null };
+  }
+  const id = await notificationId("contact_request", invitation.id);
+  const [update] = await db.batch([
+    db
+      .prepare(
+        `UPDATE contact_invitation
+            SET state = 'claimed', invitee_id = ?2, claimed_at = ?3
+          WHERE token_hash = ?1 AND state = 'open' AND expires_at > ?3
+            AND inviter_id <> ?2
+            AND NOT EXISTS (
+              SELECT 1 FROM contact c
+               WHERE c.owner_id = contact_invitation.inviter_id
+                 AND c.contact_user_id = ?2 AND c.status = 'active')`,
+      )
+      .bind(tokenHash, viewerId, now),
+    notificationStatement(db, {
+      id,
+      kind: "contact_request",
+      refId: invitation.id,
+      userId: invitation.inviter_id,
+      actorId: viewerId,
+      now,
+    }),
+  ]);
+  const changed = update?.meta.changes === 1;
+  return { changed, notificationId: changed ? id : null };
 }
 
 // The decliner becomes the invitee of the closed invitation; the link is dead from then on.
@@ -490,18 +514,30 @@ function contactFromInvitation(
     .bind(contactId, invitationId, inviterId, now);
 }
 
-// The inviter says yes. The state change and both directed contact rows are one batch (one D1
-// transaction): either the contact exists on both sides or on neither. Only the inviter's own
-// claimed invitation can change; anything else changes nothing.
+// The inviter says yes. The state change, both directed contact rows and the notice to the
+// invitee are one batch (one D1 transaction): either the contact exists on both sides and the
+// invitee is told, or nothing happened. Only the inviter's own claimed invitation can change;
+// anything else changes nothing. The id is returned only on a change: the caller's cue to send.
 export async function confirmRequest(
   db: D1Database,
   id: string,
   inviterId: string,
   now: number,
-): Promise<{ changed: boolean }> {
+): Promise<{ changed: boolean; notificationId: string | null }> {
   if (!INVITATION_ID_PATTERN.test(id)) {
-    return { changed: false };
+    return { changed: false, notificationId: null };
   }
+  const claimed = await db
+    .prepare(
+      `SELECT invitee_id FROM contact_invitation
+        WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'`,
+    )
+    .bind(id, inviterId)
+    .first<{ invitee_id: string }>();
+  if (!claimed) {
+    return { changed: false, notificationId: null };
+  }
+  const notice = await notificationId("contact_confirmed", id);
   const [update] = await db.batch([
     db
       .prepare(
@@ -525,8 +561,17 @@ export async function confirmRequest(
       inviterId,
       now,
     ),
+    notificationStatement(db, {
+      id: notice,
+      kind: "contact_confirmed",
+      refId: id,
+      userId: claimed.invitee_id,
+      actorId: inviterId,
+      now,
+    }),
   ]);
-  return { changed: update?.meta.changes === 1 };
+  const changed = update?.meta.changes === 1;
+  return { changed, notificationId: changed ? notice : null };
 }
 
 // The inviter says no: the request is closed and nothing else is written.

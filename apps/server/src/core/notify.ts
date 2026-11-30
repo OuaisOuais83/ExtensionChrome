@@ -5,7 +5,11 @@
 // The row holds no address and no text: the addresses are read from "user" when the mail goes
 // out. Its state says what happened: pending (to send), sending (claimed), sent, failed (error
 // class only, never the provider's words) or suppressed (throttled: the message stays delivered).
-import { buildMessageReceivedMail } from "../email/notifications.ts";
+import {
+  buildContactConfirmedMail,
+  buildContactRequestMail,
+  buildMessageReceivedMail,
+} from "../email/notifications.ts";
 import { type EmailTransport, selectSender } from "../email/sender.ts";
 import { logEvent } from "../log.ts";
 
@@ -72,7 +76,10 @@ export interface NotificationArgs {
 // One INSERT ... SELECT, meant to be appended to the batch of the event it announces. The state
 // is computed here, inside the statement, so that two sends racing each other see each other's
 // rows. The WHERE EXISTS on the referenced row means an ignored parent never leaves a
-// notification behind (message for message_received, contact_invitation for the contact kinds).
+// notification behind: a message for message_received; for the contact kinds the invitation must
+// be in the very state the e-mail reports (claimed by the actor for contact_request, confirmed
+// for the invitee by the actor for contact_confirmed), so an e-mail never announces a change
+// that did not happen.
 export function notificationStatement(
   db: D1Database,
   args: NotificationArgs,
@@ -95,8 +102,14 @@ export function notificationStatement(
          0, ?6
         WHERE (?2 = 'message_received'
                  AND EXISTS (SELECT 1 FROM message WHERE id = ?3))
-           OR (?2 <> 'message_received'
-                 AND EXISTS (SELECT 1 FROM contact_invitation WHERE id = ?3))`,
+           OR (?2 = 'contact_request'
+                 AND EXISTS (SELECT 1 FROM contact_invitation
+                              WHERE id = ?3 AND state = 'claimed'
+                                AND inviter_id = ?4 AND invitee_id IS ?5))
+           OR (?2 = 'contact_confirmed'
+                 AND EXISTS (SELECT 1 FROM contact_invitation
+                              WHERE id = ?3 AND state = 'confirmed'
+                                AND invitee_id = ?4 AND inviter_id IS ?5))`,
     )
     .bind(args.id, args.kind, args.refId, args.userId, args.actorId, args.now);
 }
@@ -137,14 +150,15 @@ interface ReceivedRow {
   recipient_email: string;
 }
 
-async function buildMail(
-  env: Env,
-  id: string,
-  kind: NotificationKind,
-): Promise<{ to: string; subject: string; text: string; html: string }> {
-  if (kind !== "message_received") {
-    throw new NotifyError("kind_unsupported");
-  }
+interface ContactRow {
+  invitation_id: string;
+  recipient_email: string;
+  shown_email: string;
+}
+
+type Mail = { to: string; subject: string; text: string; html: string };
+
+async function buildReceivedMail(env: Env, id: string): Promise<Mail> {
   const row = await env.DB.prepare(
     `SELECT m.size_chars AS size_chars, m.id AS message_id,
             s.email AS sender_email, r.email AS recipient_email
@@ -167,6 +181,53 @@ async function buildMail(
     sizeChars: row.size_chars,
     messageId: row.message_id,
   });
+}
+
+// Both contact kinds read the same way: the notification's user is the recipient, its actor is
+// the other person whose verified address the mail shows.
+async function buildContactMail(
+  env: Env,
+  id: string,
+  kind: "contact_request" | "contact_confirmed",
+): Promise<Mail> {
+  const row = await env.DB.prepare(
+    `SELECT n.ref_id AS invitation_id, r.email AS recipient_email, a.email AS shown_email
+       FROM notification n
+       JOIN "user" r ON r.id = n.user_id
+       JOIN "user" a ON a.id = n.actor_id
+      WHERE n.id = ?1`,
+  )
+    .bind(id)
+    .first<ContactRow>();
+  if (!row) {
+    throw new NotifyError("data_missing");
+  }
+  const common = {
+    productName: env.PRODUCT_NAME,
+    baseUrl: env.PUBLIC_BASE_URL,
+    to: row.recipient_email,
+  };
+  return kind === "contact_request"
+    ? buildContactRequestMail({
+        ...common,
+        inviteeEmail: row.shown_email,
+        invitationId: row.invitation_id,
+      })
+    : buildContactConfirmedMail({ ...common, inviterEmail: row.shown_email });
+}
+
+function buildMail(
+  env: Env,
+  id: string,
+  kind: NotificationKind,
+): Promise<Mail> {
+  if (kind === "message_received") {
+    return buildReceivedMail(env, id);
+  }
+  if (kind === "contact_request" || kind === "contact_confirmed") {
+    return buildContactMail(env, id, kind);
+  }
+  throw new NotifyError("kind_unsupported");
 }
 
 async function mark(

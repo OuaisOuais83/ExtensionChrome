@@ -14,6 +14,7 @@ import {
   type InvitationView,
   TOKEN_PATTERN,
 } from "../core/contacts.ts";
+import { dispatchNotification } from "../core/notify.ts";
 import { logEvent } from "../log.ts";
 import {
   Button,
@@ -209,10 +210,19 @@ async function decide(
   }
   const hash = await hashToken(token);
   const now = Date.now();
-  const { changed } =
-    decision === "accept"
-      ? await acceptInvitation(c.env.DB, hash, user.id, now)
-      : await declineInvitation(c.env.DB, hash, user.id, now);
+  let changed: boolean;
+  if (decision === "accept") {
+    const accepted = await acceptInvitation(c.env.DB, hash, user.id, now);
+    changed = accepted.changed;
+    if (accepted.notificationId !== null) {
+      // The redirect never waits for the e-mail: the page is the source of truth.
+      c.executionCtx.waitUntil(
+        dispatchNotification(c.env, accepted.notificationId),
+      );
+    }
+  } else {
+    changed = (await declineInvitation(c.env.DB, hash, user.id, now)).changed;
+  }
   if (!changed) {
     // A second tab, an expired or dead link, the inviter's own link: nothing changed, no flash.
     return redirect("/contacts", 303);

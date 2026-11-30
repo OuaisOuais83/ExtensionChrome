@@ -1,6 +1,6 @@
-// Notification e-mails of phase 3 (UI-SPEC P17). The mail says that something arrived and from
-// which verified address, never what it says: no title, no excerpt, no display name (D14), one
-// link on our own host, no image, no tracking. The text and the HTML part carry the same
+// Notification e-mails of phase 3 (UI-SPEC P17). The mail says that something arrived or
+// happened and from which verified address, never what it says: no title, no excerpt, no display
+// name (D14), one link on our own host, no image, no tracking. The text and the HTML part carry the same
 // sentences. Builders take plain values and resolve nothing themselves.
 import { fr } from "../ui/page.tsx";
 import { escapeHtml, type MailMessage } from "./sender.ts";
@@ -97,6 +97,115 @@ export function buildMessageReceivedMail(
   return {
     to: args.to,
     subject: `Nouveau message sur ${args.productName}`,
+    text,
+    html,
+  };
+}
+
+export interface ContactRequestArgs {
+  productName: string;
+  baseUrl: string;
+  // The inviter, who is asked to confirm.
+  to: string;
+  // The invitee's verified address, as stored by the sign-in (never a name they chose).
+  inviteeEmail: string;
+  invitationId: string;
+}
+
+function footerOf(productName: string): string {
+  return fr(
+    `${productName} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic.`,
+  );
+}
+
+// To the inviter, when the invitee accepted: nothing exists yet, the link opens the request page.
+export function buildContactRequestMail(args: ContactRequestArgs): MailMessage {
+  const link = `${args.baseUrl.replace(/\/+$/, "")}/contacts/demandes/${args.invitationId}`;
+  const greeting = "Bonjour,";
+  const accepted = fr(
+    `${args.inviteeEmail} a accepté votre invitation à devenir contact.`,
+  );
+  const open = fr(
+    "Rien n'est créé tant que vous n'avez pas confirmé. Pour confirmer ou refuser, ouvrez cette page :",
+  );
+  const stranger = fr(
+    "Vous ne reconnaissez pas cette adresse ? Refusez la demande depuis la page, ou ignorez cet e-mail.",
+  );
+  const footer = footerOf(args.productName);
+  const text = [
+    greeting,
+    "",
+    accepted,
+    "",
+    open,
+    "",
+    link,
+    "",
+    stranger,
+    "",
+    footer,
+    "",
+  ].join("\n");
+  const html = htmlPage([greeting, accepted, open], link, [stranger], footer);
+  return {
+    to: args.to,
+    subject: `Une personne a accepté votre invitation sur ${args.productName}`,
+    text,
+    html,
+  };
+}
+
+export interface ContactConfirmedArgs {
+  productName: string;
+  baseUrl: string;
+  // The invitee, whose request was confirmed.
+  to: string;
+  // The inviter's verified address.
+  inviterEmail: string;
+}
+
+// To the invitee, when the inviter confirmed: the contact exists on both sides.
+export function buildContactConfirmedMail(
+  args: ContactConfirmedArgs,
+): MailMessage {
+  const link = `${args.baseUrl.replace(/\/+$/, "")}/contacts`;
+  const greeting = "Bonjour,";
+  const confirmed = fr(
+    `${args.inviterEmail} a confirmé votre demande : vous êtes maintenant en contact.`,
+  );
+  const open = fr("Vous pouvez voir vos contacts sur cette page :");
+  const rights = fr(
+    "Chacun de vous peut désormais envoyer des briefs à l'autre. Vous déciderez d'accepter ou de refuser chaque message reçu avant de pouvoir le lire.",
+  );
+  const stranger = fr(
+    "Vous ne reconnaissez pas cette adresse ? Vous pouvez refuser chacun de ses messages.",
+  );
+  const footer = footerOf(args.productName);
+  const text = [
+    greeting,
+    "",
+    confirmed,
+    "",
+    open,
+    "",
+    link,
+    "",
+    rights,
+    "",
+    stranger,
+    "",
+    footer,
+    "",
+  ].join("\n");
+  const html = htmlPage(
+    [greeting, confirmed, open],
+    link,
+    [rights, stranger],
+    footer,
+  );
+  return {
+    to: args.to,
+    subject: `Votre contact est confirmé sur ${args.productName}`,
     text,
     html,
   };

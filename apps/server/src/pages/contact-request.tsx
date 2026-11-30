@@ -13,6 +13,7 @@ import {
   type RequestRow,
   rejectRequest,
 } from "../core/contacts.ts";
+import { dispatchNotification } from "../core/notify.ts";
 import { logEvent } from "../log.ts";
 import {
   Button,
@@ -141,10 +142,19 @@ async function decide(
     return user;
   }
   const now = Date.now();
-  const { changed } =
-    decision === "confirm"
-      ? await confirmRequest(c.env.DB, id, user.id, now)
-      : await rejectRequest(c.env.DB, id, user.id, now);
+  let changed: boolean;
+  if (decision === "confirm") {
+    const confirmed = await confirmRequest(c.env.DB, id, user.id, now);
+    changed = confirmed.changed;
+    if (confirmed.notificationId !== null) {
+      // The redirect never waits for the e-mail: the page is the source of truth.
+      c.executionCtx.waitUntil(
+        dispatchNotification(c.env, confirmed.notificationId),
+      );
+    }
+  } else {
+    changed = (await rejectRequest(c.env.DB, id, user.id, now)).changed;
+  }
   if (!changed) {
     // A second tab, a request already handled, someone else's id: nothing changed, no flash.
     return redirect("/contacts", 303);
