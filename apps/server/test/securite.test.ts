@@ -10,7 +10,8 @@ import {
 } from "./helpers/oauth-flow.ts";
 
 // The forbidden wording lives here and nowhere else: neither the shared constant nor the page
-// may carry it (PLAT-03). Phase 1 delivers transport and storage protection only.
+// may carry it (PLAT-03). Phase 3 delivers encryption at rest with a server-held key, not
+// end-to-end encryption.
 const FORBIDDEN_WORDING = /bout\s+en\s+bout|end[-\s]?to[-\s]?end|\bE2E\b/i;
 
 // hono/jsx escapes text nodes; decode the five entities so the assertions read like the page.
@@ -34,10 +35,19 @@ async function getPage(path: string): Promise<{
 }
 
 describe("CONFIDENTIALITY_STATEMENT_FR", () => {
-  it("is written in the future tense, because no message is stored or encrypted in phase 1", () => {
+  it("states in the present tense what phase 3 delivers, and keeps only the purge in the future", () => {
     expect(CONFIDENTIALITY_STATEMENT_FR).toContain(
-      "sera chiffré en transit et au repos",
+      "est chiffré en transit et au repos",
     );
+    expect(CONFIDENTIALITY_STATEMENT_FR).toContain(
+      "ne peut plus être accepté ni lu",
+    );
+    expect(CONFIDENTIALITY_STATEMENT_FR).toContain("arrivera");
+    expect(CONFIDENTIALITY_STATEMENT_FR).not.toContain("sera chiffré");
+  });
+
+  it("never claims that a message is deleted", () => {
+    expect(CONFIDENTIALITY_STATEMENT_FR).not.toMatch(/supprim|effac/i);
   });
 
   it("carries no end-to-end wording", () => {
@@ -58,12 +68,40 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
     const { response, text } = await getPage(path);
     expect(response.status).toBe(200);
     expect(text).toContain(CONFIDENTIALITY_STATEMENT_FR);
-    expect(text).toContain("ne stocke encore aucun message");
+    expect(text).toContain(
+      "depuis votre Claude, vous pouvez envoyer un brief à un contact confirmé, qui l'accepte ou le refuse, puis le lit sur le web.",
+    );
     expect(text).toContain("n'est pas affilié à Anthropic");
     expect(text).toContain("Union européenne");
     expect(text).toContain("aucune adresse e-mail");
     expect(text).toContain("(Workers Logs) est désactivée");
     expect(text).toContain(env.PRODUCT_NAME);
+  });
+
+  it("states the honest limit: the server can decrypt a message and does so only to show it", async () => {
+    const { text } = await getPage(path);
+    expect(text).toContain(
+      "Le serveur détient la clé qui protège ces clés : il peut donc déchiffrer un message, et ne le fait que pour l'afficher à son destinataire.",
+    );
+    expect(text).toContain(
+      "le serveur le déchiffre en mémoire pour l'afficher",
+    );
+    expect(text).toContain("Messages : stockés chiffrés dans la base");
+    expect(text).toContain("empreinte SHA-256");
+  });
+
+  it("makes no claim about Claude reading messages or about deletion", async () => {
+    const { text } = await getPage(path);
+    for (const phrase of [
+      "ne stocke encore aucun message",
+      "lit vos messages",
+      "lit le message",
+      "lire dans Claude",
+      "supprimé",
+      "effacé",
+    ]) {
+      expect(text).not.toContain(phrase);
+    }
   });
 
   it("never uses end-to-end wording anywhere on the page", async () => {
