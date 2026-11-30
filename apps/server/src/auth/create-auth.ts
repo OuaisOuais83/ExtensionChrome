@@ -3,6 +3,7 @@
 // code (emailOTP) or Google. Every option below is a phase-2 decision (see 02-01-PLAN.md).
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins";
+import { logEvent } from "../log.ts";
 
 // Sends the sign-in code. Injected so the factory never knows the transport (Resend, local
 // dev mailbox or an in-memory outbox in tests).
@@ -114,8 +115,11 @@ export function createAuth(
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
       database: { validateSchema: options.validateSchema ?? false },
     },
-    // Task 3 reroutes the library's logger through the log seam.
-    logger: { disabled: true },
+    // The library logs messages that can carry e-mails or origins. Only the level goes through
+    // the log seam; an unexpected level string is rejected there (log_rejected), never echoed.
+    logger: {
+      log: (level) => logEvent({ event: "auth_log", authLevel: level }),
+    },
     telemetry: { enabled: false },
   });
 }

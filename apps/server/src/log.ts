@@ -3,8 +3,10 @@
 // else: no content, no query string, no identifier, no secret.
 import { z } from "zod";
 
-// Single source for the route enum and the matcher below. A later plan that adds a route
-// adds its template here and in routeTemplate(), nowhere else.
+// Single source for the route enum and the matcher below. The phase-2 seam is complete for the
+// phase (sign-in, install, devices and the Better Auth endpoints): a later phase adds its own
+// routes here and in routeTemplate(), nowhere else. Parametrised segments (grant id, Better Auth
+// sub-path) are folded into the template and never reach a log line.
 export const ROUTE_TEMPLATES = [
   "/",
   "/authorize",
@@ -18,6 +20,16 @@ export const ROUTE_TEMPLATES = [
   "/spike/corpus/:size",
   "/securite",
   "/security",
+  "/connexion",
+  "/connexion/email",
+  "/connexion/code",
+  "/connexion/google",
+  "/bienvenue",
+  "/deconnexion",
+  "/installer",
+  "/appareils",
+  "/appareils/:grantId/retirer",
+  "/api/auth/*",
   "other",
 ] as const;
 
@@ -30,6 +42,11 @@ export const LogEventSchema = z.strictObject({
     "oauth_error",
     "authorize_decision",
     "log_rejected",
+    "auth_log",
+    "signin",
+    "email_send",
+    "grant_refresh",
+    "grant_revoked",
   ]),
   method: z
     .enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
@@ -72,7 +89,39 @@ export const LogEventSchema = z.strictObject({
     .string()
     .regex(/^[a-z0-9_]{1,64}$/)
     .optional(),
-  decision: z.enum(["approve", "deny", "bad_code"]).optional(),
+  // "bad_code" stays until plan 02-08 removes the last trace of the spike access-code gate.
+  decision: z
+    .enum(["approve", "deny", "bad_code", "account_changed", "no_session"])
+    .optional(),
+  // Better Auth's own log level; its message and arguments are never logged (they may carry
+  // e-mails or origins).
+  authLevel: z.enum(["debug", "info", "success", "warn", "error"]).optional(),
+  signinStep: z
+    .enum([
+      "code_sent",
+      "code_accepted",
+      "code_rejected",
+      "code_locked",
+      "code_expired",
+      "rate_limited",
+      "send_failed",
+      "name_saved",
+      "signed_out",
+      "google_started",
+      "google_accepted",
+      "google_refused",
+    ])
+    .optional(),
+  emailTransport: z.enum(["resend", "dev-mailbox", "test"]).optional(),
+  grantOutcome: z
+    .enum([
+      "recorded",
+      "refreshed",
+      "refused_revoked",
+      "refused_absolute_cap",
+      "d1_unavailable",
+    ])
+    .optional(),
 });
 
 export type LogEvent = z.input<typeof LogEventSchema>;
@@ -97,6 +146,14 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/.well-known/oauth-authorization-server",
   "/securite",
   "/security",
+  "/connexion",
+  "/connexion/email",
+  "/connexion/code",
+  "/connexion/google",
+  "/bienvenue",
+  "/deconnexion",
+  "/installer",
+  "/appareils",
 ]);
 
 const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
@@ -104,6 +161,8 @@ const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
     [/^\/p\/[^/]+$/, "/p/:file"],
     [/^\/spike\/sonde\/[^/]+$/, "/spike/sonde/:id"],
     [/^\/spike\/corpus\/[^/]+$/, "/spike/corpus/:size"],
+    [/^\/appareils\/[^/]+\/retirer$/, "/appareils/:grantId/retirer"],
+    [/^\/api\/auth\/.+$/, "/api/auth/*"],
   ];
 
 // Receives the pathname only (never a query string) and returns a member of ROUTE_TEMPLATES.
