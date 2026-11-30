@@ -461,16 +461,18 @@ Current file (read this session, line 35): `accessTokenTTL: 900,` with the comme
 
 **Nothing else is `[ASSUMED]`:** the other claims carry `[VERIFIED]` (scratch run, source read) or `[CITED]` tags.
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Plan 01-07 / smoke scripts still need `SPIKE_ACCESS_CODE`.**
+Resolved at planning time (2026-11-30); each item names the plan that carries it.
+
+1. **Plan 01-07 / smoke scripts still need `SPIKE_ACCESS_CODE`.** — RESOLVED: 02-03 adds the local dev-mailbox sign-in to the smoke run, 02-04 removes the access code from the smoke script and the test helpers, 02-08 adds the public smoke mode for the deployed host (`SMOKE PUBLIC OK`), removes the remaining spike configuration keys and patches plan 01-07 inside phase 2 (authenticated checks on the deployed host become owner steps in 01-07's real-account task).
    - Known: `apps/server/scripts/smoke.ts` (lines 71-87, 278) and the unexecuted 01-07 plan use the access code; deployment is deferred by the owner.
    - Unclear: how the deployed-host smoke signs in once the access code is gone (a real mailbox cannot be read by a script).
    - Recommendation: locally, smoke signs in through the dev mailbox (`wrangler d1 execute relay-db --local --json --command "select ..."`); for the deployed smoke, run only the unauthenticated discovery/401 checks automatically and make the authenticated part a human step (owner signs in, runs `ping`/`whoami`), and update 01-07 accordingly before executing it. Planner decides whether to patch 01-07 inside phase 2 or in the deploy plan.
-2. **`wrangler dev` smoke needs migrations applied locally.** Phase 1 `smoke-local.sh` applies none (probe tests ran only in vitest). Add `wrangler d1 migrations apply relay-db --local` to the dev/smoke script and verify the local `wrangler dev` run of OTP sign-in end to end (not exercised here; vitest ran the same workerd).
-3. **Real-Claude items only measurable later** (end-of-phase human check, SPIKE-LOG style): 24 h survival on each surface, refresh race, `private_key_jwt` document path, the real install step count and warning texts, how Claude displays the `whoami` answer.
-4. **Product name/domain are provisional (PLAT-02)**: Google consent-screen name and authorized domain, Resend sender domain and e-mail subject depend on plan 01-07's owner decision. Code reads `PRODUCT_NAME`; nothing is hardcoded.
-5. **Google "Testing" vs "In production" publishing status** (Google Cloud) - outside code; listed in owner setup.
+2. **`wrangler dev` smoke needs migrations applied locally.** Phase 1 `smoke-local.sh` applies none (probe tests ran only in vitest). Add `wrangler d1 migrations apply relay-db --local` to the dev/smoke script and verify the local `wrangler dev` run of OTP sign-in end to end (not exercised here; vitest ran the same workerd). — RESOLVED: 02-03 Task 1 makes `smoke-local.sh` complete `.dev.vars` and apply local migrations, and the smoke step `signin` proves the OTP sign-in against `wrangler dev`.
+3. **Real-Claude items only measurable later** (end-of-phase human check, SPIKE-LOG style): 24 h survival on each surface, refresh race, `private_key_jwt` document path, the real install step count and warning texts, how Claude displays the `whoami` answer. — RESOLVED (carried): 02-08 hands the owner the local checklist (real browser + Claude Code against `wrangler dev`) and patches plan 01-07 so its real-account task records the surface-dependent items; phase 2 verification closes only after those results are recorded (02-08 « Phase closure order »).
+4. **Product name/domain are provisional (PLAT-02)**: Google consent-screen name and authorized domain, Resend sender domain and e-mail subject depend on plan 01-07's owner decision. Code reads `PRODUCT_NAME`; nothing is hardcoded. — RESOLVED for phase 2, dependent on 01-07: every name, sender and host is read from configuration (`PRODUCT_NAME`, `EMAIL_FROM`, `PUBLIC_BASE_URL`, placeholders on `.invalid`); the final values still depend on the owner's naming and domain decision in plan 01-07, which 02-08's patch and the 02-06/02-08 `user_setup` entries point to.
+5. **Google "Testing" vs "In production" publishing status** (Google Cloud) - outside code; listed in owner setup. — RESOLVED: 02-06 `user_setup` (Google Cloud) and the 02-08 end-of-phase owner checklist; Google sign-in stays hidden while credentials are absent.
 
 ## Environment Availability
 

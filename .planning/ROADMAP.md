@@ -94,6 +94,8 @@ Plans:
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 02-08-PLAN.md — Clôture : fumée publique pour l'hôte déployé, configuration du spike retirée, plan 01-07 mis à jour, balayage du contrat UI, revue après construction et vérification de fin de phase (vague 8)
+
+**Clôture de la phase 2 :** le code est terminé après 02-08, mais la phase n'est vérifiée qu'après l'exécution du plan 01-07 (déploiement et vérifications sur vrais comptes, y compris les points de la phase 2 : 24 h sur web, Desktop et mobile, `whoami`, retrait d'accès depuis un vrai Claude). Ordre : construire la phase 2 → exécuter 01-07 → vérifier la phase 2.
 **UI hint**: yes
 **Research flag**: ciblée : détails OAuth propres à Claude (CIMD avec DCR en repli, découverte, rotation des refresh tokens, taille de jeton, délai de 10 secondes sur `/token`), câblage `workers-oauth-provider` + Better Auth selon le résultat du spike de la phase 1.
 
