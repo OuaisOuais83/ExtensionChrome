@@ -3,11 +3,8 @@
 // delivers, in the present tense, or it is written in the future tense. Phase 1 stores no
 // message and encrypts no message content, so nothing about messages is stated in the present.
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
-
-const CSP = "default-src 'none'; style-src 'unsafe-inline'";
-
-const STYLE =
-  "body{font-family:system-ui,sans-serif;max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.6}h2{margin-top:2rem}blockquote{margin:1rem 0;padding:0.5rem 1rem;border-left:4px solid #888}";
+import { Card } from "../ui/components.tsx";
+import { Page, renderPage } from "../ui/page.tsx";
 
 interface Section {
   title: string;
@@ -64,42 +61,33 @@ function sections(productName: string): Section[] {
 function SecuritePage(props: { productName: string }) {
   const { productName } = props;
   return (
-    <html lang="fr">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{`Sécurité et confidentialité — ${productName}`}</title>
-        <style>{STYLE}</style>
-      </head>
-      <body>
-        <h1>{`Sécurité et confidentialité — ${productName}`}</h1>
+    <Page
+      title="Sécurité et confidentialité"
+      productName={productName}
+      shell="app"
+      activeNav="securite"
+    >
+      <article class="prose">
+        <header>
+          <h1>{`Sécurité et confidentialité — ${productName}`}</h1>
+        </header>
         {sections(productName).map((section) => (
           <section>
             <h2>{section.title}</h2>
             {section.quote ? (
-              <blockquote>{section.paragraphs[0]}</blockquote>
+              <Card>
+                <blockquote>{section.paragraphs[0]}</blockquote>
+              </Card>
             ) : (
               section.paragraphs.map((paragraph) => <p>{paragraph}</p>)
             )}
           </section>
         ))}
-      </body>
-    </html>
+      </article>
+    </Page>
   );
 }
 
-export function renderSecuritePage(productName: string): Response {
-  return new Response(
-    `<!doctype html>${SecuritePage({ productName }).toString()}`,
-    {
-      status: 200,
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Content-Security-Policy": CSP,
-        "Referrer-Policy": "no-referrer",
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "no-store",
-      },
-    },
-  );
+export function renderSecuritePage(productName: string): Promise<Response> {
+  return renderPage(SecuritePage({ productName }));
 }

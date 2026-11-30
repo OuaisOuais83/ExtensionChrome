@@ -161,6 +161,20 @@ async function main(): Promise<void> {
     if (!html.includes(CONFIDENTIALITY_STATEMENT_FR)) {
       fail("the confidentiality statement is missing from /securite");
     }
+    // The page is styled by a same-origin stylesheet (CSP style-src 'self'): link and file.
+    if (!html.includes('href="/assets/relay.css"')) {
+      fail("/securite does not link /assets/relay.css");
+    }
+    const stylesheet = await fetch(`${base}/assets/relay.css`, {
+      redirect: "manual",
+    });
+    if (stylesheet.status !== 200) {
+      fail(`expected 200 for /assets/relay.css, got ${stylesheet.status}`);
+    }
+    const stylesheetType = stylesheet.headers.get("content-type") ?? "";
+    if (!stylesheetType.includes("text/css")) {
+      fail(`unexpected content-type for /assets/relay.css: ${stylesheetType}`);
+    }
   });
 
   // 1. Unauthenticated call: a real 401 that points at the protected resource metadata.

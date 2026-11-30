@@ -10,6 +10,12 @@
   "observability": {
     "enabled": false
   },
+  // Same-origin static files (stylesheet, fonts, favicon): the pages run under a CSP that
+  // allows 'self' only. Requests that match no file fall through to the Worker.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
   "vars": {
     "PUBLIC_BASE_URL": "http://localhost:8787",
     "PRODUCT_NAME": "Relay",
