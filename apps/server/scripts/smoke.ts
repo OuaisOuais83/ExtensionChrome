@@ -1,7 +1,10 @@
 // Real-HTTP smoke test of the connector. Two modes, chosen by the base:
 //   full   (a local base, or none of --public): sign-in through the dev mailbox, discovery, DCR,
 //          consent for the account that signed in, token, then `ping` and `whoami` over both MCP
-//          protocol eras, then a revocation from /appareils. Prints SMOKE OK <base>.
+//          protocol eras, then the phase-3 journey (two accounts become contacts through the
+//          link, the first one's Claude sends a brief, the arrival e-mail lands in the dev
+//          mailbox, the recipient accepts and downloads it, and the file's SHA-256 equals the
+//          receipt), then a revocation from /appareils. Prints SMOKE OK <base>.
 //   public (--public, or any base that is not localhost): only the steps that need no mailbox
 //          and no account (statement and stylesheet, sign-in page, install page, 401 challenge,
 //          discovery, registration, anonymous /authorize sent to /connexion). Prints
@@ -11,8 +14,8 @@
 //   node apps/server/scripts/smoke.ts --public http://localhost:8787
 //   node apps/server/scripts/smoke.ts --from-config   (PUBLIC_BASE_URL from wrangler.jsonc)
 //   node apps/server/scripts/smoke.ts --print-base
-// Never prints a token, an authorization code, a PKCE verifier, an account proof, a cookie or a
-// sign-in code. A non-local base has no dev mailbox, so public mode needs no secret at all.
+// Never prints a token, an authorization code, a PKCE verifier, an account proof, a cookie, a
+// sign-in code, an invitation ticket or link, or any text of a brief. A non-local base has no dev mailbox, so public mode needs no secret at all.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -87,10 +90,10 @@ function isLocalBase(base: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1";
 }
 
-// Local bases only: the dev transport stores the sign-in mail in the local D1 table dev_mailbox,
-// and `wrangler d1 execute --local` reads the same state directory as `wrangler dev`. The
-// address is generated here (hex only), so it is safe to inline in the statement. Neither the
-// address nor the code is ever printed.
+// Local bases only: the dev transport stores every mail in the local D1 table dev_mailbox, and
+// `wrangler d1 execute --local` reads the same state directory as `wrangler dev`. The address is
+// generated here (hex only), so it is safe to inline in the statement. Neither the address nor
+// the code is ever printed.
 function newestDevMailboxSubject(address: string): string {
   if (!/^smoke-[0-9a-f]{12}@relay\.invalid$/.test(address)) {
     return fail("refusing to query the mailbox for an unexpected address");
@@ -126,7 +129,40 @@ function newestDevMailboxSubject(address: string): string {
       : undefined;
   return typeof subject === "string"
     ? subject
-    : fail("no sign-in mail in the dev mailbox");
+    : fail("no mail in the dev mailbox for this address");
+}
+
+// The arrival e-mail leaves after the answer (waitUntil): poll the mailbox a few times.
+async function waitForDevMailboxSubject(
+  address: string,
+  expected: string,
+): Promise<void> {
+  let last = "";
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try {
+      last = newestDevMailboxSubject(address);
+    } catch {
+      last = "";
+    }
+    if (last === expected) {
+      return;
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 750));
+  }
+  fail(
+    last === ""
+      ? "no mail reached the dev mailbox"
+      : "the newest mail has an unexpected subject",
+  );
+}
+
+function productNameFromConfig(): string {
+  const path = resolve(SCRIPT_DIR, "../wrangler.jsonc");
+  const config = JSON.parse(stripJsonc(readFileSync(path, "utf8")));
+  const name = config?.vars?.PRODUCT_NAME;
+  return typeof name === "string" && name !== ""
+    ? name
+    : fail("wrangler.jsonc has no vars.PRODUCT_NAME");
 }
 
 function cookieHeader(response: Response): string {
@@ -155,6 +191,83 @@ function formPost(
     headers,
     body: new URLSearchParams(fields).toString(),
   });
+}
+
+// A fresh account: asks for a sign-in code at a generated address, reads it from the dev
+// mailbox, opens the session and names the account as the welcome step does.
+async function signInNewAccount(
+  base: string,
+  displayName: string,
+): Promise<{ cookie: string; address: string }> {
+  const form = await fetch(`${base}/connexion`, { redirect: "manual" });
+  if (form.status !== 200) {
+    fail(`/connexion answered ${form.status}`);
+  }
+  await form.text();
+  const address = `smoke-${randomBytes(6).toString("hex")}@relay.invalid`;
+  let sent = await formPost(base, "/connexion/email", {
+    email: address,
+    next: "/installer",
+  });
+  if (sent.status === 429) {
+    // The sign-in routes allow three requests per minute and address of origin; two accounts per
+    // run leave room for one run per minute. Wait out the window once instead of failing.
+    await sent.text();
+    const wait = Number(sent.headers.get("retry-after"));
+    await new Promise((resolveDelay) =>
+      setTimeout(
+        resolveDelay,
+        (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 65) : 61) * 1000,
+      ),
+    );
+    sent = await formPost(base, "/connexion/email", {
+      email: address,
+      next: "/installer",
+    });
+  }
+  if (sent.status !== 200) {
+    fail(`code request answered ${sent.status}`);
+  }
+  await sent.text();
+  const code = /^([0-9]{6}) /.exec(newestDevMailboxSubject(address))?.[1];
+  if (!code) {
+    fail("the dev mailbox subject carries no six-digit code");
+  }
+  const accepted = await formPost(base, "/connexion/code", {
+    email: address,
+    code,
+    next: "/installer",
+  });
+  const location = accepted.headers.get("location") ?? "";
+  if (accepted.status !== 302 || !location.startsWith("/bienvenue")) {
+    fail(`code answered ${accepted.status}`);
+  }
+  const cookie = cookieHeader(accepted);
+  if (!cookie.includes("session_token=")) {
+    fail("no session cookie after the code");
+  }
+  const named = await formPost(
+    base,
+    "/bienvenue",
+    { name: displayName, next: "/installer" },
+    cookie,
+  );
+  if (named.status !== 302 || named.headers.get("location") !== "/installer") {
+    fail(`welcome step answered ${named.status}`);
+  }
+  return { cookie, address };
+}
+
+async function pageAs(
+  base: string,
+  path: string,
+  cookie: string,
+): Promise<{ status: number; html: string }> {
+  const response = await fetch(`${base}${path}`, {
+    redirect: "manual",
+    headers: { Cookie: cookie, Accept: "text/html" },
+  });
+  return { status: response.status, html: await response.text() };
 }
 
 async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
@@ -266,52 +379,13 @@ async function main(): Promise<void> {
   // 0b. Sign-in by e-mail code through the local dev mailbox (full mode only): a fresh
   // address asks for a code, reads it from the dev mailbox table and opens a session.
   let sessionCookie = "";
+  let accountAddress = "";
   if (!publicMode) {
-    sessionCookie = await step("signin", async () => {
-      const form = await fetch(`${base}/connexion`, { redirect: "manual" });
-      if (form.status !== 200) {
-        fail(`/connexion answered ${form.status}`);
-      }
-      const address = `smoke-${randomBytes(6).toString("hex")}@relay.invalid`;
-      const sent = await formPost(base, "/connexion/email", {
-        email: address,
-        next: "/installer",
-      });
-      if (sent.status !== 200) {
-        fail(`code request answered ${sent.status}`);
-      }
-      const code = /^([0-9]{6}) /.exec(newestDevMailboxSubject(address))?.[1];
-      if (!code) {
-        fail("the dev mailbox subject carries no six-digit code");
-      }
-      const accepted = await formPost(base, "/connexion/code", {
-        email: address,
-        code,
-        next: "/installer",
-      });
-      const location = accepted.headers.get("location") ?? "";
-      if (accepted.status !== 302 || !location.startsWith("/bienvenue")) {
-        fail(`code answered ${accepted.status}`);
-      }
-      const cookie = cookieHeader(accepted);
-      if (!cookie.includes("session_token=")) {
-        fail("no session cookie after the code");
-      }
-      // A new account has no display name yet: name it, as the welcome step does.
-      const named = await formPost(
-        base,
-        "/bienvenue",
-        { name: "Relay Smoke", next: "/installer" },
-        cookie,
-      );
-      if (
-        named.status !== 302 ||
-        named.headers.get("location") !== "/installer"
-      ) {
-        fail(`welcome step answered ${named.status}`);
-      }
-      return cookie;
-    });
+    const account = await step("signin", () =>
+      signInNewAccount(base, "Relay Smoke"),
+    );
+    sessionCookie = account.cookie;
+    accountAddress = account.address;
   }
 
   // 0c. Install guide: the front door. The prefill link must carry this host's /mcp URL.
@@ -653,6 +727,172 @@ async function main(): Promise<void> {
     );
     if (!whoText.includes("Relay Smoke")) {
       fail("whoami does not name the account that signed in");
+    }
+  });
+
+  // 7b. Phase 3, contacts: a second account joins through A's single-use link, A confirms.
+  const recipient = await step("contacts", async () => {
+    const other = await signInNewAccount(base, "Relay Smoke Contact");
+    const created = await formPost(
+      base,
+      "/contacts/invitations",
+      {},
+      sessionCookie,
+    );
+    const ticketPage = created.headers.get("location") ?? "";
+    if (
+      created.status !== 303 ||
+      !/^\/contacts\/invitations\/lien\/[a-z0-9]+\.[A-Za-z0-9_-]+$/.test(
+        ticketPage,
+      )
+    ) {
+      fail(`creating the invitation answered ${created.status}`);
+    }
+    const shown = await pageAs(base, ticketPage, sessionCookie);
+    if (shown.status !== 200) {
+      fail(`the link page answered ${shown.status}`);
+    }
+    const invitation = /\/invitations\/([A-Za-z0-9_-]{43})/.exec(
+      shown.html,
+    )?.[0];
+    if (!invitation) {
+      fail("the link page shows no invitation link");
+    }
+    const landing = await pageAs(base, invitation, other.cookie);
+    if (landing.status !== 200) {
+      fail(`the invitation page answered ${landing.status}`);
+    }
+    const accepted = await formPost(
+      base,
+      `${invitation}/accepter`,
+      {},
+      other.cookie,
+    );
+    if (accepted.status !== 303) {
+      fail(`accepting the invitation answered ${accepted.status}`);
+    }
+    const inbox = await pageAs(base, "/contacts", sessionCookie);
+    const requestPath = /\/contacts\/demandes\/[A-Za-z0-9_-]+/.exec(
+      inbox.html,
+    )?.[0];
+    if (inbox.status !== 200 || !requestPath) {
+      fail("A's contacts page shows no request to confirm");
+    }
+    const request = await pageAs(base, requestPath, sessionCookie);
+    if (request.status !== 200) {
+      fail(`the request page answered ${request.status}`);
+    }
+    const confirmed = await formPost(
+      base,
+      `${requestPath}/confirmer`,
+      {},
+      sessionCookie,
+    );
+    if (confirmed.status !== 303) {
+      fail(`confirming the request answered ${confirmed.status}`);
+    }
+    const mine = await pageAs(base, "/contacts", sessionCookie);
+    const theirs = await pageAs(base, "/contacts", other.cookie);
+    if (!mine.html.includes(other.address)) {
+      fail("A's contacts do not list the new contact");
+    }
+    if (!theirs.html.includes(accountAddress)) {
+      fail("the new contact's list does not show A");
+    }
+    return other;
+  });
+
+  // 7c. Phase 3, send: A's Claude sends a brief to the new contact through send_message.
+  const sent = await step("send", async () => {
+    const brief = {
+      to: recipient.address,
+      title: "Lancement du site smoke",
+      objective: "Mettre en ligne la page d'accueil de démonstration",
+      context: "Le client attend une première version.\nLe budget est fixé.",
+      decisions: "Hébergement statique choisi pour la démonstration",
+      constraints: "Livraison avant vendredi",
+      open_questions: "Quel nom de domaine ?",
+    };
+    const response = await fetch(`${base}/mcp`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${accessToken}`,
+        "MCP-Protocol-Version": "2025-06-18",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 5,
+        method: "tools/call",
+        params: { name: "send_message", arguments: brief },
+      }),
+    });
+    if (response.status !== 200) {
+      fail(`send_message answered ${response.status}`);
+    }
+    const result = (await rpcResult(response)).result;
+    if (!result || result.isError === true) {
+      fail("send_message returned an error");
+    }
+    const structured = result.structuredContent;
+    if (structured?.status !== "sent") {
+      fail("send_message did not report status sent");
+    }
+    const messageId = asString(structured.messageId, "messageId");
+    const sha256 = asString(structured.sha256, "sha256");
+    if (!/^msg_[A-Za-z0-9_-]{22}$/.test(messageId)) {
+      fail("the receipt carries a malformed message id");
+    }
+    if (!/^[0-9a-f]{64}$/.test(sha256)) {
+      fail("the receipt carries a malformed SHA-256");
+    }
+    return { messageId, sha256, title: brief.title };
+  });
+
+  // 7d. Phase 3, notify: the arrival e-mail reaches the recipient's dev mailbox.
+  await step("notify", async () => {
+    await waitForDevMailboxSubject(
+      recipient.address,
+      `Nouveau message sur ${productNameFromConfig()}`,
+    );
+  });
+
+  // 7e. Phase 3, read: the recipient examines (no text), accepts, downloads; hash equals receipt.
+  await step("read", async () => {
+    const path = `/messages/${sent.messageId}`;
+    const decision = await pageAs(base, path, recipient.cookie);
+    if (decision.status !== 200) {
+      fail(`the decision page answered ${decision.status}`);
+    }
+    if (decision.html.includes(sent.title)) {
+      fail("the decision page shows the brief before the acceptance");
+    }
+    const accepted = await formPost(
+      base,
+      `${path}/accepter`,
+      {},
+      recipient.cookie,
+    );
+    if (accepted.status !== 303) {
+      fail(`accepting the message answered ${accepted.status}`);
+    }
+    const file = await fetch(`${base}${path}/original.md`, {
+      redirect: "manual",
+      headers: { Cookie: recipient.cookie },
+    });
+    if (file.status !== 200) {
+      fail(`the download answered ${file.status}`);
+    }
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    if (digest !== sent.sha256) {
+      fail("the downloaded file does not match the receipt's SHA-256");
+    }
+    const reading = await pageAs(base, path, recipient.cookie);
+    if (reading.status !== 200 || !reading.html.includes(sent.title)) {
+      fail("the reading page does not show the accepted brief");
     }
   });
 
