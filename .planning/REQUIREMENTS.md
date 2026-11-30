@@ -19,8 +19,8 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 - [ ] **AUTH-01**: L'utilisateur peut créer un compte sans mot de passe (Google ou code / lien par e-mail)
 - [ ] **AUTH-02**: L'utilisateur peut ajouter le connecteur à son Claude via une page d'installation guidée (lien de préremplissage officiel, captures d'écran, nombre d'étapes annoncé honnêtement)
 - [ ] **AUTH-03**: L'utilisateur autorise le connecteur via un écran de consentement qui nomme son compte en clair
-- [ ] **AUTH-04**: La connexion du connecteur persiste au moins 24 heures et à travers les redémarrages sans redemander d'autorisation
-- [ ] **AUTH-05**: L'utilisateur peut voir la liste des Claude connectés à son compte et en révoquer un
+- [x] **AUTH-04**: La connexion du connecteur persiste au moins 24 heures et à travers les redémarrages sans redemander d'autorisation
+- [x] **AUTH-05**: L'utilisateur peut voir la liste des Claude connectés à son compte et en révoquer un
 
 ### Contacts
 
@@ -124,8 +124,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTH-01 | Phase 2 | Pending |
 | AUTH-02 | Phase 2 | Pending |
 | AUTH-03 | Phase 2 | Pending |
-| AUTH-04 | Phase 2 | Pending |
-| AUTH-05 | Phase 2 | Pending |
+| AUTH-04 | Phase 2 | Complete |
+| AUTH-05 | Phase 2 | Complete |
 | CONT-01 | Phase 3 | Pending |
 | CONT-02 | Phase 5 | Pending |
 | CONT-03 | Phase 3 | Pending |
