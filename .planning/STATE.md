@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: executing
-stopped_at: Completed 03-05-PLAN.md
-last_updated: "2026-11-30T16:25:29.555Z"
+stopped_at: Completed 03-06-PLAN.md
+last_updated: "2026-11-30T16:43:12.798Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: a69ce4f533df5d9774d96e376ae857836896a06f
+state_head: 691a1d2cc32943128089497fea876464b71a57a4
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 37
-  completed_plans: 19
+  completed_plans: 20
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 3 (Envoi de brief entre contacts) — EXECUTING
-Plan: 6 of 10
+Plan: 7 of 10
 Status: Ready to execute
 Last activity: 2026-11-30 — Phase 3 execution started
 
@@ -75,6 +75,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 3 P03 | 7 min | 2 tasks | 11 files |
 | Phase 3 P04 | 6 min | 2 tasks | 7 files |
 | Phase 3 P05 | 9 min | 2 tasks | 12 files |
+| Phase 03 P06 | 16 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -133,6 +134,10 @@ Recent decisions affecting current work:
 - [Phase 3]: 03-04: tool-surface test names markdown_image_probe as the one allowed non-destructive write besides send_message; only send_message may be destructive
 - [Phase 3]: 03-05: arrival e-mail is an outbox row written in the send batch (state computed in the INSERT), claimed and sent in waitUntil after the answer; dispatched only when the read-back row is pending, error classes only
 - [Phase 3]: 03-05: next allow-list anchors each phase-3 destination with its exact identifier format; the /connexion context sentence follows the validated next only
+- [Phase 03]: Invitation display ticket is also bound to the stored token hash inside the consuming UPDATE
+- [Phase 03]: Accounts without a display name are sent to /bienvenue on /contacts, the link page and the invitation routes
+- [Phase 03]: Tag without a variant stays the plain phase-2 tag; status variants (attention, ok, neutral) are explicit and carry an icon
+- [Phase 03]: Heures de Paris caption only under rows that show a time of day; no Hallmark stamp line added to relay.css before 03-08
 
 ### Pending Todos
 
@@ -154,6 +159,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T16:25:29.495Z
-Stopped at: Completed 03-05-PLAN.md
+Last session: 2026-11-30T16:43:12.742Z
+Stopped at: Completed 03-06-PLAN.md
 Resume file: None
