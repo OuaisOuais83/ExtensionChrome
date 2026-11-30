@@ -136,6 +136,8 @@ export interface ButtonProps {
   href?: string;
   type?: "submit" | "button";
   external?: boolean;
+  // A link that saves the target as a file (same-origin href only).
+  download?: boolean;
   name?: string;
   value?: string;
   formnovalidate?: boolean;
@@ -163,7 +165,7 @@ export function Button(props: ButtonProps) {
         <span class="sr-only"> (s'ouvre dans un nouvel onglet)</span>
       </a>
     ) : (
-      <a class={className} href={props.href}>
+      <a class={className} href={props.href} download={props.download}>
         {props.icon ? <Icon name={props.icon} /> : null}
         {props.children}
       </a>
@@ -337,6 +339,117 @@ export function UntrustedInline(props: { text: string }) {
     <span class="untrusted untrusted--inline" dir="auto">
       {props.text}
     </span>
+  );
+}
+
+// A Unicode format character (Cf: bidi controls, zero-width, tag characters) is invisible and can
+// change how the text reads. In the reading box it becomes a visible marker, `[U+202E]` in the
+// ASCII form of UI-SPEC D23. The text of the copy field and of the download is never touched.
+const FORMAT_CHARACTER = /(\p{Cf})/u;
+
+export function countInvisible(text: string): number {
+  let count = 0;
+  for (const character of text) {
+    if (/^\p{Cf}$/u.test(character)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function markInvisible(text: string): Child[] {
+  return text.split(FORMAT_CHARACTER).flatMap((part, index): Child[] => {
+    if (part === "") {
+      return [];
+    }
+    // split() with one capture group puts the captured characters at the odd positions.
+    if (index % 2 === 0) {
+      return [part];
+    }
+    const code = (part.codePointAt(0) ?? 0).toString(16).toUpperCase();
+    return [<span class="marker">{`[U+${code.padStart(4, "0")}]`}</span>];
+  });
+}
+
+// The text of a message written by another person, shown after its acceptance (D13, D17): a
+// labelled group, our fixed headings, the escaped text in body size and weight 400. It never
+// holds a link, an image, a button or a form: text is escaped, never HTML, never Markdown.
+export function UntrustedBlock(props: {
+  who: string;
+  parts: readonly { label: string; text: string }[];
+}) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: UI-SPEC "Untrusted": a labelled group around text, not a form control set
+    <section class="untrusted" role="group" aria-labelledby="untrusted-label">
+      <p id="untrusted-label" class="untrusted-label">
+        <Icon name="user" />
+        Écrit par{" "}
+        <span class="untrusted-who" dir="auto">
+          {props.who}
+        </span>
+        , contenu non vérifié
+      </p>
+      <div class="untrusted-parts">
+        {props.parts.map((part) => (
+          <div class="untrusted-part">
+            <h3 class="untrusted-heading">{part.label}</h3>
+            <p class="untrusted-text" dir="auto">
+              {markInvisible(part.text)}
+            </p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// A read-only text area holding exactly the text to copy. Read-only rather than disabled so that
+// it can be focused, selected and copied by keyboard; no script, no copy button.
+export function CopyField(props: {
+  id: string;
+  label: string;
+  value: string;
+  hint: string;
+}) {
+  const helpId = `${props.id}-aide`;
+  return (
+    <div class="field">
+      <label for={props.id}>{props.label}</label>
+      <textarea
+        id={props.id}
+        class="copyfield"
+        readonly
+        rows={12}
+        spellcheck={false}
+        autocomplete="off"
+        wrap="soft"
+        dir="auto"
+        aria-describedby={helpId}
+      >
+        {props.value}
+      </textarea>
+      <p class="field-message" id={helpId}>
+        {props.hint}
+      </p>
+    </div>
+  );
+}
+
+// In-page anchors for a long page (WCAG 2.4.1): real links to headings that carry an id.
+export function JumpLinks(props: {
+  links: readonly { href: string; label: string }[];
+}) {
+  return (
+    <nav class="jump" aria-label="Sur cette page">
+      <p>{"Sur cette page\u00a0:"}</p>
+      <ul>
+        {props.links.map((link) => (
+          <li>
+            <a href={link.href}>{link.label}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 

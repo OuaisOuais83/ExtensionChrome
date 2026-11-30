@@ -39,6 +39,7 @@ import {
 import {
   messageAcceptPost,
   messageGet,
+  messageOriginalGet,
   messageRefusePost,
 } from "./pages/message.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
@@ -130,6 +131,7 @@ app.post("/invitations/:token/accepter", invitationAcceptPost);
 app.post("/invitations/:token/refuser", invitationRefusePost);
 // Message page of the recipient (plan 03-01). GET never changes state; the two POSTs check the
 // same origin first and take the user from the session only.
+app.get("/messages/:id/original.md", messageOriginalGet);
 app.get("/messages/:id", messageGet);
 app.post("/messages/:id/accepter", messageAcceptPost);
 app.post("/messages/:id/refuser", messageRefusePost);

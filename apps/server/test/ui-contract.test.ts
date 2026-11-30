@@ -1011,7 +1011,7 @@ describe("components", () => {
       JumpLinks({ links: [{ href: "#texte", label: "Texte du message" }] }),
     );
     expect(html).toContain('<nav class="jump" aria-label="Sur cette page">');
-    expect(html).toContain("Sur cette page :");
+    expect(html).toContain("Sur cette page\u00a0:");
     expect(html).toContain('<a href="#texte">Texte du message</a>');
   });
 

@@ -5,12 +5,13 @@
 // page shows the canonical Markdown, but only once its SHA-256, recomputed here, equals the one
 // of the sender's receipt.
 import type { Context } from "hono";
-import { isSameOriginPost } from "../auth/internal.ts";
+import { isSameOriginPost, readSession } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import {
   decideMessage,
   getRecipientView,
   type MessageMeta,
+  type OpenedMessage,
   readAccepted,
 } from "../core/messages.ts";
 import { logEvent } from "../log.ts";
@@ -19,7 +20,13 @@ import {
   Button,
   Card,
   CommandBlock,
+  CopyField,
+  countInvisible,
   DefinitionList,
+  Details,
+  Icon,
+  JumpLinks,
+  UntrustedBlock,
   UntrustedInline,
 } from "../ui/components.tsx";
 import {
@@ -63,8 +70,45 @@ const COPY = {
   readingHeading: "Message reçu",
   from: "De",
   acceptedOn: "Accepté le",
+  jumpLinks: [
+    { href: "#texte", label: "Texte du message" },
+    { href: "#copier", label: "Copier ou télécharger" },
+    { href: "#verification", label: "Vérifier l'empreinte" },
+  ],
+  textHeading: "Texte du message",
+  textLine:
+    "Ce texte est affiché tel qu'il a été reçu. Les liens ne sont pas cliquables et les images ne sont pas chargées.",
+  partLabels: {
+    title: "Titre",
+    objective: "Objectif",
+    context: "Contexte",
+    decisions: "Décisions",
+    constraints: "Contraintes",
+    openQuestions: "Questions ouvertes",
+  },
+  invisibleBody:
+    "Certains peuvent changer le sens de lecture du texte. Ils sont signalés par des repères comme [U+202E] dans le texte ci-dessous. Le texte à copier et le fichier téléchargé restent identiques à l'original.",
+  copyHeading: "Copier ou télécharger",
   copyLabel: "Texte complet, au format Markdown",
-  hashLabel: "Empreinte SHA-256",
+  copyHint:
+    "Dans le cadre, sélectionnez tout le texte (Ctrl+A ou Cmd+A), puis copiez-le (Ctrl+C ou Cmd+C). Sur mobile, appuyez longuement dans le cadre.",
+  download: "Télécharger le fichier .md",
+  verifyHeading: "Vérifier l'empreinte",
+  verifyLead:
+    "L'empreinte SHA-256 est une signature du texte : si une seule lettre change, elle change aussi.",
+  receiptHash: "Empreinte du reçu d'envoi",
+  recomputedHash: "Empreinte recalculée à l'affichage",
+  hashHint:
+    "Touchez ou cliquez l'empreinte pour la sélectionner, puis copiez-la.",
+  identical: "Les deux empreintes sont identiques.",
+  fileSize: (bytes: string) => `Taille du fichier : ${bytes} octets.`,
+  senderNote:
+    "L'expéditeur a reçu cette même empreinte dans le reçu de son envoi : vous pouvez la lui demander pour comparer.",
+  selfCheck: "Calculer l'empreinte vous-même",
+  selfCheckBody:
+    "Après avoir téléchargé le fichier, lancez cette commande dans un terminal, puis comparez le résultat avec l'empreinte ci-dessus (sans tenir compte des espaces).",
+  macLinux: "Mac et Linux",
+  windows: "Windows",
   back: "Retour aux messages",
   refusedHeading: "Message refusé",
   refusedBody:
@@ -195,10 +239,25 @@ function DecisionPage(props: {
 function ReadingPage(props: {
   productName: string;
   meta: MessageMeta;
-  canonical: string;
+  opened: Extract<OpenedMessage, { ok: true }>;
   flash: FlashKey | undefined;
 }) {
-  const { productName, meta, canonical } = props;
+  const { productName, meta, opened } = props;
+  const { brief } = opened;
+  const parts = [
+    { label: COPY.partLabels.title, text: brief.title },
+    { label: COPY.partLabels.objective, text: brief.objective },
+    { label: COPY.partLabels.context, text: brief.context },
+    { label: COPY.partLabels.decisions, text: brief.decisions },
+    { label: COPY.partLabels.constraints, text: brief.constraints },
+    { label: COPY.partLabels.openQuestions, text: brief.openQuestions },
+  ];
+  const invisible = parts.reduce(
+    (total, part) => total + countInvisible(part.text),
+    0,
+  );
+  const hasName = meta.senderName.trim() !== "";
+  const hashes = `/messages/${meta.id}`;
   return (
     <Page
       title={PAGE_TITLE}
@@ -207,32 +266,106 @@ function ReadingPage(props: {
       nav={SIGNED_IN}
       activeNav="messages"
     >
-      <div class="form-page">
+      <div class="flow-page">
         <h1>{COPY.readingHeading}</h1>
         <Flash flash={props.flash} />
         <DefinitionList
           items={[
             { term: COPY.from, detail: meta.senderEmail },
+            ...(hasName
+              ? [
+                  {
+                    term: COPY.nameLabel,
+                    detail: <UntrustedInline text={meta.senderName} />,
+                  },
+                ]
+              : []),
             {
               term: COPY.receivedOn,
               detail: <Moment at={meta.createdAt} withTime />,
             },
+            ...(meta.acceptedAt === null
+              ? []
+              : [
+                  {
+                    term: COPY.acceptedOn,
+                    detail: <Moment at={meta.acceptedAt} withTime />,
+                  },
+                ]),
           ]}
         />
-        <div class="field">
-          <label for="copie">{COPY.copyLabel}</label>
-          <textarea
-            id="copie"
-            readonly
-            rows={12}
-            spellcheck={false}
-            dir="auto"
-            class="input"
+        <JumpLinks links={COPY.jumpLinks} />
+        {invisible === 0 ? null : (
+          <Alert
+            kind="warn"
+            lead={fr(
+              `Ce message contient ${fmtInt(invisible)} ${plural(invisible, "caractère invisible", "caractères invisibles")}.`,
+            )}
           >
-            {canonical}
-          </textarea>
-        </div>
-        <CommandBlock label={COPY.hashLabel} text={meta.contentSha256} />
+            {fr(COPY.invisibleBody)}
+          </Alert>
+        )}
+        <section class="flow-section">
+          <h2 id="texte">{COPY.textHeading}</h2>
+          <p>{fr(COPY.textLine)}</p>
+          <UntrustedBlock
+            who={hasName ? meta.senderName : meta.senderEmail}
+            parts={parts}
+          />
+        </section>
+        <section class="flow-section">
+          <h2 id="copier">{COPY.copyHeading}</h2>
+          <CopyField
+            id="copie"
+            label={COPY.copyLabel}
+            value={opened.canonical}
+            hint={fr(COPY.copyHint)}
+          />
+          <div class="actions">
+            <Button
+              variant="secondary"
+              href={`${hashes}/original.md`}
+              download
+              icon="download"
+            >
+              {COPY.download}
+            </Button>
+          </div>
+        </section>
+        <section class="flow-section">
+          <h2 id="verification">{COPY.verifyHeading}</h2>
+          <p>{fr(COPY.verifyLead)}</p>
+          <CommandBlock
+            label={COPY.receiptHash}
+            text={meta.contentSha256}
+            hint={COPY.hashHint}
+          />
+          <CommandBlock
+            label={COPY.recomputedHash}
+            text={opened.recomputedSha256}
+            hint={COPY.hashHint}
+          />
+          <p class="match">
+            <Icon name="check-circle" />
+            <span>{COPY.identical}</span>
+          </p>
+          <p>{COPY.fileSize(fmtInt(opened.sizeBytes))}</p>
+          <p>{fr(COPY.senderNote)}</p>
+          <Details summary={COPY.selfCheck}>
+            <p>{fr(COPY.selfCheckBody)}</p>
+            <CommandBlock
+              label={COPY.macLinux}
+              text={`shasum -a 256 brief-${meta.id}.md`}
+            />
+            <CommandBlock
+              label={COPY.windows}
+              text={`certutil -hashfile brief-${meta.id}.md SHA256`}
+            />
+          </Details>
+        </section>
+        <Button variant="link" href="/messages">
+          {COPY.back}
+        </Button>
       </div>
     </Page>
   );
@@ -372,7 +505,7 @@ export async function messageGet(c: Ctx): Promise<Response> {
     <ReadingPage
       productName={productName}
       meta={meta}
-      canonical={opened.canonical}
+      opened={opened}
       flash={flashOf(c)}
     />,
   );
@@ -422,4 +555,54 @@ export function messageAcceptPost(c: Ctx): Promise<Response> {
 
 export function messageRefusePost(c: Ctx): Promise<Response> {
   return decide(c, "refused");
+}
+
+async function sessionUser(c: Ctx) {
+  try {
+    return await readSession(c.env, c.req.raw);
+  } catch {
+    return null;
+  }
+}
+
+// The file of the accepted message (UI-SPEC P16): the canonical text, byte for byte, as an
+// attachment that no browser may interpret (nosniff, a CSP that allows nothing, no sandbox
+// escape, no cache). Every refusal is a page for a browser and carries nothing of the message;
+// the file is refused past the validity like the page (decision A1).
+export async function messageOriginalGet(c: Ctx): Promise<Response> {
+  const id = c.req.param("id") ?? "";
+  const user = await sessionUser(c);
+  if (user === null) {
+    return notFound(c, id, null);
+  }
+  if (!MESSAGE_ID.test(id)) {
+    return notFound(c, id, user.email);
+  }
+  const view = await getRecipientView(c.env.DB, id, user.id, Date.now());
+  if (view.kind === "unavailable") {
+    return unavailable(c);
+  }
+  if (view.kind !== "accepted") {
+    return notFound(c, id, user.email);
+  }
+  const ring = await keyringFromEnv(c.env).catch(() => null);
+  const opened = ring === null ? null : await readAccepted(c.env.DB, ring, id);
+  if (
+    opened === null ||
+    !opened.ok ||
+    opened.recomputedSha256 !== view.meta.contentSha256
+  ) {
+    return corrupted(c);
+  }
+  return new Response(opened.canonical, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Content-Disposition": `attachment; filename="brief-${id}.md"`,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": "no-store",
+    },
+  });
 }

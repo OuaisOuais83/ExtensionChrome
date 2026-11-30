@@ -1,4 +1,5 @@
 /* Hallmark · genre: modern-minimal · macrostructure: Long Document (prose pages) + Task Form (form pages) · theme: custom teal-195 (anchor hue 195, light+dark) · nav: N9 edge-aligned minimal · footer: Ft2 inline single line · pre-emit critique: P4 H4 E4 S4 R5 V4 · contrast: pass (46–50) · tokens: locked */
+/* phase 3: no new token · components added: Untrusted, CopyField, JumpLinks, Tag status variants · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 
 /* Tokens. Colour literals and font stacks live here and in the @font-face rules only. */
 :root {
@@ -647,6 +648,152 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+/* Message reading box (plan 03-08): the text of a message written by another person. Our fixed
+   words are 14px bold; the sender's name and every part are body size, weight 400, ink. */
+.untrusted-label {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  line-height: var(--lh-label);
+  overflow-wrap: anywhere;
+}
+
+.untrusted-label .icon {
+  display: inline-block;
+  margin-inline-end: var(--space-2);
+  vertical-align: -0.25em;
+}
+
+.untrusted-who {
+  min-width: 0;
+  color: var(--color-ink);
+  font-size: var(--text-base);
+  font-weight: var(--weight-regular);
+  overflow-wrap: anywhere;
+}
+
+.untrusted-parts {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.untrusted-part {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.untrusted-heading {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  line-height: var(--lh-label);
+}
+
+.untrusted-text {
+  min-width: 0;
+  max-width: var(--measure);
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-base);
+  font-weight: var(--weight-regular);
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* An invisible character made visible: our own text, so bold is allowed here */
+.marker {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  line-height: var(--lh-label);
+  white-space: nowrap;
+}
+
+/* The text to copy: Geist like every control, never mono. Read-only, focusable, scrolls inside */
+.copyfield {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--weight-regular);
+  line-height: var(--lh-body);
+  resize: vertical;
+  outline: var(--ring-w) solid transparent;
+  outline-offset: var(--ring-offset);
+}
+
+.copyfield:focus-visible {
+  outline-color: var(--color-accent);
+}
+
+/* In-page anchors of the reading page: 48px targets, wrapping */
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-width: 0;
+}
+
+.jump p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
+}
+
+.jump ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jump a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.jump a:focus-visible {
+  outline: var(--ring-w) solid var(--color-accent);
+  outline-offset: var(--ring-offset);
+}
+
+/* Fingerprints agree: icon, sentence and colour */
+.match {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-ok);
+  font-weight: var(--weight-bold);
+}
+
 /* Phase 3 pages (contacts, invitation link): one column of sections, 32px apart */
 .flow-page {
   display: grid;
@@ -1046,6 +1193,14 @@ main:focus {
     padding: var(--space-6);
   }
 
+  .untrusted-parts {
+    padding: var(--space-6);
+  }
+
+  .untrusted-label {
+    padding-inline: var(--space-6);
+  }
+
   .btn {
     width: auto;
   }
@@ -1128,6 +1283,20 @@ main:focus {
   .input:hover:not(:disabled) {
     background: var(--color-sunken);
   }
+
+  .copyfield {
+    transition:
+      background-color var(--dur-micro) var(--ease-out),
+      border-color var(--dur-micro) var(--ease-out);
+  }
+
+  .copyfield:hover {
+    background: var(--color-sunken);
+  }
+
+  .jump a:hover {
+    text-decoration-thickness: 2px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1158,13 +1327,20 @@ main:focus {
   }
 
   .btn,
-  .input {
+  .input,
+  .copyfield {
     border: 1px solid ButtonText;
+  }
+
+  .untrusted,
+  .marker {
+    border: 1px solid CanvasText;
   }
 
   :focus-visible,
   .btn:focus-visible,
-  .input:focus-visible {
+  .input:focus-visible,
+  .copyfield:focus-visible {
     outline-color: Highlight;
   }
 
