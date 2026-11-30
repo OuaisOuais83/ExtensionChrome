@@ -1,0 +1,411 @@
+// The recipient's message page in every state (UI-SPEC P15-A to P15-D; plan 03-08 task 1): a
+// metadata-only decision page, single same-origin decisions, and one honest page per closed
+// state. Nothing the sender wrote may appear before the acceptance.
+import { env } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+import { captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
+import {
+  accountWithClaude,
+  type ClaudeAccount,
+  callTool,
+  insertContactPair,
+  sampleBrief,
+} from "./helpers/phase3.ts";
+import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
+
+const PRODUCT = env.PRODUCT_NAME;
+const CANARY = "CANARY-03-08";
+const NBSP = " ";
+
+interface Person {
+  id: string;
+  email: string;
+  name: string;
+  cookie: string;
+}
+
+async function person(prefix: string, name = "Personne Test"): Promise<Person> {
+  const email = freshEmail(prefix);
+  const cookie = await signInTestUser(email, name);
+  const row = await env.DB.prepare('SELECT "id" FROM "user" WHERE "email" = ?1')
+    .bind(email)
+    .first<{ id: string }>();
+  if (!row) {
+    throw new Error("account not created");
+  }
+  return { id: row.id, email, name, cookie };
+}
+
+interface Sent {
+  id: string;
+  path: string;
+  sha256: string;
+  sizeChars: number;
+  sizeBytes: number;
+}
+
+let tag = 0;
+
+// One brief sent through the real tool. Every call carries its own text, so no send is a repeat.
+async function sendTo(
+  sender: ClaudeAccount,
+  recipient: { email: string },
+  extra = "",
+): Promise<Sent> {
+  tag += 1;
+  const brief = sampleBrief(`${CANARY}-${tag}${extra}`);
+  const result = await callTool(sender.token, "send_message", {
+    to: recipient.email,
+    ...brief,
+  });
+  expect(result.isError).toBe(false);
+  const body = result.structured as Record<string, string | number>;
+  const id = String(body.messageId);
+  return {
+    id,
+    path: `/messages/${id}`,
+    sha256: String(body.sha256),
+    sizeChars: Number(body.sizeChars),
+    sizeBytes: Number(body.sizeBytes),
+  };
+}
+
+async function messageRow(id: string) {
+  return env.DB.prepare(
+    "SELECT state, accepted_at, refused_at, expires_at FROM message WHERE id = ?1",
+  )
+    .bind(id)
+    .first<{
+      state: string;
+      accepted_at: number | null;
+      refused_at: number | null;
+      expires_at: number;
+    }>();
+}
+
+function hasNav(html: string): boolean {
+  return html.includes('<nav class="nav"');
+}
+
+function listItems(html: string): string[] {
+  return [...html.matchAll(/<li>(.*?)<\/li>/gs)].map((m) => decode(m[1] ?? ""));
+}
+
+describe("the decision page and the decisions", () => {
+  let alice: ClaudeAccount;
+  let bruno: Person;
+  let carole: Person;
+
+  beforeAll(async () => {
+    alice = await accountWithClaude("alice-p15", "Alice Expéditrice");
+    bruno = await person("bruno-p15", "Bruno Destinataire");
+    carole = await person("carole-p15");
+    await insertContactPair(alice.id, bruno.id);
+  });
+
+  it("shows who sent it and nothing of the text, in the focus shell", async () => {
+    const sent = await sendTo(alice, bruno);
+    const { response, html, text } = await page(sent.path, bruno.cookie);
+    expect(response.status).toBe(200);
+    expect(h1Of(html)).toBe("Vous avez reçu un message");
+    expect(hasNav(html)).toBe(false);
+    expect(text).toContain("Message envoyé par");
+    expect(text).toContain(alice.email);
+    expect(text).toContain(`Adresse vérifiée par ${PRODUCT}`);
+    // The chosen name sits in the inline box, beside its label.
+    expect(text).toContain("Nom choisi par l'expéditeur, non vérifié");
+    expect(html).toMatch(
+      /class="untrusted untrusted--inline"[^>]*>Alice Expéditrice</,
+    );
+    expect(text).toContain("Dans vos contacts depuis le");
+    expect(text).toContain("Reçu le");
+    expect(text).toContain("Lisible jusqu'au");
+    expect(text).toContain("Taille");
+    expect(text).toContain(`${sent.sizeChars} caractères`);
+    expect(text).toContain(
+      "Le texte du message ne s'affiche pas avant votre décision.",
+    );
+    expect(text).toContain("Ce qui se passe ensuite");
+    expect(text).toContain(
+      "Acceptez seulement si vous attendiez un message de cette adresse.",
+    );
+    expect(html).toMatch(/btn--primary[^>]*>\s*Accepter ce message/);
+    expect(html).toMatch(/btn--secondary[^>]*>\s*Refuser ce message/);
+    // The consequences promise a web page and say nothing about Claude reading (phase-3 rule).
+    const consequences = listItems(html).filter((item) =>
+      /^Si vous (acceptez|refusez)/.test(item),
+    );
+    expect(consequences).toHaveLength(2);
+    for (const item of consequences) {
+      expect(item).not.toMatch(/claude/i);
+    }
+    // Nothing the sender wrote: no title, no section, no canary, no text area.
+    expect(html).not.toContain(CANARY);
+    expect(html).not.toContain("Lancement du site");
+    expect(html).not.toContain("<textarea");
+    expect(html).toContain("<title>Message reçu — ");
+  });
+
+  it("separates thousands of the size with a no-break space", async () => {
+    // One message whose size passes 1 000 characters: the figure uses U+00A0.
+    const long = "x".repeat(1100);
+    tag += 1;
+    const result = await callTool(alice.token, "send_message", {
+      to: bruno.email,
+      ...sampleBrief(`${CANARY}-big-${tag}`),
+      context: `${long} ${CANARY}-big-${tag}`,
+    });
+    expect(result.isError).toBe(false);
+    const size = Number(result.structured?.sizeChars);
+    expect(size).toBeGreaterThan(1000);
+    const path = `/messages/${result.structured?.messageId}`;
+    const { html } = await page(path, bruno.cookie);
+    const thousands = String(Math.floor(size / 1000));
+    const rest = String(size % 1000).padStart(3, "0");
+    expect(html).toContain(`${thousands}${NBSP}${rest} caractères`);
+  });
+
+  it("leaves out the chosen-name row for a sender without a name", async () => {
+    const sent = await sendTo(alice, bruno);
+    await env.DB.prepare('UPDATE "user" SET "name" = \'\' WHERE "id" = ?1')
+      .bind(alice.id)
+      .run();
+    try {
+      const { response, text } = await page(sent.path, bruno.cookie);
+      expect(response.status).toBe(200);
+      expect(text).not.toContain("Nom choisi par l'expéditeur");
+      expect(text).toContain(alice.email);
+    } finally {
+      await env.DB.prepare('UPDATE "user" SET "name" = ?2 WHERE "id" = ?1')
+        .bind(alice.id, alice.name)
+        .run();
+    }
+  });
+
+  it("accepts once: a second accept or a refuse afterwards changes nothing", async () => {
+    const sent = await sendTo(alice, bruno);
+    const accepted = await post(
+      `${sent.path}/accepter`,
+      {},
+      { cookie: bruno.cookie },
+    );
+    expect(accepted.status).toBe(303);
+    expect(accepted.headers.get("Location")).toBe(`${sent.path}?msg=accepte`);
+    const row = await messageRow(sent.id);
+    expect(row?.state).toBe("accepted");
+    expect(row?.accepted_at).toBeGreaterThan(0);
+
+    const reading = await page(`${sent.path}?msg=accepte`, bruno.cookie);
+    expect(reading.text).toContain("Message accepté. Il s'affiche ci-dessous.");
+    expect(h1Of(reading.html)).toBe("Message reçu");
+
+    const again = await post(
+      `${sent.path}/accepter`,
+      {},
+      { cookie: bruno.cookie },
+    );
+    expect(again.headers.get("Location")).toBe(`${sent.path}?msg=deja-traite`);
+    const refuse = await post(
+      `${sent.path}/refuser`,
+      {},
+      { cookie: bruno.cookie },
+    );
+    expect(refuse.headers.get("Location")).toBe(`${sent.path}?msg=deja-traite`);
+    expect(await messageRow(sent.id)).toEqual(row);
+
+    const info = await page(`${sent.path}?msg=deja-traite`, bruno.cookie);
+    expect(info.text).toContain(
+      "Ce message avait déjà été traité depuis un autre onglet ou un autre appareil.",
+    );
+    // The flash only comes from the query: a plain GET shows none.
+    const plain = await page(sent.path, bruno.cookie);
+    expect(plain.text).not.toContain("avait déjà été traité");
+    expect(plain.text).not.toContain("Message accepté. Il s'affiche");
+  });
+
+  it("changes the message once under two parallel decisions", async () => {
+    const sent = await sendTo(alice, bruno);
+    const answers = await Promise.all([
+      post(`${sent.path}/accepter`, {}, { cookie: bruno.cookie }),
+      post(`${sent.path}/refuser`, {}, { cookie: bruno.cookie }),
+    ]);
+    const places = answers.map((r) => r.headers.get("Location") ?? "").sort();
+    expect(places.filter((l) => l.endsWith("?msg=deja-traite"))).toHaveLength(
+      1,
+    );
+    const row = await messageRow(sent.id);
+    expect(["accepted", "refused"]).toContain(row?.state);
+  });
+
+  it("refuses: a closed page with no text and no name, and it cannot be accepted any more", async () => {
+    const sent = await sendTo(alice, bruno);
+    const refused = await post(
+      `${sent.path}/refuser`,
+      {},
+      { cookie: bruno.cookie },
+    );
+    expect(refused.status).toBe(303);
+    expect(refused.headers.get("Location")).toBe(sent.path);
+    const { response, html, text } = await page(sent.path, bruno.cookie);
+    expect(response.status).toBe(200);
+    expect(h1Of(html)).toBe("Message refusé");
+    expect(hasNav(html)).toBe(true);
+    expect(text).toContain(
+      "Vous avez refusé ce message. Il reste fermé : il ne peut plus être accepté.",
+    );
+    expect(text).toContain("De");
+    expect(text).toContain(alice.email);
+    expect(text).toContain("Refusé le");
+    expect(text).toContain("Retour aux messages");
+    expect(html).toContain('href="/messages"');
+    expect(html).not.toContain("<textarea");
+    expect(html).not.toContain("untrusted");
+    expect(html).not.toContain(CANARY);
+    expect(text).not.toContain("Alice Expéditrice");
+
+    const late = await post(
+      `${sent.path}/accepter`,
+      {},
+      { cookie: bruno.cookie },
+    );
+    expect(late.headers.get("Location")).toBe(`${sent.path}?msg=deja-traite`);
+    expect((await messageRow(sent.id))?.state).toBe("refused");
+  });
+
+  it("answers the same 404 to the sender, a stranger and an unknown id, naming the signed-in address", async () => {
+    const sent = await sendTo(alice, bruno);
+    const unknown = "/messages/msg_AAAAAAAAAAAAAAAAAAAAAA";
+    const aliceCookie = await signInTestUser(alice.email, alice.name);
+    const answers = [
+      { who: alice, ...(await page(sent.path, aliceCookie)) },
+      { who: carole, ...(await page(sent.path, carole.cookie)) },
+      { who: bruno, ...(await page(unknown, bruno.cookie)) },
+    ];
+    for (const answer of answers) {
+      expect(answer.response.status).toBe(404);
+      expect(h1Of(answer.html)).toBe("Ce message est introuvable");
+      expect(answer.text).toContain(answer.who.email);
+      expect(hasNav(answer.html)).toBe(true);
+      expect(answer.html).toContain('aria-current="page"');
+      expect(answer.html).not.toContain(CANARY);
+      // « Changer de compte » is a POST form back to the same URL.
+      expect(answer.html).toMatch(
+        /<form method="post" action="\/deconnexion">/,
+      );
+      expect(answer.text).toContain("Changer de compte");
+    }
+    expect(answers[0]?.html).toContain(`value="${sent.path}"`);
+    expect(answers[2]?.html).toContain(`value="${unknown}"`);
+  });
+
+  it("sends a visitor without a session to the sign-in page", async () => {
+    const sent = await sendTo(alice, bruno);
+    const { response } = await page(sent.path);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe(
+      `/connexion?next=${encodeURIComponent(sent.path)}`,
+    );
+  });
+
+  it("refuses a decision without the same-origin proof", async () => {
+    const sent = await sendTo(alice, bruno);
+    const refused = await post(
+      `${sent.path}/accepter`,
+      {},
+      { cookie: bruno.cookie, withOrigin: false },
+    );
+    expect(refused.status).toBe(403);
+    const foreign = await post(
+      `${sent.path}/refuser`,
+      {},
+      { cookie: bruno.cookie, headers: { Origin: "https://evil.example" } },
+    );
+    expect(foreign.status).toBe(403);
+    expect((await messageRow(sent.id))?.state).toBe("delivered");
+  });
+
+  it("ignores a decision by a stranger or by the sender", async () => {
+    const sent = await sendTo(alice, bruno);
+    const aliceCookie = await signInTestUser(alice.email, alice.name);
+    for (const cookie of [carole.cookie, aliceCookie]) {
+      const answer = await post(`${sent.path}/accepter`, {}, { cookie });
+      expect(answer.status).toBe(303);
+      expect(answer.headers.get("Location")).toBe(sent.path);
+    }
+    expect((await messageRow(sent.id))?.state).toBe("delivered");
+  });
+
+  it("answers « n'est plus disponible » past the validity, recalled, expired or purged", async () => {
+    const cases: Array<[string, string]> = [
+      ["past expires_at", "UPDATE message SET expires_at = 1000 WHERE id = ?1"],
+      ["recalled", "UPDATE message SET state = 'recalled' WHERE id = ?1"],
+      ["expired", "UPDATE message SET state = 'expired' WHERE id = ?1"],
+      ["purged", "UPDATE message SET ciphertext = NULL WHERE id = ?1"],
+    ];
+    for (const [label, sql] of cases) {
+      const sent = await sendTo(alice, bruno);
+      await env.DB.prepare(sql).bind(sent.id).run();
+      const before = await messageRow(sent.id);
+      const { response, html, text } = await page(sent.path, bruno.cookie);
+      expect(response.status, label).toBe(404);
+      expect(h1Of(html), label).toBe("Ce message n'est plus disponible");
+      expect(text, label).toContain("Retour aux messages");
+      expect(html, label).toContain('href="/messages"');
+      expect(html, label).not.toContain(CANARY);
+      // A decision on such a message changes nothing and lands on that page, with no flash.
+      const decision = await post(
+        `${sent.path}/accepter`,
+        {},
+        { cookie: bruno.cookie },
+      );
+      expect(decision.headers.get("Location"), label).toBe(sent.path);
+      expect(await messageRow(sent.id), label).toEqual(before);
+    }
+  });
+
+  it("shows nothing from a message whose hash no longer matches", async () => {
+    const sent = await sendTo(alice, bruno);
+    await post(`${sent.path}/accepter`, {}, { cookie: bruno.cookie });
+    await env.DB.prepare("UPDATE message SET content_sha256 = ?1 WHERE id = ?2")
+      .bind("0".repeat(64), sent.id)
+      .run();
+    const { response, html, text } = await page(sent.path, bruno.cookie);
+    expect(response.status).toBe(500);
+    expect(h1Of(html)).toBe("Ce message ne peut pas être affiché");
+    expect(text).toContain(
+      "Son contenu ne correspond pas à l'empreinte enregistrée, donc rien n'est affiché.",
+    );
+    expect(html).not.toContain(CANARY);
+    expect(html).not.toContain("<textarea");
+  });
+
+  it("writes ten GETs without changing any message row", async () => {
+    const sent = await sendTo(alice, bruno);
+    const before = await messageRow(sent.id);
+    for (let index = 0; index < 10; index += 1) {
+      const { response } = await page(sent.path, bruno.cookie);
+      expect(response.status).toBe(200);
+    }
+    expect(await messageRow(sent.id)).toEqual(before);
+  });
+
+  it("logs the decisions without any message identifier", async () => {
+    const capture = captureConsole();
+    try {
+      const first = await sendTo(alice, bruno);
+      const second = await sendTo(alice, bruno);
+      await post(`${first.path}/accepter`, {}, { cookie: bruno.cookie });
+      await post(`${first.path}/accepter`, {}, { cookie: bruno.cookie });
+      await post(`${second.path}/refuser`, {}, { cookie: bruno.cookie });
+      await page(first.path, bruno.cookie);
+      const text = capture.text();
+      expect(text).toContain('"messageDecision":"accepted"');
+      expect(text).toContain('"messageDecision":"refused"');
+      expect(text).toContain('"messageDecision":"already_decided"');
+      expect(text).not.toContain("msg_");
+      expect(text).not.toContain(first.id);
+    } finally {
+      capture.restore();
+    }
+  });
+});
