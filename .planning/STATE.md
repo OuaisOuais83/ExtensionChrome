@@ -3,11 +3,11 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Spike de plateforme et choix fondateurs
 status: executing
-stopped_at: Completed 01-06-PLAN.md
-last_updated: "2026-11-28T19:13:45.954Z"
+stopped_at: Phase 2 UI-SPEC approved
+last_updated: "2026-11-30T11:07:28.407Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 1 execution started
-state_head: 094a1c8589ae70b1b602350128c01a2614e60489
+state_head: 26f48d581ad2bff81ed9b8f061d92b31d8b4e700
 progress:
   total_phases: 6
   completed_phases: 0
@@ -108,6 +108,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T19:13:45.924Z
-Stopped at: Completed 01-06-PLAN.md
-Resume file: None
+Last session: 2026-11-30T11:07:28.371Z
+Stopped at: Phase 2 UI-SPEC approved
+Resume file: .planning/phases/02-compte-et-connecteur/02-UI-SPEC.md
