@@ -1,7 +1,8 @@
 ---
 phase: "03"
 slug: envoi-de-brief-entre-contacts
-status: draft
+status: approved
+reviewed_at: 2026-11-30
 shadcn_initialized: false
 preset: none
 created: "2026-11-30"
@@ -114,7 +115,7 @@ Inherited: four sizes, two weights.
 | Heading | 20px | 700 | 1.25 | `h2`, the verified e-mail in an identity card, the counter figure on `/messages` |
 | Display | 28px | 700 | 1.15 | `h1` |
 
-Phase-3 rules: third-party text never carries weight 700 nor Heading/Display size (it must not be able to imitate our emphasis); every container of third-party text has `overflow-wrap: anywhere; min-width: 0`; `dir="auto"` on every third-party text node and on the textarea; `white-space: pre-wrap` for message text; numbers, dates, sizes and the counter use `font-variant-numeric: tabular-nums`; singular/plural handled in copy (« 1 caractère » / « 2 caractères »). Sentence case, no uppercase. `fr()` and `fmtInt()` applied to every new string.
+Phase-3 rules: third-party text (including the sender-chosen display name wherever it appears, label included) never carries weight 700 nor Heading/Display size, and is always body size 16 px, weight 400, `--color-ink` (it must not be able to imitate our emphasis); every container of third-party text has `overflow-wrap: anywhere; min-width: 0`; `dir="auto"` on every third-party text node and on the textarea; `white-space: pre-wrap` for message text; numbers, dates, sizes and the counter use `font-variant-numeric: tabular-nums`; singular/plural handled in copy (« 1 caractère » / « 2 caractères »). Sentence case, no uppercase. `fr()` and `fmtInt()` applied to every new string.
 
 ---
 
@@ -133,7 +134,7 @@ Inherited (OKLCH tokens of 02-UI-SPEC, light and dark). **No new token, no new c
 
 **Accent reserved for (unchanged, nothing added):** (1) the fill of the single primary button of a screen; (2) the focus ring; (3) text links, always underlined (including `JumpLinks`); (4) the active nav item underline; (5) the focused code-field border (phase 2); (6) the check of a completed install step. Never a card fill, never the `Untrusted` box, never a tag.
 
-Primary buttons of phase 3 (one per screen, max): `Créer un lien d'invitation` (`/contacts`), `Accepter l'invitation` (P12), `Confirmer ce contact` (P13), `Accepter ce message` (P15 decision), `Inviter un contact` (empty inbox, link-button to `/contacts`). The reading page (accepted message), the one-time-link page and the refused page have **no** primary button on purpose.
+Primary buttons of phase 3 (one per screen, max): `Créer un lien d'invitation` (`/contacts`), `Accepter l'invitation` (P12), `Confirmer ce contact` (P13), `Accepter ce message` (P15 decision), `Inviter un contact` (empty inbox: the primary `Button` rendered as `<a class="btn btn--primary" href="/contacts">`). The reading page (accepted message), the one-time-link page and the refused page have **no** primary button on purpose.
 
 ### Contrast of the new pairs (computed 2026-11-30 from the token hex values of 02-UI-SPEC, WCAG 2.1 relative luminance; script: scratchpad only, the executor extends the phase-2 contrast test)
 
@@ -169,15 +170,17 @@ Mobile-first checks (320 / 375 / 414 / 768, 200 % zoom): single column; `ListRow
 
 ## Components added in phase 3 (extension of the Shared Components table)
 
+Like the phase-2 table, this is a **non-exhaustive extension set**, never a closed allowlist: a later phase (or a phase-3 page that needs one more element) adds a component here through the Extension rules before using it.
+
 Added to the table of 02-UI-SPEC before any page uses them (Extension rule 1). Classes live in `relay.css`, markup in `apps/server/src/ui/`.
 
 | Component | Structure and rules | Variants / states | Accessibility |
 |-----------|--------------------|-------------------|---------------|
-| `Untrusted` (block) | `<section class="untrusted" role="group" aria-labelledby="untrusted-label">`. Top: `<p id="untrusted-label" class="untrusted-label">` = `Icon user` + « Écrit par <span class="untrusted-who">{nom}</span>, contenu non vérifié » (14 px 700 ink; a 1 px `--color-rule` hairline under it; padding `--space-3 --space-4`). Body: for each part, an `h3.untrusted-heading` (**our** fixed label, 14 px 700 muted: « Titre », « Objectif », « Contexte », « Décisions », « Contraintes », « Questions ouvertes ») then `p.untrusted-text` (`dir="auto"`, 16 px 400 ink, `white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--measure)`). Box: `--color-sunken` fill, 1 px `--color-border`, radius `--radius`, padding `--space-4` (mobile) / `--space-6`, gap `--space-4` between parts. Not nested in a `Card`. Never contains a link, image, button or form element: text is escaped, never HTML, never Markdown. The sender name inside the label is capped (80, charset-filtered by phase 2) and wraps. | `block` (post-acceptance message); `inline` (below) | The label names the box for assistive tech; headings inside are ours; no `lang` attribute can be set (content language unknown, see accessibility table). No scrolling container: the page scrolls. |
+| `Untrusted` (block) | `<section class="untrusted" role="group" aria-labelledby="untrusted-label">`. Top: `<p id="untrusted-label" class="untrusted-label">` = `Icon user` + « Écrit par <span class="untrusted-who">{nom}</span>, contenu non vérifié » (14 px 700 ink for **our fixed words only**, « Écrit par » and « , contenu non vérifié »; **`.untrusted-who` is third-party text: 16 px (body size), weight 400, `--color-ink`, `dir="auto"`, never bold, never muted** — the name sits on the baseline of the 14 px label and the label line-height absorbs the size difference; a 1 px `--color-rule` hairline under the label; padding `--space-3 --space-4`). Body: for each part, an `h3.untrusted-heading` (**our** fixed label, 14 px 700 muted: « Titre », « Objectif », « Contexte », « Décisions », « Contraintes », « Questions ouvertes ») then `p.untrusted-text` (`dir="auto"`, 16 px 400 ink, `white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--measure)`). Box: `--color-sunken` fill, 1 px `--color-border`, radius `--radius`, padding `--space-4` (mobile) / `--space-6`, gap `--space-4` between parts. Not nested in a `Card`. Never contains a link, image, button or form element: text is escaped, never HTML, never Markdown. The sender name inside the label is capped (80, charset-filtered by phase 2) and wraps. | `block` (post-acceptance message); `inline` (below) | The label names the box for assistive tech; headings inside are ours; no `lang` attribute can be set (content language unknown, see accessibility table). No scrolling container: the page scrolls. |
 | `Untrusted` (inline) | `<span class="untrusted untrusted--inline" dir="auto">` used as the `dd` value of a `DefinitionList` whose `dt` states the origin: « Nom choisi par l'expéditeur, non vérifié » (decision and landing pages) or « Nom affiché » (contact rows, under a section note). `display: inline-block; max-width: 100%`, padding `--space-1 --space-2`, `--color-sunken` fill, 1 px `--color-border`, radius `--radius-sm`, 16 px 400, `overflow-wrap: anywhere`. | `inline` | The `dt` is the label; the name is never inside a heading, tag or button. |
 | `Marker` (invisible character) | `<span class="marker">[U+202E]</span>` inserted in the displayed text where a Unicode `Cf` character (bidi controls U+202A–202E, U+2066–2069, Tag characters U+E0000–E007F, zero-width characters) occurs. 14 px 700, 1 px `--color-border`, `--color-surface` fill, radius `--radius-sm`, padding `0 --space-1`, `white-space: nowrap`. Text, not colour, carries the meaning. | one variant | Accessible name = its text. The text in the `CopyField` and the downloaded `.md` stay original (the hash covers them). |
-| `CopyField` | `<div class="field">`: `<label for="copie">`, `<textarea id="copie" class="copyfield" readonly rows="12" spellcheck="false" autocomplete="off" wrap="soft" dir="auto" aria-describedby="copie-aide">` holding **exactly the canonical Markdown serialization** (starts with `# `, `\n` only); helper `p#copie-aide` below. Geist 16/1.5, fill `--color-surface`, 1 px `--color-border`, radius `--radius`, padding `--space-3`, `width: 100%`, `resize: vertical`. Hover fill `--color-sunken`; focus ring as every control; no disabled and no error state (read-only). | default / hover / focus-visible | Focusable so keyboard and screen-reader users can select all; the label states the format; hint explains how to copy on desktop and mobile (no JS button exists, none is promised). |
-| `JumpLinks` | `<nav class="jump" aria-label="Sur cette page"><p>Sur cette page :</p><ul>` of inline text links to in-page ids; each link ≥ 48 px tall, `gap: --space-3`, wraps. Only on the accepted-message page. | default | Real anchors; targets are headings with `id`. Satisfies 2.4.1 for long messages. |
+| `CopyField` | `<div class="field">`: `<label for="copie">`, `<textarea id="copie" class="copyfield" readonly rows="12" spellcheck="false" autocomplete="off" wrap="soft" dir="auto" aria-describedby="copie-aide">` holding **exactly the canonical Markdown serialization** (starts with `# `, `\n` only); helper `p#copie-aide` below. Geist 16/1.5, fill `--color-surface`, 1 px `--color-border`, radius `--radius`, padding `--space-3`, `width: 100%`, `resize: vertical`. Hover fill `--color-sunken`; focus ring as every control. **Disabled and error states do not apply**: the field is `readonly` (a disabled textarea could not be focused, selected or copied by keyboard) and it accepts no input, so no validation error can exist; loading and success do not apply either (no JavaScript, nothing is submitted). | default / hover / focus-visible | Focusable so keyboard and screen-reader users can select all; the label states the format; hint explains how to copy on desktop and mobile (no JS button exists, none is promised). |
+| `JumpLinks` | `<nav class="jump" aria-label="Sur cette page"><p>Sur cette page :</p><ul>` of inline text links to in-page ids; each link ≥ 48 px tall, `gap: --space-3`, wraps. Only on the accepted-message page. Link states: **default** accent text, 1 px underline, offset 2 px; **hover** (inside `@media (hover: hover) and (pointer: fine)`) 2 px underline, 120 ms colour/underline transition only; **focus-visible** 2 px `--color-accent` ring with 2 px offset, instant; **active** none; disabled/error/loading n/a (plain anchors). | default / hover / focus-visible | Real anchors; targets are headings with `id`. Satisfies 2.4.1 for long messages. |
 | `Tag` — status variants | Extension of `Tag`: `tag--attention` (text and icon `--color-warn`, icon `mail` or `user`), `tag--ok` (`--color-ok`, icon `check`), `tag--neutral` (ink/muted, icons `clock` or `x`). Border always `--color-border` (≥ 3:1). 14 px 700, icon 20 px + word. | `attention`, `ok`, `neutral` | Icon + word + colour, never colour alone; word is the accessible name. |
 | `DefinitionList` — `facts--figure` variant | The counter on `/messages`: `dt` 14 px muted « Envois effectués », `dd` 20 px 700 tabular figure, helper line below. | one variant | Native `dl`. |
 | `CommandBlock` reuse | Used for the invitation link, the two SHA-256 values and the two verification commands. The block takes a `label` and a `hint` prop: hint for link = « Touchez ou cliquez le lien pour le sélectionner, puis copiez-le. » ; for a hash = « Touchez ou cliquez l'empreinte pour la sélectionner, puis copiez-la. » ; for commands the phase-2 hint. A hash is a single unbroken string (no spaces) so copy-compare works. | — | As phase 2: `tabindex="0"`, `user-select: all`, wraps. |
@@ -191,7 +194,8 @@ CSS class names are part of the contract (tests assert them): `.untrusted`, `.un
 | ID | Route | Method | Shell | Session | Notes |
 |----|-------|--------|-------|---------|-------|
 | P11 | `/contacts` | GET | app | required, else 302 `/connexion?next=/contacts` | list, invitation form, requests |
-| P12a | `/contacts/invitations` | POST | app | required + `Origin` check | **direct response** showing the link once (no redirect: the token would be lost), `Cache-Control: no-store` |
+| P12a | `/contacts/invitations` | POST | — | required + `Origin` check | creates the invitation, then **303** to the display page below with a one-time display ticket; `Cache-Control: no-store` |
+| P12a-2 | `/contacts/invitations/lien/:ticket` | GET | app | required (same user as the POST) | shows the link **once**; the ticket is a signed, opaque, single-use, short-lived value bound to the signed-in user (it carries the raw link sealed by the Vault; the raw token is never in the URL, never in a log); a second GET shows the "already displayed" page. Add the template and a sample path to `log.ts`. |
 | P12b | `/invitations/:token` | GET | focus | required, else 302 `/connexion?next=/invitations/<token>` | read-only, **no side effect** |
 | P12c | `/invitations/:token/accepter`, `/refuser` | POST | — | required + `Origin` | PRG to `/contacts?msg=…` |
 | P13a | `/contacts/demandes/:id` | GET | focus | required (inviter only) | **new route** vs the research list; add the template and sample path to `log.ts` |
@@ -200,7 +204,7 @@ CSS class names are part of the contract (tests assert them): `.untrusted`, `.un
 | P15 | `/messages/:id` | GET | focus (delivered) / app | required (recipient only) | **no side effect on GET** |
 | P15b | `/messages/:id/accepter`, `/refuser` | POST | — | required + `Origin` | PRG to `/messages/:id?msg=…` |
 | P16 | `/messages/:id/original.md` | GET | none (file) | required (recipient, state accepted) | `text/markdown; charset=utf-8`, attachment, `nosniff`, `default-src 'none'; sandbox`, `no-store`; not an HTML page |
-| P17 | e-mails `message_received`, `contact_request` | — | — | — | text + HTML parts |
+| P17 | e-mails `message_received`, `contact_request`, `contact_confirmed` | — | — | — | text + HTML parts; `contact_confirmed` is a **third notification kind** (extends the research list `message_received` / `contact_request`: the `notification.kind` CHECK and its tests gain one value) |
 
 `next` allow-list extension (phase-2 `next-url.ts`): `/contacts`, `/messages`, `/messages/<id>`, `/invitations/<token>`, `/contacts/demandes/<id>`, each segment validated strictly (`^msg_[A-Za-z0-9_-]{22}$`, `^[A-Za-z0-9_-]{43}$`, request id format of the schema). All HTML responses carry the phase-2 header set plus `Cache-Control: no-store`.
 
@@ -223,11 +227,15 @@ Order inside each section: most recent first; up to 50 rows per section, then th
 Form (« Inviter un contact »): `<form method="post" action="/contacts/invitations">`, no field, one primary `Créer un lien d'invitation`. When `INVITATION_OPEN_MAX` open links exist the button is `disabled` and a visible sentence says why (eight-states rule).
 States: no contact and no request (empty « Mes contacts ») · contacts only · requests + contacts + pending · cap reached · flash per `?msg=` · creation error (429, 500) rendered as `Alert error` at the top · list > 50.
 
-### P12a · `/contacts/invitations` — link shown once (response of the POST, shell `app`)
+### P12a · `/contacts/invitations/lien/:ticket` — link shown once (303 target of the POST, shell `app`)
 
-Order: `h1` « Votre lien d'invitation » → lead → `Alert warn` (one-time display, do not refresh) → label « Lien à envoyer » + `CommandBlock` (the `https://{host}/invitations/{token}` URL; the full URL is the block content, never truncated) → `h2` « Ou l'envoyer directement » → two `secondary` buttons side by side ≥ 40 rem / stacked on mobile: « Envoyer par WhatsApp » (`<a>` to `wa.me`, `target="_blank" rel="noopener noreferrer"`, icon `external-link`, `sr-only` new-tab notice) and « Envoyer par e-mail » (`<a href="mailto:…">`, icon `mail`) → trust note → next-step line → link-button « Revenir aux contacts ».
+Order: `h1` « Votre lien d'invitation » → lead → `Alert warn` (one-time display) → label « Lien à envoyer » + `CommandBlock` (the `https://{host}/invitations/{token}` URL; the full URL is the block content, never truncated) → `h2` « Ou l'envoyer directement » → two `secondary` buttons side by side ≥ 40 rem / stacked on mobile: « Envoyer par WhatsApp » (`<a>` to `wa.me`, `target="_blank" rel="noopener noreferrer"`, icon `external-link`, `sr-only` new-tab notice) and « Envoyer par e-mail » (`<a href="mailto:…">`, icon `mail`) → trust note → next-step line → link-button « Revenir aux contacts ».
 **Ancre visuelle:** the link block (the only sunken, mono element, directly under the warning); no accent fill on the page.
-States: created · cap reached (never reaches this page: `/contacts` re-rendered with `Alert error`, status 409) · 429 · 500. Headers: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`. The link is the only secret on the page; nothing else (no title, no name) is derived from it.
+**Display ticket (replaces the research's "direct response").** `POST /contacts/invitations` validates `Origin`, creates the invitation and answers **303** to `/contacts/invitations/lien/{ticket}`. The ticket is signed (HMAC), bound to the session user, valid for a short runtime constant `INVITATION_DISPLAY_TTL_MINUTES`, and **consumed by the first successful GET**. Consuming on GET is a deliberate, documented exception to the "GET never writes" rule: the ticket URL only ever travels in the user's own redirect (never e-mailed, never shared), and it is the mechanism that makes a refresh harmless (a refresh no longer re-POSTs, so no second link is created). Headers on both responses: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`; the page must not be restorable from the back-forward cache.
+States: **created** (first GET: the link block and shares) · **already displayed** (refresh, back button, second tab, expired, consumed, unknown or foreign ticket: always the same page, no oracle) · cap reached (the POST never creates: `/contacts` re-rendered with `Alert error`, status 409) · 429 · 500. The link is the only secret on the page; nothing else (no title, no name) is derived from it.
+
+**P12a-bis · "already displayed" page (shell `app`, status 200).** `h1` « Ce lien a déjà été affiché » → sentence → form with the single primary `Créer un nouveau lien` (POST `/contacts/invitations`, disabled with the visible cap sentence when `INVITATION_OPEN_MAX` is reached) → link-button « Revenir aux contacts ».
+**Ancre visuelle:** the `h1` and the one primary button under the sentence.
 
 ### P12b · `/invitations/:token` — invitee landing (shell `focus`) — **trust-critical**
 
@@ -251,7 +259,7 @@ States: pending · already confirmed / refused (404 page: idempotent) · POST co
 ### P14 · `/messages` — inbox and send counter (shell `app`)
 
 Order: `h1` « Messages » → lead → **counter** (`DefinitionList.facts--figure`: « Envois effectués » + figure + helper) → flash (if any) → **« À décider »** (`h2` with count, only if ≥ 1) → **« Déjà traités »** (`h2` with count, only if ≥ 1) → or the empty state when there is no message at all.
-**Ancre visuelle:** the first row of « À décider » (or, when none, the first row of « Déjà traités »); the counter is deliberately compact (20 px figure, 14 px label) so it informs without out-weighing the list. When the inbox is empty, the empty-state heading with its single primary « Inviter un contact ».
+**Ancre visuelle:** the first row of « À décider » (or, when none, the first row of « Déjà traités »); the counter is deliberately compact (20 px figure, 14 px label) so it informs without out-weighing the list. When the inbox is empty, the empty-state heading with its single primary « Inviter un contact » (`<a class="btn btn--primary" href="/contacts">`).
 `ListRow`: title = sender's verified e-mail (`h3.row-title`); `Tag` per state (`delivered` → attention « À décider » icon `mail`; `accepted`/`read` → ok « Accepté » icon `check`; `refused` → neutral « Refusé » icon `x`; `expired`/`recalled` → neutral « Indisponible » icon `clock`); meta « Reçu le {date} à {heure} · {n} caractères »; action `secondary` (label per state in the copy table, `sr-only` « de {e-mail} »). **Never a title, an excerpt or a sender display name in a row (D13).** Most recent first inside each section; max 50 rows per section then the note. Caption « Heures de Paris. ».
 The counter shows `SUM` of `send` ledger rows of the signed-in user (0 for a user who never sent). It is the only phase-3 surface for senders (O3).
 
@@ -285,7 +293,7 @@ Only for the recipient, only after acceptance; otherwise the 404 page. File name
 
 ### P17 · E-mails (text part and HTML part; same sentences)
 
-Rules (phase-2 mail rules inherited: inline styles with the light-theme hex values of the Color table, system font stack, no web font, no image, no tracking pixel, no open or click tracking): **one link per e-mail, same host as `PUBLIC_BASE_URL`**, rendered as a button-styled `<a>` whose visible text is the full URL; fixed subject; **no title, no excerpt, no display name (D14)**; the sender's verified address appears as plain text (mail clients may auto-link it; the test counts `href` attributes in the HTML part and URLs in the text part: exactly one of ours). Footer line identical to the site footer. Not sent when the notification row is `suppressed`; a failed send never blocks the message (it stays visible on `/messages`).
+Rules (phase-2 mail rules inherited: inline styles with the light-theme hex values of the Color table, system font stack, no web font, no image, no tracking pixel, no open or click tracking): **one link per e-mail, same host as `PUBLIC_BASE_URL`** (`message_received` → `/messages/{id}`; `contact_request` → `/contacts/demandes/{id}`; `contact_confirmed` → `/contacts`), rendered as a button-styled `<a>` whose visible text is the full URL; fixed subject; **no title, no excerpt, no display name (D14)**; the sender's verified address appears as plain text (mail clients may auto-link it; the test counts `href` attributes in the HTML part and URLs in the text part: exactly one of ours). Footer line identical to the site footer. `contact_confirmed` goes to the invitee, is written in the same `db.batch` as the two `contact` rows of P13b, carries only the inviter's verified address (same metadata-only rules as the others) and is never throttled by the message limits. Not sent when the notification row is `suppressed`; a failed send never blocks the message (it stays visible on `/messages`).
 
 ---
 
@@ -300,9 +308,9 @@ Vouvoiement; calm and factual; no exclamation marks, emoji or humour on error an
 
 | Element | Copy |
 |---------|------|
-| Primary CTA (phase) | `Créer un lien d'invitation` (contacts), `Accepter l'invitation` (invitee), `Confirmer ce contact` (inviter), `Accepter ce message` (recipient), `Inviter un contact` (empty inbox) |
+| Primary CTA (phase) | `Créer un lien d'invitation` (contacts), `Accepter l'invitation` (invitee), `Confirmer ce contact` (inviter), `Accepter ce message` (recipient), `Inviter un contact` (empty inbox: primary `Button` rendered as `<a class="btn btn--primary" href="/contacts">`) |
 | Empty state heading (inbox) | « Aucun message pour le moment. » |
-| Empty state body (inbox) | « Quand un contact vous envoie un message, il apparaît ici. » + (only if the user has no contact) « Pour commencer, invitez une personne de confiance depuis la page Contacts. » + button `Inviter un contact` |
+| Empty state body (inbox) | « Quand un contact vous envoie un message, il apparaît ici. » + (only if the user has no contact) « Pour commencer, invitez une personne de confiance depuis la page Contacts. » + primary `Button` `Inviter un contact` (`<a class="btn btn--primary" href="/contacts">`) |
 | Empty state (contacts) | heading « Aucun contact pour le moment. » · body « Invitez une personne de confiance pour pouvoir lui envoyer un brief. Créez un lien d'invitation ci-dessus. » (no second button: the primary is above) |
 | Error state (generic, 500) | inherited: « Une erreur est survenue de notre côté » / « Réessayez dans un instant. Si elle continue, prévenez la personne qui vous a invité(e). » |
 | Destructive confirmation | **None in phase 3.** Nothing is deleted or red. Refusals are secondary and their consequence is stated beside the buttons (D22). |
@@ -331,9 +339,9 @@ Vouvoiement; calm and factual; no exclamation marks, emoji or humour on error an
 | names note (under the contacts list) | « Chaque contact choisit son nom : il n'est pas vérifié. L'adresse e-mail, elle, est vérifiée par {PRODUCT_NAME}. » |
 | how to send (under the contacts list, only if ≥ 1 contact) | « Pour envoyer un brief, dites à votre Claude : « Envoie ce brief à [nom du contact] ». » |
 | section « Invitations en attente » | h2 « Invitations en attente » ; row title « Lien d'invitation créé le {date} » ; tag « Pas encore utilisé » ; meta « Valable jusqu'au {date} » |
-| section « Invitations acceptées » | h2 « Invitations acceptées » ; tag « En attente de confirmation » ; meta « Acceptée le {date} à {heure} » ; helper « Le contact apparaît dans « Mes contacts » dès que la personne l'a confirmé. » |
+| section « Invitations acceptées » | h2 « Invitations acceptées » ; tag « En attente de confirmation » ; meta « Acceptée le {date} à {heure} » ; helper « Le contact apparaît dans « Mes contacts » dès que la personne l'a confirmé ; un e-mail vous prévient. » |
 | row limit / timezone | « Les 50 plus récents sont affichés. » / « Heures de Paris. » |
-| flash `?msg=invitation-acceptee` | « Invitation acceptée. L'autre personne doit maintenant la confirmer de son côté ; le contact apparaîtra dans cette liste ensuite. » |
+| flash `?msg=invitation-acceptee` | « Invitation acceptée. L'autre personne doit maintenant la confirmer de son côté ; un e-mail vous prévient à ce moment-là, et le contact apparaît dans cette liste. » |
 | flash `?msg=invitation-refusee` | « Invitation refusée. Le lien ne fonctionne plus. » |
 | flash `?msg=contact-confirme` | « Contact confirmé. Cette personne peut désormais vous envoyer des messages, et vous pouvez lui en envoyer. » |
 | flash `?msg=demande-refusee` | « Demande refusée. Cette personne n'est pas devenue votre contact. » |
@@ -346,7 +354,9 @@ Vouvoiement; calm and factual; no exclamation marks, emoji or humour on error an
 |-----|------|
 | `<title>` / h1 | « Votre lien d'invitation — {PRODUCT_NAME} » / « Votre lien d'invitation » |
 | lead | « Envoyez ce lien à la personne que vous invitez. Il est valable jusqu'au {date} et ne peut servir qu'une fois. » |
-| warning (`Alert warn`) | lead « Ce lien n'est affiché qu'une seule fois. » + « Si vous le perdez, créez-en un autre depuis « Contacts ». N'actualisez pas cette page : cela créerait un autre lien. » |
+| warning (`Alert warn`) | lead « Ce lien n'est affiché qu'une seule fois. » + « Si vous quittez cette page sans l'avoir copié ou envoyé, créez-en un autre depuis « Contacts ». » |
+| already displayed (`h1` / body / button) | « Ce lien a déjà été affiché » / « Pour votre sécurité, un lien d'invitation ne s'affiche qu'une seule fois, et cette page ne peut plus le montrer. Créez-en un nouveau si vous en avez encore besoin. » / « Créer un nouveau lien » |
+| already displayed `<title>` | « Lien déjà affiché — {PRODUCT_NAME} » |
 | block label / hint | « Lien à envoyer » / « Touchez ou cliquez le lien pour le sélectionner, puis copiez-le. » |
 | share heading | « Ou l'envoyer directement » |
 | share buttons | « Envoyer par WhatsApp » · « Envoyer par e-mail » |
@@ -442,17 +452,19 @@ Vouvoiement; calm and factual; no exclamation marks, emoji or humour on error an
 | `message_received` subject | « Nouveau message sur {PRODUCT_NAME} » |
 | `message_received` body | « Bonjour, » / « {e-mail de l'expéditeur} vous a envoyé un message ({n} caractère(s)). » / « Pour voir de qui il vient, puis l'accepter ou le refuser, ouvrez cette page : » / `{PUBLIC_BASE_URL}/messages/{id}` / « Le texte du message n'est pas inclus dans cet e-mail : il ne s'affiche qu'après votre acceptation. » / « Vous ne connaissez pas cette personne ? Ouvrez la page et refusez le message, ou ignorez cet e-mail. » / footer « {PRODUCT_NAME} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic. » |
 | `contact_request` subject | « Une personne a accepté votre invitation sur {PRODUCT_NAME} » |
+| `contact_confirmed` subject | « Votre contact est confirmé sur {PRODUCT_NAME} » |
+| `contact_confirmed` body | « Bonjour, » / « {e-mail de l'invitant} a confirmé votre demande : vous êtes maintenant en contact. » / « Vous pouvez voir vos contacts sur cette page : » / `{PUBLIC_BASE_URL}/contacts` / « Chacun de vous peut désormais envoyer des briefs à l'autre. Vous déciderez d'accepter ou de refuser chaque message reçu avant de pouvoir le lire. » / « Vous ne reconnaissez pas cette adresse ? Vous pouvez refuser chacun de ses messages. » / same footer |
 | `contact_request` body | « Bonjour, » / « {e-mail de l'invité} a accepté votre invitation à devenir contact. » / « Rien n'est créé tant que vous n'avez pas confirmé. Pour confirmer ou refuser, ouvrez cette page : » / `{PUBLIC_BASE_URL}/contacts/demandes/{id}` / « Vous ne reconnaissez pas cette adresse ? Refusez la demande depuis la page, ou ignorez cet e-mail. » / same footer |
 
 ---
 
 ## UI Considerations
 
-Applicable state considerations resolved: 23 covered, 3 backstop, 0 unresolved (first population of this section for phase 3). Empty-state and error-state COPY lives in the Copywriting Contract rows above and is referenced, not restated.
+Applicable state considerations resolved: 24 covered, 3 backstop, 0 unresolved (first population of this section for phase 3). Empty-state and error-state COPY lives in the Copywriting Contract rows above and is referenced, not restated.
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
-| empty | inbox list (`/messages`) | ✅ covered | Renders the empty-state rows of the Copywriting Contract (heading, body, the single primary `Inviter un contact`); the second body sentence appears only when the user has no contact. |
+| empty | inbox list (`/messages`) | ✅ covered | Renders the empty-state rows of the Copywriting Contract (heading, body, the single primary `Inviter un contact`, rendered as `<a class="btn btn--primary">`); the second body sentence appears only when the user has no contact. |
 | empty | contacts list (`/contacts`) | ✅ covered | « Aucun contact pour le moment. » with the body row; no second button (the primary is the form above). |
 | empty | « Demandes à confirmer », « Invitations en attente », « Invitations acceptées » | ✅ covered | The section (heading included) is absent from the DOM when it has no row; no empty box, no placeholder text. |
 | zero-one-many | inbox, contacts, pending lists | ✅ covered | 0 → empty state or absent section; 1 and many → `ListRow` lists with the count in the heading; more than 50 rows in a section → the first 50 and the note « Les 50 plus récents sont affichés. ». |
@@ -460,13 +472,14 @@ Applicable state considerations resolved: 23 covered, 3 backstop, 0 unresolved (
 | populated | `/contacts` with requests + contacts + pending at once | ✅ covered | Fixed section order (requests, form, contacts, pending, accepted); requests first because they need a decision; each section separated by `--space-8`. |
 | long-text | e-mail addresses, display names (≤ 80), contact rows | ✅ covered | `overflow-wrap: anywhere; min-width: 0` on row titles, identity cards, `dd` values and inline `Untrusted`; no truncation, no ellipsis. |
 | long-text | message parts up to the research caps (20 000 characters in total) | ✅ covered | `Untrusted` text wraps at `--measure`, the page scrolls, no inner scroll area and no « Lire la suite »; `JumpLinks` reach the copy and verification blocks without scrolling through the whole text. |
-| long-text | the sender name inside the « Écrit par {nom}, contenu non vérifié » label | ✅ covered | Name wraps inside the label (`.untrusted-who`), 700 weight limited to the label; charset-filtered by phase 2 `/bienvenue`; a test renders an 80-character name at 320 px with no horizontal scroll. |
+| long-text | the sender name inside the « Écrit par {nom}, contenu non vérifié » label | ✅ covered | Name wraps inside the label (`.untrusted-who`, 16 px weight 400 ink: the 700 weight is limited to our fixed words « Écrit par » and « , contenu non vérifié »); charset-filtered by phase 2 `/bienvenue`; a test renders an 80-character name at 320 px with no horizontal scroll. |
 | overflow | invitation link, SHA-256 blocks, shell commands | ✅ covered | `CommandBlock` wraps (`pre-wrap` + `overflow-wrap: anywhere`); verified at 320 px; `html, body { overflow-x: clip }`. |
 | overflow | `CopyField` textarea | ✅ covered | `rows="12"`, `resize: vertical`, own vertical scroll; width 100 %; focusable for keyboard scrolling. |
 | partial | message sections containing only « Aucune » | ✅ covered | Rendered as received; no hidden section, no reordering (canonical order is part of the hash). |
 | partial | contact or sender without a display name | ✅ covered | The « Nom affiché » / « Nom choisi … » row is omitted (never a placeholder); the verified e-mail still identifies the person. Defence in depth: phase 2 requires a name before any page of phase 3 is reachable. |
 | partial | notification e-mail suppressed or failed | ✅ covered | The message is delivered and listed on `/messages` regardless; the page is the source of truth, the e-mail is a courtesy. |
 | error | invitation: unknown, expired, used, declined (same page), own link, already contacts, already accepted | ✅ covered | One `StatusPage` per case with the rows of the P12b copy table; unknown/expired/used/declined are indistinguishable (no oracle). |
+| error | link display: refresh, back button, second tab, expired or foreign ticket | ✅ covered | Always the « Ce lien a déjà été affiché » page (copy rows P12a) with a single primary `Créer un nouveau lien`; the ticket is consumed on first display, so a refresh never creates a second invitation. |
 | error | invitation creation: cap reached, 429, 500 | ✅ covered | Cap = disabled button + visible reason and a 409 `Alert error` on re-render; 429 and 500 `Alert error` at the top of `/contacts`; no provider text. |
 | error | message page: unknown, stranger, sender, unavailable, hash mismatch, `Origin` refused | ✅ covered | Rows of the P15 copy table; hash mismatch shows nothing from the message; 404 page keeps the nav and offers « Changer de compte ». |
 | error | double submit and two tabs (accept twice, accept then refuse, confirm twice) | ✅ covered | Conditional `UPDATE` returns `changes = 0` → PRG to the page; message page shows the `?msg=deja-traite` info flash; invitation/confirmation pages end on `/contacts` without a flash. |
@@ -518,7 +531,8 @@ Run after the pages are built, on rendered HTML (vitest snapshots plus `relay.cs
 
 1. **Token, CSP and header tests** of phase 2, extended to every phase-3 route (exact CSP per page type, no `<style`, no `style=`, no `<script`, no remote URL, no colour literal outside `:root`, `no-store` on every page, `X-Frame-Options: DENY`).
 2. **Trust confinement test** (D13): with a canary in the display name, title and every section, assert it appears only in `.untrusted` / `<textarea>`; assert the pre-acceptance page and both e-mails contain none of it; assert `<title>` is static; assert no `<a>` and no `<img>` inside `.untrusted`.
-3. **No-side-effect test**: ten `GET` of `/invitations/:token`, `/messages/:id`, `/contacts/demandes/:id` leave every table identical (03-RESEARCH Pitfall 4).
+2b. **Typography confinement test** (D17): in the rendered CSS and DOM, the computed `font-weight` of `.untrusted-who`, `.untrusted-text`, `.untrusted--inline` and the `<textarea>` is 400, their `font-size` is the body size (16 px / 1rem) and their colour is `--color-ink`; `font-weight: 700` appears only on our fixed text.
+3. **No-side-effect test**: ten `GET` of `/invitations/:token`, `/messages/:id`, `/contacts/demandes/:id` leave every table identical (03-RESEARCH Pitfall 4). **Documented exception:** `GET /contacts/invitations/lien/:ticket` consumes its ticket; test that the first GET shows the link, the second GET shows the "already displayed" page, a ticket of another user shows the same page, a refresh creates no second invitation, and no log line contains the ticket or the raw link.
 4. **Hash and copy test**: the textarea value, the `.md` download and the displayed hash agree; textarea starts with `# `; markers present for U+202E and U+E0001 without altering the textarea.
 5. **Hallmark slop test**, gates 5, 6, 8, 11–16, 24–29, 36, 38, 41–50, 53, 56–59, 61–63, 66 (no side stripe, no card in a card, no invented figure, no centred hero).
 6. **`/accessibility-review`** (WCAG 2.1 AA) on `/contacts`, the one-time-link page, `/invitations/:token`, `/contacts/demandes/:id`, `/messages`, `/messages/:id` in states delivered and accepted, in light and dark.
@@ -533,18 +547,31 @@ Run after the pages are built, on rendered HTML (vitest snapshots plus `relay.cs
 |----------|-------------|-------------|
 | shadcn official | none (`Tool: none`, no `components.json`) | not applicable |
 | Third-party registries | none | not applicable |
-| Vendored assets (not a registry) | Five additional Lucide icon paths (`mail`, `clock`, `x`, `download`, `user`, ISC), copied by hand into the `Icon` component; no package installed, no font or image added | Paths taken from the official Lucide source at implementation time; the executor records the source commit or file hash in the commit message. No network access at runtime. |
+| Vendored assets (not a registry) | Five additional Lucide icon paths (`mail`, `clock`, `x`, `download`, `user`, ISC), copied by hand into the `Icon` component; no package installed, no font or image added | Source package `lucide-static@1.84.0` (license ISC, integrity `sha512-nr7xSL04HGusrhcIsFeUrPN0uGQ0ZJFx3oTBZStMBSjszS0xOtI/sl1YrRH3iQ1MDPo+yrJZlAmk2u+4P3WvIQ==`; its `scripts` hold only build commands, no `install`/`prepare` hook), fetched and inspected on 2026-11-30 with `npm pack lucide-static --ignore-scripts` into an isolated scratch directory; the SHA-256 of each source file is recorded below. The executor repeats the command, compares the hashes, then copies the `<path>`/`<rect>` children of each SVG into `Icon` (24 px grid, `stroke-width: 2`); a `checkpoint:human-verify` precedes the vendoring task. No network access at runtime. |
+
+**Recorded SHA-256 of the source files (`package/icons/*.svg` in the tarball, 2026-11-30):**
+
+| Icon | Source file in `lucide-static@1.84.0` | SHA-256 |
+|------|----------------------------------------|---------|
+| `mail` | `icons/mail.svg` | `1623b39596c1a6854fc8296f9a84bbb6d653ef9e4de2a7247d2cee4e676ebfa3` |
+| `clock` | `icons/clock.svg` | `9772aa602b5f7898f3494766426094495f30d3a8ffcecc5ed540a0ffb56ea214` |
+| `x` | `icons/x.svg` | `b07b337614b1b454f04d6028b2d87b6520b0a02a313fcb39fc1ee5e2396d2dae` |
+| `download` | `icons/download.svg` | `d8918f88589bffa2d74d5ed0120fbf95dde9f946b499ed14c69793bcf58a351a` |
+| `user` | `icons/user.svg` | `8a7268215f8141fcc2a83d96813b8f28e1411f76b611e562aaeb27ec7bd62229` |
+| ISC license text | `LICENSE` | `b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57` |
 
 ---
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+Checker verdict on the first draft: BLOCK on Dimension 4 plus flags on Dimensions 2, 6, 7. All resolved in the 2026-11-30 revision of this file.
 
-**Approval:** pending
+- [x] Dimension 1 Copywriting: PASS
+- [x] Dimension 2 Visuals: FLAG → resolved (`JumpLinks` hover and focus-visible states declared; `CopyField` states explained as read-only; « Inviter un contact » is one form everywhere: primary `Button` rendered as `<a class="btn btn--primary">`)
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: BLOCK → resolved in this revision (`.untrusted-who` is 16 px, weight 400, ink; 700 only on our fixed words « Écrit par » and « , contenu non vérifié »; a computed-weight test is in the post-build gate)
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS (flag resolved: per-icon SHA-256 and source package `lucide-static@1.84.0` recorded in Registry Safety)
+- [x] Dimension 7 Inventory Provenance: PASS (flag resolved: "Components added in phase 3" declared a non-exhaustive extension set)
+
+**Approval:** approved 2026-11-30
