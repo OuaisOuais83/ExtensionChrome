@@ -24,6 +24,14 @@
       "fallthrough": false
     }
   ],
+  // Local `wrangler dev` only: the production custom-domain route would otherwise make
+  // wrangler rewrite Host and Origin to https://app.hopbrief.com, which fails the same-origin
+  // checks against the local PUBLIC_BASE_URL (http://localhost:8787 in .dev.vars).
+  "dev": {
+    "port": 8787,
+    "host": "localhost:8787",
+    "upstream_protocol": "http"
+  },
   "vars": {
     "PUBLIC_BASE_URL": "https://app.hopbrief.com",
     "PRODUCT_NAME": "HopBrief",
