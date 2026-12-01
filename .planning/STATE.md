@@ -4,10 +4,10 @@ current_phase: 06
 current_phase_name: Invitation par lien magique
 status: verifying
 stopped_at: Completed 06-12-PLAN.md
-last_updated: "2026-12-01T23:34:43.605Z"
+last_updated: "2026-12-01T23:41:18.964Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 06 execution started
-state_head: 1571bc0291eb864d47e768bc0292acf4a6f9272d
+state_head: 904d77e5962dd654f2929071420bf61bcb3b9e8e
 progress:
   total_phases: 8
   completed_phases: 0
@@ -281,6 +281,7 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-11: listSent merges messages and unreleased invitations into entries (one cap of 50); an expired invitation prints expires_at so renders are identical before and after the hourly run; invitation_maintenance adds purgeOutcome partial only on failure
 - [Phase 6]: 06-12: the stylesheet header carries the UI-SPEC phase-6 stamp once (replaces the interim line); the privacy scan excludes addresses that asked for a sign-in code
 - [Phase 6]: Phase 6 déployée en production (commit 1571bc0, version 4d3c8784) : migrations distantes 0013 et 0014 appliquées, secret INVITATION_SECRET aléatoire posé (jamais affiché), INVITATIONS_ENABLED reste « false » ; /i/<token> et /invitation répondent 503 (page fermée), SMOKE PUBLIC OK. — Vérification de phase human_needed sans écart de code ; l'ouverture attend la relecture juridique et les valeurs LEGAL_*.
+- [Phase quick]: « Ouvrir dans Claude » livré : bouton + copie sur /messages (message en attente) et sur la page de décision, action de notification push ; phrase fixe issue de PRODUCT_NAME, transmise à sw.js par la charge utile (clé ask). — Clic + Entrée ; aucun contenu d'expéditeur dans la zone de saisie du destinataire.
 
 ### Pending Todos
 

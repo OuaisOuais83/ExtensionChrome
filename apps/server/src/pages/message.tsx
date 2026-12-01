@@ -30,6 +30,7 @@ import {
   UntrustedBlock,
   UntrustedInline,
 } from "../ui/components.tsx";
+import { OpenInClaude } from "../ui/open-in-claude.tsx";
 import {
   fmtDay,
   fmtInt,
@@ -264,6 +265,7 @@ function DecisionPage(props: {
             <Button variant="secondary">{COPY.refuse}</Button>
           </form>
         </div>
+        <OpenInClaude productName={productName} />
       </div>
     </Page>
   );

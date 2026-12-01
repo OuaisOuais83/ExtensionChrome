@@ -236,7 +236,10 @@ describe("D13: sender text stays inside the untrusted boxes", () => {
     ]) {
       expect(decode(html)).not.toContain(text);
     }
-    expect(html).not.toContain("<textarea");
+    // The only text area is the fixed phrase of "Ouvrir dans Claude", never a sender text.
+    expect(
+      html.replace(/<textarea[^>]*id="ouvrir-claude"[\s\S]*?<\/textarea>/, ""),
+    ).not.toContain("<textarea");
     const closed = await page(j.refused.path, j.bruno.cookie);
     expect(closed.html).not.toContain(BRIEF_CANARY);
     expect(closed.html).not.toContain(NAME_CANARY);

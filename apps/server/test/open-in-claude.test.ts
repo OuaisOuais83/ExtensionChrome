@@ -121,7 +121,7 @@ describe("the pages", () => {
         expect(value).not.toContain(SUBJECT_CANARY);
         expect(value).not.toContain(messageId);
         expect(value).not.toContain(sender.email);
-        expect(value).not.toMatch(/\d/);
+        expect(decodeURIComponent(value)).not.toMatch(/\d/);
       }
       expect(decodeURIComponent(href.slice(CLAUDE_NEW_URL.length))).toBe(
         PHRASE,

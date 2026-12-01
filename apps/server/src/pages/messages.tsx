@@ -18,6 +18,7 @@ import {
   Tag,
   type TagVariant,
 } from "../ui/components.tsx";
+import { OpenInClaude } from "../ui/open-in-claude.tsx";
 import { fmtInt, fr, Page, plural, renderPage } from "../ui/page.tsx";
 import { Moment, requireUser } from "./contacts.tsx";
 
@@ -192,6 +193,9 @@ export async function messagesGet(c: Ctx): Promise<Response> {
         <p>
           {fr(canReadInClaude ? `${COPY.lead} ${COPY.leadClaude}` : COPY.lead)}
         </p>
+        {inbox.pendingCount === 0 ? null : (
+          <OpenInClaude productName={c.env.PRODUCT_NAME} />
+        )}
         <section class="flow-section">
           <DefinitionList
             variant="figure"

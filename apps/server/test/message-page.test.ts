@@ -181,7 +181,10 @@ describe("the decision page and the decisions", () => {
     // Nothing the sender wrote: no title, no section, no canary, no text area.
     expect(html).not.toContain(CANARY);
     expect(html).not.toContain("Lancement du site");
-    expect(html).not.toContain("<textarea");
+    // The only text area is the fixed phrase of "Ouvrir dans Claude", never a sender text.
+    expect(
+      html.replace(/<textarea[^>]*id="ouvrir-claude"[\s\S]*?<\/textarea>/, ""),
+    ).not.toContain("<textarea");
     expect(html).toContain("<title>Message reçu — ");
   });
 

@@ -4,13 +4,20 @@
 // it shows is the title and the body the server wrote and encrypted for this browser, and
 // when they are missing or invalid it shows nothing. A click opens the decision page of one
 // message or the settings page, and nothing else; the path is checked here and never taken
-// from the payload as a URL.
+// from the payload as a URL. The one other target is the "Ouvrir dans Claude" action.
 
 const ID = /^msg_[A-Za-z0-9_-]{22}$/;
 const SETTINGS = "/notifications";
 const READING = "/messages/";
 const MAX_TITLE = 80;
 const MAX_BODY = 300;
+// The "Ouvrir dans Claude" action: a fixed address and a phrase the server wrote into the
+// payload (built from the product name only, never from a message). Only the phrase is taken from
+// the payload, and it only ever lands after this prefix.
+const CLAUDE_ACTION = "claude";
+const CLAUDE_LABEL = "Ouvrir dans Claude";
+const CLAUDE_NEW = "https://claude.ai/new?q=";
+const MAX_ASK = 120;
 
 function text(value, max) {
   return typeof value === "string" && value.length > 0 && value.length <= max
@@ -32,7 +39,13 @@ function notice(data) {
     return { title: title, body: body, tag: "essai", path: SETTINGS };
   }
   if (data.type === "arrivee" && typeof data.id === "string" && ID.test(data.id)) {
-    return { title: title, body: body, tag: data.id, path: READING + data.id };
+    return {
+      title: title,
+      body: body,
+      tag: data.id,
+      path: READING + data.id,
+      ask: text(data.ask, MAX_ASK),
+    };
   }
   return null;
 }
@@ -48,13 +61,18 @@ function show(event) {
   if (shown === null) {
     return Promise.resolve();
   }
-  return self.registration.showNotification(shown.title, {
+  const options = {
     body: shown.body,
     tag: shown.tag,
     lang: "fr",
     dir: "ltr",
     data: { path: shown.path },
-  });
+  };
+  if (shown.ask !== undefined && shown.ask !== null) {
+    options.actions = [{ action: CLAUDE_ACTION, title: CLAUDE_LABEL }];
+    options.data.ask = shown.ask;
+  }
+  return self.registration.showNotification(shown.title, options);
 }
 
 // The only two targets a click may open.
@@ -83,7 +101,15 @@ self.addEventListener("push", function (event) {
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
   const data = event.notification.data;
-  const path = target(data !== null && typeof data === "object" ? data.path : null);
+  const known = data !== null && typeof data === "object";
+  if (event.action === CLAUDE_ACTION) {
+    const ask = known ? text(data.ask, MAX_ASK) : null;
+    if (ask !== null) {
+      event.waitUntil(self.clients.openWindow(CLAUDE_NEW + encodeURIComponent(ask)));
+    }
+    return;
+  }
+  const path = target(known ? data.path : null);
   if (path === null) {
     return;
   }

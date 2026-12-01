@@ -9,6 +9,7 @@
 // push-service response.
 import { encryptNotification, vapidHeaders } from "@block65/webcrypto-web-push";
 import { logEvent } from "../log.ts";
+import { openInClaudePhrase } from "./claude-link.ts";
 import { LIMITS } from "./policy/limits.ts";
 import {
   getSubscriptionForUser,
@@ -63,6 +64,8 @@ export interface ArrivalPayload {
   id: string;
   title: string;
   body: string;
+  // The fixed phrase of the « Ouvrir dans Claude » action (see claude-link.ts), nothing else.
+  ask: string;
 }
 
 // The service worker shows nothing when title or body exceed its own caps (UI-SPEC P51).
@@ -83,6 +86,7 @@ export function arrivalPayload(
     id: messageId,
     title: title.length <= TITLE_MAX ? title : productName.slice(0, TITLE_MAX),
     body: full.length <= BODY_MAX ? full : `De ${senderEmail}.`,
+    ask: openInClaudePhrase(productName),
   };
 }
 

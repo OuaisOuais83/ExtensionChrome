@@ -302,7 +302,10 @@ describe("send_message then the web decision", () => {
     expect(html).toMatch(/btn--primary[^>]*>\s*Accepter ce message/);
     expect(html).toMatch(/btn--secondary[^>]*>\s*Refuser ce message/);
     expect(html).not.toContain(CANARY);
-    expect(html).not.toContain("<textarea");
+    // The only text area is the fixed phrase of "Ouvrir dans Claude", never a sender text.
+    expect(
+      html.replace(/<textarea[^>]*id="ouvrir-claude"[\s\S]*?<\/textarea>/, ""),
+    ).not.toContain("<textarea");
     expect(html).not.toContain("Lancement");
   });
 
