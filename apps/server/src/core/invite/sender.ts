@@ -9,6 +9,8 @@ import {
   INVITATION_ID_PATTERN,
 } from "../contacts.ts";
 import { MESSAGE_TTL_MS } from "../send-message.ts";
+import { INVITE_ID_PATTERN } from "./crypto.ts";
+import { type InvitationState, senderFacingState } from "./state.ts";
 
 export interface InvitationOfRequest {
   id: string;
@@ -138,4 +140,140 @@ export async function confirmInvitationRequest(
   ]);
   const changed = results[0]?.meta.changes === 1;
   return { changed, notificationId: changed ? confirm.notificationId : null };
+}
+
+// What the sender's web pages show of one invitation of theirs (plan 06-08, UI-SPEC P42, D74, D76,
+// D77). The state is the sender-facing one: read-time expiry applied, an inert row and a silenced
+// claim read as pending, a report reads as a refusal. The invited person's verified address is
+// carried only for a claimed or confirmed invitation (a silenced claim is shown as pending and
+// carries none).
+export interface SenderInvitationRow {
+  id: string;
+  messageId: string;
+  state: InvitationState;
+  // The masked hint, or an empty string once it was erased (a confirmed invitation keeps none).
+  hint: string;
+  email: string | null;
+  sizeChars: number;
+  linkEpoch: number;
+  createdAt: number;
+  expiresAt: number;
+  claimedAt: number | null;
+  resolvedAt: number | null;
+  requestId: string | null;
+}
+
+interface InvitationRecord {
+  id: string;
+  message_id: string;
+  state: string;
+  inert: number;
+  invitee_hint: string | null;
+  size_chars: number;
+  link_epoch: number;
+  created_at: number;
+  expires_at: number;
+  claimed_at: number | null;
+  resolved_at: number | null;
+  request_id: string | null;
+  invitee_email: string | null;
+  silenced_at: number | null;
+}
+
+const SENDER_COLUMNS = `bi.id, bi.message_id, bi.state, bi.inert, bi.invitee_hint, bi.size_chars,
+       bi.link_epoch, bi.created_at, bi.expires_at, bi.claimed_at, bi.resolved_at,
+       bi.request_id, u."email" AS invitee_email, ci.silenced_at AS silenced_at`;
+
+const SENDER_JOINS = `FROM brief_invitation bi
+       LEFT JOIN "user" u ON u."id" = bi.claimed_by
+       LEFT JOIN contact_invitation ci ON ci.id = bi.request_id`;
+
+function viewOf(record: InvitationRecord, now: number): SenderInvitationRow {
+  const state = senderFacingState(
+    {
+      state: record.state,
+      expires_at: record.expires_at,
+      inert: record.inert,
+      silenced: record.silenced_at !== null,
+    },
+    now,
+  );
+  const shown = state === "claimed" || state === "confirmed";
+  return {
+    id: record.id,
+    messageId: record.message_id,
+    state,
+    hint: record.invitee_hint ?? "",
+    email: shown ? record.invitee_email : null,
+    sizeChars: record.size_chars,
+    linkEpoch: record.link_epoch,
+    createdAt: record.created_at,
+    expiresAt: record.expires_at,
+    claimedAt: record.claimed_at,
+    resolvedAt: record.resolved_at,
+    requestId: state === "claimed" ? record.request_id : null,
+  };
+}
+
+// One invitation of this sender, for the share page. A malformed id never reaches the database; a
+// foreign or unknown id is the same null (the sender is in the WHERE, T-06-36).
+export async function getShareView(
+  db: D1Database,
+  id: string,
+  senderId: string,
+  now: number,
+): Promise<SenderInvitationRow | null> {
+  if (!INVITE_ID_PATTERN.test(id)) {
+    return null;
+  }
+  const record = await db
+    .prepare(
+      `SELECT ${SENDER_COLUMNS} ${SENDER_JOINS}
+        WHERE bi.id = ?1 AND bi.sender_id = ?2`,
+    )
+    .bind(id, senderId)
+    .first<InvitationRecord>();
+  return record ? viewOf(record, now) : null;
+}
+
+// The sender retires an invitation they cannot recall otherwise (decision P9, UI-SPEC D67): one
+// statement moves a pending one, whose time has not run out, to revoked and erases the held brief,
+// and the same batch closes the phase-3 request of a silenced claim. A silenced claim reads as
+// pending on every sender view, so retiring it must work exactly like retiring a pending one;
+// otherwise the button would tell the sender that a claim exists. A claim the sender can see
+// (claimed, not silenced) is ended from the request page, never from here.
+export async function retireInvitation(
+  db: D1Database,
+  id: string,
+  senderId: string,
+  now: number,
+): Promise<{ changed: boolean }> {
+  if (!INVITE_ID_PATTERN.test(id)) {
+    return { changed: false };
+  }
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE brief_invitation
+            SET state = 'revoked', resolved_at = ?3, ciphertext = NULL, wrap = NULL,
+                wrap_ref = NULL, erased_at = ?3
+          WHERE id = ?1 AND sender_id = ?2 AND expires_at > ?3
+            AND (state = 'pending'
+                 OR (state = 'claimed'
+                     AND EXISTS (SELECT 1 FROM contact_invitation ci
+                                  WHERE ci.id = brief_invitation.request_id
+                                    AND ci.silenced_at IS NOT NULL)))`,
+      )
+      .bind(id, senderId, now),
+    db
+      .prepare(
+        `UPDATE contact_invitation SET state = 'revoked', resolved_at = ?3
+          WHERE state = 'claimed' AND silenced_at IS NOT NULL
+            AND id = (SELECT request_id FROM brief_invitation
+                       WHERE id = ?1 AND sender_id = ?2 AND state = 'revoked'
+                         AND resolved_at = ?3)`,
+      )
+      .bind(id, senderId, now),
+  ]);
+  return { changed: results[0]?.meta.changes === 1 };
 }

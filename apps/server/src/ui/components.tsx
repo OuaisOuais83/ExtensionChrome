@@ -567,6 +567,8 @@ export function CopyField(props: {
   label: string;
   value: string;
   hint: string;
+  // Visible lines before the user resizes it (vertical only): 12 for a brief, 5 for a share text.
+  rows?: number;
 }) {
   const helpId = `${props.id}-aide`;
   return (
@@ -576,7 +578,7 @@ export function CopyField(props: {
         id={props.id}
         class="copyfield"
         readonly
-        rows={12}
+        rows={props.rows ?? 12}
         spellcheck={false}
         autocomplete="off"
         wrap="soft"

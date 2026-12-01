@@ -17,6 +17,7 @@ import { accountWithClaude, type ClaudeAccount } from "./helpers/phase3.ts";
 import { type Person, person } from "./helpers/phase3-journey.ts";
 import { tableSnapshot } from "./helpers/phase4.ts";
 import {
+  ageAccount,
   allTables,
   hintOf,
   invitationRow,
@@ -150,6 +151,7 @@ describe("P42 pending: link, share links, share text", {
 
   beforeAll(async () => {
     alice = await accountWithClaude("share-a", NAME);
+    await ageAccount(alice.id);
     tables = await allTables();
   });
 
@@ -636,7 +638,7 @@ describe("P43 retire", { timeout: 90_000 }, () => {
     expect(form).toBeGreaterThan(keep);
     expect(text).toContain("Garder l'invitation");
     expect(
-      html.includes(
+      decode(html).includes(
         '<button class="btn btn--danger" type="submit">Retirer l\'invitation</button>',
       ),
     ).toBe(true);

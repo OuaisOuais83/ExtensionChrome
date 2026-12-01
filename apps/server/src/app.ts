@@ -90,6 +90,11 @@ import {
   rappelsPost,
   toutDesactiverPost,
 } from "./pages/notifications.tsx";
+import {
+  partagerGet,
+  retirerInvitationGet,
+  retirerInvitationPost,
+} from "./pages/partager.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -257,6 +262,12 @@ app.get("/invitation-fermee", closedOutcomeGet);
 // same-origin and limited per client address before the lookup. Behind the closed-flag gate above.
 app.get("/invitation", invitationCodeGet);
 app.post("/invitation", invitationCodePost);
+// The sender's share page of an invitation and its retire confirmation (plan 06-08, UI-SPEC P42,
+// P43): GET never writes, the POST checks the same origin first, the sender comes from the session
+// and is part of every statement. Not behind the closed-flag gate: the sender still sees their rows.
+app.get("/partager/:id", partagerGet);
+app.get("/partager/:id/retirer", retirerInvitationGet);
+app.post("/partager/:id/retirer", retirerInvitationPost);
 // Message page of the recipient (plan 03-01). GET never changes state; the two POSTs check the
 // same origin first and take the user from the session only.
 // The inbox and the send counter (plan 03-08). The file route comes before the page route.
