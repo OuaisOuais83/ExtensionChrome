@@ -219,7 +219,7 @@ function visibleNavItems(nav: NavState | undefined): NavItem[] {
   if (pending === null) {
     return items;
   }
-  // Right after « Messages envoyés » (UI-SPEC D47).
+  // Right after the sent-messages item (UI-SPEC D47).
   const at = items.findIndex((item) => item.key === "envoyes");
   items.splice(at + 1, 0, pending);
   return items;
