@@ -120,7 +120,7 @@ export async function contactRequestGet(c: Ctx): Promise<Response> {
   if (user instanceof Response) {
     return user;
   }
-  const request = await getRequestForInviter(c.env.DB, id, user.id);
+  const request = await getRequestForInviter(c.env.DB, id, user.id, Date.now());
   if (!request) {
     return gonePage(c);
   }

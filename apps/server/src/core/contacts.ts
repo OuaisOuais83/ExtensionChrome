@@ -5,7 +5,11 @@
 // ticket, and nothing here logs it.
 import { z } from "zod";
 import { type Keyring, openTicket, sealTicket } from "../vault/vault.ts";
-import { notificationId, notificationStatement } from "./notify.ts";
+import {
+  notificationId,
+  notificationStatement,
+  readNotification,
+} from "./notify.ts";
 
 export const INVITATION_TTL_DAYS = 7;
 export const INVITATION_OPEN_MAX = 10;
@@ -18,6 +22,18 @@ export const CONTACT_ID_PATTERN = /^ct_[A-Za-z0-9_-]{22}$/;
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
+
+// A link that still counts as a link of its creator, and is listed as « Pas encore utilisé »: an
+// open one, or a claim recorded silenced because the claimer was blocked by the creator (UI-SPEC
+// D44, decision P4). The creator cannot tell the two apart anywhere: both are listed, both count
+// toward the cap, both disappear at expires_at. The caller still tests expires_at.
+const PENDING_LINK =
+  "(state = 'open' OR (state = 'claimed' AND silenced_at IS NOT NULL))";
+
+// A claim the viewer has a block on, either side of the pair: an owner row of the given status.
+const BLOCKED_ROW = (ownerCol: string, contactCol: string): string =>
+  `EXISTS (SELECT 1 FROM contact c WHERE c.owner_id = ${ownerCol}
+                AND c.contact_user_id = ${contactCol} AND c.status = 'blocked')`;
 const DISPLAY_PURPOSE = "invite-display";
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -52,7 +68,7 @@ export async function openInvitationsCount(
   const row = await db
     .prepare(
       `SELECT count(*) AS n FROM contact_invitation
-        WHERE inviter_id = ?1 AND state = 'open' AND expires_at > ?2`,
+        WHERE inviter_id = ?1 AND ${PENDING_LINK} AND expires_at > ?2`,
     )
     .bind(userId, now)
     .first<{ n: number }>();
@@ -80,7 +96,7 @@ export async function createInvitation(
       `INSERT INTO contact_invitation (id, inviter_id, token_hash, state, created_at, expires_at)
        SELECT ?1, ?2, ?3, 'open', ?4, ?5
         WHERE (SELECT count(*) FROM contact_invitation
-                WHERE inviter_id = ?2 AND state = 'open' AND expires_at > ?4) < ?6
+                WHERE inviter_id = ?2 AND ${PENDING_LINK} AND expires_at > ?4) < ?6
           AND (SELECT count(*) FROM contact_invitation
                 WHERE inviter_id = ?2 AND created_at > ?7) < ?8`,
     )
@@ -173,6 +189,8 @@ export type InvitationForViewer =
   | { kind: "own" }
   | { kind: "already_contacts" }
   | { kind: "already_accepted" }
+  // The viewer blocked the inviter: nothing can be accepted until they unblock them (D44).
+  | { kind: "blocked_by_viewer"; inviterEmail: string }
   | { kind: "open"; invitation: InvitationView };
 
 interface InvitationLookup {
@@ -186,19 +204,26 @@ interface InvitationLookup {
   inviter_name: string;
 }
 
+async function contactStatusOf(
+  db: D1Database,
+  ownerId: string,
+  otherId: string,
+): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `SELECT status FROM contact WHERE owner_id = ?1 AND contact_user_id = ?2`,
+    )
+    .bind(ownerId, otherId)
+    .first<{ status: string }>();
+  return row?.status ?? null;
+}
+
 async function hasActiveContact(
   db: D1Database,
   ownerId: string,
   otherId: string,
 ): Promise<boolean> {
-  const row = await db
-    .prepare(
-      `SELECT 1 AS found FROM contact
-        WHERE owner_id = ?1 AND contact_user_id = ?2 AND status = 'active'`,
-    )
-    .bind(ownerId, otherId)
-    .first<{ found: number }>();
-  return row !== null;
+  return (await contactStatusOf(db, ownerId, otherId)) === "active";
 }
 
 // What the signed-in viewer may learn about the link. Reads only: GET never writes (mail
@@ -225,12 +250,13 @@ export async function getInvitationForViewer(
   if (!row) {
     return { kind: "invalid" };
   }
+  // An unconfirmed claim ends where an unused link ends (decision P5): at expires_at.
   const live =
-    row.state === "open" ? row.expires_at > now : row.state === "claimed";
+    (row.state === "open" || row.state === "claimed") && row.expires_at > now;
   if (live && row.inviter_id === viewerId) {
     return { kind: "own" };
   }
-  if (row.state === "claimed" && row.invitee_id === viewerId) {
+  if (live && row.state === "claimed" && row.invitee_id === viewerId) {
     return { kind: "already_accepted" };
   }
   if (row.state === "confirmed" && row.invitee_id === viewerId) {
@@ -241,7 +267,11 @@ export async function getInvitationForViewer(
   if (row.state !== "open" || !live) {
     return { kind: "invalid" };
   }
-  if (await hasActiveContact(db, viewerId, row.inviter_id)) {
+  const status = await contactStatusOf(db, viewerId, row.inviter_id);
+  if (status === "blocked") {
+    return { kind: "blocked_by_viewer", inviterEmail: row.inviter_email };
+  }
+  if (status === "active") {
     return { kind: "already_contacts" };
   }
   return {
@@ -279,16 +309,23 @@ export async function acceptInvitation(
   }
   const id = await notificationId("contact_request", invitation.id);
   const [update] = await db.batch([
+    // Blocker side: a viewer who blocked the inviter claims nothing. Blocked side: a claim by a
+    // person the inviter blocked is recorded silenced (decision P4); the notification statement
+    // below then writes nothing, so the inviter is never told.
     db
       .prepare(
         `UPDATE contact_invitation
-            SET state = 'claimed', invitee_id = ?2, claimed_at = ?3
+            SET state = 'claimed', invitee_id = ?2, claimed_at = ?3,
+                silenced_at = CASE
+                  WHEN ${BLOCKED_ROW("contact_invitation.inviter_id", "?2")} THEN ?3
+                  ELSE NULL END
           WHERE token_hash = ?1 AND state = 'open' AND expires_at > ?3
             AND inviter_id <> ?2
             AND NOT EXISTS (
               SELECT 1 FROM contact c
                WHERE c.owner_id = contact_invitation.inviter_id
-                 AND c.contact_user_id = ?2 AND c.status = 'active')`,
+                 AND c.contact_user_id = ?2 AND c.status = 'active')
+            AND NOT ${BLOCKED_ROW("?2", "contact_invitation.inviter_id")}`,
       )
       .bind(tokenHash, viewerId, now),
     notificationStatement(db, {
@@ -301,7 +338,12 @@ export async function acceptInvitation(
     }),
   ]);
   const changed = update?.meta.changes === 1;
-  return { changed, notificationId: changed ? id : null };
+  if (!changed) {
+    return { changed: false, notificationId: null };
+  }
+  // A silenced claim has no notification row: the caller has nothing to dispatch.
+  const written = await readNotification(db, "contact_request", invitation.id);
+  return { changed, notificationId: written ? id : null };
 }
 
 // The decliner becomes the invitee of the closed invitation; the link is dead from then on.
@@ -320,7 +362,8 @@ export async function declineInvitation(
           AND NOT EXISTS (
             SELECT 1 FROM contact c
              WHERE c.owner_id = contact_invitation.inviter_id
-               AND c.contact_user_id = ?2 AND c.status = 'active')`,
+               AND c.contact_user_id = ?2 AND c.status = 'active')
+          AND NOT ${BLOCKED_ROW("?2", "contact_invitation.inviter_id")}`,
     )
     .bind(tokenHash, viewerId, now)
     .run();
@@ -397,9 +440,10 @@ export async function listContactsPage(
         `SELECT ci.id, ci.claimed_at, u."email" AS email, u."name" AS name
            FROM contact_invitation ci JOIN "user" u ON u."id" = ci.invitee_id
           WHERE ci.inviter_id = ?1 AND ci.state = 'claimed'
+            AND ci.silenced_at IS NULL AND ci.expires_at > ?3
           ORDER BY ci.claimed_at DESC, ci.id LIMIT ?2`,
       )
-      .bind(userId, take),
+      .bind(userId, take, now),
     db
       .prepare(
         `SELECT c.id, c.created_at, u."email" AS email, u."name" AS name
@@ -411,7 +455,7 @@ export async function listContactsPage(
     db
       .prepare(
         `SELECT id, created_at, expires_at FROM contact_invitation
-          WHERE inviter_id = ?1 AND state = 'open' AND expires_at > ?2
+          WHERE inviter_id = ?1 AND ${PENDING_LINK} AND expires_at > ?2
           ORDER BY created_at DESC, id LIMIT ?3`,
       )
       .bind(userId, now, take),
@@ -419,10 +463,10 @@ export async function listContactsPage(
       .prepare(
         `SELECT ci.id, ci.claimed_at, u."email" AS email
            FROM contact_invitation ci JOIN "user" u ON u."id" = ci.inviter_id
-          WHERE ci.invitee_id = ?1 AND ci.state = 'claimed'
+          WHERE ci.invitee_id = ?1 AND ci.state = 'claimed' AND ci.expires_at > ?3
           ORDER BY ci.claimed_at DESC, ci.id LIMIT ?2`,
       )
-      .bind(userId, take),
+      .bind(userId, take, now),
     // No name is selected: a blocked person is shown by the verified address alone.
     db
       .prepare(
@@ -480,6 +524,7 @@ export async function getRequestForInviter(
   db: D1Database,
   id: string,
   inviterId: string,
+  now: number,
 ): Promise<RequestRow | null> {
   if (!INVITATION_ID_PATTERN.test(id)) {
     return null;
@@ -488,9 +533,10 @@ export async function getRequestForInviter(
     .prepare(
       `SELECT ci.id, ci.claimed_at, u."email" AS email, u."name" AS name
          FROM contact_invitation ci JOIN "user" u ON u."id" = ci.invitee_id
-        WHERE ci.id = ?1 AND ci.inviter_id = ?2 AND ci.state = 'claimed'`,
+        WHERE ci.id = ?1 AND ci.inviter_id = ?2 AND ci.state = 'claimed'
+          AND ci.silenced_at IS NULL AND ci.expires_at > ?3`,
     )
-    .bind(id, inviterId)
+    .bind(id, inviterId, now)
     .first<{
       id: string;
       claimed_at: number;
@@ -555,9 +601,10 @@ export async function confirmRequest(
   const claimed = await db
     .prepare(
       `SELECT invitee_id FROM contact_invitation
-        WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'`,
+        WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'
+          AND silenced_at IS NULL AND expires_at > ?3`,
     )
-    .bind(id, inviterId)
+    .bind(id, inviterId, now)
     .first<{ invitee_id: string }>();
   if (!claimed) {
     return { changed: false, notificationId: null };
@@ -567,7 +614,8 @@ export async function confirmRequest(
     db
       .prepare(
         `UPDATE contact_invitation SET state = 'confirmed', resolved_at = ?3
-          WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'`,
+          WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'
+            AND silenced_at IS NULL AND expires_at > ?3`,
       )
       .bind(id, inviterId, now),
     contactFromInvitation(
@@ -612,7 +660,8 @@ export async function rejectRequest(
   const result = await db
     .prepare(
       `UPDATE contact_invitation SET state = 'rejected', resolved_at = ?3
-        WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'`,
+        WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'
+          AND silenced_at IS NULL AND expires_at > ?3`,
     )
     .bind(id, inviterId, now)
     .run();

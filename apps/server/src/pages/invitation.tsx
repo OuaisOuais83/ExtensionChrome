@@ -63,6 +63,12 @@ const COPY = {
     body: "Cette personne figure déjà dans vos contacts.",
     action: "Voir mes contacts",
   },
+  blocked: {
+    heading: "Vous avez bloqué cette personne",
+    body: (email: string) =>
+      `${email} fait partie de vos contacts bloqués, donc vous ne pouvez pas accepter son invitation. Pour l'accepter, débloquez d'abord cette personne depuis « Contacts », puis rouvrez ce lien.`,
+    action: "Voir mes contacts",
+  },
   accepted: {
     heading: "Vous avez déjà accepté cette invitation",
     body: "Elle attend maintenant la confirmation de la personne qui vous a invité(e).",
@@ -160,6 +166,17 @@ function notePage(
   });
 }
 
+// The viewer blocked the inviter (UI-SPEC P12b): a normal page, the e-mail as data, no button that
+// accepts. Shown on the GET and on both POSTs, which write nothing: the link stays open, so its
+// creator keeps seeing an unanswered link.
+function blockedPage(c: Ctx, inviterEmail: string): Promise<Response> {
+  return notePage(
+    c,
+    { ...COPY.blocked, body: COPY.blocked.body(inviterEmail) },
+    "/contacts",
+  );
+}
+
 export async function invitationGet(c: Ctx): Promise<Response> {
   const token = c.req.param("token") ?? "";
   const user = await requireUser(c, `/invitations/${token}`);
@@ -181,6 +198,8 @@ export async function invitationGet(c: Ctx): Promise<Response> {
       return notePage(c, COPY.known, "/contacts");
     case "already_accepted":
       return notePage(c, COPY.accepted, "/contacts");
+    case "blocked_by_viewer":
+      return blockedPage(c, view.inviterEmail);
     case "open":
       return renderPage(
         <LandingPage
@@ -210,6 +229,12 @@ async function decide(
   }
   const hash = await hashToken(token);
   const now = Date.now();
+  // A person the viewer blocked cannot be accepted or refused: the page says so and nothing is
+  // written (the writers guard the same rule, for a block that lands between this read and them).
+  const view = await getInvitationForViewer(c.env.DB, token, user.id, now);
+  if (view.kind === "blocked_by_viewer") {
+    return blockedPage(c, view.inviterEmail);
+  }
   let changed: boolean;
   if (decision === "accept") {
     const accepted = await acceptInvitation(c.env.DB, hash, user.id, now);

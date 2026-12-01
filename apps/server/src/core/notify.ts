@@ -83,8 +83,9 @@ export interface NotificationArgs {
 // notification behind: a message for message_received; an open held request of the same user
 // (and no actor: the service is the author) for send_pending; for the contact kinds the
 // invitation must be in the very state the e-mail reports (claimed by the actor for
-// contact_request, confirmed for the invitee by the actor for contact_confirmed), so an e-mail
-// never announces a change that did not happen.
+// contact_request, and not silenced: a claim by a person the inviter blocked is never announced;
+// confirmed for the invitee by the actor for contact_confirmed), so an e-mail never announces a
+// change that did not happen.
 export function notificationStatement(
   db: D1Database,
   args: NotificationArgs,
@@ -120,6 +121,7 @@ export function notificationStatement(
            OR (?2 = 'contact_request'
                  AND EXISTS (SELECT 1 FROM contact_invitation
                               WHERE id = ?3 AND state = 'claimed'
+                                AND silenced_at IS NULL
                                 AND inviter_id = ?4 AND invitee_id IS ?5))
            OR (?2 = 'contact_confirmed'
                  AND EXISTS (SELECT 1 FROM contact_invitation

@@ -259,7 +259,7 @@ describe("a claim of the blocker's link by the blocked person", () => {
     expect(pending[0]).toBe(pending[1]);
     expect(pending[0]).toContain("Pas encore utilisé");
     expect((await invitationRow(l3.id))?.state).toBe("open");
-    expect(vContacts.text).not.toContain(o.email);
+    expect(pending.join("")).not.toContain(o.email);
     expect(vContacts.text).not.toContain(l2.id);
 
     // V cannot open the request, nor confirm or refuse it.
