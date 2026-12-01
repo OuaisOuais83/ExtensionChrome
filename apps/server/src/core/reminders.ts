@@ -76,3 +76,64 @@ export async function claimReminder(
     (results[claimAt + 1]?.results[0] as { n: number } | undefined)?.n ?? 0;
   return { claimed, total };
 }
+
+export type ReminderVia = "claude" | "web";
+
+export interface ReminderPref {
+  enabled: boolean;
+  // When the stored state was last changed; null while the user never changed the default.
+  updatedAt: number | null;
+  via: ReminderVia | null;
+}
+
+// The preference of one user. No row means the default, reminders on.
+export async function getReminderPref(
+  db: D1Database,
+  userId: string,
+): Promise<ReminderPref> {
+  const row = await db
+    .prepare(
+      "SELECT enabled, updated_at, updated_via FROM reminder_pref WHERE user_id = ?1",
+    )
+    .bind(userId)
+    .first<{ enabled: number; updated_at: number; updated_via: ReminderVia }>();
+  if (!row) {
+    return { enabled: true, updatedAt: null, via: null };
+  }
+  return {
+    enabled: row.enabled === 1,
+    updatedAt: row.updated_at,
+    via: row.updated_via,
+  };
+}
+
+// The single writer of reminder_pref, for the tool of Claude (04.1-02) and for the web page
+// (04.1-03). One statement, and it writes only when the stored state differs from the request
+// (decision N7): « on » with no row writes nothing (on is the default), a request for the state
+// already stored writes nothing. `changed` says whether a row was written.
+export async function setReminderPref(
+  db: D1Database,
+  userId: string,
+  enabled: boolean,
+  via: ReminderVia,
+  now: number,
+): Promise<{ changed: boolean }> {
+  const statement = enabled
+    ? db
+        .prepare(
+          `UPDATE reminder_pref SET enabled = 1, updated_at = ?2, updated_via = ?3
+            WHERE user_id = ?1 AND enabled = 0`,
+        )
+        .bind(userId, now, via)
+    : db
+        .prepare(
+          `INSERT INTO reminder_pref (user_id, enabled, updated_at, updated_via)
+           VALUES (?1, 0, ?2, ?3)
+           ON CONFLICT(user_id) DO UPDATE
+             SET enabled = 0, updated_at = excluded.updated_at, updated_via = excluded.updated_via
+             WHERE reminder_pref.enabled <> 0`,
+        )
+        .bind(userId, now, via);
+  const result = await statement.run();
+  return { changed: (result.meta.changes ?? 0) > 0 };
+}
