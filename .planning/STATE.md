@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
-stopped_at: Completed 04-04-PLAN.md
-last_updated: "2026-12-01T09:08:33.975Z"
+stopped_at: Completed 04-05-PLAN.md
+last_updated: "2026-12-01T09:21:23.898Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: 00caa947c500fbf252a97a06677288142fbbe8a7
+state_head: 0ddead6a1610c3cab8b2a1dca768bbe3b45f68b8
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 58
-  completed_plans: 29
+  completed_plans: 30
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04 (Lecture dans Claude sans danger) — EXECUTING
-Plan: 5 of 12
+Plan: 6 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04 execution started
 
@@ -85,6 +85,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 1 P07 | 120 min | 3 tasks | 12 files |
 | Phase 4 P03 | 9 min | 2 tasks | 12 files |
 | Phase 4 P04 | 12 min | 2 tasks | 8 files |
+| Phase 4 P05 | 10 min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -167,6 +168,8 @@ Recent decisions affecting current work:
 - [Phase 4]: 04-03: pageOutOfRangeText now reads « {N} page(s) » as in the UI-SPEC
 - [Phase Owner 2026-12-01]: Direction visuelle : s'inspirer de Linear (linear.app) pour l'app et la future page d'accueil hopbrief.com — sombre d'abord, grande typographie serrée à fort contraste, texte secondaire gris, navigation minimale avec CTA en pastille, produit montré en situation (maquettes d'écran), illustrations isométriques au trait. Inspiration seulement : aucune reprise de logo, mise en page, textes ou assets Linear ; couleur HopBrief teal conservée ; contraintes CSP/no-JS/accessibilité maintenues. Captures de référence dans .planning/design-refs/. Mise en œuvre dans une passe visuelle dédiée après la phase 6 (owner peut la remonter).
 - [Phase 4]: SPIKE_TOOLS is on in production until the owner's 01-07 real-account measurements are done; pending: passer SPIKE_TOOLS à off et redéployer après les mesures du porteur (fail-closed gate, tested in-process with off)
+- [Phase 4]: 04-05: registerRelayTool is the only registration path for production tools; the wrapper owns the egress gate and the gate-owned tool_outcome values (replayed, held, held_existing, taint_failed)
+- [Phase 4]: 04-05: tools/list golden (test/tool-surface.golden.json) pins the production surface without spike tools; product name stored as {PRODUCT_NAME}
 
 ### Pending Todos
 
@@ -190,6 +193,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T09:08:33.915Z
-Stopped at: Completed 04-04-PLAN.md
+Last session: 2026-12-01T09:21:23.807Z
+Stopped at: Completed 04-05-PLAN.md
 Resume file: None
