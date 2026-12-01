@@ -18,7 +18,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import type { AccountProps } from "../auth/account.ts";
-import { holdSend, readTaint } from "../core/policy/egress.ts";
+import { type Held, holdSend, readTaint } from "../core/policy/egress.ts";
 import type { PreparedSend } from "../core/send-message.ts";
 import { type LogEvent, logEvent } from "../log.ts";
 import type { Keyring } from "../vault/vault.ts";
@@ -103,7 +103,7 @@ export interface EgressToolDefinition<Schema extends z.ZodType | undefined>
   // The user read third-party text recently: nothing leaves, the request is held for the human.
   held: (
     ready: EgressReady,
-    hold: { pendingId: string; expiresAt: number },
+    hold: Held,
     ctx: RelayToolContext,
   ) => Promise<CallToolResult>;
   // Not tainted: the send commits.

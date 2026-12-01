@@ -188,19 +188,49 @@ export interface PendingResultInput {
   taintWindow: string;
   pendingTtl: string;
   recipientEmail: string;
+  // The recipient's display name, written by that contact: it reaches the text only through
+  // safeDisplayName, after the verified e-mail, in the labelled phrase (UI-SPEC D29).
+  recipientName?: string | null;
   sizeChars: number;
   // PUBLIC_BASE_URL without a trailing slash.
   base: string;
   pendingId: string;
   expiresAtHHMM: string;
+  // An identical request was already open.
+  existing?: boolean;
+  // The recipient is the sender of the message read.
+  sameSender?: boolean;
+}
+
+export const PENDING_DUPLICATE_LINE =
+  "Une demande identique est déjà en attente.";
+
+export const PENDING_SAME_SENDER_LINE =
+  "Le destinataire est l'expéditeur du message lu.";
+
+// The label of a name written by a contact: always after the verified e-mail, never alone.
+export const CONTACT_NAME_LABEL = "nom choisi par ce contact, non vérifié";
+
+// « (nom choisi par ce contact, non vérifié : « Nom »)» or an empty string when the name does
+// not pass safeDisplayName. No fallback text takes its place.
+function contactNamePhrase(name: string | null | undefined): string {
+  const safe = safeDisplayName(name);
+  return safe === null ? "" : `${CONTACT_NAME_LABEL} : « ${safe} »`;
 }
 
 // The held-send answer. Not an error; the first words say that nothing was sent.
 export function pendingResultText(input: PendingResultInput): string {
+  const phrase = contactNamePhrase(input.recipientName);
+  const recipient =
+    phrase === ""
+      ? `Destinataire : ${input.recipientEmail}.`
+      : `Destinataire : ${input.recipientEmail} (${phrase}).`;
   return [
     PENDING_FIRST_LINE,
+    ...(input.existing ? [PENDING_DUPLICATE_LINE] : []),
     `Raison : un message reçu a été lu dans les dernières ${input.taintWindow}. Après une lecture, chaque envoi est confirmé par l'utilisateur sur une page web.`,
-    `Destinataire : ${input.recipientEmail}. Taille : ${input.sizeChars} caractères.`,
+    `${recipient} Taille : ${input.sizeChars} caractères.`,
+    ...(input.sameSender ? [PENDING_SAME_SENDER_LINE] : []),
     `Pour que l'envoi parte, l'utilisateur doit ouvrir cette page et le confirmer : ${input.base}/confirmer/${input.pendingId}`,
     `La demande est valable ${input.pendingTtl}, jusqu'à ${input.expiresAtHHMM} UTC. Elle figure aussi dans la rubrique « Envois en attente » du site.`,
   ].join("\n");

@@ -20,6 +20,7 @@ import {
   type SendResult,
 } from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
+import { safeDisplayName } from "../../read/display-name.ts";
 import { clockUtc, pendingResultText } from "../../read/model-text.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
 import {
@@ -173,6 +174,13 @@ function renderSendResult(result: SendResult, ctx: RelayToolContext): ToolStep {
   };
 }
 
+// A display name is third-party text: it is a structured field only when it passes the filter
+// (UI-SPEC D29); otherwise the field is absent.
+function nameField(name: string | null | undefined): { name?: string } {
+  const safe = safeDisplayName(name);
+  return safe === null ? {} : { name: safe };
+}
+
 const SEND_FAILED_TEXT =
   "L'envoi a échoué de notre côté : rien n'a été envoyé.";
 
@@ -283,6 +291,9 @@ export function registerSendMessageTool(
               taintWindow: fmtDuration(TAINT_TTL_MS),
               pendingTtl: fmtDuration(PENDING_TTL_MS),
               recipientEmail: prepared.recipient.email,
+              recipientName: prepared.recipient.name,
+              existing: hold.existing,
+              sameSender: hold.sameSender,
               sizeChars: prepared.digest.sizeChars,
               base,
               pendingId: hold.pendingId,
@@ -295,9 +306,7 @@ export function registerSendMessageTool(
           recipient: {
             contactId: prepared.recipient.contactId,
             email: prepared.recipient.email,
-            ...(prepared.recipient.name === undefined
-              ? {}
-              : { name: prepared.recipient.name }),
+            ...nameField(prepared.recipient.name),
           },
           sizeChars: prepared.digest.sizeChars,
           sizeBytes: prepared.digest.sizeBytes,

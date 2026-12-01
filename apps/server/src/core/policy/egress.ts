@@ -100,11 +100,51 @@ function blob(bytes: Uint8Array): ArrayBuffer {
   ) as ArrayBuffer;
 }
 
-export interface Held {
+// A held request: created now, or the identical request that was already open.
+export interface HeldRequest {
+  kind: "held";
   pendingId: string;
   expiresAt: number;
   // An identical request was already open: nothing new was created.
   existing: boolean;
+  // The recipient is the sender of the message the window comes from (stored as source_sender_id).
+  sameSender: boolean;
+}
+
+export type Held = HeldRequest;
+
+// Closes the open requests past their validity and purges their sealed payload (decision R9,
+// research Pitfall 8): status 'expired', ciphertext, wrap and wrap_ref NULL. One user's, or every
+// user's when no user is given. Decided rows (confirmed, refused) already have NULL payload columns.
+export async function expirePendings(
+  db: D1Database,
+  now: number,
+  userId?: string,
+): Promise<void> {
+  const statement =
+    userId === undefined
+      ? db.prepare(
+          `UPDATE pending_send
+              SET status = 'expired', decided_at = ?1, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+            WHERE status = 'pending' AND expires_at <= ?1`,
+        )
+      : db.prepare(
+          `UPDATE pending_send
+              SET status = 'expired', decided_at = ?1, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+            WHERE user_id = ?2 AND status = 'pending' AND expires_at <= ?1`,
+        );
+  await (userId === undefined
+    ? statement.bind(now)
+    : statement.bind(now, userId)
+  ).run();
+}
+
+// The egress part of the hourly maintenance (the scheduled handler of src/index.ts).
+export async function runEgressMaintenance(
+  db: D1Database,
+  now: number,
+): Promise<void> {
+  await expirePendings(db, now);
 }
 
 // Holds a prepared send for the human decision. First the user's stale requests are closed (the
@@ -117,14 +157,9 @@ export async function holdSend(
   sourceSenderId: string | null,
   now: number,
 ): Promise<Held> {
-  await db
-    .prepare(
-      `UPDATE pending_send
-          SET status = 'expired', decided_at = ?2, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
-        WHERE user_id = ?1 AND status = 'pending' AND expires_at <= ?2`,
-    )
-    .bind(prepared.senderId, now)
-    .run();
+  await expirePendings(db, now, prepared.senderId);
+  const sameSender =
+    sourceSenderId !== null && sourceSenderId === prepared.recipient.userId;
 
   const pendingId = randomHex32();
   const sealed = await seal(
@@ -166,7 +201,13 @@ export async function holdSend(
     )
     .run();
   if ((inserted.meta.changes ?? 0) > 0) {
-    return { pendingId, expiresAt, existing: false };
+    return {
+      kind: "held",
+      pendingId,
+      expiresAt,
+      existing: false,
+      sameSender,
+    };
   }
   const open = await db
     .prepare(
@@ -184,7 +225,13 @@ export async function holdSend(
   if (!open) {
     throw new Error("pending_not_stored");
   }
-  return { pendingId: open.id, expiresAt: open.expires_at, existing: true };
+  return {
+    kind: "held",
+    pendingId: open.id,
+    expiresAt: open.expires_at,
+    existing: true,
+    sameSender,
+  };
 }
 
 export interface PendingRow {

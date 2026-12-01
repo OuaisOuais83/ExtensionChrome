@@ -2,6 +2,7 @@
 // so the guard has to be evaluated before any of them.
 import "./console-guard.ts";
 
+import { runEgressMaintenance } from "./core/policy/egress.ts";
 import { type LogEvent, logEvent, routeTemplate } from "./log.ts";
 import { getOAuthProvider } from "./oauth.ts";
 import { runVaultMaintenance } from "./vault/rewrap.ts";
@@ -26,6 +27,16 @@ async function readGrantType(request: Request): Promise<GrantType | undefined> {
     return "other";
   } catch {
     return undefined;
+  }
+}
+
+// A maintenance job that throws or rejects is swallowed here: nothing is logged because an error
+// message can carry request data, and the next hourly run tries again.
+async function isolated(job: () => Promise<void>): Promise<void> {
+  try {
+    await job();
+  } catch {
+    // Left for the next run.
   }
 }
 
@@ -56,13 +67,15 @@ export default {
     return response;
   },
 
-  // Hourly cron (wrangler.jsonc triggers.crons): Vault key rotation. Phase 5 adds message expiry
-  // to this same handler.
+  // Hourly cron (wrangler.jsonc triggers.crons): Vault key rotation, then the purge of held
+  // sends past their validity and of the old rate-limit windows. Each job is isolated from the
+  // other: one failing never skips the other. Phase 5 adds message expiry to this same handler.
   async scheduled(
     _controller: ScheduledController,
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
-    ctx.waitUntil(runVaultMaintenance(env));
+    ctx.waitUntil(isolated(() => runVaultMaintenance(env)));
+    ctx.waitUntil(isolated(() => runEgressMaintenance(env.DB, Date.now())));
   },
 } satisfies ExportedHandler<Env>;
