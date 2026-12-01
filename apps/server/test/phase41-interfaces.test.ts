@@ -186,6 +186,7 @@ describe("phase-4 interfaces named in the reconciliation table", () => {
     expect(CSP_AUTHORIZE).toContain("default-src");
     expect(NAV_ITEMS.map((item) => item.key)).toEqual([
       "messages",
+      "envoyes",
       "contacts",
       "installer",
       "appareils",

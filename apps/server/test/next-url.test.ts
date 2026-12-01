@@ -108,7 +108,6 @@ describe("safeNext refuses what only looks like a phase-4 destination", () => {
     "/envois-en-attente?x=1",
     "/envois-en-attente#x",
     "/envois-en-attente%2fx",
-    "/envois",
     "//evil.example/envois-en-attente",
   ])("%s", (value) => {
     expect(safeNext(value)).toBe(FALLBACK);
@@ -137,6 +136,67 @@ describe("safeNext refuses what only looks like the notifications page", () => {
     "/notificationsx",
     "/notification",
     "/Notifications",
+  ])("%s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});
+
+// Phase 5: the sent pages and the pages of one contact. Exact patterns: the id format of the
+// route, and for each page only the action words it has.
+const MSG = `msg_${ID22}`;
+const CT = `ct_${ID22}`;
+
+describe("safeNext accepts the phase-5 destinations", () => {
+  it.each([
+    "/envois",
+    `/envois/${MSG}`,
+    `/envois/${MSG}/rappeler`,
+    `/contacts/${CT}`,
+    `/contacts/${CT}/supprimer`,
+    `/contacts/${CT}/bloquer`,
+  ])("%s", (value) => {
+    expect(safeNext(value)).toBe(value);
+  });
+});
+
+describe("safeNext refuses what only looks like a phase-5 destination", () => {
+  it.each([
+    "/envois/",
+    "/envois?x=1",
+    "/envois#x",
+    "/envois%2f",
+    "/envois/x",
+    "/envois/msg_short",
+    `/envois/msg_${ID22}x`,
+    `/envois/ct_${ID22}`,
+    `/envois/${ID22}`,
+    `/envois/${MSG}/`,
+    `/envois/${MSG}/rappel`,
+    `/envois/${MSG}/rappeler/x`,
+    `/envois/${MSG}/rappeler?x=1`,
+    `/envois/${MSG}/rappeler#x`,
+    `/envois/${MSG}?msg=rappele`,
+    `/envois/${MSG}/debloquer`,
+    `/envois/${MSG}\\x`,
+    `/envois%2f${MSG}`,
+    `//evil.example/envois/${MSG}`,
+    `https://evil.example/envois/${MSG}`,
+    "/Envois",
+    "/envoisx",
+    `/contacts/${CT}/`,
+    `/contacts/${CT}/debloquer`,
+    `/contacts/${CT}/supprimer/x`,
+    `/contacts/${CT}/bloquer?x=1`,
+    `/contacts/${CT}/rappeler`,
+    `/contacts/${CT}x`,
+    `/contacts/${CT}?x=1`,
+    `/contacts/ct_short`,
+    `/contacts/ct_${ID22}A`,
+    `/contacts/msg_${ID22}`,
+    `/contacts/${ID22}`,
+    `/contacts/${CT}%2fsupprimer`,
+    `/contacts/${CT}\\x`,
+    `//evil.example/contacts/${CT}`,
   ])("%s", (value) => {
     expect(safeNext(value)).toBe(FALLBACK);
   });

@@ -310,7 +310,7 @@ describe("the list of held sends", () => {
       );
     });
 
-    it("shows « Envois en attente (n) » right after « Messages » on every signed-in page", async () => {
+    it("shows « Envois en attente (n) » right after « Messages envoyés » on every signed-in page", async () => {
       const count = await countOpenPendings(env.DB, owner.id, Date.now());
       expect(count).toBe(2);
       for (const path of [
@@ -323,7 +323,7 @@ describe("the list of held sends", () => {
         expect(shown.response.status, path).toBe(200);
         expect(navItem(shown.html), path).toBe("Envois en attente (2)");
         expect(shown.html, path).toMatch(
-          /Messages<\/a><\/li><li><a href="\/envois-en-attente"[^>]*>Envois en attente \(2\)<\/a><\/li><li><a href="\/contacts"/,
+          /Messages<\/a><\/li><li><a href="\/envois">Messages envoyés<\/a><\/li><li><a href="\/envois-en-attente"[^>]*>Envois en attente \(2\)<\/a><\/li><li><a href="\/contacts"/,
         );
       }
     });

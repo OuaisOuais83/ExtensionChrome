@@ -896,4 +896,232 @@ describe("the sent pages", () => {
       ).not.toBeNull();
     });
   });
+
+  describe("the recall confirmation", () => {
+    it("restates the recipient, lists the delivered consequences, then the safe option before the red one", async () => {
+      const id = ids.delivered as string;
+      const { response, html, text } = await browse(
+        `/envois/${id}/rappeler`,
+        a.cookie,
+      );
+      expect(response.status).toBe(200);
+      expect(h1Of(html)).toBe("Rappeler ce message ?");
+      expect(html).toContain(
+        `<title>Rappeler un message — ${env.PRODUCT_NAME}</title>`,
+      );
+      // Focus shell: no navigation.
+      expect(html).not.toContain('<nav class="nav"');
+      const card =
+        /<section class="card">(.*?)<\/section>/s.exec(html)?.[1] ?? "";
+      expect(strip(card)).toContain(
+        `Ce message a été envoyé à ${b.email} Adresse vérifiée par ${env.PRODUCT_NAME}`,
+      );
+      expect(factsOf(html).map(([term]) => term)).toEqual([
+        "Envoyé le",
+        "Taille",
+        "État",
+      ]);
+      expect(factOf(html, "État")).toBe("Livré");
+      expect(html).toMatch(/<h2>Ce qui se passe si vous rappelez<\/h2>/);
+      const items = [
+        ...(
+          /<ul class="scope-list">(.*?)<\/ul>/s.exec(html)?.[1] ?? ""
+        ).matchAll(/<li>(.*?)<\/li>/gs),
+      ].map((match) => strip(match[1] ?? ""));
+      expect(items).toEqual([
+        "Votre contact ne pourra jamais l'ouvrir, ni sur le web ni dans son Claude. Il n'a pas vu le texte.",
+        `Le texte est effacé de ${env.PRODUCT_NAME} tout de suite : vous ne pourrez plus le revoir ici. L'empreinte reste dans votre historique.`,
+        "Votre contact voit « Rappelé » à la place du message. Nous ne lui envoyons pas d'e-mail.",
+        "Si son Claude l'ouvre avant que vous confirmiez, le rappel ne sera plus possible.",
+        "Le rappel est définitif. Pour envoyer à nouveau ce brief, demandez à votre Claude de le renvoyer : il partira comme un nouveau message.",
+      ]);
+      expect(text).toContain(
+        "Vérifiez le destinataire ci-dessus avant de rappeler.",
+      );
+      expect(html).toMatch(/<p class="verify">/);
+      // The safe link first, then the form with the red button; same size classes, one red fill.
+      const keep = html.indexOf("Garder le message");
+      const form = html.indexOf(
+        `<form method="post" action="/envois/${id}/rappeler"`,
+      );
+      expect(keep).toBeGreaterThan(-1);
+      expect(form).toBeGreaterThan(keep);
+      const keepClass =
+        /<a class="([^"]*)" href="\/envois\/[^"]*">Garder le message<\/a>/.exec(
+          html,
+        )?.[1];
+      const recallClass =
+        /<button class="([^"]*)"[^>]*>Rappeler le message<\/button>/.exec(
+          html,
+        )?.[1];
+      expect(keepClass).toContain("btn--secondary");
+      expect(recallClass).toContain("btn--danger");
+      expect(keepClass?.replace("btn--secondary", "").trim()).toBe(
+        recallClass?.replace("btn--danger", "").trim(),
+      );
+      expect(html).toContain(`href="/envois/${id}"`);
+      expect(html.match(/btn--danger/g)).toHaveLength(1);
+      expect(hasButton(html, "primary")).toBe(false);
+      expect(html).not.toContain("danger-outline");
+      expect(html.slice(form, html.indexOf("</form>", form))).not.toContain(
+        'type="hidden"',
+      );
+      expect(html).not.toContain("CANARY-EP");
+    });
+
+    it("names the acceptance date for an accepted message", async () => {
+      const id = ids.accepted as string;
+      const { html, text } = await browse(`/envois/${id}/rappeler`, a.cookie);
+      const accepted = (rows.accepted as MessageRow).accepted_at as number;
+      expect(factsOf(html).map(([term]) => term)).toEqual([
+        "Envoyé le",
+        "Taille",
+        "État",
+        "Accepté le",
+      ]);
+      expect(factOf(html, "Accepté le")).toBe(moment(accepted));
+      expect(text).toContain(
+        `Votre contact ne pourra plus l'ouvrir, ni sur le web ni dans son Claude. Il a pu voir le texte sur sa page web depuis le ${day(accepted)} : ce qu'il a déjà lu, copié ou téléchargé reste chez lui.`,
+      );
+      expect(text).not.toContain("Il n'a pas vu le texte.");
+      expect(html.match(/<li>/g)).toHaveLength(5);
+    });
+
+    it("goes back to the message with a 303 when it is no longer recallable, and answers the 404 page for strangers", async () => {
+      for (const name of ["read", "refused", "recalled", "expired"]) {
+        const id = ids[name] as string;
+        const { response } = await browse(`/envois/${id}/rappeler`, a.cookie);
+        expect(response.status, name).toBe(303);
+        expect(response.headers.get("Location"), name).toBe(`/envois/${id}`);
+      }
+      const id = ids.delivered as string;
+      for (const [who, path] of [
+        [b, id],
+        [c, id],
+        [a, "msg_AAAAAAAAAAAAAAAAAAAAAA"],
+        [a, "not-an-id"],
+      ] as const) {
+        const { response, html } = await browse(
+          `/envois/${path}/rappeler`,
+          who.cookie,
+        );
+        expect(response.status).toBe(404);
+        expect(h1Of(html)).toBe("Ce message est introuvable");
+      }
+    });
+  });
+
+  describe("the nav and the sign-in return", () => {
+    function navOf(html: string): string[] {
+      const nav = /<nav class="nav"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? "";
+      return [...nav.matchAll(/<li>(.*?)<\/li>/gs)].map((match) =>
+        strip(match[1] ?? ""),
+      );
+    }
+
+    it("puts « Messages envoyés » right after « Messages » for a signed-in user", async () => {
+      const { html } = await browse("/messages", a.cookie);
+      expect(navOf(html)).toEqual([
+        "Messages",
+        "Messages envoyés",
+        "Contacts",
+        "Installer",
+        "Claudes connectés",
+        "Sécurité",
+        "Se déconnecter",
+      ]);
+      expect(html).toContain('<a href="/envois">Messages envoyés</a>');
+    });
+
+    it("keeps the held-sends item after « Messages envoyés » and « Notifications » out of the nav", async () => {
+      const owner = await accountWithClaude("p5-ep-nav", "Navigation");
+      const other = await accountWithClaude("p5-ep-navo", "Autre Navigation");
+      await insertContactPair(owner.id, other.id);
+      const id = "c".repeat(32);
+      await env.DB.prepare(
+        `INSERT INTO pending_send (id, user_id, recipient_id, recipient_contact_id,
+                content_sha256, size_chars, created_at, expires_at, status)
+         VALUES (?1, ?2, ?3, 'ct_x', ?4, 10, ?5, ?6, 'pending')`,
+      )
+        .bind(
+          id,
+          owner.id,
+          other.id,
+          "a".repeat(64),
+          Date.now() - 1000,
+          Date.now() + 20 * 60_000,
+        )
+        .run();
+      const { html } = await browse("/messages", owner.cookie);
+      expect(navOf(html)).toEqual([
+        "Messages",
+        "Messages envoyés",
+        "Envois en attente (1)",
+        "Contacts",
+        "Installer",
+        "Claudes connectés",
+        "Sécurité",
+        "Se déconnecter",
+      ]);
+      expect(navOf(html).join(" ")).not.toContain("Notifications");
+      // /notifications stays reachable from /appareils (04.1 D94: no nav item for it).
+      const devices = await browse("/appareils", owner.cookie);
+      expect(devices.html).toContain('href="/notifications"');
+      await env.DB.prepare("DELETE FROM pending_send WHERE id = ?1")
+        .bind(id)
+        .run();
+    });
+
+    it("marks « Messages envoyés » current on the list, on a message and on the 404 of a message", async () => {
+      for (const path of [
+        "/envois",
+        `/envois/${ids.delivered}`,
+        `/envois/${ids.recalled}`,
+        `/envois/${ids.expired}`,
+        "/envois/msg_AAAAAAAAAAAAAAAAAAAAAA",
+      ]) {
+        const { html } = await browse(path, a.cookie);
+        expect(html, path).toContain(
+          '<a href="/envois" aria-current="page">Messages envoyés</a>',
+        );
+        expect(html.match(/aria-current="page"/g), path).toHaveLength(1);
+      }
+      // Not on the pages of other items.
+      const inbox = await browse("/messages", a.cookie);
+      expect(inbox.html).not.toContain('aria-current="page">Messages envoyés');
+    });
+
+    it("leaves the signed-out nav as it was", async () => {
+      const { html } = await browse("/installer");
+      expect(navOf(html)).toEqual(["Installer", "Sécurité", "Se connecter"]);
+      expect(html).not.toContain("Messages envoyés");
+    });
+
+    it("sends a visitor without a session to the sign-in page and back", async () => {
+      const id = ids.delivered as string;
+      for (const path of [
+        "/envois",
+        `/envois/${id}`,
+        `/envois/${id}/rappeler`,
+      ]) {
+        const { response } = await browse(path);
+        expect(response.status, path).toBe(302);
+        expect(response.headers.get("Location"), path).toBe(
+          `/connexion?next=${encodeURIComponent(path)}`,
+        );
+      }
+      const sign = await browse(
+        `/connexion?next=${encodeURIComponent(`/envois/${id}`)}`,
+      );
+      expect(sign.text).toContain(
+        "Connectez-vous pour consulter vos messages envoyés.",
+      );
+      expect(sign.html.match(/class="alert alert--info"/g)).toHaveLength(1);
+      const contact = await browse(
+        `/connexion?next=${encodeURIComponent("/contacts/ct_Ab_-Cd0123456789XYZabc")}`,
+      );
+      expect(contact.text).toContain("Connectez-vous pour continuer.");
+      expect(contact.text).not.toContain("messages envoyés");
+    });
+  });
 });

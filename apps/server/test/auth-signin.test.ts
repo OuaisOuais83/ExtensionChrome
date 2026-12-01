@@ -84,6 +84,8 @@ describe("GET /connexion context sentences of phase 3", () => {
     enAttente: "Connectez-vous pour consulter vos envois en attente.",
     // Phase 04.1
     notifications: "Connectez-vous pour régler vos notifications.",
+    // Phase 5
+    envoyes: "Connectez-vous pour consulter vos messages envoyés.",
   };
 
   async function contextOf(next: string) {
@@ -109,6 +111,12 @@ describe("GET /connexion context sentences of phase 3", () => {
     [`/confirmer/${"0123456789abcdef".repeat(2)}`, "confirmation"],
     ["/envois-en-attente", "enAttente"],
     ["/notifications", "notifications"],
+    ["/envois", "envoyes"],
+    [`/envois/msg_${id22}`, "envoyes"],
+    [`/envois/msg_${id22}/rappeler`, "envoyes"],
+    [`/contacts/ct_${id22}`, "continuer"],
+    [`/contacts/ct_${id22}/supprimer`, "continuer"],
+    [`/contacts/ct_${id22}/bloquer`, "continuer"],
   ] as const)(
     "%s shows the %s sentence in one info alert and keeps next",
     async (next, key) => {
@@ -136,6 +144,11 @@ describe("GET /connexion context sentences of phase 3", () => {
     "/envois-en-attente/x",
     "/notifications/rappels",
     "/notifications?msg=rappels-actives",
+    "/envois/",
+    "/envois?x=1",
+    `/envois/msg_${id22}/rappel`,
+    `/envois/msg_${id22}/rappeler/x`,
+    `/contacts/ct_${id22}/debloquer`,
   ])("%s shows none of them", async (next) => {
     const { text } = await contextOf(next);
     for (const sentence of Object.values(sentences)) {
@@ -184,6 +197,43 @@ describe("sign-in returns to a phase-3 destination", () => {
     );
     expect(named.status).toBe(302);
     expect(named.headers.get("location")).toBe(next);
+  });
+});
+
+describe("sign-in returns to a phase-5 destination", () => {
+  const id22 = "Qq_-Cd0123456789XYZabc";
+
+  async function signInWith(email: string, destination: string) {
+    const ip = freshIp();
+    await post("/connexion/email", { email, next: destination }, { ip });
+    return post(
+      "/connexion/code",
+      { email, code: codeSentTo(email), next: destination },
+      { ip },
+    );
+  }
+
+  it.each([
+    "/envois",
+    `/envois/msg_${id22}`,
+    `/envois/msg_${id22}/rappeler`,
+    `/contacts/ct_${id22}`,
+    `/contacts/ct_${id22}/supprimer`,
+    `/contacts/ct_${id22}/bloquer`,
+  ])("a named account goes straight to %s", async (destination) => {
+    const { email, cookie } = await signIn();
+    await post("/bienvenue", { name: "Camille Exemple" }, { cookie });
+    const response = await signInWith(email, destination);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(destination);
+  });
+
+  it("falls back to the install guide for a destination that only looks like one", async () => {
+    const { email, cookie } = await signIn();
+    await post("/bienvenue", { name: "Camille Exemple" }, { cookie });
+    const response = await signInWith(email, `/envois/msg_${id22}/rappel`);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/installer");
   });
 });
 
