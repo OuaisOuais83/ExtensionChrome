@@ -14,7 +14,9 @@ export type IconName =
   | "clock"
   | "x"
   | "download"
-  | "user";
+  | "user"
+  | "undo-2"
+  | "ban";
 
 // Icon paths are copied by hand from Lucide (https://lucide.dev, ISC licence).
 function IconShapes(props: { name: IconName }) {
@@ -89,6 +91,22 @@ function IconShapes(props: { name: IconName }) {
         <>
           <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
           <circle cx="12" cy="7" r="4" />
+        </>
+      );
+    // Phase 5: copied by hand from lucide-static 1.84.0 (ISC) after the package metadata and the
+    // SHA-256 of icons/undo-2.svg, icons/ban.svg and LICENSE matched the UI-SPEC; no package installed.
+    case "undo-2":
+      return (
+        <>
+          <path d="M9 14 4 9l5-5" />
+          <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+        </>
+      );
+    case "ban":
+      return (
+        <>
+          <circle cx="12" cy="12" r="10" />
+          <path d="M4.929 4.929 19.07 19.071" />
         </>
       );
   }
