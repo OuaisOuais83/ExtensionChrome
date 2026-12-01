@@ -7,11 +7,17 @@
 // primary-button count, plus the redirects of a visitor without a session. Phase 4 (plan 04-12)
 // adds /confirmer/:id in all its states, its POST responses (403, 409 twice) and /envois-en-attente,
 // with no danger-styled button anywhere. Phase 04.1 (plan 04.1-03) adds /notifications in every
-// state of its section « Dans Claude » and the refusals of its switch.
-import { SELF } from "cloudflare:test";
+// state of its section « Dans Claude » and the refusals of its switch; plans 04.1-05 and 04.1-06 add
+// the browser section and the page script; plan 04.1-07 closes the phase with the not-configured
+// state, the one-script and one-policy sweeps, the no-delay-figure sweep on the copy of the three
+// pages that speak about notifications, and the sweep of the signed-in navigation.
+import { createExecutionContext, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { app } from "../src/app.ts";
 import { safeNext } from "../src/auth/next-url.ts";
+import { fmtDuration } from "../src/core/policy/egress.ts";
+import { REMIND_INTERVAL_MS } from "../src/core/reminders.ts";
 import { CSP_AUTHORIZE, CSP_NOTIFICATIONS, CSP_PAGE } from "../src/ui/page.tsx";
 import {
   authorizeAndApprove,
@@ -48,6 +54,9 @@ interface PageCase {
   csp?: "authorize" | "notifications";
   // /notifications only: the one page that loads a script (plan 04.1-06).
   script?: boolean;
+  // /notifications without Web Push configured: no script, but the server still renders the
+  // hidden state blocks (plan 04.1-07).
+  hiddenBlocks?: boolean;
   // Phase-3 pages: which shell the page uses (focus has no navigation) and, when set, the exact
   // number of primary buttons (the reading, link and refused pages carry none).
   shell?: "focus" | "app";
@@ -589,10 +598,12 @@ function violations(
     );
   } else {
     rule(!html.includes("<script"), "script element");
-    rule(
-      !/\shidden[\s=>/]/.test(html),
-      "hidden attribute outside /notifications",
-    );
+    if (!testCase.hiddenBlocks) {
+      rule(
+        !/\shidden[\s=>/]/.test(html),
+        "hidden attribute outside /notifications",
+      );
+    }
   }
   rule(!html.includes("unsafe-inline"), "unsafe-inline in the page");
   const refs = assetReferences(html);
@@ -863,6 +874,122 @@ describe("page contract sweep", () => {
         .bind(userId)
         .first<{ n: number }>(),
     ).toEqual({ n: 4 });
+  });
+
+  it("holds /notifications to the contract when Web Push is not configured: the page policy, no script, the hidden blocks still rendered", async () => {
+    const email = freshEmail("ui41c");
+    const cookie = await signInTestUser(email);
+    const response = await app.fetch(
+      new Request(`${BASE}/notifications`, {
+        headers: { ...BROWSER, Cookie: cookie },
+      }),
+      { ...env, VAPID_PUBLIC_KEY: undefined } as unknown as Env,
+      createExecutionContext(),
+    );
+    const html = await response.text();
+    const testCase: PageCase = {
+      name: "/notifications, not configured",
+      status: 200,
+      shell: "app",
+      primary: 1,
+      noDanger: true,
+      hiddenBlocks: true,
+      load: async () => ({ response, html }),
+    };
+    expect(violations(testCase.name, testCase, response, html)).toEqual([]);
+    expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
+    expect(html).toContain('data-cle=""');
+  });
+
+  it("confines the script and its policy to /notifications: one script tag there, none and the old policy everywhere else", async () => {
+    const email = freshEmail("ui41d");
+    const cookie = await signInTestUser(email);
+    const scripted = await fetched("/notifications", cookie);
+    expect(scripted.response.headers.get("content-security-policy")).toBe(
+      CSP_NOTIFICATIONS,
+    );
+    expect(scripted.html.match(/<script\b/g) ?? []).toHaveLength(1);
+    expect(scripted.html).toContain(
+      '<script src="/assets/push/activer.js" defer=""></script>',
+    );
+    for (const path of [
+      "/securite",
+      "/security",
+      "/installer",
+      "/appareils",
+      "/messages",
+      "/contacts",
+      "/envois-en-attente",
+    ]) {
+      const shown = await fetched(path, cookie);
+      expect(shown.response.headers.get("content-security-policy"), path).toBe(
+        CSP_PAGE,
+      );
+      expect(shown.html, path).not.toContain("<script");
+      expect(/\shidden[\s=>/]/.test(shown.html), path).toBe(false);
+    }
+  });
+
+  it("states no delay on the pages that speak about notifications", async () => {
+    const email = freshEmail("ui41e");
+    const cookie = await signInTestUser(email);
+    const interval = fmtDuration(REMIND_INTERVAL_MS);
+    const copyOf = (html: string) =>
+      decode(html)
+        .replace(/<[^>]*>/g, " ")
+        .replaceAll("\u00a0", " ")
+        .replaceAll("\u202f", " ")
+        // The one sentence that may state a duration is the reminder interval, built from the
+        // constant; dates carry no duration word.
+        .replaceAll(interval, "");
+    const DELAY =
+      /minute|seconde|instantan|temps réel|immédiat|\d\s*heures?\b/i;
+    const pages: [string, string][] = [];
+    for (const path of [
+      "/notifications",
+      "/notifications?msg=rappels-desactives",
+      "/notifications?msg=rappels-actives",
+      "/notifications?msg=activees",
+      "/notifications?msg=desactivees",
+      "/notifications?msg=tout-desactive",
+      "/notifications?msg=essai-envoye",
+      "/notifications?msg=essai-echec",
+      "/notifications?msg=essai-expire",
+      "/notifications?msg=essai-limite",
+      "/installer",
+      "/appareils",
+    ]) {
+      const shown = await fetched(path, cookie);
+      expect(shown.response.status, path).toBe(200);
+      pages.push([path, copyOf(shown.html)]);
+    }
+    // The sweep has teeth: the interval sentence is on /notifications, and removing it is what
+    // lets the page pass.
+    expect(decode((await fetched("/notifications", cookie)).html)).toContain(
+      interval,
+    );
+    for (const [path, copy] of pages) {
+      expect(copy.match(DELAY)?.[0], path).toBeUndefined();
+    }
+    expect(DELAY.test("réponse instantanée")).toBe(true);
+    expect(DELAY.test("dans quelques minutes")).toBe(true);
+    expect(DELAY.test("pendant 2 heures")).toBe(true);
+  });
+
+  it("adds no « Notifications » item to the signed-in navigation of /notifications, /messages and /appareils", async () => {
+    const email = freshEmail("ui41f");
+    const cookie = await signInTestUser(email);
+    const rowsOf: number[] = [];
+    for (const path of ["/notifications", "/messages", "/appareils"]) {
+      const { html } = await fetched(path, cookie);
+      const nav = /<nav class="nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+      expect(nav, path).not.toBe("");
+      expect(decode(nav), path).not.toMatch(/Notifications/i);
+      expect(nav, path).not.toContain('href="/notifications"');
+      rowsOf.push((nav.match(/<li\b/g) ?? []).length);
+    }
+    // The same items on every page: the navigation is not tailored to the page.
+    expect(new Set(rowsOf).size).toBe(1);
   });
 
   it("sends a visitor without a session from /notifications to the sign-in page with its context sentence", async () => {
