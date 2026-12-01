@@ -213,10 +213,32 @@ Plans:
   3. Sur ordinateur, l'utilisateur active en un clic des notifications du navigateur sur `app.hopbrief.com` ; un brief reçu déclenche une notification (expéditeur vérifié seulement, aucun contenu, aucun nom choisi) même navigateur en arrière-plan, et un clic ouvre la page de décision
   4. Les notifications se désactivent sur la même page ; un abonnement expiré ou refusé par le navigateur est supprimé ; le code navigateur est isolé des pages de lecture et la CSP de ces pages reste inchangée
   5. L'e-mail d'arrivée reste le filet de sécurité
-**Plans:** 0 plans
+**Plans:** 7 plans
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 04.1 to break down)
+**Wave 1** *(blocked on phase 4 completion: every 04-*-SUMMARY.md)*
+- [ ] 04.1-01-PLAN.md — Vague 0 : rapprochement des interfaces de la phase 4 telle que construite, migration unique de la phase (0011 attendue : `message.reminded_at`, `reminder_pref`, `push_subscription`), journal de toute la phase ; traceur : A envoie, la réponse suivante de n'importe quel outil dans le Claude de B se termine par la ligne factuelle du nombre de messages en attente de décision, une seule fois (« Je l'ai fait ») (vague 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 04.1-02-PLAN.md — `list_inbox` marque ce qui a déjà été signalé et dit quand les rappels sont coupés ; outil `set_reminders` (effet `self-setting`, coupure refusée après une lecture) ; instantané `tools/list` modifié par ce seul outil (vague 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 04.1-03-PLAN.md — Page `/notifications`, section « Dans Claude » sans JavaScript et interrupteur web, lien depuis `/appareils`, retour après connexion ; section « Être prévenu d'un nouveau message » de `/installer` avec la phrase de préférences (vague 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 04.1-04-PLAN.md — Contrôle de légitimité et épinglage de `@block65/webcrypto-web-push` 2.0.0, configuration VAPID, oracle RFC 8291 ; traceur : un brief envoyé depuis Claude produit une notification chiffrée (adresse vérifiée et identifiant seulement) ; liste blanche des services, réponses 404/410, éventail borné (vague 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 04.1-05-PLAN.md — Second point d'arrivée (`/confirmer`), purge horaire, notification d'essai, routes d'abonnement liées à la session, désabonnement à la déconnexion, section « Sur cet ordinateur » sans JavaScript (vague 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 04.1-06-PLAN.md — `sw.js` (portée `/assets/push/`) et `activer.js`, tests pilotés en Node, `CSP_NOTIFICATIONS` sur `/notifications` seulement, états rendus par le serveur, règle `[hidden]` (vague 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 04.1-07-PLAN.md — Clôture : section `/securite`, aide VAPID et `04.1-USER-SETUP.md`, fumée locale, balayages des pages et des journaux, revue après construction, vérifications de fin de phase dont le contrôle en vrai navigateur sur la production (vague 7)
+
+**Clôture de la phase 04.1 :** le code est terminé après 04.1-07 ; le déploiement (migrations distantes, paire VAPID posée une seule fois, mise en ligne) est fait par l'orchestrateur ; les vérifications en vrais navigateurs et sur de vrais Claude (phrase de préférences, notification en arrière-plan, clic vers la page de décision, désactivation, abonnement retiré) se font ensuite sur https://app.hopbrief.com. Les migrations des phases 5 et 6 sont numérotées après celle de cette phase.
+**UI hint**: yes
 
 ### Phase 5: Suivi, rappel et blocage
 **Goal:** En tant qu'utilisateur, je veux suivre mes envois, rappeler un message et écarter un contact, afin de garder la main sur ce que je partage et reçois.
