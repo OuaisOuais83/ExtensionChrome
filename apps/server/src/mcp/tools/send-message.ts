@@ -12,8 +12,14 @@ import {
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
 import { invitationsOpen } from "../../core/invite/config.ts";
-import { createInvitation } from "../../core/invite/create.ts";
-import { inviteKeys, isAcceptableAddress } from "../../core/invite/crypto.ts";
+import { createInvitation, openForPair } from "../../core/invite/create.ts";
+import {
+  addressHmac,
+  formatCode,
+  inviteKeys,
+  isAcceptableAddress,
+  normalizeEmail,
+} from "../../core/invite/crypto.ts";
 import { dispatchNotification, readNotification } from "../../core/notify.ts";
 import {
   fmtDuration,
@@ -29,8 +35,12 @@ import { logEvent } from "../../log.ts";
 import { safeDisplayName } from "../../read/display-name.ts";
 import {
   INVITATION_WITHHELD_TEXT,
+  invalidAddressText,
+  invitationAcceptedAwaitingText,
   invitationCreatedText,
+  invitationPendingOtherText,
   invitationsClosedText,
+  ownAddressText,
 } from "../../read/invite-text.ts";
 import {
   capText,
@@ -64,6 +74,18 @@ const SendMessageInputSchema = z.object({
     .optional(),
 });
 
+// Plan 06-07 (UI-SPEC « Tool description »): while invitations are open the tool also takes the
+// address of someone who is not a contact yet. While they are closed none of this exists: the
+// schemas, the description and the output below are the phase-5 ones, byte for byte.
+const TO_EMAIL_DESCRIPTION =
+  "Adresse e-mail du destinataire, s'il n'est pas encore un contact de l'utilisateur.";
+const SendMessageInputWithAddressSchema = SendMessageInputSchema.extend({
+  to_email: z.string().max(254).describe(TO_EMAIL_DESCRIPTION).optional(),
+});
+
+const INVITATION_DESCRIPTION_SENTENCE =
+  " Le destinataire peut aussi être une adresse e-mail qui n'est pas encore un contact : une invitation contenant le brief est alors créée et le service renvoie un lien que l'utilisateur transmet lui-même ; le brief n'est remis qu'après confirmation du contact par l'utilisateur sur le site. Le service n'écrit pas à cette adresse.";
+
 // The status « pending » is the held send (SEC-02): not an error, nothing was sent. The fields
 // that only exist for a sent message are optional.
 const SendMessageOutputSchema = z.object({
@@ -81,6 +103,39 @@ const SendMessageOutputSchema = z.object({
   sendsTotal: z.number().optional(),
   confirmationUrl: z.string().optional(),
   expiresAt: z.string().optional(),
+});
+
+// The flag-on variant (decision P16): the status « invitation » and its object; the receipt fields
+// that only a sent or held message has become optional here only. The typed address is never a
+// field: only the masked hint (indice). The link and the backup code exist only in the untainted
+// « created » result.
+const SendMessageInvitationOutputSchema = z.object({
+  status: z.enum(["sent", "duplicate", "pending", "invitation"]),
+  messageId: z.string().optional(),
+  recipient: z
+    .object({
+      contactId: z.string(),
+      email: z.string(),
+      name: z.string().optional(),
+    })
+    .optional(),
+  sizeChars: z.number().optional(),
+  sizeBytes: z.number().optional(),
+  sha256: z.string().optional(),
+  sentAt: z.string().optional(),
+  sendsTotal: z.number().optional(),
+  confirmationUrl: z.string().optional(),
+  expiresAt: z.string().optional(),
+  invitation: z
+    .object({
+      outcome: z.enum(["created", "exists", "accepted_awaiting"]),
+      indice: z.string(),
+      sizeChars: z.number(),
+      expiresAt: z.string(),
+      link: z.string().optional(),
+      backupCode: z.string().optional(),
+    })
+    .optional(),
 });
 
 // Every refusal is an isError result with one text item and no structuredContent: the SDK
@@ -221,23 +276,19 @@ function nameField(name: string | null | undefined): { name?: string } {
 const SEND_FAILED_TEXT =
   "L'envoi a échoué de notre côté : rien n'a été envoyé.";
 
-// An account already exists for this (normalised) address. Better Auth stores addresses lower case.
-async function hasAccount(db: D1Database, address: string): Promise<boolean> {
-  const row = await db
-    .prepare('SELECT 1 AS found FROM "user" WHERE "email" = ?1 LIMIT 1')
-    .bind(address)
-    .first<{ found: number }>();
-  return row !== null;
-}
-
-// The address path (plan 06-03, UI-SPEC D75): `to` holds an « @ » and names no contact. The
-// order is the contract: the flag, then the address rule, then the taint gate, and only then
-// anything that could return a link or a code. A tainted session never receives either (T-06-07);
-// plan 06-09 turns that refusal into a held send for the human. Nothing is written to the address.
+// The address path (plan 06-07, UI-SPEC D75): the typed address names no active contact of the
+// sender. The order is the contract: (1) the flag; (2) the address rule and the sender's own
+// address; (3) an invitation of this pair already claimed and not expired, tainted or not;
+// (4) the taint gate, before anything that could return a link or a code (T-06-07; plan 06-09
+// turns that refusal into a held send for the human); (5) an untainted session: already pending
+// (replay or another brief) or created, under the caps. Whether an account exists for the address
+// is never looked at (UI-SPEC D76, T-06-32): an existing account that is no contact, a removed
+// ex-contact and a blocked person are answered exactly like an unknown address. Nothing is ever
+// written to the address.
 async function addressStep(
   ctx: RelayToolContext,
-  account: { userId: string; name: string },
-  to: string,
+  account: { userId: string; name: string; email: string },
+  typed: string,
   brief: Brief,
 ): Promise<ToolStep> {
   const { env } = ctx;
@@ -247,13 +298,30 @@ async function addressStep(
       invitationsClosedText(env.PRODUCT_NAME, env.PUBLIC_BASE_URL),
     );
   }
-  const address = isAcceptableAddress(to);
-  if (address === null || (await hasAccount(env.DB, address))) {
-    // Until plan 06-07 words the address refusals and treats an existing account that is no
-    // contact as a stranger (UI-SPEC D76), the phase-3 unknown-recipient answer stays for both.
-    return renderSendResult({ ok: false, reason: "unknown_recipient" }, ctx);
+  const address = isAcceptableAddress(typed);
+  if (address === null) {
+    logEvent({ event: "invitation_create", inviteOutcome: "invalid_address" });
+    return refusal(invalidAddressText());
   }
+  if (address === normalizeEmail(account.email)) {
+    logEvent({ event: "invitation_create", inviteOutcome: "own_address" });
+    return refusal(ownAddressText());
+  }
+  const keys = await inviteKeys(env.INVITATION_SECRET);
   const now = Date.now();
+  const open = await openForPair(
+    env.DB,
+    account.userId,
+    await addressHmac(keys.piiKey, address),
+    now,
+  );
+  if (open?.state === "claimed") {
+    logEvent({
+      event: "invitation_create",
+      inviteOutcome: "accepted_awaiting",
+    });
+    return acceptedAwaitingStep(env, open);
+  }
   let tainted: boolean;
   try {
     tainted = (await readTaint(env.DB, account.userId, now)).tainted;
@@ -268,12 +336,7 @@ async function addressStep(
   const canonical = canonicalBriefMarkdown(brief);
   const digest = await briefDigest(canonical);
   const created = await createInvitation(
-    {
-      db: env.DB,
-      ring: await keyringFromEnv(env),
-      keys: await inviteKeys(env.INVITATION_SECRET),
-      now,
-    },
+    { db: env.DB, ring: await keyringFromEnv(env), keys, now },
     {
       senderId: account.userId,
       address,
@@ -284,9 +347,25 @@ async function addressStep(
     },
   );
   logEvent({ event: "invitation_create", inviteOutcome: created.outcome });
-  if (created.outcome === "exists" || created.outcome === "accepted_awaiting") {
-    // Until plan 06-07 words them, the cases that hold no new link answer without any.
-    return refusal(INVITATION_WITHHELD_TEXT);
+  if (created.outcome === "accepted_awaiting") {
+    return acceptedAwaitingStep(env, {
+      claimed_at: created.claimedAt,
+      invitee_hint: created.hint,
+      size_chars: created.sizeChars,
+      expires_at: created.expiresAt,
+    });
+  }
+  const base = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+  if (created.outcome === "exists") {
+    return refusal(
+      invitationPendingOtherText({
+        baseUrl: env.PUBLIC_BASE_URL,
+        hint: created.hint,
+        createdAt: created.createdAt,
+        token: created.token,
+        code: created.code,
+      }),
+    );
   }
   return {
     outcome: created.outcome === "replay" ? "replayed" : "ok",
@@ -306,15 +385,53 @@ async function addressStep(
           }),
         },
       ],
-      // Fits the phase-5 output schema until plan 06-07 widens it: nothing was sent (« pending »),
-      // the « recipient » is the invitation and its masked hint, never the address.
+      // A replay is the same call again: the same text and the same structure (SEND-03).
       structuredContent: {
-        status: "pending" as const,
-        recipient: { contactId: created.invitationId, email: created.hint },
-        sizeChars: digest.sizeChars,
-        sizeBytes: digest.sizeBytes,
-        sha256: digest.sha256,
-        expiresAt: new Date(created.expiresAt).toISOString(),
+        status: "invitation" as const,
+        invitation: {
+          outcome: "created" as const,
+          indice: created.hint,
+          sizeChars: created.sizeChars,
+          expiresAt: new Date(created.expiresAt).toISOString(),
+          link: `${base}/i/${created.token}`,
+          backupCode: formatCode(created.code),
+        },
+      },
+    },
+  };
+}
+
+// The invitee accepted and the sender has not confirmed: no link, no code, one URL, an answer that
+// is the same whether the session is tainted or not.
+function acceptedAwaitingStep(
+  env: Env,
+  row: {
+    claimed_at: number | null;
+    invitee_hint: string | null;
+    size_chars: number;
+    expires_at: number;
+  },
+): ToolStep {
+  return {
+    outcome: "ok",
+    result: {
+      content: [
+        {
+          type: "text" as const,
+          text: invitationAcceptedAwaitingText({
+            baseUrl: env.PUBLIC_BASE_URL,
+            claimedAt: row.claimed_at ?? 0,
+          }),
+        },
+      ],
+      structuredContent: {
+        status: "invitation" as const,
+        invitation: {
+          outcome: "accepted_awaiting" as const,
+          indice: row.invitee_hint ?? "",
+          sizeChars: row.size_chars,
+          expiresAt: new Date(row.expires_at).toISOString(),
+        },
       },
     },
   };
@@ -327,13 +444,20 @@ export function registerSendMessageTool(
   server: McpServer,
   ctx: RelayToolContext,
 ): void {
+  // The surface depends on the flag (plan 06-07): closed is the phase-5 surface untouched.
+  const open = invitationsOpen(ctx.env);
   registerRelayTool(server, ctx, {
     name: "send_message",
     title: "Envoyer un brief",
-    description:
-      "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
-    inputSchema: SendMessageInputSchema,
-    outputSchema: SendMessageOutputSchema,
+    description: `Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web.${open ? INVITATION_DESCRIPTION_SENTENCE : ""}`,
+    // The closed schema has no to_email: the cast keeps one argument type, to_email is read only
+    // when the flag is open.
+    inputSchema: (open
+      ? SendMessageInputWithAddressSchema
+      : SendMessageInputSchema) as unknown as typeof SendMessageInputWithAddressSchema,
+    outputSchema: open
+      ? SendMessageInvitationOutputSchema
+      : SendMessageOutputSchema,
     annotations: {
       title: "Envoyer un brief",
       readOnlyHint: false,
@@ -381,11 +505,18 @@ export function registerSendMessageTool(
           ),
         };
       }
+      // Open invitations: to_email, when given, is the recipient and « to » is not read; else « to »
+      // is the recipient, and an address in it is an address.
+      const typedAddress =
+        invitationsOpen(env) && args.to_email !== undefined
+          ? args.to_email
+          : undefined;
+      const recipient = typedAddress ?? args.to;
       let prepared: Awaited<ReturnType<typeof prepareSend>>;
       try {
         prepared = await prepareSend(
           { db: env.DB, ring, senderId: account.userId },
-          { to: args.to, brief, idempotencyKey: args.idempotency_key },
+          { to: recipient, brief, idempotencyKey: args.idempotency_key },
         );
       } catch {
         // Never echoed: an internal error can carry request data.
@@ -395,10 +526,18 @@ export function registerSendMessageTool(
       if (!prepared.ok) {
         // No contact matches and the recipient looks like an address: the invitation path. A
         // contact's address never gets here (it resolves and takes the phase-3 path unchanged).
-        if (prepared.reason === "unknown_recipient" && args.to.includes("@")) {
+        if (
+          prepared.reason === "unknown_recipient" &&
+          (typedAddress !== undefined || args.to.includes("@"))
+        ) {
           try {
             return {
-              refusal: await addressStep(ctx, account, args.to, checked.brief),
+              refusal: await addressStep(
+                ctx,
+                account,
+                typedAddress ?? args.to,
+                checked.brief,
+              ),
             };
           } catch {
             // Never echoed: an internal error can carry request data.

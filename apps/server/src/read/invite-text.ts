@@ -55,3 +55,104 @@ export function invitationsClosedText(
 // the held send of the web confirmation arrives with plan 06-09.
 export const INVITATION_WITHHELD_TEXT =
   "ENVOI NON EFFECTUÉ : aucune invitation n'a été créée depuis cette conversation et aucun lien n'est affiché ici.";
+
+// The stable parenthesised codes of the invitation results and whether each one is an isError
+// result (UI-SPEC « send_message results »). One record, so a test and the tool read the same
+// flag. Keys without a parenthesised code in the contract are named after their case.
+export const INVITATION_RESULT_ERRORS = {
+  invitations_pas_ouvertes: true,
+  adresse_invalide: true,
+  adresse_utilisateur: true,
+  limite_invitations_jour: true,
+  limite_invitations_nouveau_compte: true,
+  limite_invitations_en_attente: true,
+  limite_invitations_service: true,
+  // Another brief while one is pending: an error, with the existing link and code.
+  invitation_en_attente: true,
+  invitation_creee: false,
+  invitation_acceptee: false,
+  // A tainted session whose address already has an invitation (plan 06-09): no link, no code.
+  invitation_existante_masquee: false,
+} as const;
+
+export type InvitationResultCode = keyof typeof INVITATION_RESULT_ERRORS;
+
+export interface InvitationPendingOtherArgs {
+  baseUrl: string;
+  hint: string;
+  // When the invitation that is already pending was created (the brief it holds was sent then).
+  createdAt: number;
+  token: string;
+  code: string;
+}
+
+// A new brief to an address whose invitation is still pending (untainted session): an error, the
+// existing link and code, and the way to replace the brief. Two URLs at most.
+export function invitationPendingOtherText(
+  args: InvitationPendingOtherArgs,
+): string {
+  const base = args.baseUrl.replace(/\/+$/, "");
+  return [
+    `MESSAGE NON ENVOYÉ : une invitation est déjà en attente pour l'adresse ${args.hint}. Elle contient le brief envoyé le ${isoUtc(args.createdAt)} ; le nouveau brief n'est pas parti.`,
+    `Lien à transmettre : ${base}/i/${args.token}`,
+    `Code de secours : ${formatCode(args.code)}, à saisir sur ${base}/invitation.`,
+    "Pour remplacer le brief, l'utilisateur peut retirer l'invitation en attente dans la rubrique « Contacts » du site, puis demander un nouvel envoi.",
+  ].join("\n");
+}
+
+// The invitee accepted and the sender has not confirmed yet: no link, no code, one URL. Returned
+// whether the session is tainted or not (UI-SPEC D75, order of checks step 3).
+export function invitationAcceptedAwaitingText(args: {
+  baseUrl: string;
+  claimedAt: number;
+}): string {
+  const base = args.baseUrl.replace(/\/+$/, "");
+  return `Invitation acceptée par la personne invitée le ${isoUtc(args.claimedAt)}. En attente de la confirmation du contact par l'utilisateur sur le web : ${base}/contacts. Le brief reste retenu jusqu'à cette confirmation. Aucun nouveau brief n'est parti.`;
+}
+
+// A tainted session and an invitation that already exists for the address: nothing is shown here,
+// the link stays on the site (used by plan 06-09).
+export function invitationExistsWithheldText(hint: string): string {
+  return `ENVOI NON EFFECTUÉ : une invitation existe déjà pour l'adresse ${hint}. Le lien à transmettre figure dans la rubrique « Contacts » du site ; il n'est pas affiché ici. Aucun nouveau brief n'est parti.`;
+}
+
+export type InvitationCapCode =
+  | "limite_invitations_jour"
+  | "limite_invitations_nouveau_compte"
+  | "limite_invitations_en_attente";
+
+// The three sender caps: the number comes from INVITE_LIMITS (the caller), never a literal here.
+// The first two say when the next invitation is possible (ISO-8601 UTC).
+export function invitationCapText(
+  code: InvitationCapCode,
+  input: { n: number; nextAt?: number },
+): string {
+  const next =
+    input.nextAt === undefined
+      ? ""
+      : ` Nouvelle invitation possible à partir de ${isoUtc(input.nextAt)}.`;
+  switch (code) {
+    case "limite_invitations_jour":
+      return `Invitation refusée (limite_invitations_jour) : ${input.n} invitations par période de 24 heures pour ce compte. Aucun message n'est parti.${next}`;
+    case "limite_invitations_nouveau_compte":
+      return `Invitation refusée (limite_invitations_nouveau_compte) : ${input.n} invitations pendant les 24 premières heures d'un compte. Aucun message n'est parti.${next}`;
+    case "limite_invitations_en_attente":
+      return `Invitation refusée (limite_invitations_en_attente) : ${input.n} invitations de ce compte attendent déjà une réponse. Aucun message n'est parti. Les invitations en attente figurent dans la rubrique « Contacts » du site.`;
+  }
+}
+
+// The global breaker and the report-driven suspension share this exact text and code (B3): the
+// sender cannot tell which of the two applies.
+export function invitationServiceLimitText(): string {
+  return "Invitation refusée (limite_invitations_service) : les invitations ne sont pas disponibles pour ce compte pour le moment. Aucun message n'est parti.";
+}
+
+// Not an address of the accepted shape (format, non-ASCII, more than 254 characters).
+export function invalidAddressText(): string {
+  return "Envoi refusé (adresse_invalide) : l'adresse e-mail indiquée n'est pas valide. Seules les adresses en caractères latins simples sont acceptées. Aucun message n'est parti.";
+}
+
+// The address of the user's own account.
+export function ownAddressText(): string {
+  return "Envoi refusé (adresse_utilisateur) : cette adresse est celle du compte de l'utilisateur. Aucun message n'est parti.";
+}

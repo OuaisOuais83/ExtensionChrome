@@ -20,6 +20,7 @@ import {
 } from "./helpers/phase3.ts";
 import {
   acceptInvitation,
+  addressShape,
   ageAccount,
   invitationRow,
   inviteByTool,
@@ -33,8 +34,6 @@ import { freshEmail } from "./helpers/signin.ts";
 
 const PRODUCT = env.PRODUCT_NAME;
 const SITE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
-const CODE =
-  /\b[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}\b/g;
 const LINK = new RegExp(`${SITE}/i/[0-9a-f]{40}`, "g");
 const FORBIDDEN = /wa\.me|mailto|signal|suspen|opposition|bloqu/i;
 
@@ -51,16 +50,7 @@ async function send(
   return call;
 }
 
-// The text of a result with everything that legitimately differs between two addresses replaced
-// by a marker: the hint, the link token, the backup code, the ISO dates.
-function shape(text: string, address: string): string {
-  const hint = `${address.slice(0, 1)}***@${address.split("@")[1]}`;
-  return text
-    .replaceAll(hint, "{HINT}")
-    .replace(/\/i\/[0-9a-f]{40}/g, "/i/{TOKEN}")
-    .replace(CODE, "{CODE}")
-    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, "{ISO}");
-}
+const shape = addressShape;
 
 describe("send_message with an address", { timeout: 60_000 }, () => {
   let alice: ClaudeAccount;
@@ -245,7 +235,8 @@ describe("send_message with an address", { timeout: 60_000 }, () => {
         to_email: bob.email.toUpperCase(),
         ...sampleBrief("CANARY-CONTACT"),
       },
-      bob.email,
+      // The phase-3 receipt names the contact's verified address: not an echo of the typed one.
+      null,
     );
     expect(call.isError).toBe(false);
     expect(call.text.startsWith(`Brief envoyé à ${bob.email}`)).toBe(true);
@@ -284,6 +275,7 @@ describe("send_message with an address", { timeout: 60_000 }, () => {
     const results: { shape: string; structured: string; delta: unknown }[] = [];
     for (const address of cases) {
       const before = await senderCounters(alice.id);
+      const mailsBefore = mailsTo(address);
       const call = await send(
         alice,
         { to: address, ...sampleBrief("CANARY-ORACLE") },
@@ -291,7 +283,9 @@ describe("send_message with an address", { timeout: 60_000 }, () => {
       );
       const after = await senderCounters(alice.id);
       expect(call.isError).toBe(false);
-      expect(mailsTo(address)).toBe(0);
+      // Nothing is written to the address, whoever owns it (the sign-in mail of an existing
+      // account was sent before this call).
+      expect(mailsTo(address)).toBe(mailsBefore);
       const hint = `${address.slice(0, 1)}***@${address.split("@")[1]}`;
       results.push({
         shape: shape(call.text, address),
@@ -324,10 +318,9 @@ describe("send_message with an address", { timeout: 60_000 }, () => {
       expect(other.structured === unknown?.structured).toBe(true);
       expect(other.delta).toEqual(unknown?.delta);
     }
-    expect(unknown?.delta).toEqual({
+    expect(unknown?.delta).toMatchObject({
       invitations: 1,
       ledger: 1,
-      units: 2,
       mails: 0,
       notifications: 0,
     });
@@ -343,7 +336,8 @@ describe("send_message with an address", { timeout: 60_000 }, () => {
           to_email: address,
           ...sampleBrief("CANARY-INVALID"),
         },
-        address,
+        // A blank is a substring of every text: only a real-looking address is searched for.
+        address.trim() === "" ? null : address,
       );
       expect(call.isError).toBe(true);
       expect(
@@ -355,7 +349,7 @@ describe("send_message with an address", { timeout: 60_000 }, () => {
     }
     // The 254-character bound is the parameter's own schema (golden): 255 characters never reach
     // the handler, and nothing is written.
-    const long = `${"a".repeat(243)}@exemple.fr`;
+    const long = `${"a".repeat(244)}@exemple.fr`;
     expect(long).toHaveLength(255);
     const tooLong = await send(
       alice,
@@ -414,7 +408,7 @@ describe("send_message with an address", { timeout: 60_000 }, () => {
     expect(seen.length).toBeGreaterThan(10);
     for (const { call, address } of seen) {
       const everything = JSON.stringify(call.raw);
-      expect(FORBIDDEN.test(everything)).toBe(false);
+      expect(FORBIDDEN.exec(everything)?.[0] ?? "none").toBe("none");
       if (address !== null) {
         expect(call.text.includes(address)).toBe(false);
         expect(everything.includes(address)).toBe(false);

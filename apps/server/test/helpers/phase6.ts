@@ -323,3 +323,22 @@ export async function senderCounters(userId: string): Promise<{
     notifications: await one("SELECT count(*) AS n FROM notification"),
   };
 }
+
+const CODE_SHAPE =
+  /\b[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}\b/g;
+
+// The masked hint the tool shows for an address.
+export function hintOf(address: string): string {
+  return `${address.slice(0, 1)}***@${address.split("@")[1]}`;
+}
+
+// The text of a tool result with everything that legitimately differs between two addresses
+// replaced by a marker: the hint, the link token, the backup code and the ISO dates. Two results
+// that are equal after this are the same answer to the sender.
+export function addressShape(text: string, address: string): string {
+  return text
+    .replaceAll(hintOf(address), "{HINT}")
+    .replace(/\/i\/[0-9a-f]{40}/g, "/i/{TOKEN}")
+    .replace(CODE_SHAPE, "{CODE}")
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, "{ISO}");
+}

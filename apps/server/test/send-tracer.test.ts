@@ -269,9 +269,11 @@ describe("send_message then the web decision", () => {
     expect(everything).not.toContain("Lancement");
   });
 
+  // The address of an existing account that is no contact is an invitation target since plan 06-07
+  // (UI-SPEC D76); the refusal of a recipient that matches no contact is tested with a name.
   it("refuses a recipient that is not an active contact and writes nothing", async () => {
     const before = (await messageRows(sender.id)).length;
-    const result = await send(token, stranger.email);
+    const result = await send(token, `Carole ${stranger.email.slice(0, 4)}`);
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toBeUndefined();
     expect(result.content).toHaveLength(1);

@@ -32,6 +32,7 @@ import {
   sectionRows,
   sendBrief,
 } from "./helpers/phase5.ts";
+import { addressShape } from "./helpers/phase6.ts";
 import { decode, h1Of, post } from "./helpers/signin.ts";
 
 type Mode = "del" | "blk";
@@ -312,6 +313,14 @@ describe("3. send order: a refused send costs what an unknown name costs", () =>
         });
         expect(nobody.isError).toBe(true);
         expect((await callBucket()) - nobodyBefore).toBe(1);
+        // The address of the ex-contact is a stranger's since plan 06-07 (UI-SPEC D76): it is
+        // answered, and costs, exactly what an address nobody owns does. The name keeps the
+        // phase-5 refusal of a name that matches nobody.
+        const strangerAddress = `zorglub-${pair.mode}-${Date.now().toString(36)}@relay.invalid`;
+        const stranger = await callTool(from.token, "send_message", {
+          to: strangerAddress,
+          ...sampleBrief(`p5-or-refused-${pair.mode}`),
+        });
         for (const target of [to.email, to.name]) {
           const before = await costState();
           const calls = await callBucket();
@@ -319,8 +328,16 @@ describe("3. send order: a refused send costs what an unknown name costs", () =>
             to: target,
             ...sampleBrief(`p5-or-refused-${pair.mode}`),
           });
-          expect(refused.isError).toBe(true);
-          expect(refused.blocks[0]).toBe(nobody.blocks[0]);
+          if (target === to.email) {
+            expect(refused.isError).toBe(stranger.isError);
+            expect(
+              addressShape(refused.blocks[0] ?? "", to.email) ===
+                addressShape(stranger.blocks[0] ?? "", strangerAddress),
+            ).toBe(true);
+          } else {
+            expect(refused.isError).toBe(true);
+            expect(refused.blocks[0]).toBe(nobody.blocks[0]);
+          }
           expect(await costState()).toBe(before);
           // Exactly what an unknown name costs: the one call of the grant.
           expect((await callBucket()) - calls).toBe(1);

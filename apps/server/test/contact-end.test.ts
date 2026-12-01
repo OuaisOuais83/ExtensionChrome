@@ -30,6 +30,7 @@ import {
   notificationState,
   sendBrief,
 } from "./helpers/phase5.ts";
+import { addressShape } from "./helpers/phase6.ts";
 import { freshEmail, post } from "./helpers/signin.ts";
 
 const NOT_FOUND = "Aucun message accessible avec cet identifiant.";
@@ -392,15 +393,29 @@ describe("endContact", () => {
         [s.v, s.o],
         [s.o, s.v],
       ] as const) {
-        for (const target of [to.email, to.name]) {
-          const refused = await callTool(from.token, "send_message", {
-            to: target,
-            ...sampleBrief(`p5-end-refused-${from.id.slice(-6)}`),
-          });
-          expect(refused.isError).toBe(true);
-          // The first block is the refusal; the last line is the caller's own pending count.
-          expect(refused.blocks[0]).toBe(nobody.blocks[0]);
-        }
+        const refused = await callTool(from.token, "send_message", {
+          to: to.name,
+          ...sampleBrief(`p5-end-refused-${from.id.slice(-6)}`),
+        });
+        expect(refused.isError).toBe(true);
+        // The first block is the refusal; the last line is the caller's own pending count.
+        expect(refused.blocks[0]).toBe(nobody.blocks[0]);
+        // The address is another matter since plan 06-07 (UI-SPEC D76): an ex-contact's address is
+        // a stranger's, answered exactly like an address nobody owns.
+        const stranger = `zorglub-${from.id.slice(-6)}-${Date.now().toString(36)}@relay.invalid`;
+        const asStranger = await callTool(from.token, "send_message", {
+          to: stranger,
+          ...sampleBrief(`p5-end-pair-${from.id.slice(-6)}`),
+        });
+        const byAddress = await callTool(from.token, "send_message", {
+          to: to.email,
+          ...sampleBrief(`p5-end-pair-${from.id.slice(-6)}`),
+        });
+        expect(byAddress.isError).toBe(asStranger.isError);
+        expect(
+          addressShape(byAddress.blocks[0] ?? "", to.email) ===
+            addressShape(asStranger.blocks[0] ?? "", stranger),
+        ).toBe(true);
       }
     }
   });

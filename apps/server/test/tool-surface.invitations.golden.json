@@ -163,7 +163,7 @@
       "readOnlyHint": false,
       "title": "Envoyer un brief"
     },
-    "description": "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
+    "description": "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web. Le destinataire peut aussi être une adresse e-mail qui n'est pas encore un contact : une invitation contenant le brief est alors créée et le service renvoie un lien que l'utilisateur transmet lui-même ; le brief n'est remis qu'après confirmation du contact par l'utilisateur sur le site. Le service n'écrit pas à cette adresse.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
@@ -199,6 +199,11 @@
           "maxLength": 80,
           "minLength": 2,
           "type": "string"
+        },
+        "to_email": {
+          "description": "Adresse e-mail du destinataire, s'il n'est pas encore un contact de l'utilisateur.",
+          "maxLength": 254,
+          "type": "string"
         }
       },
       "required": [
@@ -222,6 +227,32 @@
         },
         "expiresAt": {
           "type": "string"
+        },
+        "invitation": {
+          "additionalProperties": false,
+          "properties": {
+            "backupCode": {
+              "type": "string"
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "indice": {
+              "type": "string"
+            },
+            "link": {
+              "type": "string"
+            },
+            "outcome": {
+              "enum": ["created", "exists", "accepted_awaiting"],
+              "type": "string"
+            },
+            "sizeChars": {
+              "type": "number"
+            }
+          },
+          "required": ["outcome", "indice", "sizeChars", "expiresAt"],
+          "type": "object"
         },
         "messageId": {
           "type": "string"
@@ -258,11 +289,11 @@
           "type": "number"
         },
         "status": {
-          "enum": ["sent", "duplicate", "pending"],
+          "enum": ["sent", "duplicate", "pending", "invitation"],
           "type": "string"
         }
       },
-      "required": ["status", "recipient", "sizeChars", "sizeBytes", "sha256"],
+      "required": ["status"],
       "type": "object"
     },
     "title": "Envoyer un brief"

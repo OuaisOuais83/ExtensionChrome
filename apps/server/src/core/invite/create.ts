@@ -52,7 +52,10 @@ export interface InvitationFacts {
 
 export type CreateOutcome =
   | ({ outcome: "created" | "replay" | "exists" } & InvitationFacts)
-  | { outcome: "accepted_awaiting"; claimedAt: number };
+  | ({ outcome: "accepted_awaiting"; claimedAt: number } & Omit<
+      InvitationFacts,
+      "token" | "code"
+    >);
 
 export interface OpenRow {
   id: string;
@@ -123,12 +126,23 @@ async function answerFor(
   digest: BriefDigest,
   keys: InviteKeys,
 ): Promise<CreateOutcome> {
+  const facts = await factsOf(row, keys);
   if (row.state === "claimed") {
-    return { outcome: "accepted_awaiting", claimedAt: row.claimed_at ?? 0 };
+    // A claimed invitation shows neither its link nor its code (UI-SPEC D75): they are left out.
+    return {
+      outcome: "accepted_awaiting",
+      claimedAt: row.claimed_at ?? 0,
+      invitationId: facts.invitationId,
+      messageId: facts.messageId,
+      hint: facts.hint,
+      sizeChars: facts.sizeChars,
+      createdAt: facts.createdAt,
+      expiresAt: facts.expiresAt,
+    };
   }
   return {
     outcome: row.content_sha256 === digest.sha256 ? "replay" : "exists",
-    ...(await factsOf(row, keys)),
+    ...facts,
   };
 }
 

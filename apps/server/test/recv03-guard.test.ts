@@ -249,7 +249,8 @@ describe("RECV-03: no tool accepts a message or shows sender text before accepta
     expect(
       plain.filter((entry) => entry.tool === "set_reminders"),
     ).toHaveLength(1);
-    // send_message has seven string arguments, open_message one.
+    // send_message has eight string arguments (to_email joined while invitations are open, plan
+    // 06-07), open_message one.
     expect(
       plain
         .filter((entry) => entry.tool === "send_message")
@@ -263,6 +264,7 @@ describe("RECV-03: no tool accepts a message or shows sender text before accepta
       "constraints",
       "open_questions",
       "idempotency_key",
+      "to_email",
     ]);
     expect(plain.filter((entry) => entry.tool === "open_message")).toHaveLength(
       1,

@@ -701,8 +701,10 @@ describe("a contact made by this flow", () => {
     const bruno = await accountWithClaude("flux-b", "Bruno Invité");
     const id = await claimedRequest(alice, bruno);
 
+    // By name: Bruno is no contact yet. (His address would start an invitation since plan 06-07,
+    // the address of an existing account that is no contact being a stranger's, UI-SPEC D76.)
     const early = await callTool(alice.token, "send_message", {
-      to: bruno.email,
+      to: bruno.name,
       ...sampleBrief(),
     });
     expect(early.isError).toBe(true);
