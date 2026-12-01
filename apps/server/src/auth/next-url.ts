@@ -12,10 +12,14 @@
 // notifications settings page (the exact path, no sub-page, no query). Phase 5 adds the sender's
 // pages and the pages of one contact: the list of sent messages, one sent message (msg_ + 22) and
 // its recall confirmation, one contact (ct_ + 22) and its delete and block confirmations; each
-// page takes only the action words it has. Nothing else is added.
+// page takes only the action words it has. Phase 6 adds the three destinations an invitation leads
+// to: the invited person's page (/i/ + the 40 lowercase hexadecimal characters of the link token),
+// the new contact's first steps (/premiers-pas/ + 32 lowercase hexadecimal characters) and the
+// sender's share page (/partager/ + 32 lowercase hexadecimal characters, no sub-page, no query).
+// Nothing else is added.
 const ID = "[A-Za-z0-9_-]";
 const ALLOWED = new RegExp(
-  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$|notifications$|envois$|envois/msg_${ID}{22}$|envois/msg_${ID}{22}/rappeler$|contacts/ct_${ID}{22}$|contacts/ct_${ID}{22}/supprimer$|contacts/ct_${ID}{22}/bloquer$)`,
+  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$|notifications$|envois$|envois/msg_${ID}{22}$|envois/msg_${ID}{22}/rappeler$|contacts/ct_${ID}{22}$|contacts/ct_${ID}{22}/supprimer$|contacts/ct_${ID}{22}/bloquer$|i/[0-9a-f]{40}$|premiers-pas/[0-9a-f]{32}$|partager/[0-9a-f]{32}$)`,
 );
 const BACKSLASH = /\\/;
 const ENCODED_SLASH_OR_BACKSLASH = /%2f|%5c/i;

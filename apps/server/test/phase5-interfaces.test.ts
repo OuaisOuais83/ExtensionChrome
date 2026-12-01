@@ -292,8 +292,8 @@ describe("phase-3, phase-4, phase-04.1 and phase-5 interfaces named in the recon
     ]) {
       expect(ROUTE_TEMPLATES, route).toContain(route);
     }
-    // No phase-6 route exists yet: 06-02 adds its log seam.
-    expect(ROUTE_TEMPLATES).not.toContain("/i/:token");
+    // Phase 6 added its log seam (06-02): its templates sit next to the phase-5 ones.
+    expect(ROUTE_TEMPLATES).toContain("/i/:token");
   });
 
   it("runs the hourly egress maintenance on a database that holds nothing to do", async () => {

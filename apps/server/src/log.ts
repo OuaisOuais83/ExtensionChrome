@@ -20,6 +20,13 @@ import { emitAllowed } from "./console-guard.ts";
 // /envois/:id, /envois/:id/:action, /contacts/:id, /contacts/:id/:action), three events
 // (message_recall, contact_change, purge) and closed-enum or integer fields. Never an id, an
 // e-mail, a size or any text in a phase-5 event: a count says how many rows, never which.
+//
+// Phase 6 (plan 06-02) adds the seam of the invitation by magic link: seven routes (/i/:token,
+// /i/:token/:action, /invitation, /invitation-fermee, /premiers-pas/:id, /partager/:id,
+// /partager/:id/retirer), four events (invitation_create, invitation_step, invitation_maintenance,
+// invitation_config) and closed-enum or integer fields. Never a link token, a backup code, an
+// invited address, a hint, an invitation or message id, or a name in a phase-6 event: the
+// token-bearing paths fold into their template and a count says how many rows, never which.
 export const ROUTE_TEMPLATES = [
   "/",
   "/authorize",
@@ -64,6 +71,13 @@ export const ROUTE_TEMPLATES = [
   "/envois/:id/:action",
   "/notifications",
   "/notifications/:action",
+  "/i/:token",
+  "/i/:token/:action",
+  "/invitation",
+  "/invitation-fermee",
+  "/premiers-pas/:id",
+  "/partager/:id",
+  "/partager/:id/retirer",
   "other",
 ] as const;
 
@@ -97,6 +111,10 @@ export const LogEventSchema = z.strictObject({
     "message_recall",
     "contact_change",
     "purge",
+    "invitation_create",
+    "invitation_step",
+    "invitation_maintenance",
+    "invitation_config",
   ]),
   method: z
     .enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
@@ -314,6 +332,44 @@ export const LogEventSchema = z.strictObject({
   rewrapped: z.number().int().nonnegative().optional(),
   remaining: z.number().int().nonnegative().optional(),
   orphaned: z.number().int().nonnegative().optional(),
+  // Phase 6 (enums and counts only; never a token, a code, an address, a hint, an id or a name).
+  inviteOutcome: z
+    .enum([
+      "created",
+      "replay",
+      "exists",
+      "accepted_awaiting",
+      "held",
+      "exists_withheld",
+      "cap_day",
+      "cap_young",
+      "cap_open",
+      "service",
+      "closed",
+      "invalid_address",
+      "own_address",
+    ])
+    .optional(),
+  inviteStep: z
+    .enum([
+      "code_request",
+      "claim",
+      "decline",
+      "report",
+      "retire",
+      "confirm",
+      "sender_decline",
+      "backup_code",
+    ])
+    .optional(),
+  stepOutcome: z
+    .enum(["changed", "unchanged", "origin_refused", "rate_limited"])
+    .optional(),
+  configProblem: z.enum(["flag_off", "legal_unresolved"]).optional(),
+  expiredInvitations: z.number().int().nonnegative().optional(),
+  erasedInvitations: z.number().int().nonnegative().optional(),
+  purgedInvitations: z.number().int().nonnegative().optional(),
+  purgedReports: z.number().int().nonnegative().optional(),
   consoleLevel: z
     .enum(["log", "info", "warn", "error", "debug", "trace", "dir", "table"])
     .optional(),
@@ -356,6 +412,8 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/envois-en-attente",
   "/envois",
   "/notifications",
+  "/invitation",
+  "/invitation-fermee",
 ]);
 
 const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
@@ -390,6 +448,16 @@ const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
     [/^\/envois\/[^/]+$/, "/envois/:id"],
     // Phase 04.1: exactly one segment after /notifications/ (rappels, abonnements, ...).
     [/^\/notifications\/[^/]+$/, "/notifications/:action"],
+    // Phase 6: the token is anchored on 40 lowercase hex, an id on 32, so a path that only
+    // resembles them stays in 'other'; the action form (its four words) comes first.
+    [
+      /^\/i\/[0-9a-f]{40}\/(?:code|accepter|refuser|signaler)$/,
+      "/i/:token/:action",
+    ],
+    [/^\/i\/[0-9a-f]{40}$/, "/i/:token"],
+    [/^\/premiers-pas\/[0-9a-f]{32}$/, "/premiers-pas/:id"],
+    [/^\/partager\/[0-9a-f]{32}\/retirer$/, "/partager/:id/retirer"],
+    [/^\/partager\/[0-9a-f]{32}$/, "/partager/:id"],
   ];
 
 // Receives the pathname only (never a query string) and returns a member of ROUTE_TEMPLATES.
