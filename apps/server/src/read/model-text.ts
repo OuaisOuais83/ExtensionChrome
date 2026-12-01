@@ -7,7 +7,7 @@
 // tool name, at most one URL and it is always ours.
 
 import type { HoldRefused } from "../core/policy/egress.ts";
-import { LIMITS } from "../core/policy/limits.ts";
+import { CAP_NUMBER, type CapCode, LIMITS } from "../core/policy/limits.ts";
 import { safeDisplayName } from "./display-name.ts";
 import { pageCount } from "./paginate.ts";
 import type { Report } from "./sanitize.ts";
@@ -259,4 +259,34 @@ export function holdRefusalText(refusal: HoldRefused): string {
   }
   const when = refusal.retryAt === undefined ? "" : clockUtc(refusal.retryAt);
   return `Envoi refusé (limite_demandes_heure) : ${LIMITS.pendingCreationsPerHour} demandes de confirmation par heure pour ce compte. Aucun message n'est parti. Nouvelle demande possible à ${when} UTC.`;
+}
+
+const NOT_SENT = "Aucun message n'est parti.";
+const TOMORROW = "Nouvel envoi possible demain à 00:00 UTC.";
+
+// The refusal of a send by a cap of the account (owner decision O2): a factual error, no link, no
+// offer, no argument, no name. The number comes from LIMITS; the time is UTC. The code in
+// parentheses is a stable prefix for tests.
+export function capText(
+  code: CapCode,
+  input: { n?: number; retryAt?: number } = {},
+): string {
+  const n = input.n ?? CAP_NUMBER[code];
+  switch (code) {
+    case "limite_envois_heure": {
+      const retry =
+        input.retryAt === undefined
+          ? ""
+          : ` Nouvel envoi possible à ${clockUtc(input.retryAt)} UTC.`;
+      return `Envoi refusé (limite_envois_heure) : ${n} envois par heure pour ce compte. ${NOT_SENT}${retry}`;
+    }
+    case "limite_envois_jour":
+      return `Envoi refusé (limite_envois_jour) : ${n} envois par jour pour ce compte. ${NOT_SENT} ${TOMORROW}`;
+    case "limite_destinataires_jour":
+      return `Envoi refusé (limite_destinataires_jour) : ${n} destinataires différents par jour pour ce compte. ${NOT_SENT} ${TOMORROW}`;
+    case "limite_destinataire":
+      return `Envoi refusé (limite_destinataire) : ${n} envois par jour vers ce destinataire. ${NOT_SENT} ${TOMORROW}`;
+    case "limite_en_attente_destinataire":
+      return `Envoi refusé (limite_en_attente_destinataire) : ${n} messages de ce compte attendent déjà l'acceptation de ce destinataire. ${NOT_SENT}`;
+  }
 }

@@ -13,15 +13,13 @@ import {
   PENDING_TTL_MS,
   TAINT_TTL_MS,
 } from "../../core/policy/egress.ts";
+import { admitAndCommit } from "../../core/policy/limits.ts";
 import { MAX_CANDIDATES } from "../../core/resolve-contact.ts";
-import {
-  commitSend,
-  prepareSend,
-  type SendResult,
-} from "../../core/send-message.ts";
+import { prepareSend, type SendResult } from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
 import { safeDisplayName } from "../../read/display-name.ts";
 import {
+  capText,
   clockUtc,
   contactCandidateLine,
   pendingResultText,
@@ -133,6 +131,14 @@ function renderSendResult(result: SendResult, ctx: RelayToolContext): ToolStep {
           ...result.candidates.map(contactCandidateLine),
         ].join("\n"),
       );
+    }
+    if (result.reason === "waiting_cap") {
+      // The use case reports it only when called without admitAndCommit; same text either way.
+      logEvent({
+        event: "rate_limit",
+        limitCode: "limite_en_attente_destinataire",
+      });
+      return refusal(capText("limite_en_attente_destinataire"), "limited");
     }
     if (result.reason === "too_many") {
       logEvent({ event: "message_send", sendOutcome: "refused_ambiguous" });
@@ -329,10 +335,12 @@ export function registerSendMessageTool(
       };
     },
 
+    // The commit goes through the caps: slots taken before the write, given back when nothing
+    // left, a refusal that writes nothing (SEND-05).
     commit: async (ready: EgressReady, { env }) => {
-      let result: SendResult;
+      let outcome: Awaited<ReturnType<typeof admitAndCommit>>;
       try {
-        result = await commitSend(
+        outcome = await admitAndCommit(
           { db: env.DB, ring: ready.ring, senderId: ready.prepared.senderId },
           ready.prepared,
         );
@@ -341,7 +349,13 @@ export function registerSendMessageTool(
         logEvent({ event: "message_send", sendOutcome: "failed" });
         return refusal(SEND_FAILED_TEXT, "failed");
       }
-      return renderSendResult(result, ctx);
+      if (outcome.kind === "limited") {
+        return refusal(
+          capText(outcome.code, { retryAt: outcome.retryAt }),
+          "limited",
+        );
+      }
+      return renderSendResult(outcome.result, ctx);
     },
   });
 }

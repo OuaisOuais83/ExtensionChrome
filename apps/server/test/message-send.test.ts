@@ -2,7 +2,8 @@
 // the receipt, duplicate and conflict rules of Task 2.
 import { env } from "cloudflare:workers";
 import { canonicalBriefMarkdown } from "@relay/shared";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { decideMessage } from "../src/core/messages.ts";
 import { sendMessage } from "../src/core/send-message.ts";
 import { open, parseKeyring } from "../src/vault/vault.ts";
 import { captureConsole } from "./helpers/oauth-flow.ts";
@@ -143,6 +144,21 @@ describe("send_message receipt, duplicates and conflicts", () => {
     other = await accountWithClaude("carole-receipt");
     await insertContactPair(sender.id, recipient.id);
     await insertContactPair(sender.id, other.id);
+  });
+
+  // The recipients process their mail: the cap on messages waiting at one recipient (04-08) is a
+  // rule of its own, tested in limits.test.ts, and these tests send more than it allows.
+  beforeEach(async () => {
+    for (const person of [recipient, other]) {
+      const waiting = await env.DB.prepare(
+        "SELECT id FROM message WHERE recipient_id = ?1 AND state = 'delivered'",
+      )
+        .bind(person.id)
+        .all<{ id: string }>();
+      for (const row of waiting.results) {
+        await decideMessage(env.DB, row.id, person.id, "accepted", Date.now());
+      }
+    }
   });
 
   function send(args: Record<string, unknown>, to = recipient.email) {

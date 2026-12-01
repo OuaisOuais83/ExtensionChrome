@@ -4,7 +4,8 @@
 
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { decideMessage } from "../src/core/messages.ts";
 import { BASE, captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -104,6 +105,29 @@ describe("the decision page and the decisions", () => {
     bruno = await person("bruno-p15", "Bruno Destinataire");
     carole = await person("carole-p15");
     await insertContactPair(alice.id, bruno.id);
+  });
+
+  // Bruno has processed the mail of the earlier tests, and a fresh Alice takes over before the
+  // daily cap on one recipient: the caps of 04-08 are tested in limits.test.ts, and this suite
+  // sends more than they allow.
+  beforeEach(async () => {
+    const sentSoFar = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM message WHERE sender_id = ?1 AND recipient_id = ?2",
+    )
+      .bind(alice.id, bruno.id)
+      .first<{ n: number }>();
+    if ((sentSoFar?.n ?? 0) >= 6) {
+      alice = await accountWithClaude("alice-p15-next", "Alice Expéditrice");
+      await insertContactPair(alice.id, bruno.id);
+    }
+    const waiting = await env.DB.prepare(
+      "SELECT id FROM message WHERE recipient_id = ?1 AND state = 'delivered'",
+    )
+      .bind(bruno.id)
+      .all<{ id: string }>();
+    for (const row of waiting.results) {
+      await decideMessage(env.DB, row.id, bruno.id, "accepted", Date.now());
+    }
   });
 
   it("shows who sent it and nothing of the text, in the focus shell", async () => {

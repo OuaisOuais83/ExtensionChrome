@@ -1,6 +1,20 @@
-// The caps of the service (owner decision O2) and the one counter behind them (plan 04-06,
-// research Pattern 5). A cap is decided in the database by a single statement, so that two
+// The caps of the service (owner decision O2) and the one counter behind them (plans 04-06 and
+// 04-08, research Pattern 5). A cap is decided in the database by a single statement, so that two
 // concurrent calls can never both take the last slot.
+//
+// Send caps (plan 04-08): admitSend takes the hour, day, one-recipient and distinct-recipient slots
+// of a send in that order; admitAndCommit wraps the commit of a send with it and gives every slot
+// back when nothing left (a refusal, a duplicate, a failure). A replay is never charged. The call
+// rate of a connected Claude is one more bucket (admitCall).
+import { logEvent } from "../../log.ts";
+import { readNotification } from "../notify.ts";
+import {
+  type CommitOptions,
+  commitSend,
+  type PreparedSend,
+  type SendDeps,
+  type SendResult,
+} from "../send-message.ts";
 
 // One object, owner-tunable, never per user. A phase-3 test that exceeds a cap gets fresh accounts
 // instead of a higher cap.
@@ -14,6 +28,25 @@ export const LIMITS = {
   pendingCreationsPerHour: 5,
   openPendings: 3,
 } as const;
+
+// The refusal codes of a send, in the order the caps are checked, then the one decided inside the
+// send batch.
+export type SendLimitCode =
+  | "limite_envois_heure"
+  | "limite_envois_jour"
+  | "limite_destinataire"
+  | "limite_destinataires_jour";
+
+export type CapCode = SendLimitCode | "limite_en_attente_destinataire";
+
+// The number each code states in its text, always from LIMITS.
+export const CAP_NUMBER: Record<CapCode, number> = {
+  limite_envois_heure: LIMITS.sendsPerHour,
+  limite_envois_jour: LIMITS.sendsPerDay,
+  limite_destinataire: LIMITS.sendsPerRecipientPerDay,
+  limite_destinataires_jour: LIMITS.distinctRecipientsPerDay,
+  limite_en_attente_destinataire: LIMITS.waitingPerRecipient,
+};
 
 export type WindowUnit = "minute" | "hour" | "day";
 
@@ -80,8 +113,236 @@ export async function cleanupBuckets(
   db: D1Database,
   now: number,
 ): Promise<void> {
+  const before = now - 2 * UNIT_MS.day;
   await db
     .prepare("DELETE FROM rate_bucket WHERE window_start < ?1")
-    .bind(now - 2 * UNIT_MS.day)
+    .bind(before)
     .run();
+  await db.prepare("DELETE FROM send_fanout WHERE day < ?1").bind(before).run();
+}
+
+interface Slot {
+  key: string;
+  start: number;
+}
+
+// What one admission took, so that exactly that can be given back.
+export interface Admitted {
+  hour: Slot;
+  day: Slot;
+  recipient: Slot;
+  // Set only when this call inserted the fan-out row of its recipient.
+  fanout: { sender: string; day: number; recipient: string } | null;
+}
+
+export type AdmitSendResult =
+  | { ok: true; admitted: Admitted }
+  | { ok: false; code: SendLimitCode; retryAt: number };
+
+// Takes the slots of one send, in the order hour, day, recipient, distinct recipients. Each is a
+// single atomic statement; a refusal gives back what this call already took, in reverse order.
+// A throw (D1 unavailable) gives back too, then rethrows: nothing is admitted on a failure.
+export async function admitSend(
+  db: D1Database,
+  senderId: string,
+  recipientUserId: string,
+  now: number,
+): Promise<AdmitSendResult> {
+  const dayStart = windowStart(now, "day");
+  const hour: Slot = {
+    key: `u:${senderId}:send:hour`,
+    start: windowStart(now, "hour"),
+  };
+  const day: Slot = { key: `u:${senderId}:send:day`, start: dayStart };
+  const recipient: Slot = {
+    key: `u:${senderId}:to:${recipientUserId}:day`,
+    start: dayStart,
+  };
+  const taken: Slot[] = [];
+  let fanout: Admitted["fanout"] = null;
+  const giveBack = async (): Promise<void> => {
+    if (fanout) {
+      await removeFanout(db, fanout);
+    }
+    for (const slot of [...taken].reverse()) {
+      await releaseBucket(db, slot.key, slot.start);
+    }
+  };
+  const refuse = async (
+    code: SendLimitCode,
+    retryAt: number,
+  ): Promise<AdmitSendResult> => {
+    await giveBack();
+    return { ok: false, code, retryAt };
+  };
+  try {
+    if (
+      (await admitBucket(db, hour.key, hour.start, LIMITS.sendsPerHour)) ===
+      null
+    ) {
+      return await refuse("limite_envois_heure", nextWindowStart(now, "hour"));
+    }
+    taken.push(hour);
+    if (
+      (await admitBucket(db, day.key, day.start, LIMITS.sendsPerDay)) === null
+    ) {
+      return await refuse("limite_envois_jour", nextWindowStart(now, "day"));
+    }
+    taken.push(day);
+    if (
+      (await admitBucket(
+        db,
+        recipient.key,
+        recipient.start,
+        LIMITS.sendsPerRecipientPerDay,
+      )) === null
+    ) {
+      return await refuse("limite_destinataire", nextWindowStart(now, "day"));
+    }
+    taken.push(recipient);
+    // A repeat recipient is always admitted, a new one only below the cap. RETURNING is empty for
+    // a row already present, so a follow-up read tells a repeat from a refusal.
+    const inserted = await db
+      .prepare(
+        `INSERT INTO send_fanout(sender, day, recipient) SELECT ?1, ?2, ?3
+          WHERE EXISTS (SELECT 1 FROM send_fanout WHERE sender = ?1 AND day = ?2 AND recipient = ?3)
+             OR (SELECT COUNT(*) FROM send_fanout WHERE sender = ?1 AND day = ?2) < ?4
+         ON CONFLICT DO NOTHING RETURNING recipient`,
+      )
+      .bind(
+        senderId,
+        dayStart,
+        recipientUserId,
+        LIMITS.distinctRecipientsPerDay,
+      )
+      .all<{ recipient: string }>();
+    if (inserted.results.length > 0) {
+      fanout = { sender: senderId, day: dayStart, recipient: recipientUserId };
+    } else {
+      const present = await db
+        .prepare(
+          "SELECT 1 AS present FROM send_fanout WHERE sender = ?1 AND day = ?2 AND recipient = ?3",
+        )
+        .bind(senderId, dayStart, recipientUserId)
+        .first<{ present: number }>();
+      if (!present) {
+        return await refuse(
+          "limite_destinataires_jour",
+          nextWindowStart(now, "day"),
+        );
+      }
+    }
+    return { ok: true, admitted: { hour, day, recipient, fanout } };
+  } catch (error) {
+    await giveBack();
+    throw error;
+  }
+}
+
+// Removes the fan-out row this call inserted, unless a message from that sender to that recipient
+// already exists in that UTC day (the row then belongs to a real send). Best effort, never throws.
+async function removeFanout(
+  db: D1Database,
+  row: NonNullable<Admitted["fanout"]>,
+): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `DELETE FROM send_fanout
+          WHERE sender = ?1 AND day = ?2 AND recipient = ?3
+            AND NOT EXISTS (SELECT 1 FROM message
+                             WHERE sender_id = ?1 AND recipient_id = ?3
+                               AND created_at >= ?2 AND created_at < ?4)`,
+      )
+      .bind(row.sender, row.day, row.recipient, row.day + UNIT_MS.day)
+      .run();
+  } catch {
+    // Best effort: a row that stays only makes the distinct-recipient cap stricter for the day.
+  }
+}
+
+// Gives back the slots of a send that did not leave. Best effort, never throws.
+export async function releaseSend(
+  db: D1Database,
+  admitted: Admitted,
+): Promise<void> {
+  if (admitted.fanout) {
+    await removeFanout(db, admitted.fanout);
+  }
+  await releaseBucket(db, admitted.recipient.key, admitted.recipient.start);
+  await releaseBucket(db, admitted.day.key, admitted.day.start);
+  await releaseBucket(db, admitted.hour.key, admitted.hour.start);
+}
+
+export type AdmitCommitResult =
+  | { kind: "limited"; code: CapCode; retryAt?: number }
+  | { kind: "committed"; result: SendResult };
+
+// The one way a send leaves under the caps, for the tool and for the web confirmation alike.
+//  - a send that already exists is no new send: nothing is admitted (decision R13); a held one
+//    still has its confirmation recorded by commitSend;
+//  - the slots are taken before the write, and given back when nothing was created (a refusal, a
+//    duplicate won by a twin, a closed request) or when the write throws;
+//  - a cap that refuses is logged as one rate_limit line carrying its code only.
+export async function admitAndCommit(
+  deps: SendDeps,
+  prepared: PreparedSend,
+  options: CommitOptions = {},
+): Promise<AdmitCommitResult> {
+  const { existing } = prepared;
+  if (existing) {
+    if (options.heldSend) {
+      return {
+        kind: "committed",
+        result: await commitSend(deps, prepared, options),
+      };
+    }
+    return {
+      kind: "committed",
+      result: {
+        ok: true,
+        status: "duplicate",
+        receipt: existing,
+        notification: await readNotification(
+          deps.db,
+          "message_received",
+          existing.messageId,
+        ),
+      },
+    };
+  }
+  const now = deps.now?.() ?? Date.now();
+  const admission = await admitSend(
+    deps.db,
+    prepared.senderId,
+    prepared.recipient.userId,
+    now,
+  );
+  if (!admission.ok) {
+    logEvent({ event: "rate_limit", limitCode: admission.code });
+    return {
+      kind: "limited",
+      code: admission.code,
+      retryAt: admission.retryAt,
+    };
+  }
+  let result: SendResult;
+  try {
+    result = await commitSend(deps, prepared, options);
+  } catch (error) {
+    await releaseSend(deps.db, admission.admitted);
+    throw error;
+  }
+  if (result.ok && result.status === "sent") {
+    return { kind: "committed", result };
+  }
+  await releaseSend(deps.db, admission.admitted);
+  if (!result.ok && result.reason === "waiting_cap") {
+    logEvent({
+      event: "rate_limit",
+      limitCode: "limite_en_attente_destinataire",
+    });
+    return { kind: "limited", code: "limite_en_attente_destinataire" };
+  }
+  return { kind: "committed", result };
 }

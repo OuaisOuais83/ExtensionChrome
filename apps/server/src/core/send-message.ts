@@ -26,6 +26,7 @@ import {
   notificationStatement,
   readNotification,
 } from "./notify.ts";
+import { LIMITS } from "./policy/limits.ts";
 import { type ContactCandidate, resolveContacts } from "./resolve-contact.ts";
 
 // A1: a message is readable for 30 days from the send. Read-side enforcement is in the pages;
@@ -69,7 +70,10 @@ export type SendResult =
     }
   | PrepareRefusal
   // A held send (phase 4) whose pending request is no longer open: nothing was written.
-  | { ok: false; reason: "held_send_closed" };
+  | { ok: false; reason: "held_send_closed" }
+  // Too many messages of this sender already wait for this recipient to accept them (04-08):
+  // the insert was refused inside the batch, nothing was written, a held request stays open.
+  | { ok: false; reason: "waiting_cap" };
 
 // What prepareSend can refuse, all before any write.
 export type PrepareRefusal =
@@ -142,6 +146,32 @@ interface StoredMessage {
 }
 
 const CONFLICT = { ok: false, reason: "conflict" } as const;
+
+// The condition that keeps a sender from piling messages on one recipient (owner decision O2):
+// fewer than `cap` of its messages to this recipient wait for acceptance. Inside the message
+// insert, so a refused insert leaves no wrap, ledger row or notification (they all depend on the
+// row). ?2 sender, ?3 recipient, ?10 now; `cap` is the placeholder that carries the limit.
+function waitingBelowCap(cap: string): string {
+  return `(SELECT COUNT(*) FROM message
+            WHERE sender_id = ?2 AND recipient_id = ?3
+              AND state = 'delivered' AND expires_at > ?10) < ${cap}`;
+}
+
+function countWaiting(
+  db: D1Database,
+  senderId: string,
+  recipientId: string,
+  now: number,
+): Promise<number> {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM message
+        WHERE sender_id = ?1 AND recipient_id = ?2 AND state = 'delivered' AND expires_at > ?3`,
+    )
+    .bind(senderId, recipientId, now)
+    .first<{ n: number }>()
+    .then((row) => row?.n ?? 0);
+}
 
 const STORED_COLUMNS =
   "id, recipient_id, content_sha256, size_chars, size_bytes, created_at";
@@ -347,7 +377,8 @@ export async function commitSend(
             WHERE EXISTS (SELECT 1 FROM pending_send
                            WHERE id = ?12 AND user_id = ?2 AND recipient_id = ?3
                              AND content_sha256 = ?5 AND status = 'pending'
-                             AND expires_at > ?10)`,
+                             AND expires_at > ?10)
+              AND ${waitingBelowCap("?13")}`,
         )
         .bind(
           messageId,
@@ -362,11 +393,13 @@ export async function commitSend(
           now,
           now + MESSAGE_TTL_MS,
           heldSend.pendingId,
+          LIMITS.waitingPerRecipient,
         )
     : deps.db
         .prepare(
           `INSERT OR IGNORE INTO message (${messageColumns})
-           VALUES (?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
+           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11
+            WHERE ${waitingBelowCap("?12")}`,
         )
         .bind(
           messageId,
@@ -380,6 +413,7 @@ export async function commitSend(
           ciphertext,
           now,
           now + MESSAGE_TTL_MS,
+          LIMITS.waitingPerRecipient,
         );
 
   // One transaction: the message, the wrap of its key and its ledger row land together or not at
@@ -485,8 +519,15 @@ export async function commitSend(
   if (byKey) {
     return sameSend(byKey, target) ? receiptOf(byKey) : CONFLICT;
   }
-  // Nothing stored and nobody holds the key: the insert was refused by a constraint. Never
-  // report a send that did not happen.
+  // Nothing stored and nobody holds the key: the insert was refused, either by the waiting cap
+  // (nothing was written, a held request stays open) or by a constraint. Never report a send
+  // that did not happen.
+  if (
+    (await countWaiting(deps.db, senderId, recipient.userId, now)) >=
+    LIMITS.waitingPerRecipient
+  ) {
+    return { ok: false, reason: "waiting_cap" };
+  }
   throw new Error("send_not_stored");
 }
 

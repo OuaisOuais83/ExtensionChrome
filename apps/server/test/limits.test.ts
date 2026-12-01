@@ -530,10 +530,16 @@ describe("what did not leave gives its slots back", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const sent = await sendAt(a, t, b.email, "KEEP-1");
     expect(sent.structured?.status).toBe("sent");
+    // The row is gone (as after an earlier give-back); a new admission inserts it again, and
+    // giving that admission back must not remove a row that a real message of the day needs.
+    await env.DB.prepare("DELETE FROM send_fanout WHERE sender = ?1")
+      .bind(a.id)
+      .run();
     const admitted = await admitSend(env.DB, a.id, b.id, t);
     if (!admitted.ok) {
       throw new Error("not admitted");
     }
+    expect(admitted.admitted.fanout).not.toBeNull();
     await releaseSend(env.DB, admitted.admitted);
     expect(await countRows("send_fanout", "sender = ?1", [a.id])).toBe(1);
     expect(await bucketCount(hourKey(a.id), windowStart(t, "hour"))).toBe(1);
