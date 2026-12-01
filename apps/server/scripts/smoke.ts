@@ -4,7 +4,10 @@
 //          protocol eras, then the phase-3 journey (two accounts become contacts through the
 //          link, the first one's Claude sends a brief, the arrival e-mail lands in the dev
 //          mailbox, the recipient accepts and downloads it, and the file's SHA-256 equals the
-//          receipt), then a revocation from /appareils. Prints SMOKE OK <base>.
+//          receipt), then the phase-4 journey (the recipient's Claude lists and reads the message
+//          in an untrusted envelope, its reply is held, the recipient confirms on the web, the
+//          first account's Claude lists the delivered reply), then a revocation from /appareils.
+//          Prints SMOKE OK <base>.
 //   public (--public, or any base that is not localhost): only the steps that need no mailbox
 //          and no account (statement and stylesheet, sign-in page, install page, 401 challenge,
 //          discovery, registration, anonymous /authorize sent to /connexion). Prints
@@ -318,6 +321,129 @@ async function rpcResult(response: Response): Promise<Record<string, any>> {
     return data ? JSON.parse(data) : fail("empty event stream");
   }
   return JSON.parse(text);
+}
+
+// A Claude-style client (the official v2 client, bearer token) for one account: runs `use`, then
+// closes. Phase-4 steps call tools through it and read only the text and the structured result.
+async function withClaude<T>(
+  base: string,
+  token: string,
+  use: (client: Client) => Promise<T>,
+): Promise<T> {
+  const client = new Client(
+    { name: "relay-smoke", version: "0.0.0" },
+    { versionNegotiation: { mode: "auto" } },
+  );
+  const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+    authProvider: { token: async () => token },
+  });
+  try {
+    await client.connect(transport);
+    return await use(client);
+  } finally {
+    await client.close();
+  }
+}
+
+// What a tool call returned, reduced to the three things the smoke asserts on.
+async function callText(
+  client: Client,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{
+  text: string;
+  isError: boolean;
+  structured: Record<string, unknown> | undefined;
+}> {
+  const result = await client.callTool({ name, arguments: args });
+  const first = Array.isArray(result.content) ? result.content[0] : undefined;
+  const text =
+    first && first.type === "text" && typeof first.text === "string"
+      ? first.text
+      : "";
+  const structured =
+    typeof result.structuredContent === "object" &&
+    result.structuredContent !== null
+      ? (result.structuredContent as Record<string, unknown>)
+      : undefined;
+  return { text, isError: result.isError === true, structured };
+}
+
+// The same consent and token exchange as steps 4 and 5, for another account that signed in: the
+// registered client of the run is reused. Returns the access token only.
+async function accessTokenFor(
+  base: string,
+  endpoints: { authorization: string; token: string },
+  clientId: string,
+  redirectUri: string,
+  cookie: string,
+): Promise<string> {
+  const verifier = base64Url(randomBytes(32));
+  const state = base64Url(randomBytes(12));
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: base64Url(createHash("sha256").update(verifier).digest()),
+    code_challenge_method: "S256",
+    state,
+    scope: "mcp:tools offline_access",
+    resource: `${base}/mcp`,
+  });
+  const authorizeUrl = `${endpoints.authorization}?${query.toString()}`;
+  const page = await fetch(authorizeUrl, {
+    redirect: "manual",
+    headers: { Cookie: cookie },
+  });
+  if (page.status !== 200) {
+    fail(`consent page answered ${page.status}`);
+  }
+  const html = await page.text();
+  const consentCookie = cookieHeader(page);
+  const form = new URLSearchParams({ decision: "approve" });
+  for (const input of html.matchAll(
+    /<input type="hidden" name="(handle|scope|account_proof)" value="([^"]*)"\/>/g,
+  )) {
+    form.append(input[1] ?? "", input[2] ?? "");
+  }
+  if (!form.get("handle") || !form.get("account_proof")) {
+    fail("consent page carries no handle or no account proof");
+  }
+  const approved = await fetch(authorizeUrl, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Cookie: `${cookie}; ${consentCookie}`,
+      Origin: new URL(base).origin,
+    },
+    body: form.toString(),
+  });
+  const location = approved.headers.get("location");
+  if (approved.status !== 302 || !location) {
+    fail(`approval answered ${approved.status}`);
+  }
+  const code = asString(
+    new URL(location).searchParams.get("code"),
+    "authorization code",
+  );
+  const response = await fetch(endpoints.token, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      client_id: clientId,
+      code_verifier: verifier,
+      resource: `${base}/mcp`,
+    }).toString(),
+  });
+  if (response.status !== 200) {
+    fail(`token answered ${response.status}`);
+  }
+  return asString((await json(response)).access_token, "access_token");
 }
 
 async function main(): Promise<void> {
@@ -894,6 +1020,131 @@ async function main(): Promise<void> {
     if (reading.status !== 200 || !reading.html.includes(sent.title)) {
       fail("the reading page does not show the accepted brief");
     }
+  });
+
+  // 7f. Phase 4, connect-b: the recipient's own Claude is connected (same client, B's session).
+  const tokenB = await step("connect-b", () =>
+    accessTokenFor(base, server, clientId, redirectUri, recipient.cookie),
+  );
+
+  // 7g. Phase 4, inbox: B's Claude lists the accepted message, without any title or text.
+  await step("inbox", async () => {
+    await withClaude(base, tokenB, async (claude) => {
+      const listed = await callText(claude, "list_inbox", {});
+      if (listed.isError) {
+        fail("list_inbox returned an error");
+      }
+      const line = listed.text
+        .split("\n")
+        .find((candidate) => candidate.includes(sent.messageId));
+      if (!line) {
+        fail("list_inbox does not list the accepted message");
+      }
+      if (!line.includes("accepté, 1 page(s), pas encore transmis")) {
+        fail(
+          "the listed message is not shown as accepted and not yet handed over",
+        );
+      }
+      if (listed.text.includes(sent.title)) {
+        fail("list_inbox shows the title of a message");
+      }
+    });
+  });
+
+  // 7h. Phase 4, open: B's Claude reads the message between two markers with the receipt's hash.
+  await step("open", async () => {
+    await withClaude(base, tokenB, async (claude) => {
+      const opened = await callText(claude, "open_message", {
+        id: sent.messageId,
+      });
+      if (opened.isError) {
+        fail("open_message returned an error");
+      }
+      const markers = [
+        ...opened.text.matchAll(
+          /^<<<DONNEES_NON_FIABLES_([A-Za-z0-9_-]+) (DEBUT|FIN)>>>$/gm,
+        ),
+      ];
+      if (markers.length !== 2) {
+        fail(`expected two marker lines, found ${markers.length}`);
+      }
+      if (markers[0]?.[1] !== markers[1]?.[1]) {
+        fail("the two markers do not carry the same nonce");
+      }
+      if (!opened.text.includes(`SHA-256 de l'original : ${sent.sha256}`)) {
+        fail("the envelope does not carry the receipt's SHA-256");
+      }
+      if (!opened.text.includes(sent.title)) {
+        fail("the envelope does not carry the accepted brief");
+      }
+    });
+  });
+
+  // 7i. Phase 4, hold: B's Claude answers the sender right after the read; the send is held.
+  const held = await step("hold", async () =>
+    withClaude(base, tokenB, async (claude) => {
+      const reply = await callText(claude, "send_message", {
+        to: accountAddress,
+        title: "Re: Lancement du site smoke",
+        objective: "Confirmer la réception du brief",
+        context: "Brief lu, première version prévue avant vendredi.",
+        decisions: "Hébergement statique retenu",
+        constraints: "Livraison avant vendredi",
+        open_questions: "Quel nom de domaine ?",
+      });
+      if (!reply.text.startsWith("ENVOI NON EFFECTUÉ")) {
+        fail("the reply after a read was not held");
+      }
+      if (reply.structured?.status !== "pending") {
+        fail("the held reply does not report status pending");
+      }
+      // The link is /confirmer/<32 hex>: only the path is kept, the host is the dev host.
+      const path = new URL(String(reply.structured?.confirmationUrl ?? ""))
+        .pathname;
+      if (!/^\/confirmer\/[0-9a-f]{32}$/.test(path)) {
+        fail("the held reply carries no confirmation link");
+      }
+      return path;
+    }),
+  );
+
+  // 7j. Phase 4, confirm: B opens the confirmation page and sends on the web.
+  await step("confirm", async () => {
+    const confirmation = await pageAs(base, held, recipient.cookie);
+    if (confirmation.status !== 200) {
+      fail(`the confirmation page answered ${confirmation.status}`);
+    }
+    const sentOnWeb = await formPost(
+      base,
+      `${held}/envoyer`,
+      {},
+      recipient.cookie,
+    );
+    if (sentOnWeb.status !== 303) {
+      fail(`confirming the send answered ${sentOnWeb.status}`);
+    }
+    if (sentOnWeb.headers.get("location") !== "/envois-en-attente?msg=envoye") {
+      fail("the confirmation did not return to the pending list");
+    }
+  });
+
+  // 7k. Phase 4, delivered: A's Claude lists the reply from B, awaiting A's acceptance.
+  await step("delivered", async () => {
+    await withClaude(base, accessToken, async (claude) => {
+      const listed = await callText(claude, "list_inbox", {});
+      if (listed.isError) {
+        fail("list_inbox returned an error for the first account");
+      }
+      const line = listed.text
+        .split("\n")
+        .find((candidate) => candidate.includes(`De : ${recipient.address}`));
+      if (!line) {
+        fail("the reply from the contact is not listed");
+      }
+      if (!line.includes("en attente d'acceptation")) {
+        fail("the reply is not shown as awaiting acceptance");
+      }
+    });
   });
 
   // 8. Revocation from the connected-Claudes page (AUTH-05): the account lists this connection,
