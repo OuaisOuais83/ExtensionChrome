@@ -10,6 +10,7 @@
     "smoke": "node scripts/smoke.ts"
   },
   "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
     "@cloudflare/workers-oauth-provider": "1.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@relay/shared": "workspace:*",

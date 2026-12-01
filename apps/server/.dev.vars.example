@@ -9,3 +9,8 @@ VAULT_KEYRING='{"current":"dev1","keys":{"dev1":"HA4hiZEB7qgpXa_htXhnPSrtszrFaeG
 # sets the Resend transport. Never copy these two lines to a deployed environment.
 EMAIL_TRANSPORT=dev-mailbox
 EMAIL_FROM=HopBrief <connexion@hopbrief.invalid>
+# Web Push (phase 04.1). Local development only, never deployed: a dev pair of VAPID keys (ECDSA P-256).
+# Production keys are generated once at deploy (scripts/vapid-keys.ts) and set with `wrangler secret put`;
+# a new pair would force every user to switch notifications on again.
+VAPID_PUBLIC_KEY=BES-6gPkw8azOYiMoNg4yr1PHTCtDzYZ09sO8UePZ9k7wAro6nuqr910HMKG5s4Qmns00SH6TaU5YAvKg3ej65I
+VAPID_PRIVATE_KEY=HzpsAi3uMGde6_fbOIfp31wNf9oWeevMiFz1RCs5bno

@@ -46,7 +46,13 @@
     // measurements are pending, "off" otherwise (fail closed: any value other than "on" is off).
     // PENDING (owner): switch to "off" and redeploy once the measurements are done, then check
     // from Claude Code that tools/list holds neither spike tool (threat T-04-19, T-04-20).
-    "SPIKE_TOOLS": "off"
+    "SPIKE_TOOLS": "off",
+    // Web Push (phase 04.1): RFC 8292 contact placed in the VAPID JWT `sub` claim. No personal data.
+    // If Safari answers BadJwtToken, switch to a mailto: address the owner controls (decision N9).
+    // VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are Worker secrets, set together once at deploy by
+    // scripts/vapid-keys.ts (plan 04.1-07) and never regenerated: every browser subscription is
+    // bound to the public key.
+    "VAPID_SUBJECT": "https://app.hopbrief.com"
   },
   "kv_namespaces": [
     {

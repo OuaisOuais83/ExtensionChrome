@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
@@ -30,6 +30,25 @@ const WRANGLER_CONFIG = readFileSync(
   "utf8",
 );
 
+// Test-only VAPID pair, generated fresh at every config load: no key is committed (decision N9).
+async function testVapidPair(): Promise<{
+  publicKey: string;
+  privateKey: string;
+}> {
+  const pair = await webcrypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const raw = await webcrypto.subtle.exportKey("raw", pair.publicKey);
+  const jwk = await webcrypto.subtle.exportKey("jwk", pair.privateKey);
+  return {
+    publicKey: Buffer.from(raw).toString("base64url"),
+    privateKey: String(jwk.d),
+  };
+}
+const VAPID = await testVapidPair();
+
 export default defineConfig({
   plugins: [
     cloudflareTest({
@@ -51,6 +70,10 @@ export default defineConfig({
             current: "t1",
             keys: { t1: "q7n8jQNT7oN98TLQM6j_LF3x1wUUnGy0cfXuFUdMZTE" },
           }),
+          // test-only Web Push configuration, regenerated per run
+          VAPID_PUBLIC_KEY: VAPID.publicKey,
+          VAPID_PRIVATE_KEY: VAPID.privateKey,
+          VAPID_SUBJECT: "https://relay.invalid",
           TEST_MIGRATIONS: migrations,
           TEST_PUBLIC_SHA256: JSON.stringify(PUBLIC_SHA256),
           TEST_WRANGLER_CONFIG: WRANGLER_CONFIG,
