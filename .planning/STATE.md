@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
-stopped_at: Completed 04-09-PLAN.md
-last_updated: "2026-12-01T10:30:51.483Z"
+stopped_at: Completed 04-10-PLAN.md
+last_updated: "2026-12-01T10:31:20.674Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: 9cd26d9d46951a7d3bf17d7cc19dc2dd4d6e7e9d
+state_head: 2843a2c3a563c1830e06f2fa0d03b558621fcfbe
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 65
-  completed_plans: 34
+  completed_plans: 35
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04 (Lecture dans Claude sans danger) — EXECUTING
-Plan: 10 of 12
+Plan: 11 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04 execution started
 
@@ -90,6 +90,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 4 P07 | 11 min | 2 tasks | 9 files |
 | Phase 04 P08 | 14 min | 3 tasks | 15 files |
 | Phase 04 P09 | 20 min | 2 tasks | 15 files |
+| Phase 04 P10 | 11 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -187,6 +188,8 @@ Recent decisions affecting current work:
 - [Phase 04]: An expired request keeps its own page after a confirmation POST; confirmed or cancelled elsewhere lands on /envois-en-attente?msg=deja-traite
 - [Phase 04]: send_pending is a fourth notification kind (migration 0010 table rebuild), one fixed content-free mail per user per 10 minutes, written in the same batch as the held request
 - [Phase Owner 2026-12-01]: Phase 04.1 : rappel dans Claude affiché une fois par message devenu dû puis silence 24 h ou jusqu'à une nouvelle arrivée (critère 2 reformulé) ; « stop » demandé à Claude refusé pendant 2 h après la lecture d'un brief et si l'état de lecture est illisible, la coupure restant toujours possible sur la page web — expliqué au porteur le 2026-12-01 sans objection, adopté comme défaut recommandé.
+- [Phase 04]: 04-10: a read message keeps kind accepted in getRecipientView and adds readAt; its inbox row carries its own tag « Transmis à Claude » (never « lu »)
+- [Phase 04]: 04-10: new /securite paragraphs go through fr(); phase-3 sentences stay byte-identical; the taint window on pages always comes from fmtDuration(TAINT_TTL_MS)
 
 ### Pending Todos
 
@@ -210,6 +213,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T10:23:28.277Z
-Stopped at: Completed 04-09-PLAN.md
+Last session: 2026-12-01T10:31:20.605Z
+Stopped at: Completed 04-10-PLAN.md
 Resume file: None
