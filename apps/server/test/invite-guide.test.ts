@@ -74,6 +74,23 @@ describe("P36 waiting, then released, for an invitee without a Claude", () => {
     tables = await allTables();
   });
 
+  it("W1b: the install path says how to set « Toujours autoriser » for the two reading tools only (owner decision 2026-12-01)", async () => {
+    const { html } = await page(guidePath(claim), claim.cookie);
+    const text = visible(html);
+    expect(text).toContain(
+      "Pour que Claude ne vous demande pas l'autorisation à chaque conversation",
+    );
+    expect(text).toContain(
+      `Dans les réglages du connecteur ${PRODUCT}, choisissez « Toujours autoriser » pour les deux outils de lecture, et pour eux seuls : « Lister les messages reçus » et « Ouvrir un message reçu ».`,
+    );
+    expect(text).toContain(
+      "Ne choisissez jamais « Toujours autoriser » pour l'outil « Envoyer un brief » : gardez la demande d'autorisation pour valider chaque envoi vous-même.",
+    );
+    // A disclosure, closed, never a step: the announced step count stays the data list's.
+    expect(html.includes("<details open")).toBe(false);
+    expect((html.match(/<li class="step/g) ?? []).length).toBe(STEPS);
+  });
+
   it("W1: says the invitation waits for the sender and offers the install steps, with one primary in step 2", async () => {
     const { response, html } = await page(guidePath(claim), claim.cookie);
     const text = visible(html);

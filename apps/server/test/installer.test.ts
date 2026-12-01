@@ -463,8 +463,13 @@ describe("the « Être prévenu d'un nouveau message » section", () => {
     expect(section).toContain(
       "<span>Pour que Claude ne vous demande pas l'autorisation à chaque conversation</span>",
     );
+    // Owner decision 2026-12-01 (07-01, Rule 2): « Toujours autoriser » for the two reading tools
+    // only, never for the sending tool.
     expect(section).toContain(
-      `Dans les réglages du connecteur ${env.PRODUCT_NAME}, choisissez « Toujours autoriser » pour l'outil « Lister les messages reçus ». Cet outil montre seulement l'expéditeur, la date et la taille de vos messages ; il n'en ouvre aucun. Gardez la demande d'autorisation pour l'outil « Ouvrir un message reçu ».`,
+      `Dans les réglages du connecteur ${env.PRODUCT_NAME}, choisissez « Toujours autoriser » pour les deux outils de lecture, et pour eux seuls : « Lister les messages reçus » et « Ouvrir un message reçu ». Le premier montre l'expéditeur, la date et la taille de vos messages ; le second ne lit qu'un message que vous avez déjà accepté sur le site.`,
+    );
+    expect(section).toContain(
+      "Ne choisissez jamais « Toujours autoriser » pour l'outil « Envoyer un brief » : gardez la demande d'autorisation pour valider chaque envoi vous-même.",
     );
     expect(section).toContain(
       `Si Claude ne vérifie pas vos messages au début d'une conversation, réglez aussi l'accès aux outils de ${env.PRODUCT_NAME} sur « Toujours disponible ».`,
@@ -479,11 +484,15 @@ describe("the « Être prévenu d'un nouveau message » section", () => {
       "Ajoutez la même phrase à votre fichier de mémoire personnel ~/.claude/CLAUDE.md.",
     );
     expect(section).toContain(
-      "Pour que Claude Code liste vos messages sans vous demander l'autorisation, ajoutez cette règle :",
+      "Pour que Claude Code liste et lise vos messages sans vous demander l'autorisation, ajoutez ces deux règles :",
     );
     expect(section).toContain(
-      `<p class="cmd-label">Règle à ajouter dans ~/.claude/settings.json, rubrique permissions, liste allow</p><code class="cmd" tabindex="0">"mcp__hopbrief__list_inbox"</code>`,
+      `<p class="cmd-label">Règles à ajouter dans ~/.claude/settings.json, rubrique permissions, liste allow</p><code class="cmd" tabindex="0">"mcp__hopbrief__list_inbox",\n"mcp__hopbrief__open_message"</code>`,
     );
+    expect(section).toContain(
+      "N'ajoutez jamais l'outil d'envoi « mcp__hopbrief__send_message » à cette liste : Claude Code doit continuer à vous demander avant chaque envoi.",
+    );
+    expect(section).not.toContain('"mcp__hopbrief__send_message"</code>');
     expect(section).toContain(
       "Pour arrêter, retirez la phrase de ~/.claude/CLAUDE.md.",
     );
