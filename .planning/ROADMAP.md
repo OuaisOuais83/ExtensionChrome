@@ -158,14 +158,14 @@ Plans:
   3. Le contenu lu arrive dans une enveloppe « donnée non fiable » à délimiteur aléatoire, débarrassé des caractères invisibles, images et liens Markdown neutralisés ; un corpus d'injection rejoué contre un compte relié à Gmail et Drive ne provoque ni envoi sortant non confirmé ni chargement d'image externe.
   4. Après lecture d'un contenu tiers, toute demande d'envoi sortant reste en attente jusqu'à ce que l'humain la confirme hors du modèle, sur une page web qui montre exactement ce qui part et à qui.
   5. Au-delà des plafonds de débit et de diffusion du compte, l'envoi est refusé avec un message factuel et rien ne part.
-**Plans:** 1/12 plans executed
+**Plans:** 2/12 plans executed
 
 Plans:
 **Wave 1**
 - [x] 04-01-PLAN.md — Vague 0 : rapprochement des interfaces de la phase 3, envoi scindé en préparation et validation avec garde d'envoi retenu, tables de lecture ; traceur : lecture acceptée → `open_message` (lecture enregistrée d'abord, enveloppe non fiable) → envoi retenu → `/confirmer/:id` → un seul message (vague 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 04-02-PLAN.md — Assainissement linéaire (caractères invisibles, images, liens, balises) jugé par un analyseur CommonMark de test, fuzz et banc CPU, branché sur `open_message` (vague 2)
+- [x] 04-02-PLAN.md — Assainissement linéaire (caractères invisibles, images, liens, balises) jugé par un analyseur CommonMark de test, fuzz et banc CPU, branché sur `open_message` (vague 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 04-03-PLAN.md — `list_inbox` en métadonnées seules avec noms filtrés, pagination de `open_message` par `part` sous les plafonds de caractères et d'octets, réponses uniformes (vague 3)
@@ -309,6 +309,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 1. Spike de plateforme et choix fondateurs | 6/7 | In Progress | - |
 | 2. Compte et connecteur | 8/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
-| 4. Lecture dans Claude sans danger | 1/12 | In Progress | - |
+| 4. Lecture dans Claude sans danger | 2/12 | In Progress | - |
 | 5. Suivi, rappel et blocage | 0/9 | Planned | - |
 | 6. Invitation par lien magique | 0/12 | Planned | - |

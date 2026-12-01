@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: verifying
-stopped_at: Completed 04-01-PLAN.md
-last_updated: "2026-12-01T08:30:01.486Z"
+stopped_at: Completed 04-02-PLAN.md
+last_updated: "2026-12-01T08:38:54.861Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: 3cf578ba516c08637a7e1d30900c20947a305053
+state_head: 54a9824a92eaecacc3525b993f69d60e95458d98
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 57
-  completed_plans: 25
+  total_plans: 58
+  completed_plans: 26
   percent: 0
 ---
 
@@ -81,6 +81,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 3 P09 | 9 min | 2 tasks | 9 files |
 | Phase 3 P10 | 65 min | 3 tasks | 10 files |
 | Phase 4 P01 | 11 min | 2 tasks | 12 files |
+| Phase 4 P02 | 11 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -156,6 +157,8 @@ Recent decisions affecting current work:
 - [Phase 4]: 04-01: shared requirement ids RECV-04, RECV-05, SEC-02 stay Pending until every phase-4 plan declaring them has finished (shared-ID gate); getRecipientView reports read as accepted and has no readAt or sender id (04-10 adds readAt)
 - [Phase 1]: [Owner 2026-12-01] Plan 01-07: option app-host; name HopBrief; domain hopbrief.com (Cloudflare Registrar, zone 54eee0226370eccc9c978493493f1822); connector URL https://app.hopbrief.com/mcp; log reading 'journaux non persistés' validated for the beginning (logs may be enabled later) — PLAT-02, PLAT-04 traceability updated
 - [Phase 1]: 01-07: VAULT_KEYRING has no owner backup copy (decision: messages expire after 30 days, so loss only makes in-flight messages unreadable); D1 relay-db created --jurisdiction=eu (proof via API), migrations 0001-0007 applied remotely, A8 triggers accepted by production D1
+- [Phase 4]: 04-02: sanitiser glue rules are boundary-safe (] : unconditional, trailing ] spaced, trailing < escaped) so each slice sanitised alone stays inert once joined
+- [Phase 4]: 04-02: CommonMark parser (mdast-util-from-markdown 2.1.0) is a pinned devDependency and test oracle only; src/ imports no parser
 
 ### Pending Todos
 
@@ -178,6 +181,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T08:24:38.731Z
-Stopped at: Completed 04-01-PLAN.md
+Last session: 2026-12-01T08:38:54.801Z
+Stopped at: Completed 04-02-PLAN.md
 Resume file: None
