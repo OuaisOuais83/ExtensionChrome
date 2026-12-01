@@ -1294,6 +1294,11 @@ describe("a cap at confirmation", () => {
     return { decider, seeded };
   }
 
+  // « à partir de 15:00 », or « à partir de demain 00:00 » when the Paris day is another one.
+  function fromText(retryAt: number, now: number): string {
+    return `${fmtDay(retryAt) === fmtDay(now) ? "" : "demain "}${fmtTime(retryAt)}`;
+  }
+
   function bucket(key: string, start: number, count: number) {
     return env.DB.prepare(
       "INSERT INTO rate_bucket(key, window_start, count) VALUES (?1, ?2, ?3)",
@@ -1322,7 +1327,7 @@ describe("a cap at confirmation", () => {
     response: Response,
     seeded: Seeded,
     sentences: string[],
-  ) {
+  ): Promise<string> {
     expect(response.status).toBe(409);
     const html = await response.text();
     const text = plain(strip(html));
@@ -1346,6 +1351,7 @@ describe("a cap at confirmation", () => {
     expect(state?.status).toBe("pending");
     expect(state?.ciphertext).not.toBeNull();
     expect(html).not.toMatch(/https?:\/\/(?!localhost)/);
+    return text;
   }
 
   it("refuses at the hourly cap, shows the retry hour and keeps the request", async () => {
@@ -1370,7 +1376,7 @@ describe("a cap at confirmation", () => {
     const next = nextWindowStart(t, "hour");
     await expectRefusedPage(response, seeded, [
       "Votre compte a atteint sa limite de 10 envois par heure.",
-      `Rien n'est parti. Vous pourrez confirmer à nouveau à partir de ${fmtTime(next)}, tant que cette demande reste valable.`,
+      `Rien n'est parti. Vous pourrez confirmer à nouveau à partir de ${fromText(next, t)}, tant que cette demande reste valable.`,
     ]);
     expect(await countRows("message", "sender_id = ?1", [decider.id])).toBe(0);
     expect(
@@ -1426,15 +1432,6 @@ describe("a cap at confirmation", () => {
       "Votre compte a atteint sa limite de 10 envois par heure.",
       "Rien n'est parti. Cette demande aura expiré : demandez à votre Claude de préparer l'envoi à nouveau.",
     ]);
-    expect(
-      plain(
-        strip(
-          await (
-            await page(`/confirmer/${seeded.id}`, decider.cookie)
-          ).response.text(),
-        ),
-      ),
-    ).not.toContain("Vous pourrez confirmer à nouveau");
   });
 
   it("uses « demain » for a daily retry that falls on another Paris day", async () => {
@@ -1533,14 +1530,11 @@ describe("a cap at confirmation", () => {
     );
     const next = nextWindowStart(t, "day");
     expect(fmtDay(next)).toBe(fmtDay(t));
-    await expectRefusedPage(response, seeded, [
+    const text = await expectRefusedPage(response, seeded, [
       "Votre compte a atteint sa limite de 30 envois par jour.",
       `Rien n'est parti. Vous pourrez confirmer à nouveau à partir de ${fmtTime(next)}, tant que cette demande reste valable.`,
     ]);
-    const html = await (
-      await page(`/confirmer/${seeded.id}`, decider.cookie)
-    ).response.text();
-    expect(plain(strip(html))).not.toContain("à partir de demain");
+    expect(text).not.toContain("à partir de demain");
   });
 
   it("refuses when five messages of the account already wait at the contact", async () => {

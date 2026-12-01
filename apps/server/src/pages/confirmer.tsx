@@ -20,7 +20,12 @@ import {
   type PendingView,
   TAINT_TTL_MS,
 } from "../core/policy/egress.ts";
-import { commitSend, prepareSend } from "../core/send-message.ts";
+import {
+  admitAndCommit,
+  CAP_NUMBER,
+  type CapCode,
+} from "../core/policy/limits.ts";
+import { prepareSend } from "../core/send-message.ts";
 import { type LogEvent, logEvent } from "../log.ts";
 import {
   Alert,
@@ -141,6 +146,28 @@ const COPY = {
         `Elle n'était valable que jusqu'au ${when}. Rien n'est parti. Demandez à votre Claude de préparer l'envoi à nouveau.`,
     },
     back: "Retour aux messages",
+  },
+  // 409 at the confirmation: a cap of the account refuses the send, the request stays open.
+  cap: {
+    lead: "L'envoi n'a pas pu partir.",
+    sentence: {
+      limite_envois_heure: (n: string) =>
+        `Votre compte a atteint sa limite de ${n} envois par heure.`,
+      limite_envois_jour: (n: string) =>
+        `Votre compte a atteint sa limite de ${n} envois par jour.`,
+      limite_destinataires_jour: (n: string) =>
+        `Votre compte a atteint sa limite de ${n} destinataires différents par jour.`,
+      limite_destinataire: (n: string) =>
+        `Votre compte a atteint sa limite de ${n} envois par jour vers ce contact.`,
+      limite_en_attente_destinataire: (n: string) =>
+        `${n} messages de votre compte attendent déjà l'acceptation de ce contact.`,
+    },
+    retry: (from: string) =>
+      `Rien n'est parti. Vous pourrez confirmer à nouveau à partir de ${from}, tant que cette demande reste valable.`,
+    waiting:
+      "Rien n'est parti. Vous pourrez confirmer à nouveau quand ce contact aura traité vos messages, tant que cette demande reste valable.",
+    expired:
+      "Rien n'est parti. Cette demande aura expiré : demandez à votre Claude de préparer l'envoi à nouveau.",
   },
   cannotLeave: {
     heading: "Cet envoi ne peut plus partir",
@@ -326,13 +353,22 @@ function cannotLeave(c: Ctx): Promise<Response> {
   );
 }
 
+// The refusal by a cap, shown above the heading of the same page (the request stays open).
+interface CapRefusal {
+  sentence: string;
+  closing: string;
+}
+
+const CAP_ALERT_ID = "erreur-envoi";
+
 function PendingPage(props: {
   productName: string;
   view: OpenView;
   viewerEmail: string;
   action: string;
+  refusal?: CapRefusal;
 }) {
-  const { productName, view, viewerEmail, action } = props;
+  const { productName, view, viewerEmail, action, refusal } = props;
   const { brief, recipient } = view;
   const parts = [
     { label: COPY.partLabels.title, text: brief.title },
@@ -350,6 +386,18 @@ function PendingPage(props: {
   return (
     <Page title={PAGE_TITLE} productName={productName} shell="focus">
       <div class="flow-page">
+        {refusal ? (
+          <Alert
+            kind="error"
+            id={CAP_ALERT_ID}
+            tabindex={-1}
+            autofocus
+            lead={fr(COPY.cap.lead)}
+          >
+            <p>{fr(refusal.sentence)}</p>
+            <p>{fr(refusal.closing)}</p>
+          </Alert>
+        ) : null}
         <h1>{fr(COPY.heading)}</h1>
         <p>{fr(COPY.lead(productName))}</p>
         <Card>
@@ -494,6 +542,7 @@ type Gate =
       id: string;
       view: Exclude<PendingView, { kind: "not_found" }>;
       userId: string;
+      email: string;
       ring: Keyring | null;
     };
 
@@ -524,7 +573,7 @@ async function gate(c: Ctx): Promise<Gate> {
       response: logged("not_found", await notFound(c, id, user.email)),
     };
   }
-  return { id, view, userId: user.id, ring };
+  return { id, view, userId: user.id, email: user.email, ring };
 }
 
 // A request decided or expired in the meantime: the page shows it, nothing is sent.
@@ -552,12 +601,55 @@ export async function confirmerCancelPost(c: Ctx): Promise<Response> {
   );
 }
 
+// The closing sentence of a refusal by a cap: when a retry is possible (Paris time), or that the
+// request will have expired by then. The waiting cap has no time: it lifts when the contact has
+// treated the messages.
+function capClosing(
+  limit: { code: CapCode; retryAt?: number },
+  now: number,
+  expiresAt: number,
+): string {
+  if (limit.code === "limite_en_attente_destinataire") {
+    return COPY.cap.waiting;
+  }
+  const { retryAt } = limit;
+  if (retryAt === undefined || retryAt >= expiresAt) {
+    return COPY.cap.expired;
+  }
+  // « demain » only when the Paris calendar day differs from today's in Paris.
+  const day = fmtDay(retryAt) === fmtDay(now) ? "" : "demain ";
+  return COPY.cap.retry(`${day}${fmtTime(retryAt)}`);
+}
+
+// 409: the same page, the request still open, an Alert error above the heading.
+function capRefused(
+  c: Ctx,
+  view: OpenView,
+  viewerEmail: string,
+  action: string,
+  limit: { code: CapCode; retryAt?: number },
+): Promise<Response> {
+  return renderPage(
+    <PendingPage
+      productName={c.env.PRODUCT_NAME}
+      view={view}
+      viewerEmail={viewerEmail}
+      action={action}
+      refusal={{
+        sentence: COPY.cap.sentence[limit.code](fmtInt(CAP_NUMBER[limit.code])),
+        closing: capClosing(limit, Date.now(), view.expiresAt),
+      }}
+    />,
+    { status: 409 },
+  );
+}
+
 export async function confirmerSendPost(c: Ctx): Promise<Response> {
   const gated = await gate(c);
   if ("response" in gated) {
     return gated.response;
   }
-  const { id, view, userId, ring } = gated;
+  const { id, view, userId, email, ring } = gated;
   if (view.kind === "decided") {
     return alreadyDecided(id, view);
   }
@@ -582,9 +674,20 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   if (prepared.prepared.digest.sha256 !== view.sha256) {
     return logged("content_mismatch", await unreadable(c));
   }
-  const result = await commitSend(deps, prepared.prepared, {
+  // The same caps as the tool: a refused confirmation writes nothing and keeps the request open.
+  const outcome = await admitAndCommit(deps, prepared.prepared, {
     heldSend: { pendingId: id },
   });
+  if (outcome.kind === "limited") {
+    return logged(
+      "refused_cap",
+      await capRefused(c, view, email, target, {
+        code: outcome.code,
+        retryAt: outcome.retryAt,
+      }),
+    );
+  }
+  const { result } = outcome;
   if (result.ok) {
     const { notification } = result;
     if (result.status === "sent" && notification?.state === "pending") {
