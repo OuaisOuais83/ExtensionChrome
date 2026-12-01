@@ -220,6 +220,19 @@ function contactNamePhrase(name: string | null | undefined): string {
   return safe === null ? "" : `${CONTACT_NAME_LABEL} : « ${safe} »`;
 }
 
+// One line of a candidate list, shared by find_contacts and the ambiguity refusal of send_message:
+// the contact id, the verified e-mail, then (only when the name passes safeDisplayName) the name
+// the contact chose, labelled as unverified. ASCII space and apostrophe, « | » separators.
+export function contactCandidateLine(input: {
+  contactId: string;
+  email: string;
+  name?: string | null;
+}): string {
+  const phrase = contactNamePhrase(input.name);
+  const base = `${input.contactId} | ${input.email} (adresse vérifiée)`;
+  return phrase === "" ? base : `${base} | ${phrase}`;
+}
+
 // The held-send answer. Not an error; the first words say that nothing was sent.
 export function pendingResultText(input: PendingResultInput): string {
   const phrase = contactNamePhrase(input.recipientName);

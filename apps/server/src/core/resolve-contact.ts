@@ -2,9 +2,10 @@
 // so "who matches" is decided in one place, on the server, among the caller's confirmed contacts
 // only. The model never receives the address book: at most 5 candidates, none above that.
 //
-// Display names are written by other people. A name reaches Claude only through safeLabel (a
-// charset filter at the output, research Pitfall 5 and decision Q4); otherwise the candidate is
-// shown by identifier and verified e-mail alone.
+// Display names are written by other people. The resolver keeps a name only when it passes
+// safeLabel (a charset filter, research Pitfall 5 and decision Q4); what Claude is shown is decided
+// at the output by safeDisplayName and contactCandidateLine (src/read), where the name is labelled
+// as chosen by the contact and unverified, after the verified e-mail (plan 04-06).
 
 export const MAX_CANDIDATES = 5;
 export const MIN_QUERY_LENGTH = 2;
@@ -43,14 +44,6 @@ export function safeLabel(name: string | null | undefined): string | undefined {
     return undefined;
   }
   return trimmed;
-}
-
-// One line of a candidate list, shared by both tools: « ct_… | Nom | e-mail », the name segment
-// omitted when it did not pass safeLabel.
-export function candidateLine(candidate: ContactCandidate): string {
-  return candidate.name
-    ? `${candidate.contactId} | ${candidate.name} | ${candidate.email}`
-    : `${candidate.contactId} | ${candidate.email}`;
 }
 
 interface Row {

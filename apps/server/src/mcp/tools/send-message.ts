@@ -13,7 +13,7 @@ import {
   PENDING_TTL_MS,
   TAINT_TTL_MS,
 } from "../../core/policy/egress.ts";
-import { candidateLine, MAX_CANDIDATES } from "../../core/resolve-contact.ts";
+import { MAX_CANDIDATES } from "../../core/resolve-contact.ts";
 import {
   commitSend,
   prepareSend,
@@ -21,7 +21,11 @@ import {
 } from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
 import { safeDisplayName } from "../../read/display-name.ts";
-import { clockUtc, pendingResultText } from "../../read/model-text.ts";
+import {
+  clockUtc,
+  contactCandidateLine,
+  pendingResultText,
+} from "../../read/model-text.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
 import {
   type EgressReady,
@@ -122,11 +126,11 @@ function renderSendResult(result: SendResult, ctx: RelayToolContext): ToolStep {
     }
     if (result.reason === "ambiguous") {
       logEvent({ event: "message_send", sendOutcome: "refused_ambiguous" });
-      // Candidate names already passed safeLabel; at most MAX_CANDIDATES lines.
+      // Names go through safeDisplayName inside the labelled phrase; at most MAX_CANDIDATES lines.
       return refusal(
         [
           "Plusieurs contacts correspondent à ce destinataire : rien n'a été envoyé. Candidats :",
-          ...result.candidates.map(candidateLine),
+          ...result.candidates.map(contactCandidateLine),
         ].join("\n"),
       );
     }
@@ -169,7 +173,15 @@ function renderSendResult(result: SendResult, ctx: RelayToolContext): ToolStep {
     outcome: result.status === "duplicate" ? "replayed" : "ok",
     result: {
       content: [{ type: "text" as const, text: sentence }],
-      structuredContent: { status: result.status, ...receipt },
+      structuredContent: {
+        status: result.status,
+        ...receipt,
+        recipient: {
+          contactId: receipt.recipient.contactId,
+          email: receipt.recipient.email,
+          ...nameField(receipt.recipient.name),
+        },
+      },
     },
   };
 }

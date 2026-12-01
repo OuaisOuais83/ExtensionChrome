@@ -1,11 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
-import {
-  candidateLine,
-  MAX_CANDIDATES,
-  resolveContacts,
-} from "../../core/resolve-contact.ts";
+import { MAX_CANDIDATES, resolveContacts } from "../../core/resolve-contact.ts";
+import { safeDisplayName } from "../../read/display-name.ts";
+import { contactCandidateLine } from "../../read/model-text.ts";
 import { type RelayToolContext, registerRelayTool } from "../register.ts";
 
 const FindContactsInputSchema = z.object({
@@ -23,9 +21,15 @@ const FindContactsOutputSchema = z.object({
   moreMatches: z.boolean(),
 });
 
+// A display name is third-party text: a structured field only when it passes safeDisplayName.
+function nameField(name: string | undefined): { name?: string } {
+  const safe = safeDisplayName(name);
+  return safe === null ? {} : { name: safe };
+}
+
 // Read-only and bounded: the caller's confirmed contacts that match a name or an e-mail, five at
-// most, never the whole book. Names are third-party text: they appear only in data fields and
-// candidate lines, and only when they pass safeLabel (the resolver already applied it).
+// most, never the whole book. Names are third-party text: they appear only in data fields and in
+// candidate lines labelled as chosen by the contact, and only when they pass safeDisplayName.
 export function registerFindContactsTool(
   server: McpServer,
   ctx: RelayToolContext,
@@ -70,7 +74,7 @@ export function registerFindContactsTool(
         ? `Plus de ${MAX_CANDIDATES} contacts correspondent : précisez le nom ou l'adresse e-mail.`
         : candidates.length === 0
           ? "Aucun contact confirmé ne correspond."
-          : candidates.map(candidateLine).join("\n");
+          : candidates.map(contactCandidateLine).join("\n");
       return {
         outcome: "ok",
         result: {
@@ -80,7 +84,7 @@ export function registerFindContactsTool(
             candidates: candidates.map((candidate) => ({
               contactId: candidate.contactId,
               email: candidate.email,
-              ...(candidate.name === undefined ? {} : { name: candidate.name }),
+              ...nameField(candidate.name),
             })),
             moreMatches,
           },
