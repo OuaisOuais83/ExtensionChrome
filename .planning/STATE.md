@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: "04.1"
 current_phase_name: Notifications sans e-mail
 status: executing
-stopped_at: Completed 04.1-05-PLAN.md
-last_updated: "2026-12-01T13:03:38.352Z"
+stopped_at: Completed 04.1-06-PLAN.md
+last_updated: "2026-12-01T13:21:21.906Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04.1 execution started
-state_head: 91f6ba997274f62e5ee81c3c57f19373e6ead634
+state_head: c0f5da610bfa41497b4380d3b51c6f25c02e3dfa
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 65
-  completed_plans: 42
+  completed_plans: 43
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04.1 (Notifications sans e-mail) — EXECUTING
-Plan: 6 of 7
+Plan: 7 of 7
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04.1 execution started
 
@@ -98,6 +98,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04.1 P03 | 13 min | 3 tasks | 12 files |
 | Phase 04.1 P04 | 21min | 3 tasks | 14 files |
 | Phase 04.1 P05 | 17 min | 2 tasks | 11 files |
+| Phase 04.1 P06 | 14 min | 2 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -212,6 +213,8 @@ Recent decisions affecting current work:
 - [Phase 04.1]: Cookie lookup precedes the test-push bucket: a cookie naming no row of the user costs no slot
 - [Phase 04.1]: relay_push is never an authority: every use is a lookup scoped by the session user; /deconnexion always clears it and the unbind is best effort
 - [Phase 04.1]: Subscription route reads its body through a streaming cap of 4096 bytes and answers statuses with empty bodies
+- [Phase 04.1]: 04.1-06: /notifications keeps the page policy as well as dropping the script when Web Push is not configured; the loosened policy exists only to let the script run
+- [Phase 04.1]: 04.1-06: the push scripts share the existing Text module rule by exact path (wrangler drops a second Text rule once the first has fallthrough false); no wildcard .js glob
 
 ### Pending Todos
 
@@ -235,6 +238,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T13:03:38.259Z
-Stopped at: Completed 04.1-05-PLAN.md
+Last session: 2026-12-01T13:21:21.837Z
+Stopped at: Completed 04.1-06-PLAN.md
 Resume file: None

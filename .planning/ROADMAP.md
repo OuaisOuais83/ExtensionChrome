@@ -214,7 +214,7 @@ Plans:
   3. Sur ordinateur, l'utilisateur active en un clic des notifications du navigateur sur `app.hopbrief.com` ; un brief reçu déclenche une notification (expéditeur vérifié seulement, aucun contenu, aucun nom choisi) même navigateur en arrière-plan, et un clic ouvre la page de décision
   4. Les notifications se désactivent sur la même page ; un abonnement expiré ou refusé par le navigateur est supprimé ; le code navigateur est isolé des pages de lecture et la CSP de ces pages reste inchangée
   5. L'e-mail d'arrivée reste le filet de sécurité
-**Plans:** 5/7 plans executed
+**Plans:** 6/7 plans executed
 
 Plans:
 **Wave 1** *(blocked on phase 4 completion: every 04-*-SUMMARY.md)*
@@ -233,7 +233,7 @@ Plans:
 - [x] 04.1-05-PLAN.md — Second point d'arrivée (`/confirmer`), purge horaire, notification d'essai, routes d'abonnement liées à la session, désabonnement à la déconnexion, section « Sur cet ordinateur » sans JavaScript (vague 5)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 04.1-06-PLAN.md — `sw.js` (portée `/assets/push/`) et `activer.js`, tests pilotés en Node, `CSP_NOTIFICATIONS` sur `/notifications` seulement, états rendus par le serveur, règle `[hidden]` (vague 6)
+- [x] 04.1-06-PLAN.md — `sw.js` (portée `/assets/push/`) et `activer.js`, tests pilotés en Node, `CSP_NOTIFICATIONS` sur `/notifications` seulement, états rendus par le serveur, règle `[hidden]` (vague 6)
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 04.1-07-PLAN.md — Clôture : section `/securite`, aide VAPID et `04.1-USER-SETUP.md`, fumée locale, balayages des pages et des journaux, revue après construction, vérifications de fin de phase dont le contrôle en vrai navigateur sur la production (vague 7)
