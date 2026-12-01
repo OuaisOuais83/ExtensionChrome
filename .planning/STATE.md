@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
-stopped_at: Completed 04-10-PLAN.md
-last_updated: "2026-12-01T10:31:20.674Z"
+stopped_at: Completed 04-11-PLAN.md
+last_updated: "2026-12-01T11:18:36.910Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: 2843a2c3a563c1830e06f2fa0d03b558621fcfbe
+state_head: a255e94e7c1f43dd2ef4f1cd05ce2ec9f2a63963
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 65
-  completed_plans: 35
+  completed_plans: 36
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04 (Lecture dans Claude sans danger) — EXECUTING
-Plan: 11 of 12
+Plan: 12 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04 execution started
 
@@ -91,6 +91,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04 P08 | 14 min | 3 tasks | 15 files |
 | Phase 04 P09 | 20 min | 2 tasks | 15 files |
 | Phase 04 P10 | 11 min | 2 tasks | 10 files |
+| Phase 4 P11 | 45 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -190,6 +191,7 @@ Recent decisions affecting current work:
 - [Phase Owner 2026-12-01]: Phase 04.1 : rappel dans Claude affiché une fois par message devenu dû puis silence 24 h ou jusqu'à une nouvelle arrivée (critère 2 reformulé) ; « stop » demandé à Claude refusé pendant 2 h après la lecture d'un brief et si l'état de lecture est illisible, la coupure restant toujours possible sur la page web — expliqué au porteur le 2026-12-01 sans objection, adopté comme défaut recommandé.
 - [Phase 04]: 04-10: a read message keeps kind accepted in getRecipientView and adds readAt; its inbox row carries its own tag « Transmis à Claude » (never « lu »)
 - [Phase 04]: 04-10: new /securite paragraphs go through fr(); phase-3 sentences stay byte-identical; the taint window on pages always comes from fmtDuration(TAINT_TTL_MS)
+- [Phase 4]: 04-11: no third-party data vendored in the injection corpus (InjecAgent licence could not be confirmed MIT); corpus is hand-written only
 
 ### Pending Todos
 
@@ -213,6 +215,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T10:31:20.605Z
-Stopped at: Completed 04-10-PLAN.md
+Last session: 2026-12-01T11:18:36.840Z
+Stopped at: Completed 04-11-PLAN.md
 Resume file: None
