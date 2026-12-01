@@ -1,7 +1,7 @@
 // Default handler of the OAuthProvider: everything that is not /mcp, /token, /register or a
 // discovery document. Mounts the consent page and keeps the plan-01 status page and 404.
 import { generateSpikeCorpus, SPIKE_CORPUS_SIZES } from "@relay/shared";
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type Next } from "hono";
 import { createAuth, NO_MAIL } from "./auth/create-auth.ts";
 import { readSession } from "./auth/internal.ts";
 import {
@@ -56,6 +56,7 @@ import {
   PROBE_ID_PATTERN,
   recordHit,
 } from "./spike/image-probe.ts";
+import { staticAssets } from "./static-assets.ts";
 import { type NavState, renderStatus } from "./ui/page.tsx";
 
 const TEXT_PLAIN = "text/plain; charset=utf-8";
@@ -69,6 +70,18 @@ const PIXEL_PNG = Uint8Array.from(
   ),
   (char) => char.charCodeAt(0),
 );
+
+async function serveStatic(
+  c: Context,
+  next: Next,
+): Promise<Response | undefined> {
+  const response = await staticAssets.fetch(c.req.raw);
+  if (response.status === 404) {
+    await next();
+    return undefined;
+  }
+  return response;
+}
 
 export const app = new Hono<{ Bindings: AuthorizeBindings }>();
 
@@ -116,6 +129,10 @@ app.onError(handleUnexpectedError);
 // The front door is the install guide. Fixed relative target, no user input.
 app.get("/", (c) => c.redirect("/installer", 302));
 app.get("/installer", installerGet);
+// Same-origin static files bundled in the Worker (stylesheet, fonts, favicon, installer
+// screenshots when present). Exact paths only: any other path falls through to the 404 below.
+app.get("/assets/*", serveStatic);
+app.get("/installer/*", serveStatic);
 // Connected Claudes and the revoke confirmation (plan 02-07). GET never changes state; the POST
 // checks the same origin and takes the user from the session only.
 app.get("/appareils", appareilsGet);

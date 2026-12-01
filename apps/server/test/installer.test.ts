@@ -10,6 +10,7 @@ import {
   installLink,
   presentScreenshots,
 } from "../src/pages/installer.tsx";
+import type { StaticFetcher } from "../src/static-assets.ts";
 import { CSP_PAGE } from "../src/ui/page.tsx";
 import { getJson, signInTestUser, TEST_EMAIL } from "./helpers/oauth-flow.ts";
 import { decode, page } from "./helpers/signin.ts";
@@ -279,8 +280,8 @@ describe("InstallerPage built from a list", () => {
 describe("presentScreenshots", () => {
   function assetsWith(
     handler: (request: Request) => Response | Promise<Response>,
-  ): Env {
-    return { ASSETS: { fetch: handler } } as unknown as Env;
+  ): StaticFetcher {
+    return { fetch: async (input) => handler(new Request(input)) };
   }
 
   it("asks the static assets for the step number only and keeps the steps whose file is an image", async () => {

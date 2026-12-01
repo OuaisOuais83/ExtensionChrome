@@ -53,7 +53,7 @@ async function getPage(
 }
 
 async function getAsset(path: string): Promise<Response> {
-  return env.ASSETS.fetch(`${BASE}${path}`);
+  return SELF.fetch(`${BASE}${path}`);
 }
 
 // Every src and every href of a link element, whatever the quoting.

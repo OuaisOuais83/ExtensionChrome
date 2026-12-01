@@ -7,6 +7,7 @@ import type { Child } from "hono/jsx";
 import { readSession, type SessionUser } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import { listConnectedClaudes } from "../oauth/grants.ts";
+import { type StaticFetcher, staticAssets } from "../static-assets.ts";
 import {
   Alert,
   Button,
@@ -273,7 +274,7 @@ export function InstallerPage(props: InstallerPageProps) {
 // A step shows its screenshot only when the file exists and the step has an alt sentence: a
 // dropped PNG needs no code change. Paths come from step numbers only, never from the request.
 export async function presentScreenshots(
-  env: Env,
+  assets: StaticFetcher,
   requestUrl: string,
   steps: readonly InstallStep[],
 ): Promise<Set<number>> {
@@ -285,7 +286,7 @@ export async function presentScreenshots(
       }
       const number = index + 1;
       try {
-        const response = await env.ASSETS.fetch(
+        const response = await assets.fetch(
           new Request(new URL(screenshotPath(number), requestUrl), {
             method: "HEAD",
           }),
@@ -311,7 +312,11 @@ export async function installerGet(
   } catch {
     account = null;
   }
-  const screenshots = await presentScreenshots(c.env, c.req.url, INSTALL_STEPS);
+  const screenshots = await presentScreenshots(
+    staticAssets,
+    c.req.url,
+    INSTALL_STEPS,
+  );
   // The banner is a convenience: a failing lookup never takes the guide down.
   let connected = false;
   if (account) {

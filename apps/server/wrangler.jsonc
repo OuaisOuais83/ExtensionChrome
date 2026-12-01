@@ -13,12 +13,17 @@
   "observability": {
     "enabled": false
   },
-  // Same-origin static files (stylesheet, fonts, favicon): the pages run under a CSP that
-  // allows 'self' only. Requests that match no file fall through to the Worker.
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS"
-  },
+  // Same-origin static files (stylesheet, fonts, favicon) are bundled into the Worker as modules
+  // (src/static-assets.ts) instead of the Workers Static Assets binding: the pages run under a
+  // CSP that allows 'self' only, and the Worker serves them itself.
+  "rules": [
+    { "type": "Data", "globs": ["**/*.woff2"], "fallthrough": false },
+    {
+      "type": "Text",
+      "globs": ["**/*.css", "**/*.svg", "**/*.txt"],
+      "fallthrough": false
+    }
+  ],
   "vars": {
     "PUBLIC_BASE_URL": "https://app.hopbrief.com",
     "PRODUCT_NAME": "HopBrief",

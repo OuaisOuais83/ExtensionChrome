@@ -3,6 +3,7 @@
 // 04-01-SUMMARY.md, that the send use case can be prepared without writing and committed under
 // a held-send guard, that the phase-4 tables exist, and that the stylesheet's class set is the
 // one phase 3 left. Imports are by actual path, so typecheck fails if one disappears.
+import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   BRIEF_FIELD_LABELS,
@@ -399,7 +400,7 @@ describe("the phase-4 tables", () => {
 
 describe("the stylesheet", () => {
   it("has exactly the phase-3 class set (phase 4 adds no class)", async () => {
-    const response = await env.ASSETS.fetch(`${BASE}/assets/relay.css`);
+    const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
     expect(classSetOf(await response.text())).toEqual(PHASE3_CSS_CLASSES);
   });

@@ -1,9 +1,33 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 const migrations = await readD1Migrations(
   path.join(import.meta.dirname, "migrations"),
+);
+
+// workerd has no file system: the Node side of the config hashes the public/ sources and reads
+// wrangler.jsonc, and the static-assets test compares them with what the Worker serves.
+function publicHashes(dir: string, prefix = ""): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of readdirSync(dir)) {
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) {
+      Object.assign(out, publicHashes(full, `${prefix}/${name}`));
+    } else {
+      out[`${prefix}/${name}`] = createHash("sha256")
+        .update(readFileSync(full))
+        .digest("hex");
+    }
+  }
+  return out;
+}
+const PUBLIC_SHA256 = publicHashes(path.join(import.meta.dirname, "public"));
+const WRANGLER_CONFIG = readFileSync(
+  path.join(import.meta.dirname, "wrangler.jsonc"),
+  "utf8",
 );
 
 export default defineConfig({
@@ -25,6 +49,8 @@ export default defineConfig({
             keys: { t1: "q7n8jQNT7oN98TLQM6j_LF3x1wUUnGy0cfXuFUdMZTE" },
           }),
           TEST_MIGRATIONS: migrations,
+          TEST_PUBLIC_SHA256: JSON.stringify(PUBLIC_SHA256),
+          TEST_WRANGLER_CONFIG: WRANGLER_CONFIG,
         },
       },
     }),

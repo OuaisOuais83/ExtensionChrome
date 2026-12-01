@@ -4,6 +4,7 @@
 // navigation or e-mails; before acceptance the page holds none of the brief; the stylesheet keeps
 // third-party text at weight 400, body size and ink colour; GET never writes (the one-time link
 // page is the documented exception, tested on its own terms).
+import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { testOutbox } from "../src/email/sender.ts";
@@ -299,7 +300,7 @@ describe("D17: sender text cannot imitate our emphasis", () => {
   ];
 
   async function stylesheet() {
-    const response = await env.ASSETS.fetch(`${BASE}/assets/relay.css`);
+    const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
     return response.text();
   }
