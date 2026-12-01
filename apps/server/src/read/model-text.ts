@@ -6,6 +6,7 @@
 // Claude, never a sentence that could read as coming from the sender, never Markdown, never a
 // tool name, at most one URL and it is always ours.
 
+import type { InvitationState } from "../core/invite/state.ts";
 import type { HoldRefused } from "../core/policy/egress.ts";
 import { CAP_NUMBER, type CapCode, LIMITS } from "../core/policy/limits.ts";
 import type { SentRow } from "../core/sent.ts";
@@ -293,6 +294,56 @@ export function sentStatePhrase(
   }
 }
 
+// What the line of an unreleased invitation needs (plan 06-11, UI-SPEC « list_sent rows for
+// invitations »): the masked hint is the only trace of the invited address, and the state is the
+// sender-facing one (a report is a refusal, an inert row and a silenced claim are pending).
+export interface InvitationListed {
+  kind: "invitation";
+  id: string;
+  hint: string;
+  state: InvitationState;
+  createdAt: number;
+  sizeChars: number;
+  expiresAt: number;
+  claimedAt: number | null;
+  resolvedAt: number | null;
+}
+
+export type SentLine = SentListed | InvitationListed;
+
+export function isInvitationLine(row: SentLine): row is InvitationListed {
+  return "kind" in row && row.kind === "invitation";
+}
+
+// The phrases of the UI-SPEC « {état} » of an invitation, until the sender has confirmed the
+// contact. An expired invitation prints the date its validity ended, the same before and after the
+// hourly run aligns the stored row; a refusal, a non-confirmation and a retire print the day it was
+// decided. A report never reaches here under its own name: it is « declined » already.
+export function invitationStatePhrase(
+  row: Pick<
+    InvitationListed,
+    "state" | "claimedAt" | "resolvedAt" | "expiresAt"
+  >,
+): string {
+  const decided = isoUtc(row.resolvedAt ?? row.expiresAt);
+  switch (row.state) {
+    case "claimed":
+      return `invitation acceptée le ${isoUtc(row.claimedAt ?? row.expiresAt)}, en attente de la confirmation du contact par l'utilisateur dans la rubrique Contacts du site, valable jusqu'au ${isoUtc(row.expiresAt)}`;
+    case "declined":
+    case "reported":
+      return `invitation refusée le ${decided}`;
+    case "sender_declined":
+      return `invitation non confirmée par l'utilisateur le ${decided}`;
+    case "revoked":
+      return `invitation retirée par l'utilisateur le ${decided}`;
+    case "expired":
+      return `invitation expirée le ${isoUtc(row.expiresAt)}`;
+    default:
+      // pending, and confirmed never reached here (a confirmed invitation is a message).
+      return `invitation en attente de la personne invitée, lien valable jusqu'au ${isoUtc(row.expiresAt)}`;
+  }
+}
+
 // The result of list_sent. Metadata produced by the server only: no title, no preview, no text of
 // any state. The recipient's name is a sentence of its own, after the verified e-mail, present only
 // when the recipient is still an active contact and the name passed safeDisplayName (D54). The
@@ -300,13 +351,19 @@ export function sentStatePhrase(
 export function listSentText(input: {
   // Every message of the user, listed or not.
   total: number;
-  rows: SentListed[];
+  rows: SentLine[];
   more: boolean;
   // PUBLIC_BASE_URL without a trailing slash.
   base: string;
 }): string {
   const lines = [`Messages envoyés : ${input.total}.`];
   input.rows.forEach((row, index) => {
+    if (isInvitationLine(row)) {
+      lines.push(
+        `${index + 1}. Identifiant : ${row.id}. À : adresse invitée ${row.hint} (pas encore un contact). Envoyé le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${invitationStatePhrase(row)}.`,
+      );
+      return;
+    }
     const name = row.recipientActive
       ? safeDisplayName(row.recipientName)
       : null;
@@ -316,7 +373,7 @@ export function listSentText(input: {
       `${index + 1}. Identifiant : ${row.id}. À : ${row.recipientEmail} (adresse vérifiée).${nameSentence} Envoyé le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${sentStatePhrase(row)}.`,
     );
   });
-  if (input.rows.some((row) => row.recallable)) {
+  if (input.rows.some((row) => !isInvitationLine(row) && row.recallable)) {
     lines.push(
       `Le rappel d'un message livré ou accepté, pas encore transmis, se fait par l'utilisateur sur la page web ${input.base}/envois.`,
     );

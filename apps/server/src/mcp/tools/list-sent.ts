@@ -12,11 +12,13 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
 import { MESSAGE_ID_PATTERN } from "../../core/message-state.ts";
-import { listSent, type SentRow } from "../../core/sent.ts";
+import { listSent, type SentEntry, type SentRow } from "../../core/sent.ts";
 import {
   EMPTY_SENT_TEXT,
+  type InvitationListed,
   LIST_SENT_FAILED_TEXT,
   listSentText,
+  type SentLine,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../../read/model-text.ts";
 import {
@@ -75,6 +77,31 @@ const RowSchema = z
     }
   });
 
+// The masked hint exactly as the server writes it (first character, three stars, the domain): a
+// hint that does not look like that is left out rather than shown.
+const HINT_PATTERN = /^[A-Za-z0-9_'+.-]\*\*\*@[A-Za-z0-9.-]{1,253}$/;
+
+const InvitationRowSchema = z.strictObject({
+  kind: z.literal("invitation"),
+  id: z.string().regex(MESSAGE_ID_PATTERN),
+  hint: z.string().regex(HINT_PATTERN),
+  state: z.enum([
+    "pending",
+    "claimed",
+    "confirmed",
+    "declined",
+    "reported",
+    "sender_declined",
+    "revoked",
+    "expired",
+  ]),
+  createdAt: Timestamp,
+  sizeChars: z.number().int().positive(),
+  expiresAt: Timestamp,
+  claimedAt: Timestamp.nullable(),
+  resolvedAt: Timestamp.nullable(),
+});
+
 function plain(text: string): ToolStep {
   return {
     outcome: "ok",
@@ -97,6 +124,22 @@ function pick(row: SentRow): unknown {
   return shown;
 }
 
+// One entry of the list as the line the model reads, or nothing when it does not look like what
+// the server wrote. An invitation carries no link, no code and no invitation id: its message id and
+// its masked hint are all that names it.
+function lineOf(entry: SentEntry): SentLine[] {
+  if (entry.kind === "message") {
+    const parsed = RowSchema.safeParse(pick(entry.row));
+    return parsed.success ? [parsed.data] : [];
+  }
+  const { invitationId: _invitation, ...shown } = entry.row;
+  const parsed = InvitationRowSchema.safeParse({
+    kind: "invitation",
+    ...shown,
+  });
+  return parsed.success ? [parsed.data satisfies InvitationListed] : [];
+}
+
 export async function listSentForModel(
   deps: ListSentDeps,
 ): Promise<CallToolResult> {
@@ -107,23 +150,28 @@ export async function listSentForModel(
 export async function listSentStep(deps: ListSentDeps): Promise<ToolStep> {
   const { db, userId, now } = deps;
   // The sender is in the WHERE of both reads: another user's messages match nothing.
-  const [list, counted] = await Promise.all([
+  // Every message of the user and every invitation whose brief is not released yet (a confirmed one
+  // is a message already).
+  const [list, counted, held] = await Promise.all([
     listSent(db, userId, now),
     db
       .prepare("SELECT COUNT(*) AS n FROM message WHERE sender_id = ?1")
       .bind(userId)
       .first<{ n: number }>(),
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM brief_invitation WHERE sender_id = ?1 AND state <> 'confirmed'",
+      )
+      .bind(userId)
+      .first<{ n: number }>(),
   ]);
-  const rows = list.rows.flatMap((row) => {
-    const parsed = RowSchema.safeParse(pick(row));
-    return parsed.success ? [parsed.data] : [];
-  });
+  const rows = list.entries.flatMap(lineOf);
   if (rows.length === 0) {
     return plain(EMPTY_SENT_TEXT);
   }
   return plain(
     listSentText({
-      total: Math.max(counted?.n ?? 0, rows.length),
+      total: Math.max((counted?.n ?? 0) + (held?.n ?? 0), rows.length),
       rows,
       more: list.more,
       base: deps.base,

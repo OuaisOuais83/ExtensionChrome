@@ -11,14 +11,18 @@
 import type { Context } from "hono";
 import { isSameOriginPost } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import { SENDER_WORDS } from "../core/invite/state.ts";
 import { MESSAGE_ID_PATTERN, type SentState } from "../core/message-state.ts";
 import { type OpenedMessage, readAccepted } from "../core/messages.ts";
 import { fmtDuration } from "../core/policy/egress.ts";
 import { MESSAGE_TTL_MS } from "../core/send-message.ts";
 import {
+  getSentInvitation,
   getSentView,
   listSent,
   recallMessage,
+  type SentEntry,
+  type SentInvitationRow,
   type SentRow,
 } from "../core/sent.ts";
 import { logEvent } from "../log.ts";
@@ -146,6 +150,26 @@ const COPY = {
       body: "Il ne correspond pas à l'empreinte enregistrée, donc rien n'est affiché. Le rappel reste possible si l'état le permet.",
     },
   },
+  // An invitation whose brief is held for a person who is not yet a contact (plan 06-11, UI-SPEC
+  // « /envois » deltas). The words of the state are the D74 ones, shared with the share page.
+  invitation: {
+    fallbackTitle: "Adresse invitée",
+    sentTo: "Message envoyé à",
+    notContact:
+      "Adresse invitée, pas encore un contact. Seuls la première lettre et le domaine sont conservés.",
+    heading: "Invitation",
+    retained:
+      "Ce brief est retenu dans une invitation : il n'est remis qu'après votre confirmation du contact.",
+    view: "Voir l'invitation",
+    viewHint: (hint: string) => ` envoyée à ${hint}`,
+    validUntil: "Lien valable jusqu'au",
+    acceptedOn: "Acceptée le",
+    confirmBefore: "À confirmer avant le",
+    declinedOn: "Refusée le",
+    notConfirmedOn: "Non confirmée le",
+    revokedOn: "Retirée le",
+    expiredOn: "Expirée le",
+  },
   flash: {
     rappele: {
       kind: "success",
@@ -266,6 +290,83 @@ function dated(row: SentRow): { term: string; at: number; withTime: boolean } {
   }
 }
 
+// The dated facts of an invitation, by the sender-facing word of its state. An expired invitation
+// prints the date its validity ended, the same before and after the hourly run (D77).
+function invitationFacts(
+  row: SentInvitationRow,
+): Array<{ term: string; at: number; withTime: boolean }> {
+  const copy = COPY.invitation;
+  const decided = row.resolvedAt ?? row.expiresAt;
+  switch (row.state) {
+    case "claimed":
+      return [
+        {
+          term: copy.acceptedOn,
+          at: row.claimedAt ?? row.createdAt,
+          withTime: true,
+        },
+        { term: copy.confirmBefore, at: row.expiresAt, withTime: false },
+      ];
+    case "declined":
+    case "reported":
+      return [{ term: copy.declinedOn, at: decided, withTime: true }];
+    case "sender_declined":
+      return [{ term: copy.notConfirmedOn, at: decided, withTime: true }];
+    case "revoked":
+      return [{ term: copy.revokedOn, at: decided, withTime: true }];
+    case "expired":
+      return [{ term: copy.expiredOn, at: row.expiresAt, withTime: false }];
+    default:
+      return [{ term: copy.validUntil, at: row.expiresAt, withTime: false }];
+  }
+}
+
+// Pending and claimed: the brief is still held, sealed, until the sender confirms the contact.
+function isHeld(row: SentInvitationRow): boolean {
+  return row.state === "pending" || row.state === "claimed";
+}
+
+function InvitationTag(props: { state: SentInvitationRow["state"] }) {
+  const word = SENDER_WORDS[props.state];
+  return (
+    <Tag variant={word.variant} icon={word.icon}>
+      {word.word}
+    </Tag>
+  );
+}
+
+function InvitationListRow(props: { row: SentInvitationRow }) {
+  const { row } = props;
+  const [fact] = invitationFacts(row);
+  const title = row.hint === "" ? COPY.invitation.fallbackTitle : row.hint;
+  return (
+    <ListRow
+      headingLevel={2}
+      title={title}
+      tag={<InvitationTag state={row.state} />}
+      meta={
+        <>
+          <p>
+            {COPY.sentOn} <Moment at={row.createdAt} withTime />
+            {` · ${characters(row.sizeChars)}`}
+          </p>
+          {fact === undefined ? null : (
+            <p>
+              {fact.term} <Moment at={fact.at} withTime={fact.withTime} />
+            </p>
+          )}
+        </>
+      }
+      action={
+        <Button variant="secondary" href={`/envois/${row.id}`}>
+          {COPY.action}
+          <span class="sr-only">{COPY.invitation.viewHint(title)}</span>
+        </Button>
+      }
+    />
+  );
+}
+
 // The same page for an unknown id, a malformed id, another account's id and the recipient: one
 // answer, no oracle. It names the signed-in address so that someone who opened a link with the
 // wrong account sees why.
@@ -300,12 +401,12 @@ function notFound(c: Ctx, id: string, email: string | null): Promise<Response> {
 
 function ListPage(props: {
   productName: string;
-  rows: SentRow[];
+  entries: SentEntry[];
   more: boolean;
   hasContact: boolean;
   held: boolean;
 }) {
-  const { rows, productName } = props;
+  const { entries, productName } = props;
   const ttl = fmtDuration(MESSAGE_TTL_MS);
   return (
     <Page
@@ -332,7 +433,7 @@ function ListPage(props: {
             ))}
           </ul>
         </Details>
-        {rows.length === 0 ? (
+        {entries.length === 0 ? (
           <section class="empty">
             <h2>{fr(COPY.emptyHeading)}</h2>
             <p>{fr(COPY.emptyBody)}</p>
@@ -348,7 +449,11 @@ function ListPage(props: {
         ) : (
           <>
             <ul class="rows">
-              {rows.map((row) => {
+              {entries.map((entry) => {
+                if (entry.kind === "invitation") {
+                  return <InvitationListRow row={entry.row} />;
+                }
+                const row = entry.row;
                 const fact = dated(row);
                 return (
                   <ListRow
@@ -391,7 +496,7 @@ export async function envoisGet(c: Ctx): Promise<Response> {
   if (user instanceof Response) {
     return user;
   }
-  const { rows, more, hasContact } = await listSent(
+  const { entries, more, hasContact } = await listSent(
     c.env.DB,
     user.id,
     Date.now(),
@@ -401,7 +506,7 @@ export async function envoisGet(c: Ctx): Promise<Response> {
   return renderPage(
     <ListPage
       productName={c.env.PRODUCT_NAME}
-      rows={rows}
+      entries={entries}
       more={more}
       hasContact={hasContact}
       held={held}
@@ -669,6 +774,71 @@ function CorruptedPage(props: { productName: string; row: SentRow }) {
   );
 }
 
+// The detail of an invitation whose brief is not released: where it stands in the sender's own
+// words, and the way to the share page. There is nothing to recall (the retire of the share page
+// replaces the recall before the confirmation), no text to show and no receipt to compare: the
+// held brief is sealed, and nothing here reads it.
+function InvitationDetailPage(props: {
+  productName: string;
+  row: SentInvitationRow;
+}) {
+  const { row, productName } = props;
+  const copy = COPY.invitation;
+  const held = isHeld(row);
+  return (
+    <Page
+      title={COPY.detail.title}
+      productName={productName}
+      shell="app"
+      nav={SIGNED_IN}
+      activeNav="envoyes"
+    >
+      <div class="flow-page">
+        <h1>{COPY.detail.title}</h1>
+        <Card>
+          <p class="caption">{copy.sentTo}</p>
+          <p class="account-name">
+            {row.hint === "" ? copy.fallbackTitle : row.hint}
+          </p>
+          <p class="caption">{fr(copy.notContact)}</p>
+          <DefinitionList
+            items={[
+              {
+                term: COPY.sentOn,
+                detail: <Moment at={row.createdAt} withTime />,
+              },
+              { term: COPY.detail.size, detail: characters(row.sizeChars) },
+              {
+                term: COPY.detail.state,
+                detail: <InvitationTag state={row.state} />,
+              },
+              ...invitationFacts(row).map((fact) => ({
+                term: fact.term,
+                detail: <Moment at={fact.at} withTime={fact.withTime} />,
+              })),
+              ...(held
+                ? []
+                : [{ term: COPY.detail.text, detail: COPY.detail.erased }]),
+            ]}
+          />
+        </Card>
+        <section class="flow-section">
+          <h2 id="invitation">{copy.heading}</h2>
+          {held ? <p>{fr(copy.retained)}</p> : null}
+          <Button variant="secondary" href={`/partager/${row.invitationId}`}>
+            {copy.view}
+          </Button>
+        </section>
+        <div class="actions">
+          <Button variant="link" href="/envois">
+            {COPY.detail.back}
+          </Button>
+        </div>
+      </div>
+    </Page>
+  );
+}
+
 // Delivered, accepted and read messages show their text; every other state has none to show.
 function showsText(row: SentRow): boolean {
   return (
@@ -688,7 +858,16 @@ export async function envoiGet(c: Ctx): Promise<Response> {
   const now = Date.now();
   let row = await getSentView(c.env.DB, id, user.id, now);
   if (row === null) {
-    return notFound(c, id, user.email);
+    // No message of this id: the brief of an invitation that is not released yet has none.
+    const invitation = await getSentInvitation(c.env.DB, id, user.id, now);
+    return invitation === null
+      ? notFound(c, id, user.email)
+      : renderPage(
+          <InvitationDetailPage
+            productName={c.env.PRODUCT_NAME}
+            row={invitation}
+          />,
+        );
   }
   const productName = c.env.PRODUCT_NAME;
   let opened: Opened | null = null;
@@ -801,7 +980,10 @@ export async function rappelerGet(c: Ctx): Promise<Response> {
   }
   const row = await getSentView(c.env.DB, id, user.id, Date.now());
   if (row === null) {
-    return notFound(c, id, user.email);
+    // An invitation is not recalled: its page says what the sender can do.
+    return (await getSentInvitation(c.env.DB, id, user.id, Date.now())) === null
+      ? notFound(c, id, user.email)
+      : redirect(`/envois/${id}`, 303);
   }
   if (!row.recallable) {
     return redirect(`/envois/${id}`, 303);
@@ -828,6 +1010,14 @@ export async function rappelerPost(c: Ctx): Promise<Response> {
   }
   const result = await recallMessage(c.env.DB, id, user.id, Date.now());
   logEvent({ event: "message_recall", recallOutcome: result.outcome });
+  if (
+    result.outcome === "not_found" &&
+    (await getSentInvitation(c.env.DB, id, user.id, Date.now())) !== null
+  ) {
+    // The brief of an invitation is not a message yet: nothing was recalled, and the page of the
+    // invitation says where it stands, with no flash of a failed recall.
+    return redirect(`/envois/${id}`, 303);
+  }
   return redirect(
     result.changed
       ? `/envois/${id}?msg=rappele`

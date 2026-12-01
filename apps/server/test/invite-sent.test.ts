@@ -404,7 +404,10 @@ describe("invitations in /envois, /envois/:id and list_sent", {
       );
       expect(foreign.response.status).toBe(404);
       expect(unknown.response.status).toBe(404);
-      expect(foreign.html === unknown.html).toBe(true);
+      // The only difference is the id the « Changer de compte » button carries back to.
+      const same = (html: string) =>
+        html.replace(/msg_[A-Za-z0-9_-]{22}/g, "{ID}");
+      expect(same(foreign.html) === same(unknown.html)).toBe(true);
       expect(foreign.html.includes(pending.hint)).toBe(false);
     });
 

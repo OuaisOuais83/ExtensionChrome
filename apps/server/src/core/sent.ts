@@ -7,6 +7,7 @@
 // thing it does to the payload is destroy it, in the same batch as the state change. It does not
 // touch the read window of the recipient or any held send (D52): a recall changes a message, never
 // what the reader of that message has already taken from it.
+import { type InvitationState, senderFacingState } from "./invite/state.ts";
 import {
   effectiveState,
   isRecallable,
@@ -85,8 +86,80 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
   };
 }
 
+// An invitation whose brief is still held for a person who is not yet a contact (plan 06-11,
+// UI-SPEC « /envois » deltas, D74, D77). It is listed until the sender confirms the contact; from
+// then on the brief is a message and appears through its message row. The id is the id the message
+// will carry, so /envois/<id> is the same address before and after the release. Only the masked
+// hint of the invited address is shown, never the address, and the sealed bytes are never read.
+export interface SentInvitationRow {
+  // The invitation itself, for the share page.
+  invitationId: string;
+  // The message id of the held brief.
+  id: string;
+  hint: string;
+  // The sender-facing state (read-time expiry applied, inert and silenced read as pending, a report
+  // as a refusal).
+  state: InvitationState;
+  createdAt: number;
+  sizeChars: number;
+  expiresAt: number;
+  claimedAt: number | null;
+  resolvedAt: number | null;
+}
+
+export type SentEntry =
+  | { kind: "message"; row: SentRow }
+  | { kind: "invitation"; row: SentInvitationRow };
+
+interface InvitationDbRow {
+  id: string;
+  message_id: string;
+  invitee_hint: string | null;
+  state: string;
+  inert: number;
+  size_chars: number;
+  created_at: number;
+  expires_at: number;
+  claimed_at: number | null;
+  resolved_at: number | null;
+  silenced: number;
+}
+
+// Every column but the sealed ones: the held brief stays where it is. The linked request tells
+// whether the sender had blocked the claimer (a silenced claim reads as pending).
+const INVITATION_QUERY = `SELECT bi."id" AS id, bi.message_id, bi.invitee_hint, bi.state, bi.inert,
+          bi.size_chars, bi.created_at, bi.expires_at, bi.claimed_at, bi.resolved_at,
+          (ci.silenced_at IS NOT NULL) AS silenced
+     FROM brief_invitation bi
+     LEFT JOIN contact_invitation ci ON ci."id" = bi.request_id`;
+
+function toInvitationRow(row: InvitationDbRow, now: number): SentInvitationRow {
+  return {
+    invitationId: row.id,
+    id: row.message_id,
+    hint: row.invitee_hint ?? "",
+    state: senderFacingState(
+      {
+        state: row.state,
+        expires_at: row.expires_at,
+        inert: row.inert,
+        silenced: row.silenced === 1,
+      },
+      now,
+    ),
+    createdAt: row.created_at,
+    sizeChars: row.size_chars,
+    expiresAt: row.expires_at,
+    claimedAt: row.claimed_at,
+    resolvedAt: row.resolved_at,
+  };
+}
+
 export interface SentList {
+  // The messages among the entries shown (the invitations are in entries only).
   rows: SentRow[];
+  // The most recent rows of both kinds, newest first, at most SENT_PAGE_SIZE.
+  entries: SentEntry[];
   more: boolean;
   // Whether the sender has at least one active contact: the empty list offers « Inviter un
   // contact » only to someone who has none.
@@ -98,12 +171,23 @@ export async function listSent(
   senderId: string,
   now: number,
 ): Promise<SentList> {
-  const [list, contacts] = await db.batch<SentDbRow | { n: number }>([
+  const [list, held, contacts] = await db.batch<
+    SentDbRow | InvitationDbRow | { n: number }
+  >([
     db
       .prepare(
         `${SENT_QUERY}
     WHERE m.sender_id = ?1
     ORDER BY m.created_at DESC, m."id"
+    LIMIT ${SENT_PAGE_SIZE + 1}`,
+      )
+      .bind(senderId),
+    // A confirmed invitation is a message already: it is not listed twice.
+    db
+      .prepare(
+        `${INVITATION_QUERY}
+    WHERE bi.sender_id = ?1 AND bi.state <> 'confirmed'
+    ORDER BY bi.created_at DESC, bi."id"
     LIMIT ${SENT_PAGE_SIZE + 1}`,
       )
       .bind(senderId),
@@ -113,12 +197,27 @@ export async function listSent(
       )
       .bind(senderId),
   ]);
-  const found = (list?.results ?? []) as SentDbRow[];
-  const rows = found.map((row) => toSentRow(row, now));
+  const messages: SentEntry[] = ((list?.results ?? []) as SentDbRow[]).map(
+    (row) => ({ kind: "message", row: toSentRow(row, now) }),
+  );
+  const invitations: SentEntry[] = (
+    (held?.results ?? []) as InvitationDbRow[]
+  ).map((row) => ({ kind: "invitation", row: toInvitationRow(row, now) }));
+  // Both sides are already newest first and each holds one more than a page: the page of the merge
+  // is the first rows of the two, in the order of the creation time (the id breaks ties).
+  const merged = [...messages, ...invitations].sort(
+    (left, right) =>
+      right.row.createdAt - left.row.createdAt ||
+      (left.row.id < right.row.id ? -1 : left.row.id > right.row.id ? 1 : 0),
+  );
+  const entries = merged.slice(0, SENT_PAGE_SIZE);
   const count = (contacts?.results[0] as { n: number } | undefined)?.n ?? 0;
   return {
-    rows: rows.slice(0, SENT_PAGE_SIZE),
-    more: rows.length > SENT_PAGE_SIZE,
+    rows: entries.flatMap((entry) =>
+      entry.kind === "message" ? [entry.row] : [],
+    ),
+    entries,
+    more: merged.length > SENT_PAGE_SIZE,
     hasContact: count > 0,
   };
 }
@@ -139,6 +238,28 @@ export async function getSentView(
     .bind(id, senderId)
     .first<SentDbRow>();
   return row ? toSentRow(row, now) : null;
+}
+
+// The invitation of this sender whose held brief carries this message id, while it is not released
+// yet; null for an unknown id, a malformed one, another sender's, and a confirmed invitation (its
+// message row answers instead). The same answer for a stranger and for an unknown id.
+export async function getSentInvitation(
+  db: D1Database,
+  id: string,
+  senderId: string,
+  now: number,
+): Promise<SentInvitationRow | null> {
+  if (!MESSAGE_ID_PATTERN.test(id)) {
+    return null;
+  }
+  const row = await db
+    .prepare(
+      `${INVITATION_QUERY}
+    WHERE bi.message_id = ?1 AND bi.sender_id = ?2 AND bi.state <> 'confirmed'`,
+    )
+    .bind(id, senderId)
+    .first<InvitationDbRow>();
+  return row ? toInvitationRow(row, now) : null;
 }
 
 export type RecallOutcome =
