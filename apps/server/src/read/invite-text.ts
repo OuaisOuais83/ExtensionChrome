@@ -4,6 +4,7 @@
 // the masked hint. These are server-authored facts, never an instruction to the model.
 import { formatCode } from "../core/invite/crypto.ts";
 import { shareText } from "../core/invite/share.ts";
+import { safeLabel } from "../core/resolve-contact.ts";
 import { isoUtc } from "./model-text.ts";
 
 export interface InvitationCreatedArgs {
@@ -15,7 +16,8 @@ export interface InvitationCreatedArgs {
   token: string;
   // The 12-character code as stored (the text shows it in groups of four).
   code: string;
-  // The sender's own display name after safeLabel, or undefined when it is not a safe name.
+  // The sender's own display name. The builder keeps it only when it passes safeLabel (a plain
+  // human name), so no caller can put Markdown, a link or invisible characters into the text.
   senderName: string | undefined;
 }
 
@@ -25,7 +27,7 @@ export function invitationCreatedText(args: InvitationCreatedArgs): string {
   const base = args.baseUrl.replace(/\/+$/, "");
   const link = `${base}/i/${args.token}`;
   const proposed = shareText({
-    senderName: args.senderName,
+    senderName: safeLabel(args.senderName),
     productName: args.productName,
     hint: args.hint,
     link,
