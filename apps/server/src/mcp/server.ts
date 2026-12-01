@@ -22,6 +22,8 @@ export interface BuildMcpServerArgs {
   env: Env;
   meta: RequestMeta;
   waitUntil: (promise: Promise<unknown>) => void;
+  // The verified grant of the connected Claude: the call rate is counted on it (register.ts).
+  grantId: string;
 }
 
 // The phase-1 spike tools (markdown_image_probe, measure_text) exist for the plan 01-07
@@ -40,6 +42,7 @@ export function buildMcpServer({
   env,
   meta,
   waitUntil,
+  grantId,
 }: BuildMcpServerArgs): McpServer {
   const server = new McpServer({
     name: "relay",
@@ -48,7 +51,7 @@ export function buildMcpServer({
   });
   // The production tools all go through registerRelayTool (src/mcp/register.ts): each declares
   // its effect and the egress gate is applied by the wrapper.
-  const ctx: RelayToolContext = { props, env, meta, waitUntil };
+  const ctx: RelayToolContext = { props, env, meta, waitUntil, grantId };
   registerPingTool(server, ctx);
   registerWhoamiTool(server, ctx);
   registerFindContactsTool(server, ctx);

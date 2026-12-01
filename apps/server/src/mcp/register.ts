@@ -9,8 +9,9 @@
 // The egress gate lives here and nowhere else: a tool declared egress supplies the four steps
 // prepare, replay, held and commit, and the wrapper decides which one runs (a repeat replays, a
 // tainted user is held, otherwise the send commits). An egress definition without those steps does
-// not compile, so a future write tool cannot skip the gate. Every call, whatever its path or its
-// failure, ends with one tool_outcome log line (tool name and outcome enum only).
+// not compile, so a future write tool cannot skip the gate. Every call starts with the call rate of
+// its grant (plan 04-08) and, whatever its path or its failure, ends with one tool_outcome log line
+// (tool name and outcome enum only).
 import type {
   CallToolResult,
   McpServer,
@@ -23,9 +24,10 @@ import {
   holdSend,
   readTaint,
 } from "../core/policy/egress.ts";
+import { admitCall } from "../core/policy/limits.ts";
 import type { PreparedSend } from "../core/send-message.ts";
 import { type LogEvent, logEvent } from "../log.ts";
-import { holdRefusalText } from "../read/model-text.ts";
+import { callRefusedText, holdRefusalText } from "../read/model-text.ts";
 import type { Keyring } from "../vault/vault.ts";
 import type { RequestMeta } from "./server.ts";
 
@@ -46,6 +48,9 @@ export interface RelayToolContext {
   meta: RequestMeta;
   // The Worker's ctx.waitUntil, bound: background work that may outlive the answer.
   waitUntil: (promise: Promise<unknown>) => void;
+  // The grant of this connected Claude (verified active before the server is built). Required: a
+  // context without it does not compile, so no tool can run outside the call rate.
+  grantId: string;
 }
 
 // A send that is ready to leave: validated, resolved, nothing written yet.
@@ -211,10 +216,21 @@ export function registerRelayTool<
   const run = async (args: unknown): Promise<CallToolResult> => {
     let step: ToolStep;
     try {
-      step =
-        def.effect === "egress"
-          ? await runEgress(def, args as ToolArgs<Schema>, ctx)
-          : await def.handler(args as ToolArgs<Schema>, ctx);
+      // The call rate of this connected Claude, before any handler (T-04-42). A bucket that cannot
+      // be read throws: the call is answered with the tool's failure text and nothing runs.
+      const call = await admitCall(ctx.env.DB, ctx.grantId, Date.now());
+      if (!call.ok) {
+        logEvent({ event: "rate_limit", limitCode: "limite_appels" });
+        step = {
+          result: failure(callRefusedText(call.retryInSeconds)),
+          outcome: "limited",
+        };
+      } else {
+        step =
+          def.effect === "egress"
+            ? await runEgress(def, args as ToolArgs<Schema>, ctx)
+            : await def.handler(args as ToolArgs<Schema>, ctx);
+      }
     } catch {
       try {
         def.onFailure?.();

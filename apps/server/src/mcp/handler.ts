@@ -35,6 +35,9 @@ interface McpExtra {
   meta: RequestMeta;
   // The Worker's ctx.waitUntil, bound: background work that may outlive the answer.
   waitUntil: (promise: Promise<unknown>) => void;
+  // The grant of this connected Claude, already verified active by checkGrantActive. It keys the
+  // call rate (plan 04-08) and is never logged.
+  grantId: string;
 }
 
 // Metadata only: never the arguments, the props or any content.
@@ -134,9 +137,9 @@ function readExtra(authInfo: AuthInfo | undefined): McpExtra {
 }
 
 const mcp = createMcpHandler((rc) => {
-  const { props, env, meta, waitUntil } = readExtra(rc.authInfo);
+  const { props, env, meta, waitUntil, grantId } = readExtra(rc.authInfo);
   meta.era = rc.era;
-  return buildMcpServer({ props, env, meta, waitUntil });
+  return buildMcpServer({ props, env, meta, waitUntil, grantId });
 });
 
 // Same 403 JSON-RPC answer as the SDK's hostHeaderValidationResponse. The Host header is not
@@ -250,7 +253,7 @@ export const mcpApiHandler = {
         return finish(unavailable());
       }
     }
-    if (state !== "active") {
+    if (grantId === null || state !== "active") {
       return finish(revokedTokenResponse(auth.audience));
     }
 
@@ -268,6 +271,7 @@ export const mcpApiHandler = {
           env,
           meta,
           waitUntil: (promise) => ctx.waitUntil(promise),
+          grantId,
         } satisfies McpExtra,
       },
     };

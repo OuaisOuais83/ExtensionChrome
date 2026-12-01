@@ -182,6 +182,7 @@ describe("tool surface", () => {
       env: envWithSpikeTools("off"),
       meta: { era: undefined, clientCaps: undefined },
       waitUntil: () => {},
+      grantId: "AbCdEfGhIjKlMnOp",
     });
     const effects = relayToolEffects(server);
     expect([...effects.keys()].sort()).toEqual(
@@ -207,6 +208,7 @@ describe("tool surface", () => {
       env,
       meta: { era: undefined, clientCaps: undefined },
       waitUntil: () => {},
+      grantId: "AbCdEfGhIjKlMnOp",
     } as RelayToolContext;
     const annotations = (readOnlyHint: boolean, destructiveHint: boolean) => ({
       title: "T",

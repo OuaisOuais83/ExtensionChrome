@@ -121,6 +121,30 @@ export async function cleanupBuckets(
   await db.prepare("DELETE FROM send_fanout WHERE day < ?1").bind(before).run();
 }
 
+export type AdmitCallResult =
+  | { ok: true }
+  | { ok: false; retryInSeconds: number };
+
+// One tool call of a connected Claude, counted per grant and per UTC minute (MCP: servers rate
+// limit tool invocations). A throw means the call is not admitted: the caller fails closed.
+export async function admitCall(
+  db: D1Database,
+  grantId: string,
+  now: number,
+): Promise<AdmitCallResult> {
+  const admitted = await admitBucket(
+    db,
+    `g:${grantId}:calls:min`,
+    windowStart(now, "minute"),
+    LIMITS.callsPerMinutePerGrant,
+  );
+  if (admitted !== null) {
+    return { ok: true };
+  }
+  const seconds = Math.ceil((nextWindowStart(now, "minute") - now) / 1000);
+  return { ok: false, retryInSeconds: Math.min(60, Math.max(1, seconds)) };
+}
+
 interface Slot {
   key: string;
   start: number;

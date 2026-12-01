@@ -290,3 +290,9 @@ export function capText(
       return `Envoi refusé (limite_en_attente_destinataire) : ${n} messages de ce compte attendent déjà l'acceptation de ce destinataire. ${NOT_SENT}`;
   }
 }
+
+// The refusal of a tool call by the call rate of the connected Claude: a factual error, nothing
+// of the call is echoed.
+export function callRefusedText(retryInSeconds: number): string {
+  return `Appel refusé (limite_appels) : trop d'appels en une minute. Nouvel appel possible dans ${retryInSeconds} secondes.`;
+}

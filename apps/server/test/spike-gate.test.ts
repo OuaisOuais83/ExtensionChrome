@@ -40,6 +40,7 @@ async function listToolNames(setting: SpikeSetting): Promise<string[]> {
       props: { userId: string; authorizedAt: string };
       env: Env;
       meta: { era: "legacy" | "modern" | undefined; clientCaps: undefined };
+      grantId: string;
     };
     relay.meta.era = rc.era;
     return buildMcpServer({
@@ -47,6 +48,7 @@ async function listToolNames(setting: SpikeSetting): Promise<string[]> {
       env: relay.env,
       meta: relay.meta,
       waitUntil: () => {},
+      grantId: relay.grantId,
     });
   });
   const response = await handler.fetch(
@@ -77,6 +79,7 @@ async function listToolNames(setting: SpikeSetting): Promise<string[]> {
             },
             env: envCopy,
             meta: { era: undefined, clientCaps: undefined },
+            grantId: "AbCdEfGhIjKlMnOp",
           },
         },
       },
