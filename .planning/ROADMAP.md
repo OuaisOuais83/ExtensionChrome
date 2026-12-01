@@ -214,7 +214,7 @@ Plans:
   3. Sur ordinateur, l'utilisateur active en un clic des notifications du navigateur sur `app.hopbrief.com` ; un brief reçu déclenche une notification (expéditeur vérifié seulement, aucun contenu, aucun nom choisi) même navigateur en arrière-plan, et un clic ouvre la page de décision
   4. Les notifications se désactivent sur la même page ; un abonnement expiré ou refusé par le navigateur est supprimé ; le code navigateur est isolé des pages de lecture et la CSP de ces pages reste inchangée
   5. L'e-mail d'arrivée reste le filet de sécurité
-**Plans:** 3/7 plans executed
+**Plans:** 4/7 plans executed
 
 Plans:
 **Wave 1** *(blocked on phase 4 completion: every 04-*-SUMMARY.md)*
@@ -227,7 +227,7 @@ Plans:
 - [x] 04.1-03-PLAN.md — Page `/notifications`, section « Dans Claude » sans JavaScript et interrupteur web, lien depuis `/appareils`, retour après connexion ; section « Être prévenu d'un nouveau message » de `/installer` avec la phrase de préférences (vague 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 04.1-04-PLAN.md — Contrôle de légitimité et épinglage de `@block65/webcrypto-web-push` 2.0.0, configuration VAPID, oracle RFC 8291 ; traceur : un brief envoyé depuis Claude produit une notification chiffrée (adresse vérifiée et identifiant seulement) ; liste blanche des services, réponses 404/410, éventail borné (vague 4)
+- [x] 04.1-04-PLAN.md — Contrôle de légitimité et épinglage de `@block65/webcrypto-web-push` 2.0.0, configuration VAPID, oracle RFC 8291 ; traceur : un brief envoyé depuis Claude produit une notification chiffrée (adresse vérifiée et identifiant seulement) ; liste blanche des services, réponses 404/410, éventail borné (vague 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 04.1-05-PLAN.md — Second point d'arrivée (`/confirmer`), purge horaire, notification d'essai, routes d'abonnement liées à la session, désabonnement à la déconnexion, section « Sur cet ordinateur » sans JavaScript (vague 5)

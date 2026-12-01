@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: "04.1"
 current_phase_name: Notifications sans e-mail
 status: executing
-stopped_at: Completed 04.1-03-PLAN.md
-last_updated: "2026-12-01T12:25:50.020Z"
+stopped_at: Completed 04.1-04-PLAN.md
+last_updated: "2026-12-01T12:44:20.056Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04.1 execution started
-state_head: cf4149880b7e41a1d32525c9f54f8659da2bde42
+state_head: 1561fac583dbc2999d091ea3f41c52c61d03774a
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 65
-  completed_plans: 40
+  completed_plans: 41
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04.1 (Notifications sans e-mail) — EXECUTING
-Plan: 4 of 7
+Plan: 5 of 7
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04.1 execution started
 
@@ -96,6 +96,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04.1 P01 | 17 min | 3 tasks | 16 files |
 | Phase 04.1 P02 | 11 min | 2 tasks | 15 files |
 | Phase 04.1 P03 | 13 min | 3 tasks | 12 files |
+| Phase 04.1 P04 | 21min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -204,6 +205,9 @@ Recent decisions affecting current work:
 - [Phase 04.1]: 04.1-02: a failing preference read in list_inbox counts as reminders on; the listing is still served without the off line
 - [Phase 04.1]: 04.1-02: set_reminders off is refused for TAINT_TTL after a read and fail closed when the taint is unreadable (two distinct texts); on is always allowed; the RECV-03 sweep samples true for booleans
 - [Phase Deploy 2026-12-01]: NOTIF-01 (rappels dans Claude, set_reminders, /notifications « Dans Claude », phrase /installer) déployé : migration distante 0011 appliquée, Worker version b0e48ebe (commit cf41498), SMOKE PUBLIC OK.
+- [Phase 04.1]: VAPID_SUBJECT is the URL https://app.hopbrief.com (no personal data); mailto fallback if Safari answers BadJwtToken (N9, A2)
+- [Phase 04.1]: Web Push built from encryptNotification + vapidHeaders (not buildPushPayload): TTL 86400, urgency high, topic, 11 h VAPID authorization reuse per origin and public key
+- [Phase 04.1]: parseSubscription is async (P-256 point import); upsertSubscription keeps at most 10 subscriptions per user in one batch, also on an endpoint move
 
 ### Pending Todos
 
@@ -227,6 +231,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T12:24:16.335Z
-Stopped at: Completed 04.1-03-PLAN.md
+Last session: 2026-12-01T12:44:19.989Z
+Stopped at: Completed 04.1-04-PLAN.md
 Resume file: None
