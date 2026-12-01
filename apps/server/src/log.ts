@@ -15,6 +15,11 @@ import { emitAllowed } from "./console-guard.ts";
 // (reminder_pref, push_send, push_subscription, push_cleanup) and closed-enum fields. Never an
 // endpoint, a push key, an e-mail, a subscription or message id, or a push-service response body
 // in any phase-04.1 event: the later plans of the phase log through this seam and do not edit it.
+//
+// Phase 5 (plan 05-01) adds the whole seam of the sender's follow-up: five routes (/envois,
+// /envois/:id, /envois/:id/:action, /contacts/:id, /contacts/:id/:action), three events
+// (message_recall, contact_change, purge) and closed-enum or integer fields. Never an id, an
+// e-mail, a size or any text in a phase-5 event: a count says how many rows, never which.
 export const ROUTE_TEMPLATES = [
   "/",
   "/authorize",
@@ -43,6 +48,8 @@ export const ROUTE_TEMPLATES = [
   "/contacts/invitations/lien/:ticket",
   "/contacts/demandes/:id",
   "/contacts/demandes/:id/:action",
+  "/contacts/:id",
+  "/contacts/:id/:action",
   "/invitations/:token",
   "/invitations/:token/:action",
   "/messages",
@@ -52,6 +59,9 @@ export const ROUTE_TEMPLATES = [
   "/confirmer/:id",
   "/confirmer/:id/:action",
   "/envois-en-attente",
+  "/envois",
+  "/envois/:id",
+  "/envois/:id/:action",
   "/notifications",
   "/notifications/:action",
   "other",
@@ -84,6 +94,9 @@ export const LogEventSchema = z.strictObject({
     "push_send",
     "push_subscription",
     "push_cleanup",
+    "message_recall",
+    "contact_change",
+    "purge",
   ]),
   method: z
     .enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
@@ -281,6 +294,23 @@ export const LogEventSchema = z.strictObject({
     ])
     .optional(),
   purgedSubscriptions: z.number().int().nonnegative().optional(),
+  // Phase 5 (enums and counts only; never an id, an address, a size or a text).
+  recallOutcome: z
+    .enum([
+      "recalled",
+      "too_late",
+      "already_closed",
+      "not_found",
+      "origin_refused",
+    ])
+    .optional(),
+  contactChange: z.enum(["removed", "blocked", "unblocked"]).optional(),
+  changeOutcome: z.enum(["changed", "unchanged", "origin_refused"]).optional(),
+  purgeOutcome: z.enum(["ok", "partial"]).optional(),
+  purgedMessages: z.number().int().nonnegative().optional(),
+  expiredMessages: z.number().int().nonnegative().optional(),
+  expiredRequests: z.number().int().nonnegative().optional(),
+  retriedNotifications: z.number().int().nonnegative().optional(),
   rewrapped: z.number().int().nonnegative().optional(),
   remaining: z.number().int().nonnegative().optional(),
   orphaned: z.number().int().nonnegative().optional(),
@@ -324,6 +354,7 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/contacts/invitations",
   "/messages",
   "/envois-en-attente",
+  "/envois",
   "/notifications",
 ]);
 
@@ -341,6 +372,10 @@ const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
     ],
     [/^\/contacts\/demandes\/[^/]+\/[^/]+$/, "/contacts/demandes/:id/:action"],
     [/^\/contacts\/demandes\/[^/]+$/, "/contacts/demandes/:id"],
+    // Phase 5: the contact page of the viewer's own row (ct_ prefix), after the two fixed
+    // /contacts/... families above so that they keep their names; the action form first.
+    [/^\/contacts\/ct_[^/]+\/[^/]+$/, "/contacts/:id/:action"],
+    [/^\/contacts\/ct_[^/]+$/, "/contacts/:id"],
     [/^\/invitations\/[^/]+\/[^/]+$/, "/invitations/:token/:action"],
     [/^\/invitations\/[^/]+$/, "/invitations/:token"],
     [/^\/messages\/[^/]+\/original\.md$/, "/messages/:id/original.md"],
@@ -349,6 +384,10 @@ const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
     // Phase 4: every segment under /confirmer/ folds into a template, never a raw id.
     [/^\/confirmer\/[^/]+\/[^/]+$/, "/confirmer/:id/:action"],
     [/^\/confirmer\/[^/]+$/, "/confirmer/:id"],
+    // Phase 5: the sender's pages; /envois-en-attente (phase 4) is a different first segment and
+    // keeps its own static template.
+    [/^\/envois\/[^/]+\/[^/]+$/, "/envois/:id/:action"],
+    [/^\/envois\/[^/]+$/, "/envois/:id"],
     // Phase 04.1: exactly one segment after /notifications/ (rappels, abonnements, ...).
     [/^\/notifications\/[^/]+$/, "/notifications/:action"],
   ];

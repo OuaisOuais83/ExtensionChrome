@@ -247,12 +247,17 @@ describe("phase-4 interfaces named in the reconciliation table", () => {
 });
 
 describe("migration 0011_notifications", () => {
-  it("is the highest migration of the directory", () => {
+  it("is the eleventh migration of the directory, still in place after phase 5", () => {
+    // Phase 5 (05-01) adds 0012_lifecycle after it: this test pins the position of 0011 and the
+    // count up to it, and phase4-interfaces.test.ts pins the highest migration.
     const names = (
       env as unknown as { TEST_MIGRATIONS: { name: string }[] }
     ).TEST_MIGRATIONS.map((migration) => migration.name).sort();
-    expect(names.at(-1)).toMatch(/^0011_notifications/);
-    expect(names).toHaveLength(11);
+    expect(names.slice(0, 11).at(-1)).toMatch(/^0011_notifications/);
+    expect(names.slice(0, 11)).toHaveLength(11);
+    expect(
+      names.slice(11).every((name) => /^00(1[2-9]|[2-9]\d)_/.test(name)),
+    ).toBe(true);
   });
 
   it("leaves the message state list as phase 3 defined it", async () => {

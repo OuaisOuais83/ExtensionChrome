@@ -20,6 +20,7 @@ const REQUEST_ID = "inv_AbCdEfGhIjKlMnOpQrStUv";
 const MESSAGE_ID = "msg_AbCdEfGhIjKlMnOpQrStUv";
 const INVITATION_TOKEN = "A".repeat(43);
 const PENDING_ID = "0123456789abcdef0123456789abcdef";
+const CONTACT_ID = "ct_AbCdEfGhIjKlMnOpQrStUv";
 
 const SAMPLE_PATHS: Record<string, string> = {
   "/": "/",
@@ -60,6 +61,11 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/confirmer/:id": `/confirmer/${PENDING_ID}`,
   "/confirmer/:id/:action": `/confirmer/${PENDING_ID}/envoyer`,
   "/envois-en-attente": "/envois-en-attente",
+  "/envois": "/envois",
+  "/envois/:id": `/envois/${MESSAGE_ID}`,
+  "/envois/:id/:action": `/envois/${MESSAGE_ID}/rappeler`,
+  "/contacts/:id": `/contacts/${CONTACT_ID}`,
+  "/contacts/:id/:action": `/contacts/${CONTACT_ID}/bloquer`,
   "/notifications": "/notifications",
   "/notifications/:action": "/notifications/rappels",
 };
@@ -670,5 +676,163 @@ describe("phase 04.1 log seam", () => {
       expect(captured).toEqual(['{"event":"log_rejected"}']);
     }
     expect(captured.join("\n")).not.toContain("CANARY-041");
+  });
+});
+
+describe("phase 5 log seam", () => {
+  it("maps the sender's pages and the contact pages to their templates", () => {
+    expect(routeTemplate("/envois")).toBe("/envois");
+    expect(routeTemplate(`/envois/${MESSAGE_ID}`)).toBe("/envois/:id");
+    expect(routeTemplate(`/envois/${MESSAGE_ID}/rappeler`)).toBe(
+      "/envois/:id/:action",
+    );
+    expect(routeTemplate(`/contacts/${CONTACT_ID}`)).toBe("/contacts/:id");
+    expect(routeTemplate(`/contacts/${CONTACT_ID}/supprimer`)).toBe(
+      "/contacts/:id/:action",
+    );
+    expect(routeTemplate(`/contacts/${CONTACT_ID}/bloquer`)).toBe(
+      "/contacts/:id/:action",
+    );
+    expect(routeTemplate(`/contacts/${CONTACT_ID}/debloquer`)).toBe(
+      "/contacts/:id/:action",
+    );
+  });
+
+  it("keeps the earlier templates of the same families", () => {
+    expect(routeTemplate("/envois-en-attente")).toBe("/envois-en-attente");
+    expect(routeTemplate(`/contacts/demandes/${REQUEST_ID}`)).toBe(
+      "/contacts/demandes/:id",
+    );
+    expect(routeTemplate(`/contacts/demandes/${REQUEST_ID}/confirmer`)).toBe(
+      "/contacts/demandes/:id/:action",
+    );
+    expect(routeTemplate("/contacts/invitations")).toBe(
+      "/contacts/invitations",
+    );
+    expect(routeTemplate("/contacts/invitations/lien/t1.AbCd")).toBe(
+      "/contacts/invitations/lien/:ticket",
+    );
+    expect(routeTemplate("/contacts")).toBe("/contacts");
+  });
+
+  it("keeps unknown shapes under the phase-5 prefixes in 'other'", () => {
+    for (const path of [
+      "/envois/",
+      "/envois/a/b/c",
+      "/envois-en-attente/x",
+      "/contacts/x",
+      "/contacts/x/y",
+      `/contacts/${CONTACT_ID}/a/b`,
+      "/contacts/",
+    ]) {
+      expect(routeTemplate(path), path).toBe("other");
+    }
+  });
+
+  it("never lets a message or contact id reach an http_request line", () => {
+    for (const path of [
+      `/envois/${MESSAGE_ID}`,
+      `/envois/${MESSAGE_ID}/rappeler`,
+      `/contacts/${CONTACT_ID}`,
+      `/contacts/${CONTACT_ID}/bloquer`,
+    ]) {
+      const template = routeTemplate(path);
+      expect(template).not.toContain(MESSAGE_ID);
+      expect(template).not.toContain(CONTACT_ID);
+    }
+  });
+
+  const accepted: Array<[string, Parameters<typeof logEvent>[0]]> = [
+    ["message_recall", { event: "message_recall", recallOutcome: "recalled" }],
+    [
+      "message_recall origin_refused",
+      { event: "message_recall", recallOutcome: "origin_refused" },
+    ],
+    [
+      "contact_change",
+      {
+        event: "contact_change",
+        contactChange: "blocked",
+        changeOutcome: "changed",
+      },
+    ],
+    [
+      "purge",
+      {
+        event: "purge",
+        purgeOutcome: "ok",
+        purgedMessages: 4,
+        expiredMessages: 2,
+        expiredRequests: 0,
+        retriedNotifications: 1,
+      },
+    ],
+  ];
+  for (const [name, event] of accepted) {
+    it(`accepts ${name}`, () => {
+      logEvent(event);
+      expect(captured).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string)).toEqual(event);
+    });
+  }
+
+  it("accepts every value of the new enums", () => {
+    const values: Array<[string, string, string[]]> = [
+      [
+        "message_recall",
+        "recallOutcome",
+        [
+          "recalled",
+          "too_late",
+          "already_closed",
+          "not_found",
+          "origin_refused",
+        ],
+      ],
+      ["contact_change", "contactChange", ["removed", "blocked", "unblocked"]],
+      [
+        "contact_change",
+        "changeOutcome",
+        ["changed", "unchanged", "origin_refused"],
+      ],
+      ["purge", "purgeOutcome", ["ok", "partial"]],
+    ];
+    for (const [event, field, list] of values) {
+      for (const value of list) {
+        captured.length = 0;
+        logEvent({ event, [field]: value } as never);
+        expect(
+          JSON.parse(captured[0] as string).event,
+          `${field}=${value}`,
+        ).toBe(event);
+      }
+    }
+  });
+
+  it("rejects an out-of-enum value, a string count and an unknown field", () => {
+    const bad = [
+      { event: "message_recall", recallOutcome: "CANARY-05" },
+      {
+        event: "message_recall",
+        recallOutcome: "recalled",
+        messageId: MESSAGE_ID,
+      },
+      { event: "contact_change", contactChange: "CANARY-05" },
+      { event: "contact_change", changeOutcome: "CANARY-05" },
+      { event: "contact_change", contactChange: "blocked", email: "a@b.test" },
+      { event: "purge", purgeOutcome: "CANARY-05" },
+      { event: "purge", purgedMessages: "4" },
+      { event: "purge", purgedMessages: -1 },
+      { event: "purge", purgedMessages: 1.5 },
+      { event: "purge", expiredMessages: "CANARY-05" },
+      { event: "purge", expiredRequests: -3 },
+      { event: "purge", retriedNotifications: "1" },
+    ];
+    for (const event of bad) {
+      captured.length = 0;
+      logEvent(event as never);
+      expect(captured).toEqual(['{"event":"log_rejected"}']);
+    }
+    expect(captured.join("\n")).not.toContain("CANARY-05");
   });
 });
