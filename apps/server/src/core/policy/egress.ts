@@ -40,7 +40,7 @@ const HOUR_MS = 3600 * 1000;
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-// « 1 heure », « 2 heures », « 1 minute », « 30 minutes », « 30 jours »: singular at 1, ASCII
+// « 1 heure », « 2 heures », « 1 minute », « 30 minutes », and a whole number of days from two: singular at 1, ASCII
 // space. Used by the model-facing texts and by the pages, so no duration is written twice. Whole
 // days start at two: exactly one day stays « 24 heures », the words of the reminder interval of
 // phase 04.1 (« une fois toutes les 24 heures »), which « 1 jour » would turn into bad French.
