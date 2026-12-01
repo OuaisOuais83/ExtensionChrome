@@ -243,3 +243,79 @@ describe("the corpus covers the encoded forms the plan names", () => {
     );
   });
 });
+
+// Phase 6: the three destinations an invitation leads to. The link token is 40 lowercase
+// hexadecimal characters, the invitation id 32; each is anchored with its exact format.
+const LINK_TOKEN = "0123456789abcdef0123456789abcdef01234567";
+const INVITATION_ID = "fedcba9876543210fedcba9876543210";
+
+describe("safeNext accepts the phase-6 destinations", () => {
+  it("has identifiers of the lengths the routes use", () => {
+    expect(LINK_TOKEN).toHaveLength(40);
+    expect(INVITATION_ID).toHaveLength(32);
+  });
+
+  it.each([
+    `/i/${LINK_TOKEN}`,
+    `/premiers-pas/${INVITATION_ID}`,
+    `/partager/${INVITATION_ID}`,
+  ])("%s", (value) => {
+    expect(safeNext(value)).toBe(value);
+  });
+
+  it("still accepts every earlier destination", () => {
+    for (const value of [
+      "/appareils",
+      "/contacts",
+      `/messages/msg_${ID22}`,
+      `/invitations/${TOKEN43}`,
+      `/confirmer/${INVITATION_ID}`,
+      "/envois",
+      `/contacts/ct_${ID22}/bloquer`,
+      "/notifications",
+    ]) {
+      expect(safeNext(value), value).toBe(value);
+    }
+  });
+});
+
+describe("safeNext refuses what only looks like a phase-6 destination", () => {
+  it.each([
+    `/i/${LINK_TOKEN.slice(1)}`,
+    `/i/${LINK_TOKEN}0`,
+    `/i/${LINK_TOKEN}/accepter`,
+    `/i/${LINK_TOKEN}/`,
+    `/i/${LINK_TOKEN}?x=1`,
+    `/i/${LINK_TOKEN}#x`,
+    `/i/${LINK_TOKEN.toUpperCase()}`,
+    `/i/${"g".repeat(40)}`,
+    "/i/",
+    "/i",
+    `/I/${LINK_TOKEN}`,
+    `/i%2f${LINK_TOKEN}`,
+    `/i/${LINK_TOKEN}\\x`,
+    `//evil.example/i/${LINK_TOKEN}`,
+    `https://evil.example/i/${LINK_TOKEN}`,
+    `/premiers-pas/${INVITATION_ID.slice(1)}`,
+    `/premiers-pas/${INVITATION_ID}0`,
+    `/premiers-pas/${INVITATION_ID}/`,
+    `/premiers-pas/${INVITATION_ID}/x`,
+    `/premiers-pas/${INVITATION_ID}?x=1`,
+    `/premiers-pas/${INVITATION_ID.toUpperCase()}`,
+    "/premiers-pas",
+    "/premiers-pas/",
+    `/partager/${INVITATION_ID.slice(1)}`,
+    `/partager/${INVITATION_ID}0`,
+    `/partager/${INVITATION_ID}/retirer`,
+    `/partager/${INVITATION_ID}/`,
+    `/partager/${INVITATION_ID}?msg=cree`,
+    `/partager/${INVITATION_ID.toUpperCase()}`,
+    "/partager",
+    `/partager/msg_${ID22}`,
+    `/partager/${LINK_TOKEN}`,
+    `/i/${INVITATION_ID}`,
+    `//evil.example/partager/${INVITATION_ID}`,
+  ])("%s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});

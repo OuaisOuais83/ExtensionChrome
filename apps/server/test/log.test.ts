@@ -21,6 +21,9 @@ const MESSAGE_ID = "msg_AbCdEfGhIjKlMnOpQrStUv";
 const INVITATION_TOKEN = "A".repeat(43);
 const PENDING_ID = "0123456789abcdef0123456789abcdef";
 const CONTACT_ID = "ct_AbCdEfGhIjKlMnOpQrStUv";
+// Phase 6: the link token is 40 lowercase hex, an invitation id 32.
+const LINK_TOKEN = "0123456789abcdef0123456789abcdef01234567";
+const INVITATION_ID = "fedcba9876543210fedcba9876543210";
 
 const SAMPLE_PATHS: Record<string, string> = {
   "/": "/",
@@ -68,6 +71,13 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/contacts/:id/:action": `/contacts/${CONTACT_ID}/bloquer`,
   "/notifications": "/notifications",
   "/notifications/:action": "/notifications/rappels",
+  "/i/:token": `/i/${LINK_TOKEN}`,
+  "/i/:token/:action": `/i/${LINK_TOKEN}/accepter`,
+  "/invitation": "/invitation",
+  "/invitation-fermee": "/invitation-fermee",
+  "/premiers-pas/:id": `/premiers-pas/${INVITATION_ID}`,
+  "/partager/:id": `/partager/${INVITATION_ID}`,
+  "/partager/:id/retirer": `/partager/${INVITATION_ID}/retirer`,
 };
 
 describe("GET / on the Worker", () => {
@@ -834,5 +844,217 @@ describe("phase 5 log seam", () => {
       expect(captured).toEqual(['{"event":"log_rejected"}']);
     }
     expect(captured.join("\n")).not.toContain("CANARY-05");
+  });
+});
+
+describe("phase-6 routes", () => {
+  it("maps every invitation path to its own template", () => {
+    const expected: Array<[string, string]> = [
+      [`/i/${LINK_TOKEN}`, "/i/:token"],
+      [`/i/${LINK_TOKEN}/code`, "/i/:token/:action"],
+      [`/i/${LINK_TOKEN}/accepter`, "/i/:token/:action"],
+      [`/i/${LINK_TOKEN}/refuser`, "/i/:token/:action"],
+      [`/i/${LINK_TOKEN}/signaler`, "/i/:token/:action"],
+      ["/invitation", "/invitation"],
+      ["/invitation-fermee", "/invitation-fermee"],
+      [`/premiers-pas/${INVITATION_ID}`, "/premiers-pas/:id"],
+      [`/partager/${INVITATION_ID}`, "/partager/:id"],
+      [`/partager/${INVITATION_ID}/retirer`, "/partager/:id/retirer"],
+    ];
+    for (const [path, template] of expected) {
+      expect(routeTemplate(path), path).toBe(template);
+    }
+  });
+
+  it("keeps the phase-3 invitation family and every earlier template", () => {
+    expect(routeTemplate(`/invitations/${INVITATION_TOKEN}`)).toBe(
+      "/invitations/:token",
+    );
+    expect(routeTemplate(`/invitations/${INVITATION_TOKEN}/accepter`)).toBe(
+      "/invitations/:token/:action",
+    );
+    expect(routeTemplate("/contacts/invitations")).toBe(
+      "/contacts/invitations",
+    );
+    expect(routeTemplate(`/contacts/${CONTACT_ID}`)).toBe("/contacts/:id");
+    expect(routeTemplate(`/envois/${MESSAGE_ID}`)).toBe("/envois/:id");
+    expect(routeTemplate(`/confirmer/${PENDING_ID}`)).toBe("/confirmer/:id");
+    expect(routeTemplate("/installer")).toBe("/installer");
+    expect(routeTemplate("/")).toBe("/");
+  });
+
+  it("keeps what only resembles an invitation path in 'other'", () => {
+    for (const path of [
+      "/i",
+      "/i/",
+      `/i/${LINK_TOKEN.slice(1)}`,
+      `/i/${LINK_TOKEN}0`,
+      `/i/${LINK_TOKEN.toUpperCase()}`,
+      `/i/${LINK_TOKEN}/accepter/x`,
+      `/i/${LINK_TOKEN}/inconnue`,
+      "/i/CANARY7F3A91",
+      "/invitation/x",
+      "/invitation-fermee/x",
+      "/premiers-pas",
+      "/premiers-pas/",
+      `/premiers-pas/${INVITATION_ID.slice(1)}`,
+      `/premiers-pas/${INVITATION_ID}/x`,
+      "/partager",
+      `/partager/${INVITATION_ID}0`,
+      `/partager/${INVITATION_ID}/autre`,
+      `/partager/${INVITATION_ID.toUpperCase()}`,
+      `/partager/${INVITATION_ID}/retirer/x`,
+    ]) {
+      expect(routeTemplate(path), path).toBe("other");
+    }
+  });
+
+  it("never lets a token or an invitation id reach an http_request line", () => {
+    for (const path of [
+      `/i/${LINK_TOKEN}`,
+      `/i/${LINK_TOKEN}/accepter`,
+      `/premiers-pas/${INVITATION_ID}`,
+      `/partager/${INVITATION_ID}`,
+      `/partager/${INVITATION_ID}/retirer`,
+    ]) {
+      captured.length = 0;
+      logEvent({
+        event: "http_request",
+        method: "GET",
+        route: routeTemplate(path),
+        status: 200,
+        ms: 1,
+      });
+      const line = captured.join("\n");
+      expect(line).not.toContain(LINK_TOKEN);
+      expect(line).not.toContain(INVITATION_ID);
+      expect(line).not.toContain("log_rejected");
+    }
+  });
+});
+
+describe("logEvent phase-6 events", () => {
+  const accepted: Array<[string, Parameters<typeof logEvent>[0]]> = [
+    [
+      "invitation_create",
+      { event: "invitation_create", inviteOutcome: "created" },
+    ],
+    [
+      "invitation_step",
+      {
+        event: "invitation_step",
+        inviteStep: "claim",
+        stepOutcome: "changed",
+      },
+    ],
+    [
+      "invitation_maintenance",
+      {
+        event: "invitation_maintenance",
+        expiredInvitations: 2,
+        erasedInvitations: 1,
+        purgedInvitations: 0,
+        purgedReports: 3,
+      },
+    ],
+    [
+      "invitation_config",
+      { event: "invitation_config", configProblem: "legal_unresolved" },
+    ],
+  ];
+  for (const [name, event] of accepted) {
+    it(`accepts ${name}`, () => {
+      logEvent(event);
+      expect(captured).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string)).toEqual(event);
+    });
+  }
+
+  it("accepts every value of the new enums", () => {
+    const values: Array<[string, string, string[]]> = [
+      [
+        "invitation_create",
+        "inviteOutcome",
+        [
+          "created",
+          "replay",
+          "exists",
+          "accepted_awaiting",
+          "held",
+          "exists_withheld",
+          "cap_day",
+          "cap_young",
+          "cap_open",
+          "service",
+          "closed",
+          "invalid_address",
+          "own_address",
+        ],
+      ],
+      [
+        "invitation_step",
+        "inviteStep",
+        [
+          "code_request",
+          "claim",
+          "decline",
+          "report",
+          "retire",
+          "confirm",
+          "sender_decline",
+          "backup_code",
+        ],
+      ],
+      [
+        "invitation_step",
+        "stepOutcome",
+        ["changed", "unchanged", "origin_refused", "rate_limited"],
+      ],
+      ["invitation_config", "configProblem", ["flag_off", "legal_unresolved"]],
+    ];
+    for (const [event, field, list] of values) {
+      for (const value of list) {
+        captured.length = 0;
+        logEvent({ event, [field]: value } as never);
+        expect(
+          JSON.parse(captured[0] as string).event,
+          `${field}=${value}`,
+        ).toBe(event);
+      }
+    }
+  });
+
+  it("rejects an out-of-enum value, a string count and an unknown field", () => {
+    const bad = [
+      { event: "invitation_create", inviteOutcome: "CANARY-06" },
+      { event: "invitation_step", inviteStep: "CANARY-06" },
+      { event: "invitation_step", stepOutcome: "CANARY-06" },
+      { event: "invitation_config", configProblem: "CANARY-06" },
+      { event: "invitation_maintenance", expiredInvitations: "2" },
+      { event: "invitation_maintenance", erasedInvitations: -1 },
+      { event: "invitation_maintenance", purgedInvitations: 1.5 },
+      { event: "invitation_maintenance", purgedReports: "CANARY-06" },
+      {
+        event: "invitation_create",
+        inviteOutcome: "created",
+        token: LINK_TOKEN,
+      },
+      {
+        event: "invitation_create",
+        inviteOutcome: "created",
+        hint: "p***@gmail.com",
+      },
+      {
+        event: "invitation_step",
+        inviteStep: "claim",
+        email: "canary7f3a91@relay.invalid",
+      },
+    ];
+    for (const event of bad) {
+      captured.length = 0;
+      logEvent(event as never);
+      expect(captured).toEqual(['{"event":"log_rejected"}']);
+    }
+    expect(captured.join("\n")).not.toContain("CANARY-06");
   });
 });
