@@ -5,7 +5,13 @@
 // Phase-3, phase-4 and phase-5 helpers, unique e-mails, a fake `now` for the day boundary.
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { markTransmitted } from "../src/core/messages.ts";
+import { dispatchNotification } from "../src/core/notify.ts";
 import { sendMessage } from "../src/core/send-message.ts";
+import { recallMessage } from "../src/core/sent.ts";
+import { testOutbox } from "../src/email/sender.ts";
+import { openMessageStep } from "../src/mcp/tools/open-message.ts";
+import { NOT_FOUND_TEXT } from "../src/read/model-text.ts";
 import { keyringFromEnv } from "../src/vault/vault.ts";
 import { BASE } from "./helpers/oauth-flow.ts";
 import {
@@ -17,13 +23,18 @@ import {
   sampleBrief,
   sha256Hex,
 } from "./helpers/phase3.ts";
-import { acceptedMessage, openMessage } from "./helpers/phase4.ts";
+import {
+  acceptedMessage,
+  openMessage,
+  seedAcceptedMessage,
+  taintOf,
+} from "./helpers/phase4.ts";
 import {
   messageRow,
   notificationState,
   recallOnWeb,
 } from "./helpers/phase5.ts";
-import { post } from "./helpers/signin.ts";
+import { freshEmail, page, post } from "./helpers/signin.ts";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -455,5 +466,419 @@ describe("a tainted sender asking for a recalled brief", () => {
     const created = rows.results.find((row) => row.id !== id1);
     expect(created?.state).toBe("delivered");
     expect(rows.results.find((row) => row.id === id1)?.state).toBe("recalled");
+  });
+});
+
+// A Proxy over the database that runs `rival` once, just before the first statement whose text
+// contains `needle` executes: the rival then commits strictly before that statement, which is the
+// interleaving a real race produces in the other order. prepare() is synchronous, so the wait is
+// put on the statement's execution methods.
+function racing(needle: string, rival: () => Promise<void>): D1Database {
+  let fired = false;
+  const fire = async () => {
+    if (!fired) {
+      fired = true;
+      await rival();
+    }
+  };
+  return new Proxy(env.DB, {
+    get(target, property) {
+      if (property === "prepare") {
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          if (!sql.includes(needle)) {
+            return statement;
+          }
+          const delayed = (bound: D1PreparedStatement) =>
+            new Proxy(bound, {
+              get(inner, name) {
+                if (name === "run" || name === "first" || name === "all") {
+                  return async (...args: unknown[]) => {
+                    await fire();
+                    return (
+                      inner[name] as (...rest: unknown[]) => Promise<unknown>
+                    )(...args);
+                  };
+                }
+                const value = Reflect.get(inner, name);
+                return typeof value === "function" ? value.bind(inner) : value;
+              },
+            });
+          return new Proxy(statement, {
+            get(inner, name) {
+              if (name === "bind") {
+                return (...args: unknown[]) => delayed(inner.bind(...args));
+              }
+              const value = Reflect.get(inner, name);
+              return typeof value === "function" ? value.bind(inner) : value;
+            },
+          });
+        };
+      }
+      const value = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+function openDeps(db: D1Database, userId: string) {
+  return {
+    db,
+    ring: () => keyringFromEnv(env),
+    userId,
+    now: Date.now(),
+    base: env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
+    productName: env.PRODUCT_NAME,
+  };
+}
+
+const ENVELOPE_MARKER = "DONNEES_NON_FIABLES";
+
+describe("the recall and the first read of the recipient's Claude never both win", () => {
+  let a: ClaudeAccount;
+  let b: ClaudeAccount;
+
+  beforeAll(async () => {
+    a = await accountWithClaude("p5-rr-a", "Alice Expéditrice");
+    b = await accountWithClaude("p5-rr-b", "Bruno Lecteur");
+    await insertContactPair(a.id, b.id);
+  });
+
+  it("recall first: the read mark changes no row, nothing of the text is returned, the taint stays", async () => {
+    const id = await seedAcceptedMessage(a.id, b.id, {
+      title: "Course perdue",
+      body: "CANARY-05-RACE-RECALL-FIRST",
+    });
+    const db = racing("SET state = 'read'", async () => {
+      const outcome = await recallMessage(env.DB, id, a.id, Date.now());
+      expect(outcome.changed).toBe(true);
+    });
+    const step = await openMessageStep(openDeps(db, b.id), { id });
+    expect(step.result.isError).toBe(true);
+    const text = JSON.stringify(step.result);
+    expect(text).toContain(NOT_FOUND_TEXT);
+    expect(text).not.toContain(ENVELOPE_MARKER);
+    expect(text).not.toContain("CANARY-05-RACE-RECALL-FIRST");
+    expect(step.outcome).toBe("not_found");
+    const row = await messageRow(id);
+    expect(row?.state).toBe("recalled");
+    expect(row?.read_at).toBeNull();
+    // The taint is written before the content and never cleared (T-05-15).
+    expect((await taintOf(b.id))?.source_sender_id).toBe(a.id);
+  });
+
+  it("read first: the Claude gets the text and the recall that follows answers rappel-impossible", async () => {
+    const id = await seedAcceptedMessage(a.id, b.id, {
+      title: "Lu d'abord",
+      body: "CANARY-05-RACE-READ-FIRST",
+    });
+    const opened = await openMessage(b.token, id);
+    expect(opened.isError).toBe(false);
+    expect(opened.text).toContain("CANARY-05-RACE-READ-FIRST");
+    const recalled = await recallOnWeb(a, id);
+    expect(recalled.status).toBe(303);
+    expect(recalled.headers.get("Location")).toBe(
+      `/envois/${id}?msg=rappel-impossible`,
+    );
+    const row = await messageRow(id);
+    expect(row?.state).toBe("read");
+    expect(row?.read_at).not.toBeNull();
+    const shown = await page(`/envois/${id}`, a.cookie);
+    expect(shown.text).toContain("Transmis à Claude");
+    expect(shown.text).toContain("Rappel impossible");
+  });
+
+  it("exactly one wins in each of twenty concurrent rounds", async () => {
+    const outcomes = { recalled: 0, read: 0 };
+    for (let round = 0; round < 20; round += 1) {
+      const canary = `CANARY-05-ROUND-${round}`;
+      const id = await seedAcceptedMessage(a.id, b.id, {
+        title: `Tour ${round}`,
+        body: canary,
+      });
+      const [recalled, opened] = await Promise.all([
+        recallOnWeb(a, id),
+        callTool(b.token, "open_message", { id }),
+      ]);
+      expect(recalled.status).toBe(303);
+      const row = await messageRow(id);
+      if (row?.state === "recalled") {
+        expect(opened.isError).toBe(true);
+        expect(opened.text).toBe(NOT_FOUND_TEXT);
+        expect(opened.text).not.toContain(canary);
+        expect(recalled.headers.get("Location")).not.toContain("impossible");
+        outcomes.recalled += 1;
+      } else {
+        expect(row?.state).toBe("read");
+        expect(opened.isError).toBe(false);
+        expect(opened.text).toContain(ENVELOPE_MARKER);
+        expect(opened.text).toContain(canary);
+        expect(recalled.headers.get("Location")).toBe(
+          `/envois/${id}?msg=rappel-impossible`,
+        );
+        outcomes.read += 1;
+      }
+    }
+    expect(outcomes.recalled + outcomes.read).toBe(20);
+  });
+
+  it("a second reading still returns the envelope and leaves read_at as the first reading set it", async () => {
+    const id = await seedAcceptedMessage(a.id, b.id, {
+      title: "Relu",
+      body: "CANARY-05-REREAD",
+    });
+    const first = await openMessage(b.token, id);
+    expect(first.isError).toBe(false);
+    const readAt = (await messageRow(id))?.read_at;
+    expect(readAt).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await openMessage(b.token, id);
+    expect(second.isError).toBe(false);
+    expect(second.text).toContain("CANARY-05-REREAD");
+    const row = await messageRow(id);
+    expect(row?.state).toBe("read");
+    expect(row?.read_at).toBe(readAt);
+  });
+
+  it("a later page also passes the mark: asking for part 2 first marks the message read", async () => {
+    const id = await seedAcceptedMessage(a.id, b.id, {
+      title: "Long",
+      body: `${"x".repeat(60_000)} CANARY-05-PAGES`,
+    });
+    const second = await openMessage(b.token, id, 2);
+    expect(second.isError).toBe(false);
+    expect((await messageRow(id))?.state).toBe("read");
+    // And the recall is refused afterwards.
+    const recalled = await recallOnWeb(a, id);
+    expect(recalled.headers.get("Location")).toBe(
+      `/envois/${id}?msg=rappel-impossible`,
+    );
+  });
+
+  it("answers the uniform not-found text for a message past expires_at, before any hourly run", async () => {
+    const created = Date.now() - 31 * 24 * 3600 * 1000;
+    const id = await seedAcceptedMessage(a.id, b.id, {
+      title: "Périmé",
+      body: "CANARY-05-PAST-EXPIRY",
+      createdAt: created,
+    });
+    const opened = await openMessage(b.token, id);
+    expect(opened.isError).toBe(true);
+    expect(opened.text).toBe(NOT_FOUND_TEXT);
+    expect((await messageRow(id))?.state).toBe("accepted");
+    expect((await messageRow(id))?.read_at).toBeNull();
+  });
+
+  describe("markTransmitted", () => {
+    it("changes one row for an open accepted or read message of the recipient, and only that", async () => {
+      const now = Date.now();
+      const accepted = await seedAcceptedMessage(a.id, b.id, {
+        title: "A",
+        body: "x",
+      });
+      expect(await markTransmitted(env.DB, accepted, b.id, now)).toBe(true);
+      const row = await messageRow(accepted);
+      expect(row?.state).toBe("read");
+      expect(row?.read_at).toBe(now);
+      // Again: still true, read_at unchanged by the re-read.
+      expect(await markTransmitted(env.DB, accepted, b.id, now + 5000)).toBe(
+        true,
+      );
+      expect((await messageRow(accepted))?.read_at).toBe(now);
+      // The acceptance columns are never written.
+      expect((await messageRow(accepted))?.accepted_at).toBe(row?.accepted_at);
+    });
+
+    it("changes nothing for a delivered, refused, recalled, expired, purged or someone else's message", async () => {
+      const now = Date.now();
+      const stranger = await accountWithClaude("p5-rr-s", "Stéphane Tiers");
+      const delivered = await seedAcceptedMessage(a.id, b.id, {
+        title: "D",
+        body: "x",
+        state: "delivered",
+      });
+      const refused = await seedAcceptedMessage(a.id, b.id, {
+        title: "R",
+        body: "x",
+        state: "refused",
+      });
+      const recalled = await seedAcceptedMessage(a.id, b.id, {
+        title: "C",
+        body: "x",
+      });
+      await recallMessage(env.DB, recalled, a.id, now);
+      const expired = await seedAcceptedMessage(a.id, b.id, {
+        title: "E",
+        body: "x",
+        createdAt: now - 31 * 24 * 3600 * 1000,
+      });
+      const purged = await seedAcceptedMessage(a.id, b.id, {
+        title: "P",
+        body: "x",
+      });
+      await env.DB.prepare("UPDATE message SET ciphertext = NULL WHERE id = ?1")
+        .bind(purged)
+        .run();
+      const mine = await seedAcceptedMessage(a.id, b.id, {
+        title: "M",
+        body: "x",
+      });
+      for (const id of [delivered, refused, recalled, expired, purged]) {
+        expect(await markTransmitted(env.DB, id, b.id, now), id).toBe(false);
+      }
+      expect(await markTransmitted(env.DB, mine, stranger.id, now)).toBe(false);
+      expect((await messageRow(delivered))?.state).toBe("delivered");
+      expect((await messageRow(refused))?.state).toBe("refused");
+      expect((await messageRow(mine))?.state).toBe("accepted");
+      expect((await messageRow(mine))?.read_at).toBeNull();
+    });
+  });
+});
+
+interface Person {
+  id: string;
+  email: string;
+}
+
+// A user row without a sign-in: enough to send from and to through the use case.
+async function plainUser(prefix: string): Promise<Person> {
+  const id = `u_${crypto.randomUUID().replaceAll("-", "")}`;
+  const email = freshEmail(prefix);
+  await env.DB.prepare(
+    `INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+     VALUES (?1, ?2, ?3, 1, ?4, ?4)`,
+  )
+    .bind(id, "Personne Test", email, new Date().toISOString())
+    .run();
+  return { id, email };
+}
+
+describe("no e-mail announces a closed message", () => {
+  let sender: Person;
+
+  beforeAll(async () => {
+    sender = await plainUser("p5-mail-s");
+  });
+
+  // A delivered message to a fresh recipient (the pair throttle of one e-mail per ten minutes
+  // would otherwise suppress the row for another reason), its outbox row still pending.
+  async function delivered(tag: string) {
+    const recipient = await plainUser("p5-mail-r");
+    await insertContactPair(sender.id, recipient.id);
+    const ring = await keyringFromEnv(env);
+    const result = await sendMessage(
+      { db: env.DB, ring, senderId: sender.id },
+      {
+        to: recipient.email,
+        brief: {
+          title: `Titre ${tag}`,
+          objective: "o",
+          context: "c",
+          decisions: "d",
+          constraints: "k",
+          openQuestions: "q",
+        },
+      },
+    );
+    if (!result.ok || !result.notification) {
+      throw new Error("send refused");
+    }
+    expect(result.notification.state).toBe("pending");
+    return {
+      recipient,
+      messageId: result.receipt.messageId,
+      notificationId: result.notification.id,
+    };
+  }
+
+  const mailsTo = (email: string) =>
+    testOutbox().filter((mail) => mail.to === email);
+
+  it("still sends the row of a delivered message, with or without the seam", async () => {
+    const one = await delivered("open-1");
+    await dispatchNotification(env, one.notificationId);
+    expect(mailsTo(one.recipient.email)).toHaveLength(1);
+    expect(await notificationState("message_received", one.messageId)).toBe(
+      "sent",
+    );
+    const two = await delivered("open-2");
+    let called = 0;
+    await dispatchNotification(env, two.notificationId, {
+      beforeProviderCall: async () => {
+        called += 1;
+      },
+    });
+    expect(called).toBe(1);
+    expect(mailsTo(two.recipient.email)).toHaveLength(1);
+    expect(await notificationState("message_received", two.messageId)).toBe(
+      "sent",
+    );
+  });
+
+  it("suppresses a pending row whose message was recalled without the batch noticing", async () => {
+    const closed = await delivered("recalled");
+    await env.DB.prepare(
+      "UPDATE message SET state = 'recalled', recalled_at = ?2, ciphertext = NULL WHERE id = ?1",
+    )
+      .bind(closed.messageId, Date.now())
+      .run();
+    await dispatchNotification(env, closed.notificationId);
+    expect(await notificationState("message_received", closed.messageId)).toBe(
+      "suppressed",
+    );
+    expect(mailsTo(closed.recipient.email)).toHaveLength(0);
+  });
+
+  it("suppresses a pending row whose message expired, stored or by the clock", async () => {
+    const stored = await delivered("expired-stored");
+    await env.DB.prepare(
+      "UPDATE message SET state = 'expired', ciphertext = NULL WHERE id = ?1",
+    )
+      .bind(stored.messageId)
+      .run();
+    const late = await delivered("expired-clock");
+    await env.DB.prepare("UPDATE message SET expires_at = ?2 WHERE id = ?1")
+      .bind(late.messageId, Date.now() - 1000)
+      .run();
+    for (const item of [stored, late]) {
+      await dispatchNotification(env, item.notificationId);
+      expect(await notificationState("message_received", item.messageId)).toBe(
+        "suppressed",
+      );
+      expect(mailsTo(item.recipient.email)).toHaveLength(0);
+    }
+  });
+
+  it("suppresses a row already claimed when the recall lands between the claim and the provider call", async () => {
+    const claimed = await delivered("in-sending");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      await dispatchNotification(env, claimed.notificationId, {
+        beforeProviderCall: async () => {
+          // The claim is already taken: the row is « sending ».
+          expect(
+            await notificationState("message_received", claimed.messageId),
+          ).toBe("sending");
+          const outcome = await recallMessage(
+            env.DB,
+            claimed.messageId,
+            sender.id,
+            Date.now(),
+          );
+          expect(outcome.changed).toBe(true);
+          // The recall batch suppresses pending rows only: this one is untouched by it.
+          expect(
+            await notificationState("message_received", claimed.messageId),
+          ).toBe("sending");
+        },
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    expect(await notificationState("message_received", claimed.messageId)).toBe(
+      "suppressed",
+    );
+    expect(mailsTo(claimed.recipient.email)).toHaveLength(0);
   });
 });
