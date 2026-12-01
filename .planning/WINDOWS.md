@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 20
+open_count: 19
 waived_count: 1
-fixed_count: 4
+fixed_count: 5
 total_count: 25
-last_updated: 2026-12-01T21:04:14.746Z
+last_updated: 2026-12-01T21:29:33.653Z
 ---
 
 # Broken Windows Ledger
@@ -38,7 +38,7 @@ last_updated: 2026-12-01T21:04:14.746Z
 | 21 | 5 | unrun-verify | apps/server/test/ui-pages.test.ts |  | 05-09 OWNER CHECK PENDING (local, dev server, two real browser accounts, Claude Code linked to A): send a brief and ask 'ou en sont mes envois ?' (does Claude relay the state and the /envois link, is the contact name presented as unverified), Livre then Accepte then Transmis a Claude, recall confirmation (recipient, consequences, Garder le message before Rappeler le message), B sees 'Ce message a ete rappele', resend of the same brief leaves as a new message, block A from B (A's send refused like an unknown name), blocked invitation page, unblock, delete and re-invite; manual UI-SPEC list on /envois, /envois/:id, recall, /contacts/:id, delete and block confirmations: 320/375/414/768 px, 200 % zoom, keyboard only, VoiceOver or TalkBack on the three confirmation pages, dark mode, forced-colors and grayscale (Rappele, Bloque, red buttons; Playwright forced-colors emulation proves nothing), reduced motion, throttled network double click on each recall, delete, block and unblock button (one effect), nav row count at 320 px for a connected user with a held send | open |  | 2026-12-01T18:44:06.617Z |  |
 | 22 | 5 | unrun-verify | .planning/phases/05-suivi-rappel-et-blocage/05-09-PLAN.md |  | 05-09 OWNER CHECK PENDING (after the orchestrator deploy, production): 'ou en sont mes envois ?' on claude.ai web, Desktop and mobile app and how each surface relays list_sent and its /envois link; the hourly run observed in production (purge event in the logs, counts only, no content); recall and block from a phone; remote migration 0012_lifecycle applied before the code | open |  | 2026-12-01T18:44:06.678Z |  |
 | 23 | 6 | stub | apps/server/src/pages/invite.tsx |  | 06-03 tracer: the acceptance redirect /premiers-pas/<id>, the own-invitation action /partager/<id> and the link /securite#invitations point to pages built by later plans (06-04, 06-08, 06-12); the landing and decision pages carry no refuse, report or Google path yet (06-05, 06-06). Resolved when those plans land | open |  | 2026-12-01T20:06:30.785Z |  |
-| 24 | 6 | deviation | apps/server/src/mcp/tools/send-message.ts |  | 06-03 interim until 06-07: the address branch covers only an address with no account (an existing account that is no contact keeps the phase-3 refusal, so an authenticated sender can tell the two apart while the flag is open; the flag is off in production); the structured result fits the phase-5 schema as status pending with the masked hint in recipient.email. 06-07 unifies D76 and widens the schema (P16) | open |  | 2026-12-01T20:06:30.844Z |  |
+| 24 | 6 | deviation | apps/server/src/mcp/tools/send-message.ts |  | 06-03 interim until 06-07: the address branch covers only an address with no account (an existing account that is no contact keeps the phase-3 refusal, so an authenticated sender can tell the two apart while the flag is open; the flag is off in production); the structured result fits the phase-5 schema as status pending with the masked hint in recipient.email. 06-07 unifies D76 and widens the schema (P16) | fixed |  | 2026-12-01T20:06:30.844Z | 2026-12-01T21:29:33.653Z |
 | 25 | 6 | stub | apps/server/src/pages/invite.tsx |  | 06-05: the decision page (P35) and the block page link to /i/<token>/refuser and /i/<token>/signaler, which plan 06-06 builds (P37, P38, P40); until then both answer the router's 404. Resolved when 06-06 lands | fixed |  | 2026-12-01T20:48:00.892Z | 2026-12-01T21:04:14.746Z |
 
 ````json
@@ -349,10 +349,10 @@ last_updated: 2026-12-01T21:04:14.746Z
     "file": "apps/server/src/mcp/tools/send-message.ts",
     "line": null,
     "description": "06-03 interim until 06-07: the address branch covers only an address with no account (an existing account that is no contact keeps the phase-3 refusal, so an authenticated sender can tell the two apart while the flag is open; the flag is off in production); the structured result fits the phase-5 schema as status pending with the masked hint in recipient.email. 06-07 unifies D76 and widens the schema (P16)",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-01T20:06:30.844Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-01T21:29:33.653Z",
     "milestone": null
   },
   {
