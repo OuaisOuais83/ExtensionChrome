@@ -40,7 +40,13 @@
     "EMAIL_TRANSPORT": "resend",
     "EMAIL_FROM": "HopBrief <connexion@hopbrief.com>",
     // Empty = Google sign-in hidden. The secret half lives in GOOGLE_CLIENT_SECRET.
-    "GOOGLE_CLIENT_ID": ""
+    "GOOGLE_CLIENT_ID": "",
+    // Phase-1 spike tools (markdown_image_probe, measure_text) and routes (/p/:file,
+    // /spike/sonde/:id, /spike/corpus/:size): "on" ONLY while the plan 01-07 real-account
+    // measurements are pending, "off" otherwise (fail closed: any value other than "on" is off).
+    // PENDING (owner): switch to "off" and redeploy once the measurements are done, then check
+    // from Claude Code that tools/list holds neither spike tool (threat T-04-19, T-04-20).
+    "SPIKE_TOOLS": "on"
   },
   "kv_namespaces": [
     {

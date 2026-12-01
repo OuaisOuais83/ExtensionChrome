@@ -84,9 +84,9 @@ async function listToolNames(setting: SpikeSetting): Promise<string[]> {
   );
   expect(response.status).toBe(200);
   const text = await response.text();
-  const payload = (
-    response.headers.get("content-type") ?? ""
-  ).includes("text/event-stream")
+  const payload = (response.headers.get("content-type") ?? "").includes(
+    "text/event-stream",
+  )
     ? text
         .split("\n")
         .filter((line) => line.startsWith("data:"))
@@ -109,7 +109,10 @@ async function route(
     envWith(setting) as never,
     createExecutionContext(),
   );
-  return { status: response.status, body: await response.text() };
+  return {
+    status: response.status,
+    body: new TextDecoder().decode(await response.arrayBuffer()),
+  };
 }
 
 describe("spikeToolsEnabled", () => {

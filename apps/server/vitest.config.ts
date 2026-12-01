@@ -43,6 +43,9 @@ export default defineConfig({
           GOOGLE_CLIENT_ID: "test-google-client.apps.googleusercontent.com",
           GOOGLE_CLIENT_SECRET: "test-google-secret-CANARY7F3A91",
           RESEND_API_KEY: "",
+          // "on" keeps the phase-1 spike tests; the production tool list (off) is tested
+          // in-process in test/spike-gate.test.ts.
+          SPIKE_TOOLS: "on",
           // test-only keyring
           VAULT_KEYRING: JSON.stringify({
             current: "t1",

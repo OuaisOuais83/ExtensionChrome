@@ -23,6 +23,15 @@ export interface BuildMcpServerArgs {
   waitUntil: (promise: Promise<unknown>) => void;
 }
 
+// The phase-1 spike tools (markdown_image_probe, measure_text) exist for the plan 01-07
+// measurements only (research Pitfall 10): one loads an image from this host and one echoes
+// text, neither belongs on the production surface. Fail closed: only the exact value "on"
+// enables them; absent, empty or any other value is off. The same predicate guards the spike
+// routes in app.ts.
+export function spikeToolsEnabled(env: Pick<Env, "SPIKE_TOOLS">): boolean {
+  return env.SPIKE_TOOLS === "on";
+}
+
 // A fresh, stateless server per request. No `instructions` field: the directory policy forbids
 // behavioral instructions in server metadata.
 export function buildMcpServer({
@@ -42,7 +51,9 @@ export function buildMcpServer({
   registerSendMessageTool(server, { props, env, waitUntil });
   registerListInboxTool(server, { props, env });
   registerOpenMessageTool(server, { props, env });
-  registerImageProbeTool(server, { env });
-  registerMeasureTextTool(server);
+  if (spikeToolsEnabled(env)) {
+    registerImageProbeTool(server, { env });
+    registerMeasureTextTool(server);
+  }
   return server;
 }

@@ -10,6 +10,7 @@ import {
   authorizePost,
 } from "./authorize.tsx";
 import { logEvent } from "./log.ts";
+import { spikeToolsEnabled } from "./mcp/server.ts";
 import { appareilsGet, retirerGet, retirerPost } from "./pages/appareils.tsx";
 import { bienvenueGet, bienvenuePost } from "./pages/bienvenue.tsx";
 import {
@@ -219,7 +220,11 @@ app.get("/authorize", authorizeGet);
 app.post("/authorize", authorizePost);
 // Public probe image. Only an existing row is updated; the query string is ignored and the
 // origin is reduced to a boolean class before it reaches the database.
-app.get("/p/:file", async (c) => {
+app.get("/p/:file", async (c, next) => {
+  // Spike route (plan 01-07 measurements only): the plain catch-all 404 unless SPIKE_TOOLS is on.
+  if (!spikeToolsEnabled(c.env)) {
+    return next();
+  }
   const match = PROBE_FILE.exec(c.req.param("file"));
   if (!match?.[1]) {
     return c.text("Introuvable.", 404, { "Content-Type": TEXT_PLAIN });
@@ -239,7 +244,10 @@ app.get("/p/:file", async (c) => {
   });
 });
 // Owner-facing result of a probe, read from D1. The id is validated before any lookup.
-app.get("/spike/sonde/:id", async (c) => {
+app.get("/spike/sonde/:id", async (c, next) => {
+  if (!spikeToolsEnabled(c.env)) {
+    return next();
+  }
   const id = c.req.param("id");
   const probe = PROBE_ID_PATTERN.test(id) ? await getProbe(c.env.DB, id) : null;
   if (!probe) {
@@ -249,7 +257,10 @@ app.get("/spike/sonde/:id", async (c) => {
 });
 // Public reference corpora for the argument-fidelity spike: open on a phone, select all, copy,
 // paste into Claude. Only the three pinned sizes exist; the body is generated, never stored.
-app.get("/spike/corpus/:size", (c) => {
+app.get("/spike/corpus/:size", (c, next) => {
+  if (!spikeToolsEnabled(c.env)) {
+    return next();
+  }
   const size = SPIKE_CORPUS_SIZES.find(
     (candidate) => String(candidate) === c.req.param("size"),
   );
