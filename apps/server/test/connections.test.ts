@@ -200,6 +200,29 @@ describe("GET /appareils", () => {
     expect(html).not.toContain("Claudes connectés");
   });
 
+  it("keeps the install guide one click away under a non-empty list, once « Installer » has left the nav (UI-SPEC P29, D47)", async () => {
+    const line =
+      "Pour relier un autre Claude, sur un autre appareil ou dans Claude Code, suivez à nouveau l'installation.";
+    const { cookie } = await newAccount();
+    const empty = await page("/appareils", cookie);
+    expect(empty.text).not.toContain("suivez à nouveau l'installation");
+    expect(empty.html).not.toContain("Voir l'installation");
+
+    await connect(cookie, "Claude (test)");
+    const shown = await page("/appareils", cookie);
+    expect(shown.text).toContain(line);
+    expect(shown.html).toMatch(
+      /<a [^>]*href="\/installer"[^>]*>Voir l'installation<\/a>/,
+    );
+    expect(shown.text.split("Voir l'installation")).toHaveLength(2);
+    // Under the list, and « Installer » is gone from the nav.
+    expect(shown.text.indexOf(line)).toBeGreaterThan(
+      shown.text.indexOf("Retirer l'accès"),
+    );
+    const nav = /<nav class="nav"[\s\S]*?<\/nav>/.exec(shown.html)?.[0] ?? "";
+    expect(nav).not.toContain("Installer");
+  });
+
   it("lists two connections of the account, most recent activity first, each with its facts and action", async () => {
     const { cookie } = await newAccount();
     const hosted = await connect(cookie, "Claude (test)");
