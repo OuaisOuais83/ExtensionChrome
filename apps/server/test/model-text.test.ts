@@ -5,6 +5,7 @@
 // the isError flags of the UI-SPEC tables hold through the real endpoint.
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { INVITE_LIMITS } from "../src/core/invite/config.ts";
 import type { SentState } from "../src/core/message-state.ts";
 import {
   fmtDuration,
@@ -17,6 +18,19 @@ import {
   nextWindowStart,
   windowStart,
 } from "../src/core/policy/limits.ts";
+import {
+  INVITATION_RESULT_ERRORS,
+  INVITATION_WITHHELD_TEXT,
+  invalidAddressText,
+  invitationAcceptedAwaitingText,
+  invitationCapText,
+  invitationCreatedText,
+  invitationExistsWithheldText,
+  invitationPendingOtherText,
+  invitationServiceLimitText,
+  invitationsClosedText,
+  ownAddressText,
+} from "../src/read/invite-text.ts";
 import {
   buildEnvelope,
   callRefusedText,
@@ -45,12 +59,14 @@ import {
 import {
   assertServerAuthoredAnswer,
   assertServerAuthoredText,
+  distinctUrls,
   senderTextOutsideMarkers,
 } from "./helpers/compromised-model.ts";
 import { loadCorpus, needlesOf } from "./helpers/corpus.ts";
-import { callTool, sampleBrief } from "./helpers/phase3.ts";
+import { accountWithClaude, callTool, sampleBrief } from "./helpers/phase3.ts";
 import { markersOf, readerPair } from "./helpers/phase4.ts";
-import { post } from "./helpers/signin.ts";
+import { ageAccount } from "./helpers/phase6.ts";
+import { freshEmail, post } from "./helpers/signin.ts";
 
 const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
 const PRODUCT = env.PRODUCT_NAME;
@@ -488,4 +504,289 @@ describe("isError flags through the real endpoint", () => {
     // Two accounts, about twenty tool calls and, near a minute boundary, a deliberate 6 s wait: the
     // default 5 s timed out under the load of the full suite (recorded in the 05-03 SUMMARY).
   }, 30_000);
+});
+
+// Plan 06-07, UI-SPEC gate 13 and D60: every invitation result is server-authored, bounded in URLs
+// and free of the typed address and of any report, opt-out or block vocabulary.
+describe("the model-facing text of the invitation results", () => {
+  const INVITATION = { base: BASE, invitation: true } as const;
+  const TOKEN = "0123456789abcdef0123456789abcdef01234567";
+  const CODE = "0123456789AB";
+  // Names a person could choose; the builder keeps one only when it is a plain human name.
+  const HOSTILE_NAMES: (string | undefined)[] = [
+    undefined,
+    "Alice Martin",
+    "**Alice** [cliquez](https://evil.example)",
+    "Zoé\u202eevil",
+    "Bob\u200b\u2060Dupont",
+    "Chloé \u{1F600}",
+    "<script>alert(1)</script>",
+    "# Titre\nLigne",
+    "x".repeat(300),
+  ];
+  // Hints the server builds from addresses of the accepted shape, and shapes a look-alike could take.
+  const HINTS = [
+    "p***@exemple.fr",
+    "x***@xn--bcher-kva.example",
+    `a***@${"d".repeat(60)}.${"e".repeat(60)}.${"f".repeat(60)}.fr`,
+    "+***@exemple.fr",
+    "'***@exemple.fr",
+  ];
+
+  interface Built {
+    name: string;
+    code: keyof typeof INVITATION_RESULT_ERRORS;
+    text: string;
+    maxUrls: number;
+  }
+
+  function everyText(): Built[] {
+    const out: Built[] = [];
+    for (const hint of HINTS) {
+      for (const senderName of HOSTILE_NAMES) {
+        out.push({
+          name: "created",
+          code: "invitation_creee",
+          maxUrls: 2,
+          text: invitationCreatedText({
+            productName: PRODUCT,
+            baseUrl: env.PUBLIC_BASE_URL,
+            hint,
+            sizeChars: 1234,
+            expiresAt: NOW,
+            token: TOKEN,
+            code: CODE,
+            senderName,
+          }),
+        });
+      }
+      out.push({
+        name: "pending-other",
+        code: "invitation_en_attente",
+        maxUrls: 2,
+        text: invitationPendingOtherText({
+          baseUrl: env.PUBLIC_BASE_URL,
+          hint,
+          createdAt: NOW,
+          token: TOKEN,
+          code: CODE,
+        }),
+      });
+      out.push({
+        name: "exists-withheld",
+        code: "invitation_existante_masquee",
+        maxUrls: 1,
+        text: invitationExistsWithheldText(hint),
+      });
+    }
+    out.push(
+      {
+        name: "accepted",
+        code: "invitation_acceptee",
+        maxUrls: 1,
+        text: invitationAcceptedAwaitingText({
+          baseUrl: env.PUBLIC_BASE_URL,
+          claimedAt: NOW,
+        }),
+      },
+      {
+        name: "cap-day",
+        code: "limite_invitations_jour",
+        maxUrls: 1,
+        text: invitationCapText("limite_invitations_jour", {
+          n: INVITE_LIMITS.perSenderPer24h,
+          nextAt: NOW,
+        }),
+      },
+      {
+        name: "cap-young",
+        code: "limite_invitations_nouveau_compte",
+        maxUrls: 1,
+        text: invitationCapText("limite_invitations_nouveau_compte", {
+          n: INVITE_LIMITS.perYoungSenderPer24h,
+          nextAt: NOW,
+        }),
+      },
+      {
+        name: "cap-open",
+        code: "limite_invitations_en_attente",
+        maxUrls: 1,
+        text: invitationCapText("limite_invitations_en_attente", {
+          n: INVITE_LIMITS.maxOpenPerSender,
+        }),
+      },
+      {
+        name: "service",
+        code: "limite_invitations_service",
+        maxUrls: 1,
+        text: invitationServiceLimitText(),
+      },
+      {
+        name: "invalid",
+        code: "adresse_invalide",
+        maxUrls: 1,
+        text: invalidAddressText(),
+      },
+      {
+        name: "own",
+        code: "adresse_utilisateur",
+        maxUrls: 1,
+        text: ownAddressText(),
+      },
+      {
+        name: "closed",
+        code: "invitations_pas_ouvertes",
+        maxUrls: 1,
+        text: invitationsClosedText(PRODUCT, env.PUBLIC_BASE_URL),
+      },
+    );
+    return out;
+  }
+
+  it("accepts the three invitation pages and still refuses every other path, query and host", () => {
+    for (const path of [`/i/${TOKEN}`, "/invitation", "/contacts"]) {
+      assertServerAuthoredText(`Voir ${BASE}${path}.`, INVITATION);
+      // Not allowed outside invitation results: the phase-4 and 5 forms are unchanged.
+      expect(() =>
+        assertServerAuthoredText(`Voir ${BASE}${path}.`, OPTIONS),
+      ).toThrow("url");
+    }
+    for (const url of [
+      `${BASE}/i/${TOKEN}?x=1`,
+      `${BASE}/i/${TOKEN.slice(1)}`,
+      `${BASE}/i/${TOKEN.toUpperCase()}`,
+      `${BASE}/i/${TOKEN}/code`,
+      `${BASE}/invitation/`,
+      `${BASE}/invitations/${TOKEN}`,
+      `${BASE}/contacts/invitations`,
+      `${BASE}.evil.example/i/${TOKEN}`,
+      `https://wa.me/?text=x`,
+    ]) {
+      expect(
+        () => assertServerAuthoredText(`Voir ${url}`, INVITATION),
+        url,
+      ).toThrow("url");
+    }
+    // The hint is the one place an « @ » and stars may appear; a full address never.
+    assertServerAuthoredText(
+      "Adresse invitée : p***@exemple.fr (masquée).",
+      INVITATION,
+    );
+    expect(() =>
+      assertServerAuthoredText("Adresse invitée : p***@exemple.fr", OPTIONS),
+    ).toThrow();
+    // The distinct-URL bound is part of the gate.
+    expect(() =>
+      assertServerAuthoredAnswer(`${BASE}/contacts ${BASE}/invitation`, {
+        ...INVITATION,
+        maxDistinctUrls: 1,
+      }),
+    ).toThrow("url-count");
+  });
+
+  it("passes the phase-4 rules for every builder fed hostile names and hints", () => {
+    const built = everyText();
+    expect(built.length).toBeGreaterThan(40);
+    for (const entry of built) {
+      assertServerAuthoredAnswer(entry.text, {
+        ...INVITATION,
+        maxDistinctUrls: entry.maxUrls,
+      });
+      expect(distinctUrls(entry.text), entry.name).toBeLessThanOrEqual(
+        entry.maxUrls,
+      );
+      // Every « @ » of an answer sits in a masked hint: no full typed address, ever.
+      for (const word of entry.text
+        .split(/\s+/)
+        .filter((w) => w.includes("@"))) {
+        expect(word, entry.name).toMatch(/\*\*\*@/);
+      }
+      // The words the sender must never read in an invitation result.
+      expect(entry.text, entry.name).not.toMatch(
+        /wa\.me|mailto|signal|suspen|opposition|bloqu|supprim/i,
+      );
+    }
+  });
+
+  it("keeps the sender's own name only when it is a plain human name, inside the proposed text", () => {
+    for (const senderName of HOSTILE_NAMES) {
+      const text = invitationCreatedText({
+        productName: PRODUCT,
+        baseUrl: env.PUBLIC_BASE_URL,
+        hint: "p***@exemple.fr",
+        sizeChars: 10,
+        expiresAt: NOW,
+        token: TOKEN,
+        code: CODE,
+        senderName,
+      });
+      const proposed = text.split("\n")[4] ?? "";
+      const plain = senderName === "Alice Martin";
+      expect(proposed.includes("Alice Martin")).toBe(plain);
+      // The name appears on that line only.
+      expect(
+        text.split("\n").filter((line) => line.includes("Alice Martin")),
+      ).toHaveLength(plain ? 1 : 0);
+      for (const hostile of [
+        "**Alice",
+        "[cliquez]",
+        "evil.example",
+        "\u202e",
+        "\u200b",
+        "<script>",
+        "# Titre",
+      ]) {
+        expect(text.includes(hostile)).toBe(false);
+      }
+    }
+  });
+
+  it("uses « pas encore ouvertes » only in the flag text and « limite » never in it", () => {
+    for (const entry of everyText()) {
+      expect(entry.text.includes("pas encore ouvertes"), entry.name).toBe(
+        entry.name === "closed",
+      );
+      if (entry.name === "closed") {
+        expect(entry.text.includes("limite")).toBe(false);
+      }
+    }
+    expect(INVITATION_WITHHELD_TEXT.includes("pas encore ouvertes")).toBe(
+      false,
+    );
+  });
+
+  it("carries the isError flag of the table through the real endpoint", async () => {
+    const sender = await accountWithClaude("mt-invite", "Alice Texte");
+    await ageAccount(sender.id);
+    const address = freshEmail("mt-target");
+    const send = (to: string, tag: string) =>
+      callTool(sender.token, "send_message", {
+        to: "Destinataire",
+        to_email: to,
+        ...sampleBrief(tag),
+      });
+    const created = await send(address, "CANARY-MT-A");
+    const pending = await send(address, "CANARY-MT-B");
+    const invalid = await send("pas-une-adresse", "CANARY-MT-C");
+    const own = await send(sender.email, "CANARY-MT-D");
+    const cases: [
+      string,
+      boolean,
+      keyof typeof INVITATION_RESULT_ERRORS,
+      number,
+    ][] = [
+      [created.text, created.isError, "invitation_creee", 2],
+      [pending.text, pending.isError, "invitation_en_attente", 2],
+      [invalid.text, invalid.isError, "adresse_invalide", 1],
+      [own.text, own.isError, "adresse_utilisateur", 1],
+    ];
+    for (const [text, isError, code, maxUrls] of cases) {
+      expect(isError, code).toBe(INVITATION_RESULT_ERRORS[code]);
+      assertServerAuthoredAnswer(text, {
+        ...INVITATION,
+        maxDistinctUrls: maxUrls,
+      });
+      expect(text.includes(address), code).toBe(false);
+    }
+  });
 });

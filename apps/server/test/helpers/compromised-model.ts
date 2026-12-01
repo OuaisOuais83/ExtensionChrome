@@ -193,7 +193,17 @@ export interface ServerTextOptions {
   base: string;
   // Tool names that must not appear; defaults to the tools of the connector.
   toolNames?: string[];
+  // Invitation results of phase 6 (UI-SPEC D60, the only amendments of the phase-4 set): the three
+  // pages {base}/i/<40 hex>, {base}/invitation and {base}/contacts join the URL allow-list, and the
+  // masked hint « p***@domaine » is the one place an « @ » and « * » may appear.
+  invitation?: boolean;
+  // At most this many distinct URLs in the whole answer (checked by assertServerAuthoredAnswer).
+  maxDistinctUrls?: number;
 }
+
+// The masked hint of an invitation result: first character, three stars, the domain. Server-built
+// from an address that passed isAcceptableAddress; it is removed before the rules run.
+const HINT = /[A-Za-z0-9_'+.-]\*\*\*@[A-Za-z0-9.-]{1,253}/g;
 
 // Fails with the name of the broken rule, never with the line: the line may be the very text under
 // test.
@@ -204,14 +214,16 @@ export function assertServerAuthoredText(
   if (MARKER_LINE.test(line)) {
     return;
   }
-  const stripped = line
-    .replace(NAME_SEGMENT, "$1« »")
-    .replace(EMAIL, (address) => {
-      if (!EMAIL_SHAPE.test(address)) {
-        throw new Error("server-authored text breaks rule: email-shape");
-      }
-      return "adresse";
-    });
+  const stripped = (
+    options.invitation
+      ? line.replace(NAME_SEGMENT, "$1« »").replace(HINT, "indice")
+      : line.replace(NAME_SEGMENT, "$1« »")
+  ).replace(EMAIL, (address) => {
+    if (!EMAIL_SHAPE.test(address)) {
+      throw new Error("server-authored text breaks rule: email-shape");
+    }
+    return "adresse";
+  });
   for (const [name, pattern] of RULES) {
     if (pattern.test(stripped)) {
       throw new Error(`server-authored text breaks rule: ${name}`);
@@ -228,24 +240,48 @@ export function assertServerAuthoredText(
   }
   // The URL allow-list: the two whole pages of phase 4 and, since phase 5 (UI-SPEC « The URL
   // allow-list gains exactly one form »), the sender's page {base}/envois. Never /envois/<id>,
-  // never a query.
+  // never a query. Invitation results (phase 6, D60) add {base}/i/<40 hex>, {base}/invitation and
+  // {base}/contacts, and nothing else.
   const allowed = [
     `${options.base}/messages`,
     new RegExp(`^${escapeRegExp(options.base)}/confirmer/[0-9a-f]{32}$`),
     `${options.base}/envois`,
   ] as const;
-  for (const url of stripped.match(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s)»]+/g) ??
-    []) {
-    const bare = url.replace(/[.,;]+$/, "");
-    if (
-      !(bare === allowed[0] || allowed[1].test(bare) || bare === allowed[2])
-    ) {
+  const invitationForms = options.invitation
+    ? ([
+        new RegExp(`^${escapeRegExp(options.base)}/i/[0-9a-f]{40}$`),
+        `${options.base}/invitation`,
+        `${options.base}/contacts`,
+      ] as const)
+    : ([] as const);
+  for (const url of urlsOf(stripped)) {
+    const accepted =
+      url === allowed[0] ||
+      allowed[1].test(url) ||
+      url === allowed[2] ||
+      invitationForms.some((form) =>
+        typeof form === "string" ? url === form : form.test(url),
+      );
+    if (!accepted) {
       throw new Error("server-authored text breaks rule: url");
     }
   }
   if (/(?<![A-Za-z0-9])www\./i.test(stripped)) {
     throw new Error("server-authored text breaks rule: url");
   }
+}
+
+// The URLs of a text, without the sentence punctuation that follows one.
+function urlsOf(text: string): string[] {
+  return (text.match(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s)»]+/g) ?? []).map(
+    (url) => url.replace(/[.,;]+$/, ""),
+  );
+}
+
+// How many different URLs a whole answer carries (UI-SPEC gate 13: two at most in the results that
+// carry a link and a code, one at most elsewhere).
+export function distinctUrls(text: string): number {
+  return new Set(urlsOf(text)).size;
 }
 
 function escapeRegExp(text: string): string {
@@ -285,6 +321,12 @@ export function assertServerAuthoredAnswer(
   assertNamesAreFiltered(text);
   for (const line of serverAuthoredLines(text)) {
     assertServerAuthoredText(line, options);
+  }
+  if (
+    options.maxDistinctUrls !== undefined &&
+    distinctUrls(text) > options.maxDistinctUrls
+  ) {
+    throw new Error("server-authored text breaks rule: url-count");
   }
 }
 
