@@ -13,11 +13,20 @@ import {
   it,
   vi,
 } from "vitest";
+import { markTainted } from "../src/core/policy/egress.ts";
+import { LIMITS } from "../src/core/policy/limits.ts";
 import {
+  arrivalPayload,
+  clearVapidCache,
+  dispatchArrivalPush,
+} from "../src/core/push.ts";
+import {
+  listSubscriptions,
   parseSubscription,
   upsertSubscription,
 } from "../src/core/push-subscriptions.ts";
 import { testOutbox } from "../src/email/sender.ts";
+import { callInProcess } from "./helpers/in-process.ts";
 import { type ConsoleCapture, captureConsole } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -27,8 +36,10 @@ import {
   insertContactPair,
   sampleBrief,
 } from "./helpers/phase3.ts";
+import { freshEmail } from "./helpers/signin.ts";
 import {
   type BrowserKeys,
+  b64uEncode,
   decryptWebPush,
   newBrowserKeys,
   verifyVapidAuthorization,
@@ -42,10 +53,11 @@ interface PushCall {
   headers: Headers;
   body: Uint8Array;
   redirect: string | undefined;
+  signal: AbortSignal | undefined;
 }
 
-// Answers every push endpoint of the given hosts with the status, records the request, and passes
-// every other URL to the original fetch.
+// Records every https request (the push services, and anything the code should never contact),
+// answers it with the given response, and passes every other URL to the original fetch.
 function spyPush(
   answer: (call: PushCall) => Response | Promise<Response> = () =>
     new Response(null, { status: 201 }),
@@ -59,12 +71,13 @@ function spyPush(
         : input instanceof URL
           ? input.href
           : (input as Request).url;
-    if (/^https:\/\/[^/]*(googleapis|mozilla|apple|windows)\./.test(url)) {
+    if (url.startsWith("https://")) {
       const call: PushCall = {
         url,
         headers: new Headers(init?.headers),
         body: new Uint8Array(init?.body as Uint8Array),
         redirect: init?.redirect,
+        signal: init?.signal ?? undefined,
       };
       calls.push(call);
       return answer(call);
@@ -302,5 +315,723 @@ describe("tracer", () => {
       ),
     ) as { body: string };
     expect(payload.body).toContain(longSender.email);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Delivery hardening (task 3)
+// ---------------------------------------------------------------------------------------------
+
+interface Delivery {
+  sender: ClaudeAccount;
+  recipient: ClaudeAccount;
+  messageId: string;
+}
+
+// A sender, a recipient (no subscription yet) and one delivered message between them.
+async function delivery(tag: string): Promise<Delivery> {
+  const sender = await accountWithClaude(`${tag}-s`);
+  const recipient = await accountWithClaude(`${tag}-r`);
+  await insertContactPair(sender.id, recipient.id);
+  const sent = await sendBrief(sender, recipient, `CANARY-PUSH-${tag}`);
+  expect(sent.status).toBe("sent");
+  await settle();
+  return { sender, recipient, messageId: sent.messageId };
+}
+
+interface InsertedSub extends Subscribed {
+  id: string;
+}
+
+// A row written directly, for the states the public path forbids.
+async function insertSub(
+  userId: string,
+  options: {
+    endpoint?: string;
+    service?: string;
+    lastSuccessAt?: number | null;
+    failureCount?: number;
+    createdAt?: number;
+  } = {},
+): Promise<InsertedSub> {
+  const keys = await newBrowserKeys();
+  const endpoint =
+    options.endpoint ?? `https://fcm.googleapis.com/fcm/send/${randomPath()}`;
+  const id = `psh_${randomPath().slice(0, 22)}`;
+  await env.DB.prepare(
+    `INSERT INTO push_subscription
+       (id, user_id, endpoint, p256dh, auth, service, created_at, last_success_at, failure_count)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+  )
+    .bind(
+      id,
+      userId,
+      endpoint,
+      keys.p256dh,
+      keys.auth,
+      options.service ?? "google",
+      options.createdAt ?? Date.now(),
+      options.lastSuccessAt ?? null,
+      options.failureCount ?? 0,
+    )
+    .run();
+  return { id, keys, endpoint };
+}
+
+interface SubState {
+  last_success_at: number | null;
+  last_failure_at: number | null;
+  failure_count: number;
+}
+
+function subState(endpoint: string): Promise<SubState | null> {
+  return env.DB.prepare(
+    "SELECT last_success_at, last_failure_at, failure_count FROM push_subscription WHERE endpoint = ?1",
+  )
+    .bind(endpoint)
+    .first<SubState>();
+}
+
+async function resetSubs(userId: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM push_subscription WHERE user_id = ?1")
+    .bind(userId)
+    .run();
+}
+
+const SAMPLE_KEYS = async () => {
+  const keys = await newBrowserKeys();
+  return { p256dh: keys.p256dh, auth: keys.auth };
+};
+
+describe("allow-list", () => {
+  const ACCEPTED: [string, string][] = [
+    ["https://fcm.googleapis.com/fcm/send/abc", "google"],
+    ["https://updates.push.services.mozilla.com/wpush/v2/abc", "mozilla"],
+    ["https://web.push.apple.com/QGxyz", "apple"],
+    ["https://api.push.apple.com/3/device/abc", "apple"],
+    ["https://wns2-par02p.notify.windows.com/?token=abc", "microsoft"],
+  ];
+
+  it.each(ACCEPTED)("accepts %s as %s", async (endpoint, service) => {
+    const parsed = await parseSubscription({
+      endpoint,
+      expirationTime: null,
+      keys: await SAMPLE_KEYS(),
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.service).toBe(service);
+    }
+  });
+
+  const REFUSED_ENDPOINTS = [
+    "http://fcm.googleapis.com/fcm/send/abc",
+    "https://fcm.googleapis.com.evil.test/fcm/send/abc",
+    "https://evilfcm.googleapis.com/fcm/send/abc",
+    "https://user:pw@fcm.googleapis.com/fcm/send/abc",
+    "https://fcm.googleapis.com@evil.test/fcm/send/abc",
+    "https://fcm.googleapis.com:8443/fcm/send/abc",
+    "https://127.0.0.1/fcm/send/abc",
+    "https://[::1]/fcm/send/abc",
+    "https://evilpush.apple.com/x",
+    "https://push.apple.com.evil.test/x",
+    "https://evil.notify.windows.com.evil.test/x",
+    "ftp://updates.push.services.mozilla.com/x",
+    `https://fcm.googleapis.com/${"a".repeat(1025)}`,
+  ];
+
+  it.each(REFUSED_ENDPOINTS)("refuses the endpoint %s", async (endpoint) => {
+    const parsed = await parseSubscription({
+      endpoint,
+      expirationTime: null,
+      keys: await SAMPLE_KEYS(),
+    });
+    expect(parsed).toEqual({ ok: false, reason: "endpoint" });
+  });
+
+  it("refuses keys that are not what a browser holds", async () => {
+    const good = await SAMPLE_KEYS();
+    const endpoint = "https://fcm.googleapis.com/fcm/send/abc";
+    const offCurve = new Uint8Array(65).fill(1);
+    offCurve[0] = 0x04;
+    const compressedPrefix = new Uint8Array(65).fill(1);
+    compressedPrefix[0] = 0x02;
+    const cases: Record<string, unknown> = {
+      "p256dh of 86 characters": {
+        endpoint,
+        keys: { ...good, p256dh: good.p256dh.slice(0, 86) },
+      },
+      "65 bytes that are not a P-256 point": {
+        endpoint,
+        keys: { ...good, p256dh: b64uEncode(offCurve) },
+      },
+      "65 bytes without the uncompressed prefix": {
+        endpoint,
+        keys: { ...good, p256dh: b64uEncode(compressedPrefix) },
+      },
+      "auth of 21 characters": {
+        endpoint,
+        keys: { ...good, auth: good.auth.slice(0, 21) },
+      },
+      "an extra key in keys": { endpoint, keys: { ...good, extra: "x" } },
+      "an extra top-level field": { endpoint, keys: good, extra: 1 },
+      "a missing auth": { endpoint, keys: { p256dh: good.p256dh } },
+      "a missing endpoint": { keys: good },
+    };
+    for (const [name, json] of Object.entries(cases)) {
+      const parsed = await parseSubscription(json);
+      expect(parsed, name).toEqual({ ok: false, reason: "invalid" });
+    }
+  });
+});
+
+describe("responses", () => {
+  let d: Delivery;
+  let capture: ConsoleCapture;
+
+  beforeAll(async () => {
+    d = await delivery("resp");
+  });
+
+  beforeEach(async () => {
+    capture = captureConsole();
+    clearVapidCache();
+    await resetSubs(d.recipient.id);
+  });
+
+  afterEach(() => {
+    capture.restore();
+    vi.restoreAllMocks();
+  });
+
+  function expectOneLine(outcome: string) {
+    expect(pushLines(capture)).toEqual([
+      {
+        event: "push_send",
+        pushKind: "arrivee",
+        pushService: "google",
+        pushOutcome: outcome,
+      },
+    ]);
+  }
+
+  it.each([
+    [404, "gone"],
+    [410, "gone"],
+  ])("answer %i deletes the subscription", async (status, outcome) => {
+    const sub = await insertSub(d.recipient.id);
+    spyPush(() => new Response(null, { status }));
+    await dispatchArrivalPush(env, d.messageId);
+    expect(await subState(sub.endpoint)).toBeNull();
+    expectOneLine(outcome);
+  });
+
+  it.each([
+    [413, "too_large"],
+    [429, "rate_limited"],
+    [400, "rejected"],
+    [403, "rejected"],
+    [500, "failed"],
+    [503, "failed"],
+  ])(
+    "answer %i counts a failure and keeps the subscription",
+    async (status, outcome) => {
+      const sub = await insertSub(d.recipient.id);
+      spyPush(() => new Response(null, { status }));
+      await dispatchArrivalPush(env, d.messageId);
+      const state = await subState(sub.endpoint);
+      expect(state?.failure_count).toBe(1);
+      expect(state?.last_failure_at).not.toBeNull();
+      expect(state?.last_success_at).toBeNull();
+      expectOneLine(outcome);
+    },
+  );
+
+  it("counts a network error as a failure", async () => {
+    const sub = await insertSub(d.recipient.id);
+    spyPush(() => {
+      throw new TypeError("network down");
+    });
+    await dispatchArrivalPush(env, d.messageId);
+    expect((await subState(sub.endpoint))?.failure_count).toBe(1);
+    expectOneLine("failed");
+  });
+
+  it("gives up on a push service that never answers within 5 seconds", async () => {
+    const sub = await insertSub(d.recipient.id);
+    spyPush(
+      (call) =>
+        new Promise<Response>((_resolve, reject) => {
+          call.signal?.addEventListener("abort", () => {
+            reject(call.signal?.reason);
+          });
+        }),
+    );
+    const started = Date.now();
+    await dispatchArrivalPush(env, d.messageId);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(4500);
+    expect((await subState(sub.endpoint))?.failure_count).toBe(1);
+    expectOneLine("timeout");
+  }, 15000);
+
+  it("never reads the response body", async () => {
+    const sub = await insertSub(d.recipient.id);
+    const stream = new ReadableStream<Uint8Array>({
+      pull() {
+        throw new Error("the body was read");
+      },
+    });
+    spyPush(() => new Response(stream, { status: 500 }));
+    await dispatchArrivalPush(env, d.messageId);
+    expect((await subState(sub.endpoint))?.failure_count).toBe(1);
+    expectOneLine("failed");
+    expect(capture.text()).not.toContain("the body was read");
+  });
+
+  it("resets the failure count on a later 201", async () => {
+    const sub = await insertSub(d.recipient.id, { failureCount: 3 });
+    spyPush();
+    await dispatchArrivalPush(env, d.messageId);
+    const state = await subState(sub.endpoint);
+    expect(state?.failure_count).toBe(0);
+    expect(state?.last_success_at).not.toBeNull();
+    expectOneLine("sent");
+  });
+});
+
+describe("fan-out", () => {
+  let d: Delivery;
+  let capture: ConsoleCapture;
+
+  beforeAll(async () => {
+    d = await delivery("fan");
+  });
+
+  beforeEach(async () => {
+    capture = captureConsole();
+    clearVapidCache();
+    await resetSubs(d.recipient.id);
+  });
+
+  afterEach(() => {
+    capture.restore();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("contacts at most ten subscriptions, the most recently successful first, and writes the outcomes in one batch", async () => {
+    const base = Date.now() - 100_000;
+    const inserted: InsertedSub[] = [];
+    for (let index = 0; index < LIMITS.pushSubscriptionsPerUser; index += 1) {
+      inserted.push(
+        await insertSub(d.recipient.id, { lastSuccessAt: base + index }),
+      );
+    }
+    const never = [
+      await insertSub(d.recipient.id),
+      await insertSub(d.recipient.id),
+    ];
+    expect(LIMITS.pushSubscriptionsPerUser).toBe(10);
+
+    const listed = await listSubscriptions(
+      env.DB,
+      d.recipient.id,
+      LIMITS.pushSubscriptionsPerUser,
+    );
+    expect(listed.map((row) => row.endpoint)).toEqual(
+      [...inserted].reverse().map((row) => row.endpoint),
+    );
+
+    let batches = 0;
+    const db = new Proxy(env.DB, {
+      get(target, prop) {
+        if (prop === "batch") {
+          return (statements: D1PreparedStatement[]) => {
+            batches += 1;
+            return target.batch(statements);
+          };
+        }
+        const value = Reflect.get(target, prop);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const calls = spyPush();
+    await dispatchArrivalPush({ ...env, DB: db } as Env, d.messageId);
+
+    expect(calls).toHaveLength(10);
+    expect(new Set(calls.map((call) => call.url))).toEqual(
+      new Set(inserted.map((row) => row.endpoint)),
+    );
+    for (const row of never) {
+      expect(calls.some((call) => call.url === row.endpoint)).toBe(false);
+    }
+    expect(batches).toBe(1);
+    for (const row of inserted) {
+      expect((await subState(row.endpoint))?.failure_count).toBe(0);
+    }
+  });
+
+  it("reuses the VAPID authorization per push-service origin for up to 11 hours", async () => {
+    const hour = 3600 * 1000;
+    const google = await insertSub(d.recipient.id);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = Date.now();
+    vi.setSystemTime(t0);
+    const calls = spyPush();
+
+    await dispatchArrivalPush(env, d.messageId);
+    expect(calls).toHaveLength(1);
+    const first = calls[0]?.headers.get("authorization") ?? "";
+    expect(first).toMatch(/^vapid t=/);
+
+    vi.setSystemTime(t0 + 10 * hour);
+    await dispatchArrivalPush(env, d.messageId);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.headers.get("authorization")).toBe(first);
+
+    const mozilla = await insertSub(d.recipient.id, {
+      endpoint: `https://updates.push.services.mozilla.com/wpush/v2/${randomPath()}`,
+      service: "mozilla",
+    });
+    await dispatchArrivalPush(env, d.messageId);
+    const forMozilla = calls.find((call) => call.url === mozilla.endpoint);
+    const mozillaAuth = forMozilla?.headers.get("authorization") ?? "";
+    expect(mozillaAuth).not.toBe(first);
+    const mozillaClaims = await verifyVapidAuthorization(
+      mozillaAuth,
+      env.VAPID_PUBLIC_KEY,
+    );
+    expect(mozillaClaims.aud).toBe("https://updates.push.services.mozilla.com");
+    const googleCalls = calls.filter((call) => call.url === google.endpoint);
+    expect(googleCalls.at(-1)?.headers.get("authorization")).toBe(first);
+
+    vi.setSystemTime(t0 + 11 * hour + 60_000);
+    const before = calls.length;
+    await dispatchArrivalPush(env, d.messageId);
+    const renewed = calls
+      .slice(before)
+      .find((call) => call.url === google.endpoint)
+      ?.headers.get("authorization");
+    expect(renewed).toMatch(/^vapid t=/);
+    expect(renewed).not.toBe(first);
+    const claims = await verifyVapidAuthorization(
+      renewed ?? "",
+      env.VAPID_PUBLIC_KEY,
+    );
+    expect(claims.aud).toBe("https://fcm.googleapis.com");
+    expect(claims.exp - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(
+      24 * 3600,
+    );
+  });
+});
+
+describe("config", () => {
+  let capture: ConsoleCapture;
+
+  beforeEach(() => {
+    capture = captureConsole();
+    clearVapidCache();
+  });
+
+  afterEach(() => {
+    capture.restore();
+    vi.restoreAllMocks();
+  });
+
+  const BROKEN: [string, Partial<Record<string, string | undefined>>][] = [
+    ["a missing private key", { VAPID_PRIVATE_KEY: undefined }],
+    ["a private key of 42 characters", { VAPID_PRIVATE_KEY: "a".repeat(42) }],
+    ["a public key of 86 characters", { VAPID_PUBLIC_KEY: "a".repeat(86) }],
+    ["a missing subject", { VAPID_SUBJECT: undefined }],
+  ];
+
+  it.each(BROKEN)("attempts nothing with %s", async (_name, override) => {
+    const d = await delivery("cfgdirect");
+    await insertSub(d.recipient.id);
+    const calls = spyPush();
+    await dispatchArrivalPush({ ...env, ...override } as Env, d.messageId);
+    expect(calls).toHaveLength(0);
+    expect(pushLines(capture)).toEqual([
+      {
+        event: "push_send",
+        pushKind: "arrivee",
+        pushOutcome: "not_configured",
+      },
+    ]);
+  });
+
+  it("still sends the arrival e-mail when the push is not configured", async () => {
+    const sender = await accountWithClaude("cfgmail-s");
+    const recipient = await accountWithClaude("cfgmail-r");
+    await insertContactPair(sender.id, recipient.id);
+    await insertSub(recipient.id);
+    const calls = spyPush();
+    const answer = await callInProcess(
+      { ...env, VAPID_PRIVATE_KEY: "a".repeat(42) } as Env,
+      sender.id,
+      "send_message",
+      { to: recipient.email, ...sampleBrief("CANARY-PUSH-CFGMAIL") },
+    );
+    expect(answer.isError).toBe(false);
+    await vi.waitFor(() => {
+      expect(arrivalMails(recipient.email)).toHaveLength(1);
+    });
+    await vi.waitFor(() => {
+      expect(pushLines(capture)).toHaveLength(1);
+    });
+    expect(calls).toHaveLength(0);
+    expect(pushLines(capture)[0]?.pushOutcome).toBe("not_configured");
+  });
+});
+
+describe("no push", () => {
+  let d: Delivery;
+  let capture: ConsoleCapture;
+
+  beforeAll(async () => {
+    d = await delivery("nopush");
+  });
+
+  beforeEach(async () => {
+    capture = captureConsole();
+    clearVapidCache();
+    await resetSubs(d.recipient.id);
+    await insertSub(d.recipient.id);
+  });
+
+  afterEach(async () => {
+    capture.restore();
+    vi.restoreAllMocks();
+    await env.DB.prepare(
+      "UPDATE message SET state = 'delivered', expires_at = ?2 WHERE id = ?1",
+    )
+      .bind(d.messageId, Date.now() + 7 * 24 * 3600 * 1000)
+      .run();
+  });
+
+  it.each(["refused", "recalled", "accepted"])(
+    "announces nothing for a message that became %s",
+    async (state) => {
+      await env.DB.prepare("UPDATE message SET state = ?2 WHERE id = ?1")
+        .bind(d.messageId, state)
+        .run();
+      const calls = spyPush();
+      await dispatchArrivalPush(env, d.messageId);
+      expect(calls).toHaveLength(0);
+      expect(pushLines(capture)).toHaveLength(0);
+    },
+  );
+
+  it("announces nothing for a message past its expiry", async () => {
+    await env.DB.prepare("UPDATE message SET expires_at = ?2 WHERE id = ?1")
+      .bind(d.messageId, Date.now() - 1000)
+      .run();
+    const calls = spyPush();
+    await dispatchArrivalPush(env, d.messageId);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("announces nothing for an unknown message", async () => {
+    const calls = spyPush();
+    await dispatchArrivalPush(env, `msg_${"A".repeat(22)}`);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("never contacts a stored endpoint that fails the allow-list", async () => {
+    await resetSubs(d.recipient.id);
+    const evil = await insertSub(d.recipient.id, {
+      endpoint: "https://evil.example.test/push/abc",
+    });
+    const calls = spyPush();
+    await dispatchArrivalPush(env, d.messageId);
+    expect(calls).toHaveLength(0);
+    expect(pushLines(capture)).toEqual([
+      {
+        event: "push_send",
+        pushKind: "arrivee",
+        pushOutcome: "endpoint_refused",
+      },
+    ]);
+    expect((await subState(evil.endpoint))?.failure_count).toBe(1);
+  });
+
+  it("sends no push for a send held for the human", async () => {
+    const holder = await accountWithClaude("held-s");
+    const recipient = await accountWithClaude("held-r");
+    await insertContactPair(holder.id, recipient.id);
+    await insertSub(recipient.id);
+    await markTainted(env.DB, holder.id, null, Date.now());
+    const calls = spyPush();
+    const held = await callTool(holder.token, "send_message", {
+      to: recipient.email,
+      ...sampleBrief("CANARY-PUSH-HELD"),
+    });
+    expect(held.structured?.status).toBe("pending");
+    await settle();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("announces nothing once the ciphertext is purged", async () => {
+    await env.DB.prepare("UPDATE message SET ciphertext = NULL WHERE id = ?1")
+      .bind(d.messageId)
+      .run();
+    const calls = spyPush();
+    await dispatchArrivalPush(env, d.messageId);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("notification text", () => {
+  const id = `msg_${"B".repeat(22)}`;
+
+  it("keeps the long form up to 300 characters and falls back above", () => {
+    const overhead = arrivalPayload(env.PRODUCT_NAME, "", id).body.length;
+    const exact = "e".repeat(300 - overhead);
+    const long = arrivalPayload(env.PRODUCT_NAME, exact, id);
+    expect(long.body.length).toBe(300);
+    expect(long.body).toBe(
+      `De ${exact} (adresse vérifiée par ${env.PRODUCT_NAME}).`,
+    );
+    const over = `${exact}e`;
+    const short = arrivalPayload(env.PRODUCT_NAME, over, id);
+    expect(short.body).toBe(`De ${over}.`);
+    expect(short.body).not.toContain("adresse vérifiée");
+  });
+
+  it("keeps the title within 80 characters", () => {
+    expect(arrivalPayload(env.PRODUCT_NAME, "a@b.test", id).title).toBe(
+      `Nouveau message sur ${env.PRODUCT_NAME}`,
+    );
+    expect(
+      arrivalPayload("P".repeat(200), "a@b.test", id).title.length,
+    ).toBeLessThanOrEqual(80);
+  });
+});
+
+describe("upsert", () => {
+  async function plainUser(prefix: string): Promise<string> {
+    const id = `u_${crypto.randomUUID().replaceAll("-", "")}`;
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+       VALUES (?1, ?2, ?3, 1, ?4, ?4)`,
+    )
+      .bind(id, "Personne Test", freshEmail(prefix), now)
+      .run();
+    return id;
+  }
+
+  async function parsedFor(endpoint: string) {
+    const keys = await newBrowserKeys();
+    const parsed = await parseSubscription({
+      endpoint,
+      expirationTime: null,
+      keys: { p256dh: keys.p256dh, auth: keys.auth },
+    });
+    if (!parsed.ok) {
+      throw new Error(`refused: ${parsed.reason}`);
+    }
+    return { parsed, keys };
+  }
+
+  const endpointFor = () =>
+    `https://fcm.googleapis.com/fcm/send/${randomPath()}`;
+
+  it("updates the keys of an endpoint the same user already holds, keeping its id", async () => {
+    const user = await plainUser("upsert-same");
+    const endpoint = endpointFor();
+    const first = await parsedFor(endpoint);
+    const created = await upsertSubscription(env.DB, user, first.parsed, 1000);
+    expect(created.change).toBe("created");
+    const second = await parsedFor(endpoint);
+    const updated = await upsertSubscription(env.DB, user, second.parsed, 2000);
+    expect(updated).toEqual({ id: created.id, change: "updated" });
+    const row = await env.DB.prepare(
+      "SELECT p256dh, auth FROM push_subscription WHERE endpoint = ?1",
+    )
+      .bind(endpoint)
+      .first<{ p256dh: string; auth: string }>();
+    expect(row).toEqual({ p256dh: second.keys.p256dh, auth: second.keys.auth });
+  });
+
+  it("moves an endpoint to the user who enables it last", async () => {
+    const one = await plainUser("upsert-one");
+    const two = await plainUser("upsert-two");
+    const endpoint = endpointFor();
+    await upsertSubscription(
+      env.DB,
+      one,
+      (await parsedFor(endpoint)).parsed,
+      1000,
+    );
+    const moved = await upsertSubscription(
+      env.DB,
+      two,
+      (await parsedFor(endpoint)).parsed,
+      2000,
+    );
+    expect(moved.change).toBe("moved");
+    const owner = await env.DB.prepare(
+      "SELECT user_id FROM push_subscription WHERE endpoint = ?1",
+    )
+      .bind(endpoint)
+      .first<{ user_id: string }>();
+    expect(owner?.user_id).toBe(two);
+    expect(await countRows("push_subscription", "user_id = ?1", [one])).toBe(0);
+  });
+
+  it("replaces the least recently successful row with an eleventh distinct endpoint", async () => {
+    const user = await plainUser("upsert-cap");
+    const limit = LIMITS.pushSubscriptionsPerUser;
+    const rows: InsertedSub[] = [];
+    for (let index = 0; index < limit; index += 1) {
+      rows.push(
+        await insertSub(user, {
+          lastSuccessAt: index === 0 ? null : 1000 + index,
+          createdAt: 500 + index,
+        }),
+      );
+    }
+    const fresh = await parsedFor(endpointFor());
+    const result = await upsertSubscription(env.DB, user, fresh.parsed, 9000);
+    expect(result.change).toBe("replaced");
+    expect(await countRows("push_subscription", "user_id = ?1", [user])).toBe(
+      limit,
+    );
+    expect(await subState(rows[0]?.endpoint ?? "")).toBeNull();
+    expect(await subState(rows[1]?.endpoint ?? "")).not.toBeNull();
+    expect(await subState(fresh.parsed.sub.endpoint)).not.toBeNull();
+
+    // A repeat of an endpoint the user holds never evicts another row.
+    const again = await upsertSubscription(env.DB, user, fresh.parsed, 9500);
+    expect(again.change).toBe("updated");
+    expect(await countRows("push_subscription", "user_id = ?1", [user])).toBe(
+      limit,
+    );
+  });
+
+  it("never lets a moved endpoint push a full account over the cap", async () => {
+    const full = await plainUser("upsert-full");
+    const other = await plainUser("upsert-other");
+    for (let index = 0; index < LIMITS.pushSubscriptionsPerUser; index += 1) {
+      await insertSub(full, { lastSuccessAt: 1000 + index });
+    }
+    const endpoint = endpointFor();
+    await upsertSubscription(
+      env.DB,
+      other,
+      (await parsedFor(endpoint)).parsed,
+      1000,
+    );
+    const moved = await upsertSubscription(
+      env.DB,
+      full,
+      (await parsedFor(endpoint)).parsed,
+      2000,
+    );
+    expect(moved.change).toBe("replaced");
+    expect(await countRows("push_subscription", "user_id = ?1", [full])).toBe(
+      LIMITS.pushSubscriptionsPerUser,
+    );
   });
 });
