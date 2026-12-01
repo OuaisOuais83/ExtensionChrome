@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: "04.1"
 current_phase_name: Notifications sans e-mail
 status: executing
-stopped_at: Completed 04.1-01-PLAN.md
-last_updated: "2026-12-01T11:58:38.720Z"
+stopped_at: Completed 04.1-02-PLAN.md
+last_updated: "2026-12-01T12:10:19.655Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04.1 execution started
-state_head: e96c5853db65d0d19e2a9e82bdb04525e3eb5382
+state_head: c6d2da922507c4025474d4cc00009632a09083f9
 progress:
-  total_phases: 7
+  total_phases: 8
   completed_phases: 0
   total_plans: 65
-  completed_plans: 38
+  completed_plans: 39
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04.1 (Notifications sans e-mail) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04.1 execution started
 
@@ -94,6 +94,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 4 P11 | 45 min | 2 tasks | 10 files |
 | Phase 4 P12 | 25 min | 2 tasks | 6 files |
 | Phase 04.1 P01 | 17 min | 3 tasks | 16 files |
+| Phase 04.1 P02 | 11 min | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -199,6 +200,8 @@ Recent decisions affecting current work:
 - [Phase 04.1]: 04.1-01: migration is 0011_notifications; phase 5 and 6 migrations are numbered after it
 - [Phase 04.1]: 04.1-01: the in-Claude reminder claim runs only for a call admitted by the per-grant rate, after the handler, fail-soft (a failing claim leaves the answer unchanged and logs reminderLine failed)
 - [Phase 04.1]: 04.1-01: setReminderPref writes only on change; on with no row writes nothing (default on); getReminderPref and setReminderPref are the single access to reminder_pref
+- [Phase 04.1]: 04.1-02: a failing preference read in list_inbox counts as reminders on; the listing is still served without the off line
+- [Phase 04.1]: 04.1-02: set_reminders off is refused for TAINT_TTL after a read and fail closed when the taint is unreadable (two distinct texts); on is always allowed; the RECV-03 sweep samples true for booleans
 
 ### Pending Todos
 
@@ -222,6 +225,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T11:58:38.628Z
-Stopped at: Completed 04.1-01-PLAN.md
+Last session: 2026-12-01T12:10:19.584Z
+Stopped at: Completed 04.1-02-PLAN.md
 Resume file: None
