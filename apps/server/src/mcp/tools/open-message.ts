@@ -20,6 +20,14 @@ import {
   UNKNOWN_ACCOUNT_TEXT,
 } from "../../read/model-text.ts";
 import {
+  bodyOf,
+  capPage,
+  PAGE_MAX_BYTES,
+  PAGE_MAX_CHARS,
+  pageCount,
+  slicePage,
+} from "../../read/paginate.ts";
+import {
   type Report,
   SANITIZER_VERSION,
   sanitizeForModel,
@@ -96,9 +104,13 @@ export async function openMessageForModel(
     return plain(notAcceptedText(deps.base));
   }
   const { meta } = view;
-  // The tracer reads a single page; paging arrives with plan 04-03.
-  if ((args.part ?? 1) > 1) {
-    return failure(pageOutOfRangeText(1));
+  // The page count is the one list_inbox states (a function of the stored size). A page beyond it
+  // is answered here, after the ownership checks and before the taint: it reads nothing and
+  // records nothing.
+  const pages = pageCount(meta.sizeChars);
+  const part = args.part ?? 1;
+  if (part > pages) {
+    return failure(pageOutOfRangeText(pages));
   }
 
   // Taint first. Nothing below runs, and no byte of the message exists in this call, unless the
@@ -122,28 +134,37 @@ export async function openMessageForModel(
   if (!opened.ok || opened.recomputedSha256 !== meta.contentSha256) {
     return failure(NOT_FOUND_TEXT);
   }
-  // The title travels on its own line of the envelope: the body is the canonical text after its
-  // first line and the blank line that follows.
-  const firstBreak = opened.canonical.indexOf("\n\n");
-  const body = firstBreak === -1 ? "" : opened.canonical.slice(firstBreak + 2);
-  // Sanitised after the slice (a single page here; 04-03 slices first, research Pitfall 2). The
-  // title and the body are separate texts, so each is sanitised alone and the counts are summed.
-  // The stored message and the web page keep the sender's original.
-  const cleanTitle = sanitizeForModel(opened.brief.title);
-  const cleanBody = sanitizeForModel(body);
-  const text = buildEnvelope({
+  // Slice first, then sanitise the slice, then cap the sanitised page: the sanitiser's output can be
+  // larger than its input (research Pitfall 2), so the caps apply after it. The title travels on
+  // its own line of page 1; the body is the canonical text after it. The stored message and the
+  // web page keep the sender's original.
+  const slice = slicePage(bodyOf(opened.canonical), pages, part);
+  const cleanBody = sanitizeForModel(slice);
+  const cleanTitle = part === 1 ? sanitizeForModel(opened.brief.title) : null;
+  const common = {
     productName: deps.productName,
     senderEmail: meta.senderEmail,
+    senderName: meta.senderName,
     receivedAt: meta.createdAt,
     acceptedAt: meta.acceptedAt ?? meta.createdAt,
-    page: 1,
-    pages: 1,
+    page: part,
+    pages,
     sha256: meta.contentSha256,
-    title: cleanTitle.text,
-    body: cleanBody.text,
-    report: sumReports(cleanTitle.report, cleanBody.report),
+    title: cleanTitle?.text ?? "",
+    report: cleanTitle
+      ? sumReports(cleanTitle.report, cleanBody.report)
+      : cleanBody.report,
     sanitizerVersion: SANITIZER_VERSION,
+  };
+  // The caps bind the whole answer, not only the body: the page may use what the envelope around
+  // it leaves (the counters can add a few digits, hence the margin).
+  const frame = buildEnvelope({ ...common, body: "" });
+  const margin = 32;
+  const capped = capPage(cleanBody.text, {
+    maxChars: PAGE_MAX_CHARS - [...frame].length - margin,
+    maxBytes: PAGE_MAX_BYTES - new TextEncoder().encode(frame).length - margin,
   });
+  const text = buildEnvelope({ ...common, body: capped.text });
 
   // Marked read on the first reading only; the acceptance columns are never written here.
   await db
