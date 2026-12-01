@@ -5,7 +5,7 @@
 import { formatCode } from "../core/invite/crypto.ts";
 import { shareText } from "../core/invite/share.ts";
 import { safeLabel } from "../core/resolve-contact.ts";
-import { isoUtc } from "./model-text.ts";
+import { isoUtc, type PendingResultLines } from "./model-text.ts";
 
 export interface InvitationCreatedArgs {
   productName: string;
@@ -53,10 +53,26 @@ export function invitationsClosedText(
   return `Invitation non créée (invitations_pas_ouvertes) : les invitations par lien ne sont pas encore ouvertes sur ${productName}. Aucun message n'est parti. Un lien d'invitation à devenir contact peut être créé sur ${base}/contacts ; une fois le contact confirmé des deux côtés, l'envoi devient possible.`;
 }
 
-// A tainted session never receives a link or a code from the address path (T-06-07, UI-SPEC D75):
-// the held send of the web confirmation arrives with plan 06-09.
-export const INVITATION_WITHHELD_TEXT =
-  "ENVOI NON EFFECTUÉ : aucune invitation n'a été créée depuis cette conversation et aucun lien n'est affiché ici.";
+// A tainted session asks for an invitation (UI-SPEC D75, plan 06-09): nothing is created, the send
+// is held for the human like a phase-4 send, and the answer is the phase-4 held text with its
+// recipient line (line 3) and the end of its last line rewritten. Lines 1, 2 and 4 (and the
+// « demande identique » line of a repeat) come from the phase-4 builder, never typed again. No
+// link, no code and no typed address: only the masked hint.
+export function invitationHeldText(args: {
+  base: PendingResultLines;
+  hint: string;
+  sizeChars: number;
+}): string {
+  const { base } = args;
+  return [
+    base.first,
+    ...(base.duplicate === null ? [] : [base.duplicate]),
+    base.reason,
+    `Destinataire : adresse ${args.hint}, qui n'est pas un contact de l'utilisateur ; une invitation contenant le brief sera créée après confirmation. Taille : ${args.sizeChars} caractères.`,
+    base.confirm,
+    `${base.validity} Après confirmation, le lien à transmettre s'affiche sur le site, pas ici.`,
+  ].join("\n");
+}
 
 // The stable parenthesised codes of the invitation results and whether each one is an isError
 // result (UI-SPEC « send_message results »). One record, so a test and the tool read the same
@@ -113,7 +129,7 @@ export function invitationAcceptedAwaitingText(args: {
 }
 
 // A tainted session and an invitation that already exists for the address: nothing is shown here,
-// the link stays on the site (used by plan 06-09).
+// the link stays on the site (plan 06-09).
 export function invitationExistsWithheldText(hint: string): string {
   return `ENVOI NON EFFECTUÉ : une invitation existe déjà pour l'adresse ${hint}. Le lien à transmettre figure dans la rubrique « Contacts » du site ; il n'est pas affiché ici. Aucun nouveau brief n'est parti.`;
 }

@@ -371,9 +371,11 @@ describe("migration 0014_pending_send_invitee", () => {
       "SELECT sql FROM sqlite_master WHERE name = 'pending_send_invite_dedupe'",
     ).first<{ sql: string }>();
     expect(
-      dedupe?.sql.includes(
-        "(user_id, invitee_hmac, content_sha256) WHERE status = 'pending' AND invitee_hmac IS NOT NULL",
-      ),
+      dedupe?.sql
+        .replace(/\s+/g, " ")
+        .includes(
+          "(user_id, invitee_hmac, content_sha256) WHERE status = 'pending' AND invitee_hmac IS NOT NULL",
+        ),
     ).toBe(true);
   });
 

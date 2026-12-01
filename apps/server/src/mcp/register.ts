@@ -187,6 +187,31 @@ function failure(text: string): CallToolResult {
   return { isError: true, content: [{ type: "text" as const, text }] };
 }
 
+// The e-mail that points the person to the list of held sends (UI-SPEC D33): queued after the
+// answer, never awaited, never able to change it. A request that already existed, and a row
+// suppressed by the 10-minute throttle, send nothing. Shared with the held invitations of
+// send_message (plan 06-09), which are held by the tool itself.
+export function announceHeldSend(
+  ctx: RelayToolContext,
+  hold: Pick<HeldRequest, "notification">,
+): void {
+  const { notification } = hold;
+  if (notification?.state === "pending") {
+    logEvent({
+      event: "notification",
+      notifyKind: "send_pending",
+      notifyOutcome: "queued",
+    });
+    ctx.waitUntil(dispatchNotification(ctx.env, notification.id));
+  } else if (notification?.state === "suppressed") {
+    logEvent({
+      event: "notification",
+      notifyKind: "send_pending",
+      notifyOutcome: "suppressed",
+    });
+  }
+}
+
 // The egress gate (T-04-24). A repeat is no new egress and works while tainted. A tainted user's
 // send is held server-side and only the human, on the web, can release it. A taint that cannot be
 // read fails closed: nothing is committed.
@@ -225,24 +250,7 @@ async function runEgress<Schema extends z.ZodType | undefined>(
       logEvent({ event: "rate_limit", limitCode: hold.code });
       return { result: failure(holdRefusalText(hold)), outcome: "limited" };
     }
-    // The e-mail that points the person to the list of held sends (UI-SPEC D33): queued after the
-    // answer, never awaited, never able to change it. A request that already existed, and a row
-    // suppressed by the 10-minute throttle, send nothing.
-    const { notification } = hold;
-    if (notification?.state === "pending") {
-      logEvent({
-        event: "notification",
-        notifyKind: "send_pending",
-        notifyOutcome: "queued",
-      });
-      ctx.waitUntil(dispatchNotification(ctx.env, notification.id));
-    } else if (notification?.state === "suppressed") {
-      logEvent({
-        event: "notification",
-        notifyKind: "send_pending",
-        notifyOutcome: "suppressed",
-      });
-    }
+    announceHeldSend(ctx, hold);
     return {
       result: await def.held(ready, hold, ctx),
       outcome: hold.existing ? "held_existing" : "held",

@@ -378,21 +378,49 @@ export function contactCandidateLine(input: {
   return phrase === "" ? base : `${base} | ${phrase}`;
 }
 
-// The held-send answer. Not an error; the first words say that nothing was sent.
-export function pendingResultText(input: PendingResultInput): string {
+// The lines of the held-send answer, by role, so that the invitation variant (plan 06-09,
+// invite-text.ts) rewrites line 3 and the end of line 5 and takes lines 1, 2 and 4 from here
+// instead of typing them again.
+export interface PendingResultLines {
+  first: string;
+  duplicate: string | null;
+  reason: string;
+  recipient: string;
+  sameSender: string | null;
+  confirm: string;
+  validity: string;
+}
+
+export function pendingResultLines(
+  input: PendingResultInput,
+): PendingResultLines {
   const phrase = contactNamePhrase(input.recipientName);
   const recipient =
     phrase === ""
       ? `Destinataire : ${input.recipientEmail}.`
       : `Destinataire : ${input.recipientEmail} (${phrase}).`;
+  return {
+    first: PENDING_FIRST_LINE,
+    duplicate: input.existing ? PENDING_DUPLICATE_LINE : null,
+    reason: `Raison : un message reçu a été lu dans les dernières ${input.taintWindow}. Après une lecture, chaque envoi est confirmé par l'utilisateur sur une page web.`,
+    recipient: `${recipient} Taille : ${input.sizeChars} caractères.`,
+    sameSender: input.sameSender ? PENDING_SAME_SENDER_LINE : null,
+    confirm: `Pour que l'envoi parte, l'utilisateur doit ouvrir cette page et le confirmer : ${input.base}/confirmer/${input.pendingId}`,
+    validity: `La demande est valable ${input.pendingTtl}, jusqu'à ${input.expiresAtHHMM} UTC. Elle figure aussi dans la rubrique « Envois en attente » du site.`,
+  };
+}
+
+// The held-send answer. Not an error; the first words say that nothing was sent.
+export function pendingResultText(input: PendingResultInput): string {
+  const lines = pendingResultLines(input);
   return [
-    PENDING_FIRST_LINE,
-    ...(input.existing ? [PENDING_DUPLICATE_LINE] : []),
-    `Raison : un message reçu a été lu dans les dernières ${input.taintWindow}. Après une lecture, chaque envoi est confirmé par l'utilisateur sur une page web.`,
-    `${recipient} Taille : ${input.sizeChars} caractères.`,
-    ...(input.sameSender ? [PENDING_SAME_SENDER_LINE] : []),
-    `Pour que l'envoi parte, l'utilisateur doit ouvrir cette page et le confirmer : ${input.base}/confirmer/${input.pendingId}`,
-    `La demande est valable ${input.pendingTtl}, jusqu'à ${input.expiresAtHHMM} UTC. Elle figure aussi dans la rubrique « Envois en attente » du site.`,
+    lines.first,
+    ...(lines.duplicate === null ? [] : [lines.duplicate]),
+    lines.reason,
+    lines.recipient,
+    ...(lines.sameSender === null ? [] : [lines.sameSender]),
+    lines.confirm,
+    lines.validity,
   ].join("\n");
 }
 

@@ -7,6 +7,7 @@
 // decision or expiry. Only the human, on /confirmer/:id, can release it.
 import {
   type Brief,
+  type BriefDigest,
   briefDigest,
   CANON_VERSION,
   canonicalBriefMarkdown,
@@ -139,6 +140,28 @@ export interface HeldRequest {
 
 export type Held = HeldRequest;
 
+// A held send to an address that is no contact (plan 06-09, decision P4, UI-SPEC D75): the typed
+// address lives only inside the sealed payload; the request carries its keyed HMAC beside it, which
+// is what the dedupe index and the confirmation compare. No recipient exists for it.
+export interface InvitationHoldInput {
+  senderId: string;
+  inviteeHmac: string;
+  address: string;
+  brief: Brief;
+  digest: BriefDigest;
+}
+
+export type HoldTarget = PreparedSend | InvitationHoldInput;
+
+export function isInvitationHold(
+  target: HoldTarget,
+): target is InvitationHoldInput {
+  return "inviteeHmac" in target;
+}
+
+// The version of the sealed envelope of a held invitation: { v, address, brief }.
+const INVITATION_ENVELOPE_V = 1;
+
 // A held request refused by a cap (owner decision O2): nothing was created and no slot is kept.
 export interface HoldRefused {
   kind: "refused";
@@ -207,24 +230,30 @@ export async function runEgressMaintenance(
   });
 }
 
-// The identical open request of this user, if any (same recipient and text).
+// The identical open request of this user, if any (same recipient, or same invited address, and
+// same text).
 async function findOpenIdentical(
   db: D1Database,
-  prepared: PreparedSend,
+  target: HoldTarget,
   now: number,
 ): Promise<{ id: string; expires_at: number } | null> {
+  if (isInvitationHold(target)) {
+    return db
+      .prepare(
+        `SELECT id, expires_at FROM pending_send
+          WHERE user_id = ?1 AND invitee_hmac = ?2 AND content_sha256 = ?3
+            AND status = 'pending' AND expires_at > ?4`,
+      )
+      .bind(target.senderId, target.inviteeHmac, target.digest.sha256, now)
+      .first<{ id: string; expires_at: number }>();
+  }
   return db
     .prepare(
       `SELECT id, expires_at FROM pending_send
         WHERE user_id = ?1 AND recipient_id = ?2 AND content_sha256 = ?3
           AND status = 'pending' AND expires_at > ?4`,
     )
-    .bind(
-      prepared.senderId,
-      prepared.recipient.userId,
-      prepared.digest.sha256,
-      now,
-    )
+    .bind(target.senderId, target.recipient.userId, target.digest.sha256, now)
     .first<{ id: string; expires_at: number }>();
 }
 
@@ -238,13 +267,17 @@ async function findOpenIdentical(
 export async function holdSend(
   db: D1Database,
   ring: Keyring,
-  prepared: PreparedSend,
+  prepared: HoldTarget,
   sourceSenderId: string | null,
   now: number,
 ): Promise<HoldResult> {
   await expirePendings(db, now, prepared.senderId);
+  const invitation = isInvitationHold(prepared) ? prepared : null;
+  // The reply shape exists only for a contact: an address that is no contact is nobody's sender.
   const sameSender =
-    sourceSenderId !== null && sourceSenderId === prepared.recipient.userId;
+    !isInvitationHold(prepared) &&
+    sourceSenderId !== null &&
+    sourceSenderId === prepared.recipient.userId;
 
   const identical = await findOpenIdentical(db, prepared, now);
   if (identical) {
@@ -278,10 +311,18 @@ export async function holdSend(
   let slotHeld = true;
   try {
     const pendingId = randomHex32();
+    // The same Vault call and the same AAD (the pending id) for both variants; only the payload
+    // differs: the six brief fields, or the versioned envelope of a held invitation.
     const sealed = await seal(
       ring,
       pendingSubject(pendingId),
-      JSON.stringify({ v: CANON_VERSION, ...prepared.brief }),
+      invitation
+        ? JSON.stringify({
+            v: INVITATION_ENVELOPE_V,
+            address: invitation.address,
+            brief: invitation.brief,
+          })
+        : JSON.stringify({ v: CANON_VERSION, ...prepared.brief }),
     );
     const wrap = sealed.wraps[0];
     if (!wrap) {
@@ -290,25 +331,27 @@ export async function holdSend(
     const expiresAt = now + PENDING_TTL_MS;
     // A key chosen by the caller is kept so that the confirmed send is the same send; a key
     // derived from the content ("auto:...") is derived again at confirmation.
-    const idemKey = prepared.idemKey.startsWith("auto:")
-      ? null
-      : prepared.idemKey;
+    const idemKey =
+      isInvitationHold(prepared) || prepared.idemKey.startsWith("auto:")
+        ? null
+        : prepared.idemKey;
     // The request and its notification are one batch: the notification statement only writes its
     // row when the request above it exists, so a refused or twin insert leaves nothing behind.
     const insert = db
       .prepare(
         `INSERT OR IGNORE INTO pending_send
            (id, user_id, recipient_id, recipient_contact_id, content_sha256, size_chars, idem_key,
-            ciphertext, wrap_ref, wrap, created_at, expires_at, status, source_sender_id)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13
+            ciphertext, wrap_ref, wrap, created_at, expires_at, status, source_sender_id,
+            invitee_hmac)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?15
           WHERE (SELECT COUNT(*) FROM pending_send
                   WHERE user_id = ?2 AND status = 'pending' AND expires_at > ?11) < ?14`,
       )
       .bind(
         pendingId,
         prepared.senderId,
-        prepared.recipient.userId,
-        prepared.recipient.contactId,
+        isInvitationHold(prepared) ? null : prepared.recipient.userId,
+        isInvitationHold(prepared) ? null : prepared.recipient.contactId,
         prepared.digest.sha256,
         prepared.digest.sizeChars,
         idemKey,
@@ -319,6 +362,7 @@ export async function holdSend(
         expiresAt,
         sourceSenderId,
         LIMITS.openPendings,
+        invitation ? invitation.inviteeHmac : null,
       );
     const [inserted] = await db.batch([
       insert,
@@ -372,10 +416,12 @@ export async function holdSend(
 export interface PendingRow {
   id: string;
   userId: string;
-  recipientId: string;
-  recipientContactId: string;
-  // The recipient's verified e-mail, read from "user".
-  recipientEmail: string;
+  // Null for a held invitation (it has an invitee HMAC instead, never both).
+  recipientId: string | null;
+  recipientContactId: string | null;
+  // The recipient's verified e-mail, read from "user"; null for a held invitation.
+  recipientEmail: string | null;
+  inviteeHmac: string | null;
   contentSha256: string;
   sizeChars: number;
   idemKey: string | null;
@@ -393,9 +439,10 @@ export interface PendingRow {
 interface PendingDbRow {
   id: string;
   user_id: string;
-  recipient_id: string;
-  recipient_contact_id: string;
-  recipient_email: string;
+  recipient_id: string | null;
+  recipient_contact_id: string | null;
+  recipient_email: string | null;
+  invitee_hmac: string | null;
   content_sha256: string;
   size_chars: number;
   idem_key: string | null;
@@ -423,9 +470,10 @@ export async function getPendingForOwner(
   const row = await db
     .prepare(
       `SELECT p.id, p.user_id, p.recipient_id, p.recipient_contact_id, u."email" AS recipient_email,
-              p.content_sha256, p.size_chars, p.idem_key, p.ciphertext, p.wrap_ref, p.wrap,
-              p.created_at, p.expires_at, p.status, p.decided_at, p.message_id, p.source_sender_id
-         FROM pending_send p JOIN "user" u ON u."id" = p.recipient_id
+              p.invitee_hmac, p.content_sha256, p.size_chars, p.idem_key, p.ciphertext, p.wrap_ref,
+              p.wrap, p.created_at, p.expires_at, p.status, p.decided_at, p.message_id,
+              p.source_sender_id
+         FROM pending_send p LEFT JOIN "user" u ON u."id" = p.recipient_id
         WHERE p.id = ?1 AND p.user_id = ?2`,
     )
     .bind(id, userId)
@@ -439,6 +487,7 @@ export async function getPendingForOwner(
     recipientId: row.recipient_id,
     recipientContactId: row.recipient_contact_id,
     recipientEmail: row.recipient_email,
+    inviteeHmac: row.invitee_hmac,
     contentSha256: row.content_sha256,
     sizeChars: row.size_chars,
     idemKey: row.idem_key,
@@ -477,11 +526,15 @@ export async function cancelPending(
 }
 
 // One open request of the pending list (UI-SPEC P19): the recipient's verified e-mail and the
-// facts of the request. The payload columns are never selected, so nothing sender-chosen or
-// model-written can reach the list.
+// facts of the request. For a contact request the payload columns are never selected, so nothing
+// sender-chosen or model-written can reach the list. A held invitation (plan 06-09) is titled with
+// the exact typed address: its sealed envelope is opened here, and only its address is kept.
 export interface OpenPending {
   id: string;
-  recipientEmail: string;
+  kind: "contact" | "invitation";
+  // The verified e-mail of a contact request; the typed address of a held invitation, or null when
+  // its envelope cannot be opened (the row stays listed so that the person can still close it).
+  recipientEmail: string | null;
   sizeChars: number;
   createdAt: number;
   expiresAt: number;
@@ -493,31 +546,59 @@ export async function listOpenPendings(
   db: D1Database,
   userId: string,
   now: number,
+  ring: Keyring | null = null,
 ): Promise<OpenPending[]> {
   await expirePendings(db, now, userId);
   const result = await db
     .prepare(
       `SELECT p.id AS id, u."email" AS recipient_email, p.size_chars AS size_chars,
-              p.created_at AS created_at, p.expires_at AS expires_at
-         FROM pending_send p JOIN "user" u ON u."id" = p.recipient_id
+              p.created_at AS created_at, p.expires_at AS expires_at,
+              p.invitee_hmac AS invitee_hmac,
+              CASE WHEN p.invitee_hmac IS NULL THEN NULL ELSE p.ciphertext END AS ciphertext,
+              CASE WHEN p.invitee_hmac IS NULL THEN NULL ELSE p.wrap_ref END AS wrap_ref,
+              CASE WHEN p.invitee_hmac IS NULL THEN NULL ELSE p.wrap END AS wrap
+         FROM pending_send p LEFT JOIN "user" u ON u."id" = p.recipient_id
         WHERE p.user_id = ?1 AND p.status = 'pending' AND p.expires_at > ?2
         ORDER BY p.created_at DESC, p.id DESC`,
     )
     .bind(userId, now)
     .all<{
       id: string;
-      recipient_email: string;
+      recipient_email: string | null;
       size_chars: number;
       created_at: number;
       expires_at: number;
+      invitee_hmac: string | null;
+      ciphertext: unknown;
+      wrap_ref: string | null;
+      wrap: unknown;
     }>();
-  return result.results.map((row) => ({
-    id: row.id,
-    recipientEmail: row.recipient_email,
-    sizeChars: row.size_chars,
-    createdAt: row.created_at,
-    expiresAt: row.expires_at,
-  }));
+  const rows: OpenPending[] = [];
+  for (const row of result.results) {
+    let recipientEmail = row.recipient_email;
+    if (row.invitee_hmac !== null) {
+      const opened =
+        ring === null
+          ? null
+          : await openPending(ring, {
+              id: row.id,
+              ciphertext: row.ciphertext,
+              wrapRef: row.wrap_ref,
+              wrap: row.wrap,
+              inviteeHmac: row.invitee_hmac,
+            });
+      recipientEmail = opened?.ok ? (opened.address ?? null) : null;
+    }
+    rows.push({
+      id: row.id,
+      kind: row.invitee_hmac === null ? "contact" : "invitation",
+      recipientEmail,
+      sizeChars: row.size_chars,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+    });
+  }
+  return rows;
 }
 
 // The count behind the nav item. Read-only (every signed-in page asks for it): the validity
@@ -547,19 +628,36 @@ const SealedPendingSchema = z.strictObject({
   openQuestions: z.string(),
 });
 
+// The envelope of a held invitation (plan 06-09): the typed address and the six brief fields.
+const SealedInvitationSchema = z.strictObject({
+  v: z.literal(INVITATION_ENVELOPE_V),
+  address: z.string().min(3).max(254),
+  brief: SealedPendingSchema.omit({ v: true }),
+});
+
 function toBytes(value: unknown): Uint8Array {
   return new Uint8Array(value as ArrayBuffer | number[]);
 }
 
 export type OpenedPending =
-  | { ok: true; brief: Brief; canonical: string; sha256: string }
+  | {
+      ok: true;
+      brief: Brief;
+      canonical: string;
+      sha256: string;
+      // The typed address of a held invitation (never set for a contact request).
+      address?: string;
+    }
   | { ok: false };
 
 // Opens the held payload and recomputes the SHA-256 of its canonical text. The caller compares it
-// with the stored hash before showing or sending anything. Any failure is { ok: false }.
+// with the stored hash before showing or sending anything. Any failure is { ok: false }. A row
+// with an invitee HMAC holds the invitation envelope, any other row the six brief fields.
 export async function openPending(
   ring: Keyring,
-  row: Pick<PendingRow, "id" | "ciphertext" | "wrapRef" | "wrap">,
+  row: Pick<PendingRow, "id" | "ciphertext" | "wrapRef" | "wrap"> & {
+    inviteeHmac?: string | null;
+  },
 ): Promise<OpenedPending> {
   try {
     if (row.ciphertext == null || row.wrap == null || row.wrapRef == null) {
@@ -574,12 +672,26 @@ export async function openPending(
       toBytes(row.ciphertext),
       wraps,
     );
-    const { v: _version, ...brief } = SealedPendingSchema.parse(
-      JSON.parse(clear),
-    );
+    const parsed: unknown = JSON.parse(clear);
+    let brief: Brief;
+    let address: string | undefined;
+    if (row.inviteeHmac) {
+      const envelope = SealedInvitationSchema.parse(parsed);
+      brief = envelope.brief;
+      address = envelope.address;
+    } else {
+      const { v: _version, ...fields } = SealedPendingSchema.parse(parsed);
+      brief = fields;
+    }
     const canonical = canonicalBriefMarkdown(brief);
     const digest = await briefDigest(canonical);
-    return { ok: true, brief, canonical, sha256: digest.sha256 };
+    return {
+      ok: true,
+      brief,
+      canonical,
+      sha256: digest.sha256,
+      ...(address === undefined ? {} : { address }),
+    };
   } catch {
     return { ok: false };
   }
@@ -597,7 +709,9 @@ export type PendingView =
   | {
       kind: "decided";
       status: "confirmed" | "refused" | "expired";
-      recipientEmail: string;
+      // Null for a held invitation: its address was sealed and is gone with the payload.
+      recipientEmail: string | null;
+      invitation: boolean;
       sizeChars: number;
       expiresAt: number;
       decidedAt: number | null;
@@ -624,12 +738,27 @@ export type PendingView =
       sizeChars: number;
       sha256: string;
       brief: Brief;
+    }
+  // An open held invitation (plan 06-09): the exact typed address, opened from the sealed envelope,
+  // unverified. The sealed text is proven against its hash like a contact request's.
+  | {
+      kind: "invitation";
+      id: string;
+      address: string;
+      inviteeHmac: string;
+      sourceSenderEmail: string | null;
+      createdAt: number;
+      expiresAt: number;
+      sizeChars: number;
+      sha256: string;
+      brief: Brief;
     };
 
 interface PendingViewRow {
   id: string;
-  recipient_id: string;
-  recipient_contact_id: string;
+  recipient_id: string | null;
+  recipient_contact_id: string | null;
+  invitee_hmac: string | null;
   content_sha256: string;
   size_chars: number;
   idem_key: string | null;
@@ -641,7 +770,7 @@ interface PendingViewRow {
   status: PendingRow["status"];
   decided_at: number | null;
   source_sender_id: string | null;
-  recipient_email: string;
+  recipient_email: string | null;
   recipient_name: string | null;
   contact_since: number | null;
   source_email: string | null;
@@ -664,13 +793,14 @@ export async function getPendingView(
   }
   const row = await db
     .prepare(
-      `SELECT p.id, p.recipient_id, p.recipient_contact_id, p.content_sha256, p.size_chars,
-              p.idem_key, p.ciphertext, p.wrap_ref, p.wrap, p.created_at, p.expires_at, p.status,
-              p.decided_at, p.source_sender_id, r."email" AS recipient_email,
-              r."name" AS recipient_name, ct.created_at AS contact_since,
-              s."email" AS source_email, m.created_at AS sent_at
+      `SELECT p.id, p.recipient_id, p.recipient_contact_id, p.invitee_hmac, p.content_sha256,
+              p.size_chars, p.idem_key, p.ciphertext, p.wrap_ref, p.wrap, p.created_at,
+              p.expires_at, p.status, p.decided_at, p.source_sender_id,
+              r."email" AS recipient_email, r."name" AS recipient_name,
+              ct.created_at AS contact_since, s."email" AS source_email,
+              m.created_at AS sent_at
          FROM pending_send p
-         JOIN "user" r ON r."id" = p.recipient_id
+         LEFT JOIN "user" r ON r."id" = p.recipient_id
          LEFT JOIN contact ct ON ct.id = p.recipient_contact_id AND ct.owner_id = p.user_id
          LEFT JOIN "user" s ON s."id" = p.source_sender_id
          LEFT JOIN message m ON m.id = p.message_id
@@ -688,6 +818,7 @@ export async function getPendingView(
     kind: "decided",
     status,
     recipientEmail: row.recipient_email,
+    invitation: row.invitee_hmac !== null,
     sizeChars: row.size_chars,
     expiresAt: row.expires_at,
     decidedAt,
@@ -719,8 +850,33 @@ export async function getPendingView(
     ciphertext: row.ciphertext,
     wrapRef: row.wrap_ref,
     wrap: row.wrap,
+    inviteeHmac: row.invitee_hmac,
   });
   if (!opened.ok || opened.sha256 !== row.content_sha256) {
+    return { kind: "unreadable" };
+  }
+  if (row.invitee_hmac !== null) {
+    if (opened.address === undefined) {
+      return { kind: "unreadable" };
+    }
+    return {
+      kind: "invitation",
+      id: row.id,
+      address: opened.address,
+      inviteeHmac: row.invitee_hmac,
+      sourceSenderEmail: row.source_email,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      sizeChars: row.size_chars,
+      sha256: row.content_sha256,
+      brief: opened.brief,
+    };
+  }
+  if (
+    row.recipient_id === null ||
+    row.recipient_contact_id === null ||
+    row.recipient_email === null
+  ) {
     return { kind: "unreadable" };
   }
   return {

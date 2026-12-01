@@ -406,7 +406,9 @@ describe("the invitation tracer", { timeout: 30_000 }, () => {
       to: target,
       ...sampleBrief("CANARY-06-TAINT"),
     });
-    expect(call.isError).toBe(true);
+    // Held for the human (plan 06-09): not an error, no invitation, no link and no code.
+    expect(call.isError).toBe(false);
+    expect(call.structured?.status).toBe("pending");
     expect(call.text).not.toMatch(/\/i\/[0-9a-f]{40}/);
     expect(call.text).not.toMatch(
       /\b[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}\b/,

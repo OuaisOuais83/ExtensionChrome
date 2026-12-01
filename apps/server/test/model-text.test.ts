@@ -20,12 +20,12 @@ import {
 } from "../src/core/policy/limits.ts";
 import {
   INVITATION_RESULT_ERRORS,
-  INVITATION_WITHHELD_TEXT,
   invalidAddressText,
   invitationAcceptedAwaitingText,
   invitationCapText,
   invitationCreatedText,
   invitationExistsWithheldText,
+  invitationHeldText,
   invitationPendingOtherText,
   invitationServiceLimitText,
   invitationsClosedText,
@@ -51,6 +51,7 @@ import {
   PENDING_FIRST_LINE,
   PENDING_SAME_SENDER_LINE,
   pageOutOfRangeText,
+  pendingResultLines,
   pendingResultText,
   type SentListed,
   TAINT_FAILED_TEXT,
@@ -750,9 +751,21 @@ describe("the model-facing text of the invitation results", () => {
         expect(entry.text.includes("limite")).toBe(false);
       }
     }
-    expect(INVITATION_WITHHELD_TEXT.includes("pas encore ouvertes")).toBe(
-      false,
-    );
+    const held = invitationHeldText({
+      base: pendingResultLines({
+        taintWindow: "2 heures",
+        pendingTtl: "30 minutes",
+        recipientEmail: "",
+        sizeChars: 1234,
+        base: env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
+        pendingId: "a".repeat(32),
+        expiresAtHHMM: "10:30",
+      }),
+      hint: "p***@example.com",
+      sizeChars: 1234,
+    });
+    expect(held.includes("pas encore ouvertes")).toBe(false);
+    expect(held.includes("limite")).toBe(false);
   });
 
   it("carries the isError flag of the table through the real endpoint", async () => {

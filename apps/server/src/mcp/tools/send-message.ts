@@ -22,11 +22,13 @@ import {
   formatCode,
   inviteKeys,
   isAcceptableAddress,
+  maskEmail,
   normalizeEmail,
 } from "../../core/invite/crypto.ts";
 import { dispatchNotification, readNotification } from "../../core/notify.ts";
 import {
   fmtDuration,
+  holdSend,
   PENDING_TTL_MS,
   readTaint,
   TAINT_TTL_MS,
@@ -43,11 +45,12 @@ import { prepareSend, type SendResult } from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
 import { safeDisplayName } from "../../read/display-name.ts";
 import {
-  INVITATION_WITHHELD_TEXT,
   invalidAddressText,
   invitationAcceptedAwaitingText,
   invitationCapText,
   invitationCreatedText,
+  invitationExistsWithheldText,
+  invitationHeldText,
   invitationPendingOtherText,
   invitationServiceLimitText,
   invitationsClosedText,
@@ -57,10 +60,13 @@ import {
   capText,
   clockUtc,
   contactCandidateLine,
+  holdRefusalText,
+  pendingResultLines,
   pendingResultText,
 } from "../../read/model-text.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
 import {
+  announceHeldSend,
   type EgressReady,
   type RelayToolContext,
   registerRelayTool,
@@ -290,8 +296,9 @@ const SEND_FAILED_TEXT =
 // The address path (plan 06-07, UI-SPEC D75): the typed address names no active contact of the
 // sender. The order is the contract: (1) the flag; (2) the address rule and the sender's own
 // address; (3) an invitation of this pair already claimed and not expired, tainted or not;
-// (4) the taint gate, before anything that could return a link or a code (T-06-07; plan 06-09
-// turns that refusal into a held send for the human); (5) an untainted session: already pending
+// (4) the taint gate, before anything that could return a link or a code (T-06-07): a tainted
+// session gets the held send of the human confirmation, or « the invitation exists, link withheld »
+// when a non-expired invitation is pending (plan 06-09, UI-SPEC D75); (5) an untainted session: already pending
 // (replay or another brief) or created, under the caps. Whether an account exists for the address
 // is never looked at (UI-SPEC D76, T-06-32): an existing account that is no contact, a removed
 // ex-contact and a blocked person are answered exactly like an unknown address. Nothing is ever
@@ -320,12 +327,8 @@ async function addressStep(
   }
   const keys = await inviteKeys(env.INVITATION_SECRET);
   const now = Date.now();
-  const open = await openForPair(
-    env.DB,
-    account.userId,
-    await addressHmac(keys.piiKey, address),
-    now,
-  );
+  const inviteeHmac = await addressHmac(keys.piiKey, address);
+  const open = await openForPair(env.DB, account.userId, inviteeHmac, now);
   if (open?.state === "claimed") {
     logEvent({
       event: "invitation_create",
@@ -333,16 +336,22 @@ async function addressStep(
     });
     return acceptedAwaitingStep(env, open);
   }
-  let tainted: boolean;
+  let taint: Awaited<ReturnType<typeof readTaint>>;
   try {
-    tainted = (await readTaint(env.DB, account.userId, now)).tainted;
+    taint = await readTaint(env.DB, account.userId, now);
   } catch {
     logEvent({ event: "message_send", sendOutcome: "failed" });
     return refusal(SEND_FAILED_TEXT, "taint_failed");
   }
-  if (tainted) {
-    logEvent({ event: "invitation_create", inviteOutcome: "held" });
-    return refusal(INVITATION_WITHHELD_TEXT);
+  if (taint.tainted) {
+    return heldAddressStep(ctx, {
+      senderId: account.userId,
+      address,
+      inviteeHmac,
+      brief,
+      open,
+      sourceSenderId: taint.sourceSenderId,
+    });
   }
   const canonical = canonicalBriefMarkdown(brief);
   const digest = await briefDigest(canonical);
@@ -462,6 +471,103 @@ async function addressStep(
           link: `${base}/i/${created.token}`,
           backupCode: formatCode(created.code),
         },
+      },
+    },
+  };
+}
+
+// A tainted session names an address (plan 06-09, UI-SPEC D75, T-06-41). Nothing is created and
+// nothing that could be a link or a code is returned, whatever the state of the address: an
+// invitation that is already pending (any brief) is answered « exists, link withheld »; otherwise
+// the send is held for the human like a phase-4 send, the typed address only inside its sealed
+// payload, and the invitation is created (or found) when the person confirms on the web.
+async function heldAddressStep(
+  ctx: RelayToolContext,
+  input: {
+    senderId: string;
+    address: string;
+    inviteeHmac: string;
+    brief: Brief;
+    open: Awaited<ReturnType<typeof openForPair>>;
+    sourceSenderId: string | null;
+  },
+): Promise<ToolStep> {
+  const { env } = ctx;
+  const { open } = input;
+  const hint = open?.invitee_hint ?? maskEmail(input.address);
+  if (open) {
+    logEvent({ event: "invitation_create", inviteOutcome: "exists_withheld" });
+    return {
+      outcome: "ok",
+      result: {
+        content: [
+          { type: "text" as const, text: invitationExistsWithheldText(hint) },
+        ],
+        structuredContent: {
+          status: "invitation" as const,
+          invitation: {
+            outcome: "exists" as const,
+            indice: hint,
+            sizeChars: open.size_chars,
+            expiresAt: new Date(open.expires_at).toISOString(),
+          },
+        },
+      },
+    };
+  }
+  const digest = await briefDigest(canonicalBriefMarkdown(input.brief));
+  const hold = await holdSend(
+    env.DB,
+    await keyringFromEnv(env),
+    {
+      senderId: input.senderId,
+      inviteeHmac: input.inviteeHmac,
+      address: input.address,
+      brief: input.brief,
+      digest,
+    },
+    input.sourceSenderId,
+    Date.now(),
+  );
+  if (hold.kind === "refused") {
+    // A cap of the held sends, decided in D1: nothing was created and no slot is kept.
+    logEvent({ event: "rate_limit", limitCode: hold.code });
+    return refusal(holdRefusalText(hold), "limited");
+  }
+  announceHeldSend(ctx, hold);
+  logEvent({ event: "invitation_create", inviteOutcome: "held" });
+  const base = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+  return {
+    outcome: hold.existing ? "held_existing" : "held",
+    result: {
+      content: [
+        {
+          type: "text" as const,
+          text: invitationHeldText({
+            base: pendingResultLines({
+              taintWindow: fmtDuration(TAINT_TTL_MS),
+              pendingTtl: fmtDuration(PENDING_TTL_MS),
+              // Line 3 is rewritten by the invitation text: the typed address never reaches it.
+              recipientEmail: "",
+              existing: hold.existing,
+              sameSender: false,
+              sizeChars: digest.sizeChars,
+              base,
+              pendingId: hold.pendingId,
+              expiresAtHHMM: clockUtc(hold.expiresAt),
+            }),
+            hint,
+            sizeChars: digest.sizeChars,
+          }),
+        },
+      ],
+      structuredContent: {
+        status: "pending" as const,
+        sizeChars: digest.sizeChars,
+        sizeBytes: digest.sizeBytes,
+        sha256: digest.sha256,
+        confirmationUrl: `${base}/confirmer/${hold.pendingId}`,
+        expiresAt: new Date(hold.expiresAt).toISOString(),
       },
     },
   };
