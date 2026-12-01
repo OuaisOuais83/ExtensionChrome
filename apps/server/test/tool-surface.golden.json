@@ -256,6 +256,30 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Régler les rappels dans Claude"
+    },
+    "description": "Active ou désactive, pour l'utilisateur, la ligne qui signale les messages reçus en attente de décision à la fin des réponses de ce service. Ne modifie ni les messages, ni les e-mails, ni les notifications du navigateur.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "true pour activer, false pour désactiver.",
+          "type": "boolean"
+        }
+      },
+      "required": ["enabled"],
+      "type": "object"
+    },
+    "name": "set_reminders",
+    "title": "Régler les rappels dans Claude"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true,
       "title": "Compte relié"
     },

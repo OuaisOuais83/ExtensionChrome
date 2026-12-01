@@ -8,6 +8,7 @@ import { registerMeasureTextTool } from "./tools/measure-text.ts";
 import { registerOpenMessageTool } from "./tools/open-message.ts";
 import { registerPingTool } from "./tools/ping.ts";
 import { registerSendMessageTool } from "./tools/send-message.ts";
+import { registerSetRemindersTool } from "./tools/set-reminders.ts";
 import { registerWhoamiTool } from "./tools/whoami.ts";
 
 // Per-request metadata holder: filled by the handler (client capabilities read from the request)
@@ -58,6 +59,7 @@ export function buildMcpServer({
   registerSendMessageTool(server, ctx);
   registerListInboxTool(server, ctx);
   registerOpenMessageTool(server, ctx);
+  registerSetRemindersTool(server, ctx);
   // The spike tools are not production tools: they stay outside the wrapper and exist only
   // while SPIKE_TOOLS is exactly "on".
   if (spikeToolsEnabled(env)) {

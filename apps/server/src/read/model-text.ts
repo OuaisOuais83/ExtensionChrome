@@ -58,6 +58,24 @@ export function alreadySignalledSentence(at: number): string {
   return `Déjà signalé à Claude le ${isoUtc(at)}.`;
 }
 
+// The four answers of set_reminders (plan 04.1-02, UI-SPEC « Model-facing text contract (P53) »).
+// Facts, never a request; no URL, no tool name. The durations are passed in by the caller from
+// fmtDuration, so no duration is written twice.
+export const REMINDERS_OFF_TEXT =
+  "Rappels dans Claude : désactivés. Les e-mails et les notifications du navigateur ne changent pas. Le réglage figure aussi sur la page Notifications du site.";
+
+export function remindersOnText(interval: string): string {
+  return `Rappels dans Claude : activés. Un message en attente de décision est signalé au plus une fois toutes les ${interval}.`;
+}
+
+export function remindersRefusedReadText(window: string): string {
+  return `Réglage non modifié : un message reçu a été lu dans les dernières ${window}. Pendant ce délai, la désactivation des rappels se fait sur la page Notifications du site.`;
+}
+
+// The taint could not be read: the refusal claims no read.
+export const REMINDERS_REFUSED_UNREADABLE_TEXT =
+  "Réglage non modifié : l'état de lecture n'a pas pu être vérifié. La désactivation des rappels reste possible sur la page Notifications du site.";
+
 export function notAcceptedText(base: string): string {
   return `Ce message n'a pas encore été accepté par l'utilisateur. Son contenu n'est pas disponible. L'acceptation se fait par l'utilisateur sur la page web ${base}/messages.`;
 }

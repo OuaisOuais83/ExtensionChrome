@@ -5,6 +5,9 @@
 //   none              reads or answers with server-authored facts only
 //   read-third-party  hands third-party text to Claude (and so records the read)
 //   egress            sends something out under the user's name
+//   self-setting      writes only the caller's own preference (plan 04.1-02): never a message,
+//                     never anything outbound; declared not read-only, not destructive, not
+//                     open-world
 //
 // The egress gate lives here and nowhere else: a tool declared egress supplies the four steps
 // prepare, replay, held and commit, and the wrapper decides which one runs (a repeat replays, a
@@ -39,7 +42,11 @@ import {
 import type { Keyring } from "../vault/vault.ts";
 import type { RequestMeta } from "./server.ts";
 
-export type ToolEffect = "none" | "read-third-party" | "egress";
+export type ToolEffect =
+  | "none"
+  | "read-third-party"
+  | "egress"
+  | "self-setting";
 
 export type ToolOutcome = NonNullable<LogEvent["toolOutcome"]>;
 
@@ -105,7 +112,7 @@ interface BaseToolDefinition<Schema extends z.ZodType | undefined> {
 
 export interface PlainToolDefinition<Schema extends z.ZodType | undefined>
   extends BaseToolDefinition<Schema> {
-  effect: "none" | "read-third-party";
+  effect: "none" | "read-third-party" | "self-setting";
   handler: (args: ToolArgs<Schema>, ctx: RelayToolContext) => Promise<ToolStep>;
 }
 
@@ -154,7 +161,7 @@ function assertDeclaration(
   if (!TOOL_NAME.test(def.name)) {
     throw new Error(`tool_name_invalid:${def.name}`);
   }
-  const { readOnlyHint, destructiveHint } = def.annotations;
+  const { readOnlyHint, destructiveHint, openWorldHint } = def.annotations;
   if (def.effect === "none" && readOnlyHint !== true) {
     throw new Error(`tool_effect_none_needs_readonly:${def.name}`);
   }
@@ -163,6 +170,16 @@ function assertDeclaration(
   }
   if (def.effect === "egress" && destructiveHint !== true) {
     throw new Error(`tool_effect_egress_needs_destructive:${def.name}`);
+  }
+  // A self-setting tool writes (not read-only) but only the caller's own preference: it destroys
+  // nothing and reaches nothing outside this service.
+  if (
+    def.effect === "self-setting" &&
+    (readOnlyHint !== false ||
+      destructiveHint !== false ||
+      openWorldHint !== false)
+  ) {
+    throw new Error(`tool_effect_self_setting_invalid:${def.name}`);
   }
 }
 
