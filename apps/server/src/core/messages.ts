@@ -159,6 +159,29 @@ export async function decideMessage(
   };
 }
 
+// The mark that hands a message to the recipient's Claude, and the only gate on its content (UI-SPEC
+// D52, decision P7). One conditional UPDATE: the recipient, an open state, the validity and the
+// presence of the ciphertext are all in its WHERE, so exactly one of this and the sender's recall
+// wins (the recall needs read_at IS NULL in its own WHERE). true when one row matched: the first
+// reading sets read_at, a re-reading keeps it. The acceptance columns are never written. The
+// caller returns content only on true.
+export async function markTransmitted(
+  db: D1Database,
+  id: string,
+  recipientId: string,
+  now: number,
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE message SET state = 'read', read_at = COALESCE(read_at, ?1)
+        WHERE id = ?2 AND recipient_id = ?3 AND state IN ('accepted', 'read')
+          AND expires_at > ?1 AND ciphertext IS NOT NULL`,
+    )
+    .bind(now, id, recipientId)
+    .run();
+  return (result.meta.changes ?? 0) === 1;
+}
+
 const SealedBriefSchema = z.strictObject({
   v: z.literal(CANON_VERSION),
   title: z.string(),

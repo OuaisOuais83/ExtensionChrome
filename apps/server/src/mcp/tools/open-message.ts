@@ -2,14 +2,20 @@
 //
 // The order is the guarantee (research Pattern 3, Pitfall 5): the message must be the grant
 // user's own and accepted on the web; THEN the read is recorded as a taint of the user; only then
-// is the Vault opened. A failed taint write answers a fixed error with no content. The result is
+// is the Vault opened, and the conditional read mark (markTransmitted) must change a row before any
+// page of the text is built: a recall that won leaves no row to change and no content to return
+// (plan 05-03). A failed taint write answers a fixed error with no content. The result is
 // one text block: facts authored here, then the third-party text between two random markers. It
 // has no second copy of the text in a machine-readable form, because that copy would sit outside
 // the markers.
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
-import { getRecipientView, readAccepted } from "../../core/messages.ts";
+import {
+  getRecipientView,
+  markTransmitted,
+  readAccepted,
+} from "../../core/messages.ts";
 import { markTainted } from "../../core/policy/egress.ts";
 import {
   buildEnvelope,
@@ -148,6 +154,20 @@ export async function openMessageStep(
   if (!opened.ok || opened.recomputedSha256 !== meta.contentSha256) {
     return failure(NOT_FOUND_TEXT, "failed");
   }
+  // The mark is the gate (UI-SPEC D52, decision P7): the content is in memory but no page of it
+  // is built, and none is returned, unless this conditional UPDATE changed a row. A recall that
+  // committed first leaves it no row to change: the answer is the uniform not-found text and the
+  // sender's page shows what the server committed. The acceptance columns are never written; the
+  // first reading sets read_at and a re-reading or another page keeps it. The taint above stays.
+  let transmitted: boolean;
+  try {
+    transmitted = await markTransmitted(db, args.id, userId, now);
+  } catch {
+    return failure(NOT_FOUND_TEXT, "failed");
+  }
+  if (!transmitted) {
+    return failure(NOT_FOUND_TEXT, "not_found");
+  }
   // Slice first, then sanitise the slice, then cap the sanitised page: the sanitiser's output can be
   // larger than its input (research Pitfall 2), so the caps apply after it. The title travels on
   // its own line of page 1; the body is the canonical text after it. The stored message and the
@@ -180,14 +200,6 @@ export async function openMessageStep(
   });
   const text = buildEnvelope({ ...common, body: capped.text });
 
-  // Marked read on the first reading only; the acceptance columns are never written here.
-  await db
-    .prepare(
-      `UPDATE message SET state = 'read', read_at = ?1
-        WHERE id = ?2 AND recipient_id = ?3 AND state = 'accepted'`,
-    )
-    .bind(now, args.id, userId)
-    .run();
   return plain(text, "ok");
 }
 

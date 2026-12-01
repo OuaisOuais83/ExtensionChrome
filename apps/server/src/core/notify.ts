@@ -296,7 +296,35 @@ async function mark(
   }
 }
 
-async function deliver(env: Env, id: string): Promise<void> {
+// A test seam, never set by production code (decision P13): a callback awaited for a
+// message_received row after the claim and after the mail is built, right before the closed-message
+// re-check. A test runs there what a real race would run in that window (a recall).
+export interface DispatchOptions {
+  beforeProviderCall?: () => Promise<void>;
+}
+
+// The arrival e-mail announces a message that waits for a decision. The last read before the
+// provider call: the message is still delivered, within its validity and still holding its text
+// (the same three facts dispatchArrivalPush re-reads). One read, then the provider; a recall
+// committed after it, while the provider's HTTP request is in flight, is the accepted residual
+// (T-05-13): that one e-mail carries no content and the message can no longer be opened.
+async function stillAnnounceable(env: Env, id: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS open
+       FROM notification n JOIN message m ON m.id = n.ref_id
+      WHERE n.id = ?1 AND m.state = 'delivered' AND m.expires_at > ?2
+        AND m.ciphertext IS NOT NULL`,
+  )
+    .bind(id, Date.now())
+    .first<{ open: number }>();
+  return row !== null;
+}
+
+async function deliver(
+  env: Env,
+  id: string,
+  options: DispatchOptions,
+): Promise<void> {
   // The claim is the only gate: a repeat, a race or a suppressed row finds nothing to claim.
   const claimed = await env.DB.prepare(
     `UPDATE notification SET state = 'sending', attempts = attempts + 1
@@ -317,6 +345,25 @@ async function deliver(env: Env, id: string): Promise<void> {
     }
     transport = sender.transport;
     const mail = await buildMail(env, id, claimed.kind);
+    if (claimed.kind === "message_received") {
+      await options.beforeProviderCall?.();
+      if (!(await stillAnnounceable(env, id))) {
+        // No e-mail announces a closed message, including one whose row was already « sending »
+        // when the recall landed (the recall batch only suppresses pending rows).
+        await env.DB.prepare(
+          "UPDATE notification SET state = 'suppressed' WHERE id = ?1 AND state = 'sending'",
+        )
+          .bind(id)
+          .run();
+        logEvent({
+          event: "notification",
+          notifyKind: claimed.kind,
+          notifyOutcome: "suppressed",
+          emailTransport: transport,
+        });
+        return;
+      }
+    }
     try {
       await sender.send({ ...mail, idempotencyKey: id });
     } catch {
@@ -348,9 +395,10 @@ async function deliver(env: Env, id: string): Promise<void> {
 export async function dispatchNotification(
   env: Env,
   id: string,
+  options: DispatchOptions = {},
 ): Promise<void> {
   try {
-    await deliver(env, id);
+    await deliver(env, id, options);
   } catch {
     // Nothing to report: a message never carries an exception text into a log.
   }
