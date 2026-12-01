@@ -5,7 +5,8 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { decideMessage } from "../src/core/messages.ts";
+import { decideMessage, getRecipientView } from "../src/core/messages.ts";
+import { fmtDuration, TAINT_TTL_MS } from "../src/core/policy/egress.ts";
 import { BASE, captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -15,6 +16,11 @@ import {
   sampleBrief,
   sha256Hex,
 } from "./helpers/phase3.ts";
+import {
+  acceptedMessage,
+  openMessage,
+  seedAcceptedMessage,
+} from "./helpers/phase4.ts";
 import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
 
 const PRODUCT = env.PRODUCT_NAME;
@@ -158,7 +164,8 @@ describe("the decision page and the decisions", () => {
     );
     expect(html).toMatch(/btn--primary[^>]*>\s*Accepter ce message/);
     expect(html).toMatch(/btn--secondary[^>]*>\s*Refuser ce message/);
-    // The consequences promise a web page and say nothing about Claude reading (phase-3 rule).
+    // The two decision items of phase 3 still say nothing about Claude; the item that explains
+    // reading in Claude sits between them (plan 04-10, asserted in its own test below).
     const consequences = listItems(html).filter((item) =>
       /^Si vous (acceptez|refusez)/.test(item),
     );
@@ -171,6 +178,21 @@ describe("the decision page and the decisions", () => {
     expect(html).not.toContain("Lancement du site");
     expect(html).not.toContain("<textarea");
     expect(html).toContain("<title>Message reçu — ");
+  });
+
+  it("explains between the two decisions what a read in Claude changes, with the window from the constant", async () => {
+    const sent = await sendTo(alice, bruno);
+    const { html } = await page(sent.path, bruno.cookie);
+    const items = listItems(html).filter((item) =>
+      /^(Si vous (acceptez|refusez)|Une fois accepté)/.test(item),
+    );
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatch(/^Si vous acceptez : /);
+    expect(items[1]).toBe(
+      `Une fois accepté, vous pouvez aussi demander à votre Claude de le lire. Il le reçoit comme un texte écrit par quelqu'un d'autre, et tout envoi qu'il demande ensuite attend votre confirmation, pendant ${fmtDuration(TAINT_TTL_MS)} après chaque lecture.`,
+    );
+    expect(items[2]).toMatch(/^Si vous refusez : /);
+    expect(html).not.toContain(CANARY);
   });
 
   it("separates thousands of the size with a no-break space", async () => {
@@ -802,5 +824,126 @@ describe("the reading page after the acceptance", () => {
     expect(file.status).toBe(500);
     expect(file.headers.get("Content-Disposition")).toBeNull();
     expect(await file.text()).not.toContain(CANARY);
+  });
+});
+
+// Plan 04-10 (UI-SPEC D32 and « Deltas to phase-3 pages »): the reading page of a message that a
+// connected Claude has read says so, and every reading page says how to read in Claude.
+describe("the reading page of a message handed to Claude", () => {
+  let sender: Person;
+  let reader: Person;
+  let readId: string;
+  let acceptedId: string;
+  let readAt: number;
+
+  beforeAll(async () => {
+    sender = await person("exp-claude", "Expéditeur Transmis");
+    reader = await person("dest-claude", "Destinataire Transmis");
+    readAt = Date.now() - 3_600_000;
+    readId = await seedAcceptedMessage(sender.id, reader.id, {
+      title: "Titre lu",
+      body: "Corps lu",
+      state: "read",
+      createdAt: readAt - 10_000,
+    });
+    await env.DB.prepare("UPDATE message SET read_at = ?1 WHERE id = ?2")
+      .bind(readAt, readId)
+      .run();
+    acceptedId = await seedAcceptedMessage(sender.id, reader.id, {
+      title: "Titre accepté",
+      body: "Corps accepté",
+      state: "accepted",
+    });
+  });
+
+  it("reports readAt in the recipient view, null while nothing was read", async () => {
+    const read = await getRecipientView(env.DB, readId, reader.id, Date.now());
+    expect(read.kind).toBe("accepted");
+    if (read.kind === "accepted") {
+      expect(read.meta.readAt).toBe(readAt);
+    }
+    const accepted = await getRecipientView(
+      env.DB,
+      acceptedId,
+      reader.id,
+      Date.now(),
+    );
+    expect(accepted.kind).toBe("accepted");
+    if (accepted.kind === "accepted") {
+      expect(accepted.meta.readAt).toBeNull();
+    }
+  });
+
+  it("adds the fact « Transmis à votre Claude le » only once the message was read", async () => {
+    const read = await page(`/messages/${readId}`, reader.cookie);
+    expect(read.response.status).toBe(200);
+    expect(read.html).toContain("<dt>Transmis à votre Claude le</dt>");
+    const day = new Intl.DateTimeFormat("fr-FR", {
+      dateStyle: "long",
+      timeZone: "Europe/Paris",
+    }).format(readAt);
+    expect(read.text).toMatch(
+      new RegExp(
+        `Transmis à votre Claude le</dt><dd>[^>]*>${day} à \\d{2}:\\d{2}`,
+      ),
+    );
+    const accepted = await page(`/messages/${acceptedId}`, reader.cookie);
+    expect(accepted.response.status).toBe(200);
+    expect(accepted.text).not.toContain("Transmis à votre Claude");
+  });
+
+  it("records the read of a real open_message call and then shows its date", async () => {
+    const a = await accountWithClaude("alice-transmis", "Alice Transmise");
+    const b = await accountWithClaude("bruno-transmis", "Bruno Transmis");
+    await insertContactPair(a.id, b.id);
+    const { id } = await acceptedMessage(a, b);
+    expect((await page(`/messages/${id}`, b.cookie)).text).not.toContain(
+      "Transmis à votre Claude",
+    );
+    const opened = await openMessage(b.token, id);
+    expect(opened.isError).toBe(false);
+    const after = await page(`/messages/${id}`, b.cookie);
+    expect(after.text).toContain("Transmis à votre Claude le");
+    expect(after.text).not.toMatch(/\blu\b/i);
+  });
+
+  it("ends every reading page with the section « Le lire dans Claude », before the way back", async () => {
+    for (const id of [readId, acceptedId]) {
+      const { html, text } = await page(`/messages/${id}`, reader.cookie);
+      const section = html.indexOf('<h2 id="claude">Le lire dans Claude</h2>');
+      expect(section).toBeGreaterThan(-1);
+      expect(text).toContain(
+        "Dites à votre Claude : « Lis mes messages ». Il reçoit le texte comme écrit par quelqu'un d'autre, sans les images ni les liens, et ses envois suivants attendent votre confirmation.",
+      );
+      const link = html.indexOf(
+        '<a class="btn btn--link" href="/installer">Votre Claude n&#39;est pas encore relié ? Voir l&#39;installation</a>',
+      );
+      const back = html.indexOf(">Retour aux messages<");
+      expect(link).toBeGreaterThan(section);
+      expect(back).toBeGreaterThan(link);
+      expect(html.indexOf('<h2 id="verification">')).toBeLessThan(section);
+    }
+  });
+
+  it("gives the jump links a fourth entry that leads to the section", async () => {
+    const { html } = await page(`/messages/${readId}`, reader.cookie);
+    const nav = /<nav class="jump"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+    const targets = [...nav.matchAll(/<a href="(#[a-z]+)">([^<]*)<\/a>/g)].map(
+      (match) => [match[1], decode(match[2] ?? "")],
+    );
+    expect(targets).toEqual([
+      ["#texte", "Texte du message"],
+      ["#copier", "Copier ou télécharger"],
+      ["#verification", "Vérifier l'empreinte"],
+      ["#claude", "Le lire dans Claude"],
+    ]);
+  });
+
+  it("keeps the sender's text inside the unverified box and uses « lu » in no new string", async () => {
+    const { html, text } = await page(`/messages/${readId}`, reader.cookie);
+    const claudeSection = html.slice(html.indexOf('<h2 id="claude">'));
+    expect(claudeSection).not.toContain("Corps lu");
+    expect(claudeSection).not.toContain("Titre lu");
+    expect(text).not.toMatch(/\bLu dans Claude\b|\ba été lu\b|\best lu\b/i);
   });
 });

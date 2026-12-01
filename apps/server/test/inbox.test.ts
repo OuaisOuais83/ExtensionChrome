@@ -2,6 +2,7 @@
 // counter of briefs the user has sent. No title, excerpt or chosen name ever reaches a row.
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
+import { listInbox } from "../src/core/messages.ts";
 import { signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -10,6 +11,7 @@ import {
   insertContactPair,
   sampleBrief,
 } from "./helpers/phase3.ts";
+import { seedAcceptedMessage } from "./helpers/phase4.ts";
 import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
 
 const CANARY = "CANARY-03-08-INBOX";
@@ -365,5 +367,90 @@ describe("limits and figures", () => {
     expect(rows[1]).toContain("1 234 caractères");
     expect(html).not.toContain(`msg_${prefix}0050`);
     expect(html).not.toContain("Déjà traités");
+  });
+});
+
+// Plan 04-10 (UI-SPEC D32): a message that Claude has read is « Transmis à Claude », never « lu »,
+// and the lead says how to read in Claude only once a message is accepted.
+describe("the inbox with messages handed to Claude", () => {
+  const LEAD_SENTENCE =
+    "Pour les lire dans Claude, dites-lui : « Lis mes messages ». ";
+  let sender: Person;
+  let reader: Person;
+  let onlyDelivered: Person;
+  let ids: { delivered: string; accepted: string; read: string };
+
+  beforeAll(async () => {
+    sender = await person("exp-transmis");
+    reader = await person("dest-transmis");
+    onlyDelivered = await person("dest-attente");
+    const base = Date.now() - 60_000;
+    ids = {
+      read: await seedAcceptedMessage(sender.id, reader.id, {
+        title: "t",
+        body: "b",
+        state: "read",
+        createdAt: base,
+      }),
+      accepted: await seedAcceptedMessage(sender.id, reader.id, {
+        title: "t",
+        body: "b",
+        state: "accepted",
+        createdAt: base + 1000,
+      }),
+      delivered: await seedAcceptedMessage(sender.id, reader.id, {
+        title: "t",
+        body: "b",
+        state: "delivered",
+        createdAt: base + 2000,
+      }),
+    };
+    await seedAcceptedMessage(sender.id, onlyDelivered.id, {
+      title: "t",
+      body: "b",
+      state: "delivered",
+    });
+  });
+
+  it("gives a read message its own row tag, in the same section as an accepted one", async () => {
+    const inbox = await listInbox(env.DB, reader.id, Date.now());
+    expect(inbox.pending.map((row) => [row.id, row.tag])).toEqual([
+      [ids.delivered, "decide"],
+    ]);
+    expect(inbox.done.map((row) => [row.id, row.tag])).toEqual([
+      [ids.accepted, "accepted"],
+      [ids.read, "read"],
+    ]);
+  });
+
+  it("tells the four tags apart on the page: « Transmis à Claude » is an ok tag with a check icon", async () => {
+    const { html } = await page("/messages", reader.cookie);
+    const pending = sectionOf(html, "À décider (1)");
+    const done = sectionOf(html, "Déjà traités (2)");
+    expect(tagsOf(rowsOf(pending))).toEqual(["À décider"]);
+    expect(tagsOf(rowsOf(done))).toEqual(["Accepté", "Transmis à Claude"]);
+    const readRow = rowsOf(done)[1] ?? "";
+    expect(readRow).toContain(`href="/messages/${ids.read}"`);
+    expect(readRow).toMatch(/<span class="tag tag--ok"><svg/);
+    expect(decode(readRow)).toContain("Lire le message");
+  });
+
+  it("says how to read in Claude once a message is accepted, and not before", async () => {
+    const withAccepted = await page("/messages", reader.cookie);
+    expect(withAccepted.text).toContain(
+      `Vous décidez de chacun avant de pouvoir le lire. ${LEAD_SENTENCE}`.trimEnd(),
+    );
+    const waiting = await page("/messages", onlyDelivered.cookie);
+    expect(waiting.text).toContain("À décider (1)");
+    expect(waiting.text).not.toContain("Lis mes messages");
+    const lonely = await person("seul-transmis");
+    const empty = await page("/messages", lonely.cookie);
+    expect(empty.text).not.toContain("Lis mes messages");
+  });
+
+  it("never calls a message « lu » on the page", async () => {
+    const { text } = await page("/messages", reader.cookie);
+    expect(text).not.toMatch(/\blu\b/i);
+    expect(text).not.toContain("Lu dans Claude");
   });
 });
