@@ -592,6 +592,58 @@ export function contactFromInvitation(
     .bind(contactId, invitationId, inviterId, now);
 }
 
+// The statements of a confirmation, in the order they run: the state change (the first one, whose
+// change count says whether it applied), both directed contact rows and the notice to the invitee.
+// Exported so that a confirmation that releases something more (an invitation's held brief, plan
+// 06-03) runs exactly these statements first, in the same batch. The caller has read the claimed
+// request and passes its invitee; every condition is still inside the statements.
+export function confirmRequestStatements(
+  db: D1Database,
+  id: string,
+  inviterId: string,
+  inviteeId: string,
+  now: number,
+): Promise<{ statements: D1PreparedStatement[]; notificationId: string }> {
+  return notificationId("contact_confirmed", id).then((notice) => ({
+    notificationId: notice,
+    statements: [
+      db
+        .prepare(
+          `UPDATE contact_invitation SET state = 'confirmed', resolved_at = ?3
+            WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'
+              AND silenced_at IS NULL AND expires_at > ?3
+              AND NOT ${BLOCKED_ROW("contact_invitation.inviter_id", "contact_invitation.invitee_id")}
+              AND NOT ${BLOCKED_ROW("contact_invitation.invitee_id", "contact_invitation.inviter_id")}`,
+        )
+        .bind(id, inviterId, now),
+      contactFromInvitation(
+        db,
+        "inviter_to_invitee",
+        newContactId(),
+        id,
+        inviterId,
+        now,
+      ),
+      contactFromInvitation(
+        db,
+        "invitee_to_inviter",
+        newContactId(),
+        id,
+        inviterId,
+        now,
+      ),
+      notificationStatement(db, {
+        id: notice,
+        kind: "contact_confirmed",
+        refId: id,
+        userId: inviteeId,
+        actorId: inviterId,
+        now,
+      }),
+    ],
+  }));
+}
+
 // The inviter says yes. The state change, both directed contact rows and the notice to the
 // invitee are one batch (one D1 transaction): either the contact exists on both sides and the
 // invitee is told, or nothing happened. Only the inviter's own claimed invitation can change;
@@ -618,42 +670,14 @@ export async function confirmRequest(
   if (!claimed) {
     return { changed: false, notificationId: null };
   }
-  const notice = await notificationId("contact_confirmed", id);
-  const [update] = await db.batch([
-    db
-      .prepare(
-        `UPDATE contact_invitation SET state = 'confirmed', resolved_at = ?3
-          WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'
-            AND silenced_at IS NULL AND expires_at > ?3
-            AND NOT ${BLOCKED_ROW("contact_invitation.inviter_id", "contact_invitation.invitee_id")}
-            AND NOT ${BLOCKED_ROW("contact_invitation.invitee_id", "contact_invitation.inviter_id")}`,
-      )
-      .bind(id, inviterId, now),
-    contactFromInvitation(
-      db,
-      "inviter_to_invitee",
-      newContactId(),
-      id,
-      inviterId,
-      now,
-    ),
-    contactFromInvitation(
-      db,
-      "invitee_to_inviter",
-      newContactId(),
-      id,
-      inviterId,
-      now,
-    ),
-    notificationStatement(db, {
-      id: notice,
-      kind: "contact_confirmed",
-      refId: id,
-      userId: claimed.invitee_id,
-      actorId: inviterId,
-      now,
-    }),
-  ]);
+  const { statements, notificationId: notice } = await confirmRequestStatements(
+    db,
+    id,
+    inviterId,
+    claimed.invitee_id,
+    now,
+  );
+  const [update] = await db.batch(statements);
   const changed = update?.meta.changes === 1;
   return { changed, notificationId: changed ? notice : null };
 }

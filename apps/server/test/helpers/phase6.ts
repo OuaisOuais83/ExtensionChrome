@@ -152,25 +152,34 @@ export interface ScanHit {
 }
 
 // The table and column of every cell that contains one of the needles, compared byte for byte
-// (text and BLOB alike). Test-only: the names come from sqlite_master, never from a user.
+// (text and BLOB alike). One query per table. Test-only: the names come from sqlite_master, never
+// from a user.
 export async function scanAllTables(needles: string[]): Promise<ScanHit[]> {
   const hits: ScanHit[] = [];
   for (const table of await allTables()) {
     const info = await env.DB.prepare(`PRAGMA table_info("${table}")`).all<{
       name: string;
     }>();
-    for (const column of info.results.map((row) => row.name)) {
-      for (const needle of needles) {
-        const found = await env.DB.prepare(
-          `SELECT count(*) AS n FROM "${table}"
-            WHERE instr(CAST("${column}" AS BLOB), CAST(?1 AS BLOB)) > 0`,
+    const test = (column: string) =>
+      needles
+        .map(
+          (_, index) =>
+            `instr(CAST("${column}" AS BLOB), CAST(?${index + 1} AS BLOB)) > 0`,
         )
-          .bind(needle)
-          .first<{ n: number }>();
-        if ((found?.n ?? 0) > 0) {
-          hits.push({ table, column });
-          break;
-        }
+        .join(" OR ");
+    // One aggregate per column: a single query per table (D1 limits compound selects).
+    const sql = `SELECT ${info.results
+      .map(
+        (row) =>
+          `max(CASE WHEN ${test(row.name)} THEN 1 ELSE 0 END) AS "${row.name}"`,
+      )
+      .join(", ")} FROM "${table}"`;
+    const found = await env.DB.prepare(sql)
+      .bind(...needles)
+      .first<Record<string, number | null>>();
+    for (const [column, flag] of Object.entries(found ?? {})) {
+      if (flag === 1) {
+        hits.push({ table, column });
       }
     }
   }

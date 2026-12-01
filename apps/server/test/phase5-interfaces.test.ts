@@ -512,9 +512,10 @@ describe("the send_message and tools/list surface as built", () => {
     ]);
   });
 
-  it("refuses an unknown recipient with the fixed sentence the invitation path must keep for an address of a contact name", async () => {
+  it("refuses an unknown recipient with the fixed sentence the invitation path must keep for a name that matches nobody", async () => {
+    // A name, not an address: an unknown address takes the invitation path since plan 06-03.
     const refused = await callTool(owner.token, "send_message", {
-      to: "personne-inconnue@relay.invalid",
+      to: "Personne Inconnue",
       ...sampleBrief("CANARY-06-UNKNOWN"),
     });
     expect(refused.isError).toBe(true);

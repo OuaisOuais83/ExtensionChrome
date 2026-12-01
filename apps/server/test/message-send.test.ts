@@ -323,7 +323,8 @@ describe("send_message receipt, duplicates and conflicts", () => {
     try {
       await send(args);
       await send(args);
-      await send(args, "inconnu@relay.invalid");
+      // A name, not an address: an unknown address takes the invitation path since phase 6.
+      await send(args, "Inconnu Introuvable");
       expect((await logged(capture)).map((line) => line.sendOutcome)).toEqual([
         "sent",
         "duplicate",

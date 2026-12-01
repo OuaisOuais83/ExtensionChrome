@@ -58,6 +58,11 @@ import {
   invitationRefusePost,
 } from "./pages/invitation.tsx";
 import {
+  inviteAcceptPost,
+  inviteCodePost,
+  inviteGet,
+} from "./pages/invite.tsx";
+import {
   messageAcceptPost,
   messageGet,
   messageOriginalGet,
@@ -201,6 +206,12 @@ app.post("/contacts/:id/debloquer", contactUnblockPost);
 app.get("/invitations/:token", invitationGet);
 app.post("/invitations/:token/accepter", invitationAcceptPost);
 app.post("/invitations/:token/refuser", invitationRefusePost);
+// The link of an invitation that holds a brief (plan 06-03, UI-SPEC P33): GET and HEAD never write
+// (scanners and previews open links); the code request and the acceptance are POSTs that check
+// the same origin first. Hono answers HEAD with the status and headers of the GET route.
+app.get("/i/:token", inviteGet);
+app.post("/i/:token/code", inviteCodePost);
+app.post("/i/:token/accepter", inviteAcceptPost);
 // Message page of the recipient (plan 03-01). GET never changes state; the two POSTs check the
 // same origin first and take the user from the session only.
 // The inbox and the send counter (plan 03-08). The file route comes before the page route.

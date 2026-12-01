@@ -2,23 +2,36 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import {
   BRIEF_FIELD_LABELS,
   BRIEF_LIMITS,
+  type Brief,
   type BriefRefusal,
+  briefDigest,
+  CANON_VERSION,
+  canonicalBriefMarkdown,
   validateBrief,
 } from "@relay/shared";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
+import { invitationsOpen } from "../../core/invite/config.ts";
+import { createInvitation } from "../../core/invite/create.ts";
+import { inviteKeys, isAcceptableAddress } from "../../core/invite/crypto.ts";
 import { dispatchNotification, readNotification } from "../../core/notify.ts";
 import {
   fmtDuration,
   PENDING_TTL_MS,
+  readTaint,
   TAINT_TTL_MS,
 } from "../../core/policy/egress.ts";
 import { admitAndCommit } from "../../core/policy/limits.ts";
 import { dispatchArrivalPush } from "../../core/push.ts";
-import { MAX_CANDIDATES } from "../../core/resolve-contact.ts";
+import { MAX_CANDIDATES, safeLabel } from "../../core/resolve-contact.ts";
 import { prepareSend, type SendResult } from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
 import { safeDisplayName } from "../../read/display-name.ts";
+import {
+  INVITATION_WITHHELD_TEXT,
+  invitationCreatedText,
+  invitationsClosedText,
+} from "../../read/invite-text.ts";
 import {
   capText,
   clockUtc,
@@ -208,6 +221,105 @@ function nameField(name: string | null | undefined): { name?: string } {
 const SEND_FAILED_TEXT =
   "L'envoi a échoué de notre côté : rien n'a été envoyé.";
 
+// An account already exists for this (normalised) address. Better Auth stores addresses lower case.
+async function hasAccount(db: D1Database, address: string): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT 1 AS found FROM "user" WHERE "email" = ?1 LIMIT 1')
+    .bind(address)
+    .first<{ found: number }>();
+  return row !== null;
+}
+
+// The address path (plan 06-03, UI-SPEC D75): `to` holds an « @ » and names no contact. The
+// order is the contract: the flag, then the address rule, then the taint gate, and only then
+// anything that could return a link or a code. A tainted session never receives either (T-06-07);
+// plan 06-09 turns that refusal into a held send for the human. Nothing is written to the address.
+async function addressStep(
+  ctx: RelayToolContext,
+  account: { userId: string; name: string },
+  to: string,
+  brief: Brief,
+): Promise<ToolStep> {
+  const { env } = ctx;
+  if (!invitationsOpen(env)) {
+    logEvent({ event: "invitation_create", inviteOutcome: "closed" });
+    return refusal(
+      invitationsClosedText(env.PRODUCT_NAME, env.PUBLIC_BASE_URL),
+    );
+  }
+  const address = isAcceptableAddress(to);
+  if (address === null || (await hasAccount(env.DB, address))) {
+    // Until plan 06-07 words the address refusals and treats an existing account that is no
+    // contact as a stranger (UI-SPEC D76), the phase-3 unknown-recipient answer stays for both.
+    return renderSendResult({ ok: false, reason: "unknown_recipient" }, ctx);
+  }
+  const now = Date.now();
+  let tainted: boolean;
+  try {
+    tainted = (await readTaint(env.DB, account.userId, now)).tainted;
+  } catch {
+    logEvent({ event: "message_send", sendOutcome: "failed" });
+    return refusal(SEND_FAILED_TEXT, "taint_failed");
+  }
+  if (tainted) {
+    logEvent({ event: "invitation_create", inviteOutcome: "held" });
+    return refusal(INVITATION_WITHHELD_TEXT);
+  }
+  const canonical = canonicalBriefMarkdown(brief);
+  const digest = await briefDigest(canonical);
+  const created = await createInvitation(
+    {
+      db: env.DB,
+      ring: await keyringFromEnv(env),
+      keys: await inviteKeys(env.INVITATION_SECRET),
+      now,
+    },
+    {
+      senderId: account.userId,
+      address,
+      brief,
+      canonical,
+      digest,
+      canonV: CANON_VERSION,
+    },
+  );
+  logEvent({ event: "invitation_create", inviteOutcome: created.outcome });
+  if (created.outcome === "exists" || created.outcome === "accepted_awaiting") {
+    // Until plan 06-07 words them, the cases that hold no new link answer without any.
+    return refusal(INVITATION_WITHHELD_TEXT);
+  }
+  return {
+    outcome: created.outcome === "replay" ? "replayed" : "ok",
+    result: {
+      content: [
+        {
+          type: "text" as const,
+          text: invitationCreatedText({
+            productName: env.PRODUCT_NAME,
+            baseUrl: env.PUBLIC_BASE_URL,
+            hint: created.hint,
+            sizeChars: created.sizeChars,
+            expiresAt: created.expiresAt,
+            token: created.token,
+            code: created.code,
+            senderName: safeLabel(account.name),
+          }),
+        },
+      ],
+      // Fits the phase-5 output schema until plan 06-07 widens it: nothing was sent (« pending »),
+      // the « recipient » is the invitation and its masked hint, never the address.
+      structuredContent: {
+        status: "pending" as const,
+        recipient: { contactId: created.invitationId, email: created.hint },
+        sizeChars: digest.sizeChars,
+        sizeBytes: digest.sizeBytes,
+        sha256: digest.sha256,
+        expiresAt: new Date(created.expiresAt).toISOString(),
+      },
+    },
+  };
+}
+
 // Write tool, effect egress. A thin adapter over the sendMessage use case: the four steps below
 // word the answer, and the wrapper (register.ts) alone decides which one runs. The send is never
 // committed from here without the wrapper having read the taint (SEC-02, T-04-24).
@@ -281,6 +393,19 @@ export function registerSendMessageTool(
         return { refusal: refusal(SEND_FAILED_TEXT, "failed") };
       }
       if (!prepared.ok) {
+        // No contact matches and the recipient looks like an address: the invitation path. A
+        // contact's address never gets here (it resolves and takes the phase-3 path unchanged).
+        if (prepared.reason === "unknown_recipient" && args.to.includes("@")) {
+          try {
+            return {
+              refusal: await addressStep(ctx, account, args.to, checked.brief),
+            };
+          } catch {
+            // Never echoed: an internal error can carry request data.
+            logEvent({ event: "message_send", sendOutcome: "failed" });
+            return { refusal: refusal(SEND_FAILED_TEXT, "failed") };
+          }
+        }
         return { refusal: renderSendResult(prepared, ctx) };
       }
       return { ready: { prepared: prepared.prepared, ring } };

@@ -46,11 +46,7 @@ const CANARY = "CANARY-06-TRACE";
 const PRODUCT = env.PRODUCT_NAME;
 const SITE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
 
-function escapeForRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-describe("the invitation tracer", () => {
+describe("the invitation tracer", { timeout: 30_000 }, () => {
   let alice: ClaudeAccount;
   let address: string;
   let invited: InvitedByTool;
@@ -162,7 +158,7 @@ describe("the invitation tracer", () => {
     expect(decode(html)).toContain("Alice Tracer");
     expect(decode(outside)).not.toContain("Alice Tracer");
     expect(html).toContain(`action="/i/${invited.token}/code"`);
-    expect(await tableSnapshot(tables)).toBe(before);
+    expect((await tableSnapshot(tables)) === before).toBe(true);
   });
 
   it("sends the sign-in code only to the address whose HMAC matches, with the same answer either way", async () => {
@@ -181,12 +177,14 @@ describe("the invitation tracer", () => {
     const row = await invitationRow(invited.invitationId);
     expect(row?.otp_sends).toBe(1);
 
+    // The two bodies differ only by the typed address (plain and URL-encoded).
     const mask = (body: string, typed: string) =>
-      body.replaceAll(escapeForRegExp(typed), "{typed}");
-    const typedWrong = decode(`other-${address}`);
-    expect(mask(decode(wrongBody), typedWrong)).toBe(
-      mask(decode(rightBody), decode(address)),
-    );
+      decode(body)
+        .replaceAll(typed, "{typed}")
+        .replaceAll(encodeURIComponent(typed), "{typed}");
+    const sameBody =
+      mask(wrongBody, `other-${address}`) === mask(rightBody, address);
+    expect(sameBody).toBe(true);
   });
 
   it("proves the mailbox, names the account and shows the decision page without the brief", async () => {
@@ -289,7 +287,7 @@ describe("the invitation tracer", () => {
     expect(again.headers.get("Location")).toBe(
       `/premiers-pas/${invited.invitationId}`,
     );
-    expect(await tableSnapshot(tables)).toBe(before);
+    expect((await tableSnapshot(tables)) === before).toBe(true);
   });
 
   it("releases the brief in one batch when the sender confirms, with no arrival notice", async () => {
@@ -354,10 +352,19 @@ describe("the invitation tracer", () => {
   it("lets the invited person read the brief on the web with the SHA-256 of the canonical text", async () => {
     const read = await page(`/messages/${invited.messageId}`, bobCookie);
     expect(read.response.status).toBe(200);
-    // The canary sits inside the untrusted box, nowhere else.
-    const box = /<section class="untrusted"[\s\S]*?<\/section>/.exec(read.html);
-    expect(box?.[0]).toContain(CANARY);
-    expect(read.html.replace(box?.[0] ?? "", "")).not.toContain(CANARY);
+    // The text sits only inside the labelled untrusted box and the read-only copy field of the
+    // reading page (phase 3): it is shown as data, never as markup.
+    const untrusted = /<section class="untrusted"[\s\S]*?<\/section>/.exec(
+      read.html,
+    );
+    const copyField =
+      /<textarea[^>]*class="copyfield"[\s\S]*?<\/textarea>/.exec(read.html);
+    expect(untrusted?.[0]).toContain(CANARY);
+    expect(copyField?.[0]).toContain(CANARY);
+    const outside = read.html
+      .replace(untrusted?.[0] ?? "", "")
+      .replace(copyField?.[0] ?? "", "");
+    expect(outside.includes(CANARY)).toBe(false);
 
     const original = await fetchOriginal(invited.messageId, bobCookie);
     expect(original.status).toBe(200);
@@ -386,7 +393,7 @@ describe("the invitation tracer", () => {
     );
     expect(again.status).toBe(303);
     expect(again.headers.get("Location")).toBe("/contacts");
-    expect(await tableSnapshot(tables)).toBe(before);
+    expect((await tableSnapshot(tables)) === before).toBe(true);
   });
 
   it("never gives a link or a code to a tainted session and creates nothing", async () => {

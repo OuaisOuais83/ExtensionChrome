@@ -13,6 +13,10 @@ import {
   type RequestRow,
   rejectRequest,
 } from "../core/contacts.ts";
+import {
+  confirmInvitationRequest,
+  invitationForRequest,
+} from "../core/invite/sender.ts";
 import { dispatchNotification } from "../core/notify.ts";
 import { logEvent } from "../log.ts";
 import {
@@ -144,7 +148,11 @@ async function decide(
   const now = Date.now();
   let changed: boolean;
   if (decision === "confirm") {
-    const confirmed = await confirmRequest(c.env.DB, id, user.id, now);
+    // A request born from an invitation that holds a brief releases the brief in the same batch
+    // (plan 06-03); a plain phase-3 request keeps its own confirmation unchanged.
+    const confirmed = (await invitationForRequest(c.env.DB, id))
+      ? await confirmInvitationRequest(c.env.DB, id, user.id, now)
+      : await confirmRequest(c.env.DB, id, user.id, now);
     changed = confirmed.changed;
     if (confirmed.notificationId !== null) {
       // The redirect never waits for the e-mail: the page is the source of truth.
