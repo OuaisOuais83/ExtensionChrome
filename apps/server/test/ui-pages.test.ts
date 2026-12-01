@@ -4,7 +4,9 @@
 // primary button, and no inline style, no script and no cross-origin asset. The pages are
 // listed as one data table; a new page of the product joins the sweep by adding a row. Phase 3
 // (plan 03-10) adds every contact and message page, each in its states, with its shell and its
-// primary-button count, plus the redirects of a visitor without a session.
+// primary-button count, plus the redirects of a visitor without a session. Phase 4 (plan 04-12)
+// adds /confirmer/:id in all its states, its POST responses (403, 409 twice) and /envois-en-attente,
+// with no danger-styled button anywhere.
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
@@ -22,6 +24,11 @@ import {
   startAuthorize,
 } from "./helpers/oauth-flow.ts";
 import { buildJourney, type Journey } from "./helpers/phase3-journey.ts";
+import {
+  buildHeldJourney,
+  fillSendBucket,
+  type HeldJourney,
+} from "./helpers/phase4-journey.ts";
 import { decode, freshEmail, freshIp, page, post } from "./helpers/signin.ts";
 
 const BROWSER = { Accept: "text/html,application/xhtml+xml" };
@@ -41,9 +48,12 @@ interface PageCase {
   // number of primary buttons (the reading, link and refused pages carry none).
   shell?: "focus" | "app";
   primary?: number;
+  // Phase-4 pages: no button of the danger style (a send is cancelled with a secondary button).
+  noDanger?: boolean;
   load: (
     f: Fixtures,
     j: Journey,
+    h: HeldJourney,
   ) => Promise<{ response: Response; html: string }>;
 }
 
@@ -259,6 +269,155 @@ const CASES: PageCase[] = [
   },
 ];
 
+const LONG_ID = "0".repeat(32);
+
+async function posted(
+  path: string,
+  cookie: string,
+  headers?: Record<string, string>,
+) {
+  const response = await post(path, {}, { cookie, headers });
+  return { response, html: await response.text() };
+}
+
+// Phase 4: the held-send confirmation page in every state, its refused POST responses and the
+// list of held sends. Every row is held to the same page contract, in the shell and with the
+// number of primary buttons the UI-SPEC gives it, and none carries a danger button.
+const PHASE4_CASES: PageCase[] = [
+  {
+    name: "/confirmer/:id, pending",
+    status: 200,
+    shell: "focus",
+    primary: 1,
+    noDanger: true,
+    load: (_f, _j, h) => fetched(h.pending.path, h.b.cookie),
+  },
+  {
+    name: "/confirmer/:id, recipient is the sender of the message read",
+    status: 200,
+    shell: "focus",
+    primary: 1,
+    noDanger: true,
+    load: (_f, _j, h) => fetched(h.sameSender.path, h.b.cookie),
+  },
+  {
+    name: "/confirmer/:id, invisible characters in the text",
+    status: 200,
+    shell: "focus",
+    primary: 1,
+    noDanger: true,
+    load: (_f, _j, h) => fetched(h.invisible.path, h.b.cookie),
+  },
+  {
+    name: "/confirmer/:id, confirmed",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    noDanger: true,
+    load: (_f, _j, h) => fetched(h.confirmed.path, h.b.cookie),
+  },
+  {
+    name: "/confirmer/:id, cancelled",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    noDanger: true,
+    load: (_f, _j, h) => fetched(h.cancelled.path, h.b.cookie),
+  },
+  {
+    name: "/confirmer/:id, expired",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    noDanger: true,
+    load: (_f, _j, h) => fetched(h.expired.path, h.b.cookie),
+  },
+  {
+    name: "/confirmer/:id, unknown request (404)",
+    status: 404,
+    shell: "app",
+    primary: 0,
+    noDanger: true,
+    load: (_f, _j, h) => fetched(`/confirmer/${LONG_ID}`, h.b.cookie),
+  },
+  {
+    name: "/confirmer/:id, hash mismatch (500)",
+    status: 500,
+    shell: "app",
+    primary: 0,
+    noDanger: true,
+    load: (_f, _j, h) => fetched(h.mismatch.path, h.b.cookie),
+  },
+  {
+    name: "POST /confirmer/:id/envoyer, recipient no longer a contact (409)",
+    status: 409,
+    shell: "app",
+    primary: 0,
+    noDanger: true,
+    load: (_f, _j, h) =>
+      posted(`${h.recipientGone.path}/envoyer`, h.recipientGone.cookie),
+  },
+  {
+    // The request is kept: the page offers the same confirmation again, so it has its one
+    // primary button, in the decision (focus) shell.
+    name: "POST /confirmer/:id/envoyer, hourly cap reached (409)",
+    status: 409,
+    shell: "focus",
+    primary: 1,
+    noDanger: true,
+    load: async (_f, _j, h) => {
+      await fillSendBucket(h.atCap.userId);
+      return posted(`${h.atCap.path}/envoyer`, h.atCap.cookie);
+    },
+  },
+  {
+    name: "POST /confirmer/:id/envoyer, cross-origin (403)",
+    status: 403,
+    noDanger: true,
+    load: (_f, _j, h) =>
+      posted(`${h.pending.path}/envoyer`, h.b.cookie, {
+        Origin: "https://evil.example",
+        ...BROWSER,
+      }),
+  },
+  {
+    name: "POST /confirmer/:id/annuler, cross-origin (403)",
+    status: 403,
+    noDanger: true,
+    load: (_f, _j, h) =>
+      posted(`${h.pending.path}/annuler`, h.b.cookie, {
+        Origin: "https://evil.example",
+        ...BROWSER,
+      }),
+  },
+  {
+    name: "/envois-en-attente, empty",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    noDanger: true,
+    load: (_f, _j, h) => fetched("/envois-en-attente", h.empty.cookie),
+  },
+  {
+    name: "/envois-en-attente, populated",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    noDanger: true,
+    load: (_f, _j, h) => fetched("/envois-en-attente", h.b.cookie),
+  },
+  ...["envoye", "annule", "deja-traite"].map(
+    (msg): PageCase => ({
+      name: `/envois-en-attente?msg=${msg}`,
+      status: 200,
+      shell: "app",
+      primary: 0,
+      noDanger: true,
+      load: (_f, _j, h) => fetched(`/envois-en-attente?msg=${msg}`, h.b.cookie),
+    }),
+  ),
+];
+
 async function buildFixtures(): Promise<Fixtures> {
   const named = await signInTestUser(freshEmail("ui"));
   // An account that has not chosen its display name yet reaches /bienvenue.
@@ -409,6 +568,9 @@ function violations(
       `not in the ${testCase.shell} shell`,
     );
   }
+  if (testCase.noDanger) {
+    rule(!html.includes("btn--danger"), "a danger-styled button");
+  }
   rule(!html.includes("<style"), "inline <style>");
   rule(!html.includes(" style="), "style attribute");
   rule(!html.includes("<script"), "script element");
@@ -441,6 +603,28 @@ describe("page contract sweep", () => {
   it("lists the thirteen pages of phase 2 and the fifteen page states of phase 3", () => {
     expect(CASES).toHaveLength(13 + 15);
     expect(CASES.filter((testCase) => testCase.shell)).toHaveLength(15);
+  });
+
+  it("holds every phase-4 page and state to the same contract", async () => {
+    const fixtures = await buildFixtures();
+    const journey = await buildJourney();
+    const held = await buildHeldJourney("ui4");
+    const all: string[] = [];
+    for (const testCase of PHASE4_CASES) {
+      const { response, html } = await testCase.load(fixtures, journey, held);
+      all.push(...violations(testCase.name, testCase, response, html));
+    }
+    expect(all).toEqual([]);
+  });
+
+  it("lists twelve confirmation states and refusals and five states of the list of held sends", () => {
+    expect(PHASE4_CASES).toHaveLength(12 + 5);
+    expect(PHASE4_CASES.every((testCase) => testCase.noDanger)).toBe(true);
+    expect(
+      PHASE4_CASES.filter((testCase) =>
+        testCase.name.includes("envois-en-attente"),
+      ),
+    ).toHaveLength(5);
   });
 
   it("serves the downloaded file with the file header set, not as a page", async () => {
@@ -534,6 +718,49 @@ describe("visitors without a session on the phase-3 pages", () => {
       });
       await anonymous.text();
       expect(anonymous.headers.getSetCookie(), path).toEqual([]);
+    }
+  });
+});
+
+describe("visitors without a session on the phase-4 pages", () => {
+  it("are sent to /connexion?next= with an allow-listed path and its context sentence", async () => {
+    const held = await buildHeldJourney("ui4-anon");
+    const rows: { path: string; sentence: RegExp }[] = [
+      {
+        path: held.pending.path,
+        sentence:
+          /Votre Claude a demandé un envoi qui attend votre confirmation\./,
+      },
+      {
+        path: "/envois-en-attente",
+        sentence: /Connectez-vous pour consulter vos envois en attente\./,
+      },
+    ];
+    for (const row of rows) {
+      const anonymous = await SELF.fetch(`${BASE}${row.path}`, {
+        redirect: "manual",
+      });
+      await anonymous.text();
+      expect(anonymous.status, row.path).toBe(302);
+      expect(anonymous.headers.getSetCookie(), row.path).toEqual([]);
+      const location = anonymous.headers.get("location") ?? "";
+      expect(location, row.path).toBe(
+        `/connexion?next=${encodeURIComponent(row.path)}`,
+      );
+      expect(safeNext(row.path), row.path).toBe(row.path);
+      const signIn = await page(location);
+      expect(signIn.response.status).toBe(200);
+      expect(decode(signIn.html), row.path).toMatch(row.sentence);
+    }
+  });
+
+  it("answers a POST without a session with the sign-in redirect, never a page of the request", async () => {
+    const held = await buildHeldJourney("ui4-post");
+    for (const action of ["envoyer", "annuler"]) {
+      const response = await post(`${held.pending.path}/${action}`, {});
+      const body = await response.text();
+      expect([302, 303, 401, 403], action).toContain(response.status);
+      expect(body, action).not.toContain("KANARI");
     }
   });
 });

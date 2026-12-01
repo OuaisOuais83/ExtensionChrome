@@ -19,6 +19,12 @@ import {
   person,
   sendBrief,
 } from "./helpers/phase3-journey.ts";
+import {
+  buildHeldJourney,
+  fillSendBucket,
+  HELD_CANARY_LIST,
+  type HeldJourney,
+} from "./helpers/phase4-journey.ts";
 import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 const PRODUCT = env.PRODUCT_NAME;
@@ -38,6 +44,10 @@ const VOID_ELEMENTS = new Set([
   "track",
   "wbr",
 ]);
+
+// Phase 4 (plan 04-12): the held payload and the names around it. Every canary of every part of
+// the held text and of every display name.
+const ALL_CANARIES = [NAME_CANARY, BRIEF_CANARY, ...HELD_CANARY_LIST];
 
 // Splits a page into what lies outside every `.untrusted` element and text area, and the
 // fragments that lie inside. A small tokenizer is enough: the HTML comes from hono/jsx, which
@@ -517,3 +527,203 @@ describe("GET never writes", () => {
     }
   });
 });
+
+// Phase 4 (plan 04-12, UI trust consideration): the text that would leave and every name chosen by
+// another person appear only inside `.untrusted` elements of the confirmation page.
+function expectHeldConfined(label: string, html: string): void {
+  const { outside, inside } = splitUntrusted(html);
+  const visible = decode(outside);
+  for (const canary of ALL_CANARIES) {
+    expect(outside, `${label}: ${canary} outside the boxes`).not.toContain(
+      canary,
+    );
+    expect(visible, `${label}: ${canary} outside the boxes`).not.toContain(
+      canary,
+    );
+  }
+  const title = /<title>([\s\S]*?)<\/title>/.exec(html)?.[1] ?? "";
+  expect(title, `${label}: title`).not.toMatch(/KANARI/);
+  // Not in our headings, nor in the attributes that assistive technology reads.
+  for (const heading of html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/g)) {
+    expect(heading[1], `${label}: heading`).not.toMatch(/KANARI/);
+  }
+  for (const attribute of html.matchAll(
+    /\b(aria-label|aria-description|alt|title)="([^"]*)"/g,
+  )) {
+    expect(attribute[2], `${label}: ${attribute[1]}`).not.toMatch(/KANARI/);
+  }
+  for (const fragment of inside) {
+    expect(fragment, `${label}: link inside a box`).not.toMatch(/<a[\s>]/);
+    expect(fragment, `${label}: image inside a box`).not.toMatch(/<img[\s>]/);
+    expect(fragment, `${label}: script inside a box`).not.toMatch(
+      /<script[\s>]/,
+    );
+    expect(fragment, `${label}: form inside a box`).not.toMatch(
+      /<(form|button|input)[\s>]/,
+    );
+  }
+}
+
+describe("phase 4: the held text and every name stay inside the untrusted boxes", () => {
+  let h: HeldJourney;
+
+  beforeAll(async () => {
+    h = await buildHeldJourney("p4c");
+  });
+
+  it("holds on every state of the confirmation page, with each canary found inside the box where it is allowed", async () => {
+    const decision = [
+      { label: "pending", path: h.pending.path },
+      { label: "same sender", path: h.sameSender.path },
+      { label: "invisible characters", path: h.invisible.path },
+    ];
+    for (const row of decision) {
+      const { html, response } = await page(row.path, h.b.cookie);
+      expect(response.status, row.label).toBe(200);
+      expectHeldConfined(row.label, html);
+      const { inside } = splitUntrusted(html);
+      const boxes = inside.join("");
+      // Positive control: the splitter finds every part of the payload inside the box.
+      for (const canary of HELD_CANARY_LIST) {
+        expect(boxes, `${row.label}: ${canary} inside`).toContain(canary);
+      }
+      // The recipient's display name is third-party text: inside the box, never elsewhere.
+      expect(boxes, `${row.label}: name inside`).toContain(NAME_CANARY);
+      // The message that was read is not shown here at all.
+      expect(html, `${row.label}: read message`).not.toContain(BRIEF_CANARY);
+    }
+  });
+
+  it("renders the self-written variant: our fixed label, no .untrusted-who, no heading or text of the payload outside", async () => {
+    const { html } = await page(h.pending.path, h.b.cookie);
+    expect(html).not.toContain("untrusted-who");
+    const label =
+      /<p id="untrusted-label" class="untrusted-label">([\s\S]*?)<\/p>/.exec(
+        html,
+      )?.[1];
+    expect(decode(label ?? "").replace(/<[^>]*>/g, "")).toContain(
+      "Écrit par votre Claude, contenu non vérifié",
+    );
+    expect(label ?? "").not.toMatch(/KANARI/);
+    // The phase-3 sender variant, for contrast, does render the slot.
+    const sender = await page(
+      `/messages/${await openedMessageId(h)}`,
+      h.b.cookie,
+    );
+    expect(sender.html).toContain("untrusted-who");
+  });
+
+  it("keeps the payload and the names off every page that does not show the text", async () => {
+    // Decided, expired, unknown and mismatching requests: no box, no canary anywhere.
+    for (const row of [
+      { label: "confirmed", path: h.confirmed.path },
+      { label: "cancelled", path: h.cancelled.path },
+      { label: "expired", path: h.expired.path },
+      { label: "unknown", path: `/confirmer/${"0".repeat(32)}` },
+      { label: "mismatch", path: h.mismatch.path },
+    ]) {
+      const { html } = await page(row.path, h.b.cookie);
+      expect(html, `${row.label}: box`).not.toContain("untrusted");
+      for (const canary of ALL_CANARIES) {
+        expect(html, `${row.label}: ${canary}`).not.toContain(canary);
+      }
+    }
+  });
+
+  it("keeps the payload and the names out of the list rows and the navigation, whichever page carries them", async () => {
+    for (const row of [
+      { label: "list (b)", path: "/envois-en-attente", cookie: h.b.cookie },
+      {
+        label: "list (empty)",
+        path: "/envois-en-attente",
+        cookie: h.empty.cookie,
+      },
+      {
+        label: "list (flash)",
+        path: "/envois-en-attente?msg=envoye",
+        cookie: h.b.cookie,
+      },
+      { label: "/messages (b)", path: "/messages", cookie: h.b.cookie },
+      { label: "/contacts (b)", path: "/contacts", cookie: h.b.cookie },
+    ]) {
+      const { html } = await page(row.path, row.cookie);
+      const { outside } = splitUntrusted(html);
+      for (const canary of HELD_CANARY_LIST) {
+        expect(html, `${row.label}: ${canary}`).not.toContain(canary);
+      }
+      expect(outside, `${row.label}: name`).not.toContain("KANARIBRIEF");
+      if (row.path.startsWith("/envois-en-attente")) {
+        // The list never carries the recipient's chosen name, not even inside a box.
+        expect(html, `${row.label}: name`).not.toContain(NAME_CANARY);
+        expect(html, `${row.label}: box`).not.toContain("untrusted");
+      }
+      // The conditional nav item shows a count, nothing written by anybody.
+      const nav = /<nav class="nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+      expect(nav, `${row.label}: nav`).not.toMatch(/KANARI/);
+    }
+  });
+
+  it("holds on the refused POST responses that show the request again", async () => {
+    await fillSendBucket(h.atCap.userId);
+    const capped = await post(
+      `${h.atCap.path}/envoyer`,
+      {},
+      { cookie: h.atCap.cookie },
+    );
+    const html = await capped.text();
+    expect(capped.status).toBe(409);
+    expectHeldConfined("cap", html);
+    expect(splitUntrusted(html).inside.join("")).toContain(HELD_CANARY_LIST[0]);
+    const gone = await post(
+      `${h.recipientGone.path}/envoyer`,
+      {},
+      { cookie: h.recipientGone.cookie },
+    );
+    const goneHtml = await gone.text();
+    expect(gone.status).toBe(409);
+    for (const canary of ALL_CANARIES) {
+      expect(goneHtml, `gone: ${canary}`).not.toContain(canary);
+    }
+  });
+
+  it("keeps the payload, the recipient and every name out of the e-mail of a held send", async () => {
+    const subject = `Un envoi attend votre confirmation sur ${PRODUCT}`;
+    await vi.waitFor(
+      () => {
+        expect(
+          testOutbox().filter(
+            (mail) => mail.to === h.b.email && mail.subject === subject,
+          ),
+        ).toHaveLength(1);
+      },
+      { timeout: 5000 },
+    );
+    // Only the e-mails of the held sends: the arrival e-mail of the message that was read names
+    // its sender by design (phase 3) and is covered by its own test above.
+    const held = testOutbox().filter(
+      (candidate) =>
+        candidate.to === h.b.email && candidate.subject === subject,
+    );
+    expect(held).toHaveLength(1);
+    for (const mail of held) {
+      const whole = `${mail.subject}\n${mail.text}\n${mail.html}`;
+      for (const canary of ALL_CANARIES) {
+        expect(whole, `${mail.subject}: ${canary}`).not.toContain(canary);
+      }
+      expect(whole).not.toContain(h.c.email);
+      expect(whole).not.toContain(h.a.email);
+      expect(whole).not.toContain(h.pending.id);
+    }
+  });
+});
+
+// The accepted message of the held journey: the phase-3 box that names a sender, to prove the
+// self-written variant is a different rendering and not the absence of the component.
+async function openedMessageId(h: HeldJourney): Promise<string> {
+  const { html } = await page("/messages", h.b.cookie);
+  const id = /\/messages\/(msg_[A-Za-z0-9_-]{22})/.exec(html)?.[1];
+  if (!id) {
+    throw new Error("no accepted message listed");
+  }
+  return id;
+}
