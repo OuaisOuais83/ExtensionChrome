@@ -248,14 +248,16 @@ describe("tracer", () => {
   it("sends nothing more for a resend of the same brief, and nothing for a recipient without subscription", async () => {
     const lonely = await accountWithClaude("carole-push");
     await insertContactPair(a.id, lonely.id);
+    const dora = await accountWithClaude("dora-push");
+    await insertContactPair(a.id, dora.id);
     const calls = spyPush();
-    await subscribe(b.id);
+    await subscribe(dora.id);
 
-    const first = await sendBrief(a, b, "CANARY-PUSH-DUP");
+    const first = await sendBrief(a, dora, "CANARY-PUSH-DUP");
     await vi.waitFor(() => {
       expect(calls).toHaveLength(1);
     });
-    const again = await sendBrief(a, b, "CANARY-PUSH-DUP");
+    const again = await sendBrief(a, dora, "CANARY-PUSH-DUP");
     expect(again.status).toBe("duplicate");
     expect(again.messageId).toBe(first.messageId);
     const toLonely = await sendBrief(a, lonely, "CANARY-PUSH-LONELY");
@@ -265,5 +267,40 @@ describe("tracer", () => {
     expect(
       await countRows("push_subscription", "user_id = ?1", [lonely.id]),
     ).toBe(0);
+  });
+  it("pads the ciphertext to one constant length whatever the length of the sender e-mail", async () => {
+    const longSender = await accountWithClaude(`${"long".repeat(12)}-push`);
+    const erin = await accountWithClaude("erin-push");
+    await insertContactPair(a.id, erin.id);
+    await insertContactPair(longSender.id, erin.id);
+    const sub = await subscribe(erin.id);
+    const calls = spyPush();
+
+    await sendBrief(a, erin, "CANARY-PUSH-SHORT");
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    await sendBrief(longSender, erin, "CANARY-PUSH-LONG");
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    expect(longSender.email.length).toBeGreaterThan(a.email.length + 20);
+    const lengths = calls.map((call) => call.body.length);
+    expect(lengths[0]).toBe(lengths[1]);
+    const second = calls[1];
+    if (!second) {
+      throw new Error("no second push call");
+    }
+    const payload = JSON.parse(
+      new TextDecoder().decode(
+        await decryptWebPush({
+          body: second.body,
+          privateKey: sub.keys.privateKey,
+          publicRaw: sub.keys.publicRaw,
+          authRaw: sub.keys.authRaw,
+        }),
+      ),
+    ) as { body: string };
+    expect(payload.body).toContain(longSender.email);
   });
 });

@@ -14,6 +14,7 @@ import {
   TAINT_TTL_MS,
 } from "../../core/policy/egress.ts";
 import { admitAndCommit } from "../../core/policy/limits.ts";
+import { dispatchArrivalPush } from "../../core/push.ts";
 import { MAX_CANDIDATES } from "../../core/resolve-contact.ts";
 import { prepareSend, type SendResult } from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
@@ -168,6 +169,11 @@ function renderSendResult(result: SendResult, ctx: RelayToolContext): ToolStep {
       notifyKind: "message_received",
       notifyOutcome: "suppressed",
     });
+  }
+  // The browser notice is independent of the e-mail row (which can be throttled): one best-effort
+  // attempt per subscription, only for a send that created the message (never a repeat).
+  if (result.status === "sent") {
+    ctx.waitUntil(dispatchArrivalPush(ctx.env, result.receipt.messageId));
   }
   const { receipt } = result;
   const count = `Envois effectués : ${fmt(receipt.sendsTotal)}.`;
