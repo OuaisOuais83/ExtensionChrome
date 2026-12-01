@@ -234,6 +234,70 @@ export interface SubscriptionRow {
   service: PushService;
 }
 
+// One row of this user, by id; never another user's (the id may come from a cookie).
+export async function getSubscriptionForUser(
+  db: D1Database,
+  userId: string,
+  id: string,
+): Promise<SubscriptionRow | null> {
+  return db
+    .prepare(
+      `SELECT id, endpoint, p256dh, auth, service
+         FROM push_subscription
+        WHERE id = ?1 AND user_id = ?2`,
+    )
+    .bind(id, userId)
+    .first<SubscriptionRow>();
+}
+
+// Deletes one row of this user. True when a row was removed.
+export async function deleteSubscription(
+  db: D1Database,
+  userId: string,
+  id: string,
+): Promise<boolean> {
+  const result = await db
+    .prepare("DELETE FROM push_subscription WHERE id = ?1 AND user_id = ?2")
+    .bind(id, userId)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+// Deletes every row of this user (the global switch). Returns how many were removed.
+export async function deleteAllSubscriptions(
+  db: D1Database,
+  userId: string,
+): Promise<number> {
+  const result = await db
+    .prepare("DELETE FROM push_subscription WHERE user_id = ?1")
+    .bind(userId)
+    .run();
+  return result.meta.changes ?? 0;
+}
+
+// Decision N14: a subscription that failed this many sends in a row is given up.
+export const PURGE_FAILURE_COUNT = 5;
+const PURGE_BATCH = 500;
+
+// The hourly purge: rows past the expirationTime the browser announced and rows that keep failing,
+// at most 500 per run (selected by rowid) so that one run stays small. Returns the number deleted.
+export async function purgeSubscriptions(
+  db: D1Database,
+  now: number,
+): Promise<number> {
+  const result = await db
+    .prepare(
+      `DELETE FROM push_subscription
+        WHERE rowid IN (SELECT rowid FROM push_subscription
+                         WHERE (expires_at IS NOT NULL AND expires_at <= ?1)
+                            OR failure_count >= ?2
+                         LIMIT ?3)`,
+    )
+    .bind(now, PURGE_FAILURE_COUNT, PURGE_BATCH)
+    .run();
+  return result.meta.changes ?? 0;
+}
+
 // Most recently successful first, never-succeeded last.
 export async function listSubscriptions(
   db: D1Database,

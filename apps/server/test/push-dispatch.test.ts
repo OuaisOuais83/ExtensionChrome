@@ -1465,7 +1465,7 @@ describe("test push", () => {
     const calls = spyPush();
     expect(
       await sendTestPush(
-        { ...env, VAPID_PRIVATE_KEY: undefined } as Env,
+        { ...env, VAPID_PRIVATE_KEY: undefined } as unknown as Env,
         owner.id,
         sub.id,
         Date.now(),

@@ -25,6 +25,7 @@ import {
   CAP_NUMBER,
   type CapCode,
 } from "../core/policy/limits.ts";
+import { dispatchArrivalPush } from "../core/push.ts";
 import { prepareSend } from "../core/send-message.ts";
 import { type LogEvent, logEvent } from "../log.ts";
 import {
@@ -701,6 +702,13 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
     const { notification } = result;
     if (result.status === "sent" && notification?.state === "pending") {
       c.executionCtx.waitUntil(dispatchNotification(c.env, notification.id));
+    }
+    // The browser notice of the recipient, for the message this confirmation created: never for a
+    // duplicate, a cancelled or an expired request (plan 04.1-05, decision N20).
+    if (result.status === "sent") {
+      c.executionCtx.waitUntil(
+        dispatchArrivalPush(c.env, result.receipt.messageId),
+      );
     }
     // A duplicate is a message that had already left: for the person it is the same outcome.
     return logged(

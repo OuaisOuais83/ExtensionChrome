@@ -3,6 +3,7 @@
 import "./console-guard.ts";
 
 import { runEgressMaintenance } from "./core/policy/egress.ts";
+import { runPushMaintenance } from "./core/push.ts";
 import { type LogEvent, logEvent, routeTemplate } from "./log.ts";
 import { getOAuthProvider } from "./oauth.ts";
 import { runVaultMaintenance } from "./vault/rewrap.ts";
@@ -67,9 +68,10 @@ export default {
     return response;
   },
 
-  // Hourly cron (wrangler.jsonc triggers.crons): Vault key rotation, then the purge of held
-  // sends past their validity and of the old rate-limit windows. Each job is isolated from the
-  // other: one failing never skips the other. Phase 5 adds message expiry to this same handler.
+  // Hourly cron (wrangler.jsonc triggers.crons): Vault key rotation, the purge of held sends past
+  // their validity and of the old rate-limit windows, and the purge of expired or long-failing
+  // browser subscriptions. Each job is isolated from the others: one failing never skips another.
+  // Phase 5 adds message expiry to this same handler.
   async scheduled(
     _controller: ScheduledController,
     env: Env,
@@ -77,5 +79,6 @@ export default {
   ): Promise<void> {
     ctx.waitUntil(isolated(() => runVaultMaintenance(env)));
     ctx.waitUntil(isolated(() => runEgressMaintenance(env.DB, Date.now())));
+    ctx.waitUntil(isolated(() => runPushMaintenance(env.DB, Date.now())));
   },
 } satisfies ExportedHandler<Env>;

@@ -11,10 +11,12 @@ import { encryptNotification, vapidHeaders } from "@block65/webcrypto-web-push";
 import { logEvent } from "../log.ts";
 import { LIMITS } from "./policy/limits.ts";
 import {
+  getSubscriptionForUser,
   listSubscriptions,
   type OutcomeRecord,
   type PushOutcome,
   type PushService,
+  purgeSubscriptions,
   recordOutcomes,
   type SubscriptionRow,
   serviceOf,
@@ -84,6 +86,24 @@ export function arrivalPayload(
   };
 }
 
+// The test notification of the settings page (UI-SPEC P51, D85): no id, the click opens the page.
+export interface TestPayload {
+  v: 1;
+  type: "essai";
+  title: string;
+  body: string;
+}
+
+export function testPayload(productName: string): TestPayload {
+  const title = `Essai des notifications ${productName}`;
+  return {
+    v: 1,
+    type: "essai",
+    title: title.length <= TITLE_MAX ? title : productName.slice(0, TITLE_MAX),
+    body: "Les notifications fonctionnent sur ce navigateur. Elles indiquent seulement l'adresse vérifiée de l'expéditeur, jamais le texte.",
+  };
+}
+
 const TTL_SECONDS = 86400;
 const TIMEOUT_MS = 5000;
 
@@ -147,7 +167,7 @@ function outcomeOfStatus(status: number): PushOutcome {
 export async function sendPush(
   config: PushConfig,
   row: Pick<SubscriptionRow, "endpoint" | "p256dh" | "auth">,
-  payload: ArrivalPayload,
+  payload: ArrivalPayload | TestPayload,
   topic: string,
 ): Promise<PushOutcome> {
   if (serviceOf(row.endpoint) === null) {
@@ -261,4 +281,63 @@ export async function dispatchArrivalPush(
   } catch {
     // Best effort: the e-mail is the safety net and the send already answered.
   }
+}
+
+export type TestPushResult =
+  | "sent"
+  | "gone"
+  | "failed"
+  | "not_found"
+  | "not_configured";
+
+// One awaited test push to one subscription of this user (never another user's: the lookup is
+// scoped by the user). One attempt, Topic essai, the outcome recorded like any other. Never throws.
+export async function sendTestPush(
+  env: Env,
+  userId: string,
+  subscriptionId: string,
+  _now: number,
+): Promise<TestPushResult> {
+  try {
+    const row = await getSubscriptionForUser(env.DB, userId, subscriptionId);
+    if (row === null) {
+      return "not_found";
+    }
+    const config = pushConfig(env);
+    if (config === null) {
+      logEvent({
+        event: "push_send",
+        pushKind: "essai",
+        pushOutcome: "not_configured",
+      });
+      return "not_configured";
+    }
+    const outcome = await sendPush(
+      config,
+      row,
+      testPayload(env.PRODUCT_NAME),
+      "essai",
+    );
+    const service: PushService | null =
+      outcome === "endpoint_refused" ? null : serviceOf(row.endpoint);
+    logEvent({
+      event: "push_send",
+      pushKind: "essai",
+      ...(service === null ? {} : { pushService: service }),
+      pushOutcome: outcome,
+    });
+    await recordOutcomes(env.DB, [{ id: row.id, userId, outcome }], Date.now());
+    return outcome === "sent" ? "sent" : outcome === "gone" ? "gone" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+// The hourly purge of the subscriptions that can no longer receive: one line, the count only.
+export async function runPushMaintenance(
+  db: D1Database,
+  now: number,
+): Promise<void> {
+  const purged = await purgeSubscriptions(db, now);
+  logEvent({ event: "push_cleanup", purgedSubscriptions: purged });
 }
