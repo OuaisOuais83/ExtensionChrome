@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 06
 current_phase_name: Invitation par lien magique
 status: executing
-stopped_at: Completed 06-08-PLAN.md
-last_updated: "2026-12-01T21:54:06.582Z"
+stopped_at: Completed 06-09-PLAN.md
+last_updated: "2026-12-01T22:23:51.328Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 06 execution started
-state_head: 1e6810f19f3e8451c0899c770c3f2754f40b6f3c
+state_head: cae9eaad100af6b43e5b250d450a1b3978b6a8ea
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 61
+  completed_plans: 62
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 06 (Invitation par lien magique) — EXECUTING
-Plan: 9 of 12
+Plan: 10 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 06 execution started
 
@@ -117,6 +117,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 6 P06 | 16 min | 2 tasks | 11 files |
 | Phase 6 P07 | 25 min | 3 tasks | 18 files |
 | Phase 06 P08 | 40 min | 2 tasks | 13 files |
+| Phase 06 P09 | 29 min | 2 tasks | 19 files |
 
 ## Accumulated Context
 
@@ -270,6 +271,8 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-08: a silenced claim reads as pending to the sender, so « Retirer l'invitation » retires it like a pending one (the same batch closes its phase-3 request); a report reads as a refusal on every sender surface (senderFacingState)
 - [Phase 6]: Jalon 2, ordre validé par le propriétaire : réponse en retour (REPLY-01), partage de skills, autres IA (MULTI, recherche d'abord, obligatoire), espace équipe (TEAM-01..05, l'admin ne voit jamais le contenu), confort des briefs (BRIEF-01..05). — Validé par le propriétaire le 2026-12-01 ; REQUIREMENTS.md v2 mis à jour.
 - [Phase 6]: Bouton « Ouvrir dans Claude » sur la notification push et la page des messages après le déploiement de la phase 6 : claude.ai/new?q=<phrase fixe « Ouvre mes briefs HopBrief en attente »> plus copie presse-papiers en secours ; la phrase ne contient jamais le nom de l'expéditeur ni le contenu. Guide phase 7 : « Toujours autoriser » pour les outils de lecture seulement. — Réduire la friction de lecture à un clic + Entrée ; aucune notification externe ne peut réveiller Claude ; texte fixe pour éviter l'injection dans la zone de saisie.
+- [Phase 06]: 06-09: migration 0014 rebuilds pending_send (recipient columns nullable, invitee_hmac, exactly-one CHECK, invitation dedupe index); a held invitation seals { v: 1, address, brief } under pnd_<id> with the HMAC beside it
+- [Phase 06]: 06-09: a tainted session naming an address gets the held result or the link-withheld text, never a link or a code; at /confirmer the held request is consumed by the batch that creates the invitation, an open invitation lands on /partager/<id>?msg=deja-en-attente
 
 ### Pending Todos
 
@@ -293,6 +296,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T21:53:20.031Z
-Stopped at: Completed 06-08-PLAN.md
+Last session: 2026-12-01T22:23:51.249Z
+Stopped at: Completed 06-09-PLAN.md
 Resume file: None
