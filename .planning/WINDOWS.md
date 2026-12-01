@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 18
+open_count: 19
 waived_count: 1
 fixed_count: 6
-total_count: 25
-last_updated: 2026-12-01T22:39:40.244Z
+total_count: 26
+last_updated: 2026-12-01T23:02:44.169Z
 ---
 
 # Broken Windows Ledger
@@ -40,6 +40,7 @@ last_updated: 2026-12-01T22:39:40.244Z
 | 23 | 6 | stub | apps/server/src/pages/invite.tsx |  | 06-03 tracer: the acceptance redirect /premiers-pas/<id>, the own-invitation action /partager/<id> and the link /securite#invitations point to pages built by later plans (06-04, 06-08, 06-12); the landing and decision pages carry no refuse, report or Google path yet (06-05, 06-06). Resolved when those plans land | fixed |  | 2026-12-01T20:06:30.785Z | 2026-12-01T22:39:40.244Z |
 | 24 | 6 | deviation | apps/server/src/mcp/tools/send-message.ts |  | 06-03 interim until 06-07: the address branch covers only an address with no account (an existing account that is no contact keeps the phase-3 refusal, so an authenticated sender can tell the two apart while the flag is open; the flag is off in production); the structured result fits the phase-5 schema as status pending with the masked hint in recipient.email. 06-07 unifies D76 and widens the schema (P16) | fixed |  | 2026-12-01T20:06:30.844Z | 2026-12-01T21:29:33.653Z |
 | 25 | 6 | stub | apps/server/src/pages/invite.tsx |  | 06-05: the decision page (P35) and the block page link to /i/<token>/refuser and /i/<token>/signaler, which plan 06-06 builds (P37, P38, P40); until then both answer the router's 404. Resolved when 06-06 lands | fixed |  | 2026-12-01T20:48:00.892Z | 2026-12-01T21:04:14.746Z |
+| 26 | 6 | deviation | apps/server/src/pages/envois.tsx |  | 06-11: the invitation detail page of /envois/:id carries copy the UI-SPEC does not give (caption « Adresse invitée, pas encore un contact… », heading « Invitation », the dated fact terms « Lien valable jusqu'au », « Acceptée le », « À confirmer avant le », « Refusée le », « Non confirmée le », « Retirée le », « Expirée le »), and the /envois legend has no line for the invitation words; wording to be reviewed with the UI-SPEC owner | open |  | 2026-12-01T23:02:44.169Z |  |
 
 ````json
 [
@@ -366,6 +367,19 @@ last_updated: 2026-12-01T22:39:40.244Z
     "reason": "",
     "recorded_at": "2026-12-01T20:48:00.892Z",
     "resolved_at": "2026-12-01T21:04:14.746Z",
+    "milestone": null
+  },
+  {
+    "id": 26,
+    "kind": "deviation",
+    "phase": "6",
+    "file": "apps/server/src/pages/envois.tsx",
+    "line": null,
+    "description": "06-11: the invitation detail page of /envois/:id carries copy the UI-SPEC does not give (caption « Adresse invitée, pas encore un contact… », heading « Invitation », the dated fact terms « Lien valable jusqu'au », « Acceptée le », « À confirmer avant le », « Refusée le », « Non confirmée le », « Retirée le », « Expirée le »), and the /envois legend has no line for the invitation words; wording to be reviewed with the UI-SPEC owner",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T23:02:44.169Z",
+    "resolved_at": null,
     "milestone": null
   }
 ]
