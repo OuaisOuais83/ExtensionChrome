@@ -34,14 +34,14 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 - [x] **SEND-02**: Le brief envoyé suit une structure de passation (objectif, contexte, décisions, contraintes, questions ouvertes)
 - [x] **SEND-03**: L'expéditeur reçoit un reçu (identifiant, taille, empreinte SHA-256) ; un renvoi du même message ne crée pas de doublon (idempotence)
 - [ ] **SEND-04**: L'expéditeur voit le statut livré / accepté / lu et peut rappeler un message pas encore lu
-- [ ] **SEND-05**: Les envois sont soumis à des plafonds de débit et de diffusion par compte
+- [x] **SEND-05**: Les envois sont soumis à des plafonds de débit et de diffusion par compte
 
 ### Réception
 
 - [x] **RECV-01**: Le destinataire reçoit une notification e-mail à l'arrivée d'un message
 - [x] **RECV-02**: Le destinataire voit l'aperçu du message sur une page web hors de Claude et peut l'accepter ou le refuser
 - [x] **RECV-03**: Aucun outil du connecteur ne peut accepter un message ; avant acceptation, Claude ne voit que des métadonnées produites par le serveur
-- [ ] **RECV-04**: Après acceptation, le destinataire peut dire « lis mes messages » et son Claude liste puis lit le contenu
+- [x] **RECV-04**: Après acceptation, le destinataire peut dire « lis mes messages » et son Claude liste puis lit le contenu
 - [x] **RECV-05**: Le contenu lu par Claude est enveloppé comme donnée non fiable (délimiteur aléatoire) et assaini (caractères invisibles, images et liens Markdown neutralisés)
 - [x] **RECV-06**: Le destinataire peut lire et copier le message sur le web sans connecteur (repli de lecture)
 - [ ] **RECV-07**: Les messages expirent par défaut après un délai fixé
@@ -145,11 +145,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEND-02 | Phase 3 | Complete |
 | SEND-03 | Phase 3 | Complete |
 | SEND-04 | Phase 5 | Pending |
-| SEND-05 | Phase 4 | Pending |
+| SEND-05 | Phase 4 | Complete |
 | RECV-01 | Phase 3 | Complete |
 | RECV-02 | Phase 3 | Complete |
 | RECV-03 | Phase 4 | Complete |
-| RECV-04 | Phase 4 | Pending |
+| RECV-04 | Phase 4 | Complete |
 | RECV-05 | Phase 4 | Complete |
 | RECV-06 | Phase 3 | Complete |
 | RECV-07 | Phase 5 | Pending |

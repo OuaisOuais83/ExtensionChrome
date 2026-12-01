@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
-status: executing
-stopped_at: Completed 04-11-PLAN.md
-last_updated: "2026-12-01T11:18:36.910Z"
+status: verifying
+stopped_at: Completed 04-12-PLAN.md
+last_updated: "2026-12-01T11:38:13.273Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: a255e94e7c1f43dd2ef4f1cd05ce2ec9f2a63963
+state_head: a85d9b8a3c0eaf45fc805de36053d09176536542
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 65
-  completed_plans: 36
+  completed_plans: 37
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 
 Phase: 04 (Lecture dans Claude sans danger) — EXECUTING
 Plan: 12 of 12
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-01 — Phase 04 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -92,6 +92,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04 P09 | 20 min | 2 tasks | 15 files |
 | Phase 04 P10 | 11 min | 2 tasks | 10 files |
 | Phase 4 P11 | 45 min | 2 tasks | 10 files |
+| Phase 4 P12 | 25 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -192,6 +193,7 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-10: a read message keeps kind accepted in getRecipientView and adds readAt; its inbox row carries its own tag « Transmis à Claude » (never « lu »)
 - [Phase 04]: 04-10: new /securite paragraphs go through fr(); phase-3 sentences stay byte-identical; the taint window on pages always comes from fmtDuration(TAINT_TTL_MS)
 - [Phase 4]: 04-11: no third-party data vendored in the injection corpus (InjecAgent licence could not be confirmed MIT); corpus is hand-written only
+- [Phase 4]: 04-12: instruction-like local part of the verified sender e-mail accepted at low risk, no stricter display rule (WINDOWS 15)
 
 ### Pending Todos
 
@@ -215,6 +217,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T11:18:36.840Z
-Stopped at: Completed 04-11-PLAN.md
+Last session: 2026-12-01T11:38:13.207Z
+Stopped at: Completed 04-12-PLAN.md
 Resume file: None
