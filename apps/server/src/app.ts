@@ -9,6 +9,10 @@ import {
   authorizeGet,
   authorizePost,
 } from "./authorize.tsx";
+import {
+  invitationConfigProblems,
+  invitationsOpen,
+} from "./core/invite/config.ts";
 import { logEvent } from "./log.ts";
 import { spikeToolsEnabled } from "./mcp/server.ts";
 import { appareilsGet, retirerGet, retirerPost } from "./pages/appareils.tsx";
@@ -58,6 +62,7 @@ import {
   invitationRefusePost,
 } from "./pages/invitation.tsx";
 import {
+  invitationsClosedResponse,
   inviteAcceptPost,
   inviteCodePost,
   inviteGet,
@@ -155,6 +160,27 @@ export function handleUnexpectedError(
     : c.text("Erreur interne.", 500, { "Content-Type": TEXT_PLAIN });
 }
 app.onError(handleUnexpectedError);
+
+// The gate of the invitation family (plan 06-04, UI-SPEC D69): while invitations are not open every
+// request under /i/, /invitation and /invitation-fermee answers the closed page before any handler,
+// before the navigation reads below and before any read of the database.
+const invitationsGate = async (
+  c: Context<{ Bindings: AuthorizeBindings }>,
+  next: Next,
+) => {
+  if (invitationsOpen(c.env)) {
+    await next();
+    return;
+  }
+  logEvent({
+    event: "invitation_config",
+    configProblem: invitationConfigProblems(c.env)[0] ?? "flag_off",
+  });
+  return invitationsClosedResponse(c.env);
+};
+app.use("/i/*", invitationsGate);
+app.use("/invitation", invitationsGate);
+app.use("/invitation-fermee", invitationsGate);
 
 // The request-scoped facts of the shared navigation (the held sends that wait for the person),
 // read once for every HTML page and before any page route (plan 04-09, decision R16).

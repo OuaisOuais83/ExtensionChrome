@@ -11,7 +11,11 @@ import { createAuth } from "../auth/create-auth.ts";
 import { isSameOriginPost, readSession } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import { INVITE_LIMITS, invitationsOpen } from "../core/invite/config.ts";
-import { addressHmac, inviteKeys } from "../core/invite/crypto.ts";
+import {
+  addressHmac,
+  inviteKeys,
+  ipBucketDigest,
+} from "../core/invite/crypto.ts";
 import {
   claimInvitation,
   findByToken,
@@ -20,6 +24,11 @@ import {
 } from "../core/invite/visitor.ts";
 import { dispatchNotification } from "../core/notify.ts";
 import { fmtDuration } from "../core/policy/egress.ts";
+import {
+  admitBucket,
+  nextWindowStart,
+  windowStart,
+} from "../core/policy/limits.ts";
 import { trackedMailer } from "../email/sender.ts";
 import { logEvent } from "../log.ts";
 import {
@@ -39,7 +48,7 @@ import {
   renderPage,
   renderStatus,
 } from "../ui/page.tsx";
-import { CodePage, readForm } from "./connexion.tsx";
+import { CodePage, googleEnabled, readForm } from "./connexion.tsx";
 import { Moment, redirect } from "./contacts.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
@@ -52,8 +61,9 @@ const COPY = {
   heading: "Un message vous attend",
   lead: (product: string) =>
     `Quelqu'un vous a écrit avec ${product}, un service qui permet d'envoyer un brief d'un Claude à un autre. Ce lien vous a été transmis par cette personne.`,
-  ownAccount: (email: string) =>
-    `Vous êtes connecté(e) avec ${email}. Si ce message a été envoyé à une autre de vos adresses, indiquez-la ci-dessous : vous serez alors connecté(e) avec celle-ci.`,
+  ownAccountBefore: "Vous êtes connecté(e) avec ",
+  ownAccountAfter:
+    ". Si ce message a été envoyé à une autre de vos adresses, indiquez-la ci-dessous : vous serez alors connecté(e) avec celle-ci.",
   signOut: "Se déconnecter",
   cardLabel: "Ce que nous pouvons vous montrer pour l'instant",
   nameLabel: "Nom choisi par l'expéditeur, non vérifié",
@@ -74,6 +84,18 @@ const COPY = {
   notice: (kept: string) =>
     `L'expéditeur nous a donné votre adresse e-mail pour vous transmettre ce message. Nous n'en gardons qu'une empreinte, pas l'adresse elle-même, effacée au plus tard ${kept} après l'envoi si vous ne faites rien. Nous ne vous écrivons pas, sauf pour le code que vous demandez ici. Vous pouvez refuser cette invitation sans créer de compte.`,
   moreData: "En savoir plus sur vos données",
+  googleDivider: "ou",
+  googleLink: "Continuer avec Google",
+  wayOutHeading: "Vous ne voulez pas de ce message ?",
+  wayOutBody:
+    "Vous pouvez refuser cette invitation sans créer de compte. Si elle vous semble suspecte, signalez-la.",
+  refuse: "Refuser l'invitation",
+  report: "Signaler l'invitation",
+  rateLimited:
+    "Trop de demandes pour le moment. Patientez une minute, puis recommencez.",
+  closedHeading: "Les invitations ne sont pas encore ouvertes",
+  closedBody: (product: string) =>
+    `${product} est en phase de test : l'ouverture d'un message par lien n'est pas encore disponible. Demandez à la personne qui vous a envoyé ce lien de vous transmettre son brief autrement, ou de vous inviter à devenir son contact.`,
   decisionHeading: "Vous avez reçu un message et une invitation",
   sentBy: "Message envoyé par",
   verifiedBy: (product: string) => `Adresse vérifiée par ${product}`,
@@ -117,7 +139,7 @@ function withInviteHeaders(response: Response): Response {
 
 async function inviteRender(
   node: { toString(): string | Promise<string> },
-  init: { status?: number } = {},
+  init: { status?: number; retryAfter?: number } = {},
 ): Promise<Response> {
   return withInviteHeaders(await renderPage(node, init));
 }
@@ -169,6 +191,33 @@ function OwnPage(props: { productName: string; invitationId: string }) {
   );
 }
 
+// P41: invitations are not open (the flag, or an unresolved legal value). One page for every
+// token and every route of the family: global state, so no token can tell anything.
+function ClosedPage(props: { productName: string }) {
+  return (
+    <Page title={TITLE} productName={props.productName} shell="focus">
+      <div class="status">
+        <h1>{COPY.closedHeading}</h1>
+        <p>{fr(COPY.closedBody(props.productName))}</p>
+        <div class="actions">
+          <Button variant="secondary" href="/">
+            {fr(COPY.home)}
+          </Button>
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+// 503 without Retry-After: nobody is told when it opens. Nothing is read to build it.
+export function invitationsClosedResponse(
+  env: Pick<Env, "PRODUCT_NAME">,
+): Promise<Response> {
+  return inviteRender(<ClosedPage productName={env.PRODUCT_NAME} />, {
+    status: 503,
+  });
+}
+
 function Facts(props: { row: InvitationByToken }) {
   const { row } = props;
   const hasName = (row.sender_name ?? "").trim() !== "";
@@ -192,6 +241,27 @@ function Facts(props: { row: InvitationByToken }) {
   );
 }
 
+// The e-mail form of the landing: shared by the full landing and by its lookup-free 429 variant.
+function CodeRequestForm(props: { token: string }) {
+  return (
+    <form method="post" action={`/i/${props.token}/code`}>
+      <Field
+        name="email"
+        kind="email"
+        label={COPY.emailLabel}
+        helper={fr(COPY.emailHelper)}
+        placeholder={COPY.emailPlaceholder}
+        autocomplete="email"
+        maxlength={254}
+        required
+      />
+      <div class="actions">
+        <Button variant="primary">{COPY.receiveCode}</Button>
+      </div>
+    </form>
+  );
+}
+
 // P33: what a person who may never have heard of the service can be shown, and how to open it.
 // The only address on the page is the visitor's own session address, in the account notice.
 function LandingPage(props: {
@@ -199,6 +269,7 @@ function LandingPage(props: {
   token: string;
   row: InvitationByToken;
   ownEmail: string | null;
+  google: boolean;
 }) {
   const { productName, token, row } = props;
   const kept = fmtDuration(
@@ -212,9 +283,11 @@ function LandingPage(props: {
         {props.ownEmail === null ? null : (
           <Alert kind="info">
             <p>
-              <span data-own-account="">
-                {fr(COPY.ownAccount(props.ownEmail))}
+              {COPY.ownAccountBefore}
+              <span class="account-email" data-own-account="">
+                {props.ownEmail}
               </span>
+              {fr(COPY.ownAccountAfter)}
             </p>
             <form method="post" action="/deconnexion">
               <input type="hidden" name="next" value={`/i/${token}`} />
@@ -230,25 +303,60 @@ function LandingPage(props: {
         <section class="consequences">
           <h2>{COPY.openHeading}</h2>
           <p>{fr(COPY.openLead(productName))}</p>
-          <form method="post" action={`/i/${token}/code`}>
-            <Field
-              name="email"
-              kind="email"
-              label={COPY.emailLabel}
-              helper={fr(COPY.emailHelper)}
-              placeholder={COPY.emailPlaceholder}
-              autocomplete="email"
-              maxlength={254}
-              required
-            />
-            <div class="actions">
-              <Button variant="primary">{COPY.receiveCode}</Button>
-            </div>
-          </form>
+          <CodeRequestForm token={token} />
+          {props.google ? (
+            <>
+              <p class="divider">
+                <span>{COPY.googleDivider}</span>
+              </p>
+              <div class="actions">
+                <Button
+                  variant="secondary"
+                  href={`/connexion/google?next=${encodeURIComponent(`/i/${token}`)}`}
+                >
+                  {COPY.googleLink}
+                </Button>
+              </div>
+            </>
+          ) : null}
           <p class="caption">{fr(COPY.notice(kept))}</p>
           <p class="caption">
             <a href="/securite#invitations">{COPY.moreData}</a>
           </p>
+        </section>
+        <section class="consequences">
+          <h2>{fr(COPY.wayOutHeading)}</h2>
+          <p>{fr(COPY.wayOutBody)}</p>
+          <div class="actions actions--pair">
+            <Button variant="secondary" href={`/i/${token}/refuser`}>
+              {COPY.refuse}
+            </Button>
+            <Button variant="secondary" href={`/i/${token}/signaler`}>
+              {COPY.report}
+            </Button>
+          </div>
+        </section>
+      </div>
+    </Page>
+  );
+}
+
+// P33 with the per-IP refusal (429): it is built before any lookup, so it holds none of the
+// invitation's facts. The heading, the lead and the form are the landing's; nothing depends on
+// the row, which is how a refusal tells nothing about the link.
+function RateLimitedPage(props: { productName: string; token: string }) {
+  const { productName, token } = props;
+  return (
+    <Page title={TITLE} productName={productName} shell="focus">
+      <div class="form-page">
+        <h1>{COPY.heading}</h1>
+        <p>{fr(COPY.lead(productName))}</p>
+        <Alert kind="error" id="resume-erreurs" tabindex={-1} autofocus>
+          {fr(COPY.rateLimited)}
+        </Alert>
+        <section class="consequences">
+          <h2>{COPY.openHeading}</h2>
+          <CodeRequestForm token={token} />
         </section>
       </div>
     </Page>
@@ -332,7 +440,7 @@ async function sessionOf(c: Ctx) {
 export async function inviteGet(c: Ctx): Promise<Response> {
   const token = c.req.param("token") ?? "";
   if (!invitationsOpen(c.env)) {
-    return endedResponse(c);
+    return invitationsClosedResponse(c.env);
   }
   const now = Date.now();
   const row = await findByToken(c.env.DB, token, now);
@@ -340,7 +448,9 @@ export async function inviteGet(c: Ctx): Promise<Response> {
     return endedResponse(c);
   }
   const user = await sessionOf(c);
-  if (user && user.id === row.sender_id) {
+  // The sender sees a pending invitation as their own whatever it is inert for: suppression is
+  // never told to the sender (D62). Any other state is a dead link, for the sender too.
+  if (user && user.id === row.sender_id && row.state === "pending") {
     return inviteRender(
       <OwnPage productName={c.env.PRODUCT_NAME} invitationId={row.id} />,
     );
@@ -379,12 +489,39 @@ export async function inviteGet(c: Ctx): Promise<Response> {
       token={token}
       row={row}
       ownEmail={user?.email ?? null}
+      google={googleEnabled(c.env)}
     />,
   );
 }
 
+// The per-IP slot of the invitee routes (decision P18): one bucket per client address per minute,
+// keyed by a keyed digest so the table never holds an address. Taken before any lookup, so a
+// refusal depends on the caller only and never on the invitation.
+async function admitInviteIp(
+  c: Ctx,
+  now: number,
+): Promise<{ admitted: boolean; retryAfter: number }> {
+  const keys = await inviteKeys(c.env.INVITATION_SECRET);
+  const address = c.req.header("CF-Connecting-IP") ?? "";
+  const key = `inv_ip:${await ipBucketDigest(keys.piiKey, address)}`;
+  const slot = await admitBucket(
+    c.env.DB,
+    key,
+    windowStart(now, "minute"),
+    INVITE_LIMITS.ipPerMinute,
+  );
+  return {
+    admitted: slot !== null,
+    retryAfter: Math.max(
+      1,
+      Math.ceil((nextWindowStart(now, "minute") - now) / 1000),
+    ),
+  };
+}
+
 // P33b: the code request. The answer is the same page and the same status whether the typed
-// address is the invited one or not; only the invited one receives a mail.
+// address is the invited one or not; only the invited one receives a mail. Only the per-IP limit,
+// taken before the invitation is read, answers differently.
 export async function inviteCodePost(c: Ctx): Promise<Response> {
   if (!isSameOriginPost(c.req.raw, c.env)) {
     logEvent({
@@ -395,12 +532,25 @@ export async function inviteCodePost(c: Ctx): Promise<Response> {
     return withInviteHeaders(await renderStatus(403, c.env.PRODUCT_NAME));
   }
   if (!invitationsOpen(c.env)) {
-    return endedResponse(c);
+    return invitationsClosedResponse(c.env);
   }
   const token = c.req.param("token") ?? "";
+  const now = Date.now();
+  const slot = await admitInviteIp(c, now);
+  if (!slot.admitted) {
+    logEvent({
+      event: "invitation_step",
+      inviteStep: "code_request",
+      stepOutcome: "rate_limited",
+    });
+    return inviteRender(
+      <RateLimitedPage productName={c.env.PRODUCT_NAME} token={token} />,
+      { status: 429, retryAfter: slot.retryAfter },
+    );
+  }
   const form = await readForm(c);
   const typed = (form.email ?? "").trim().toLowerCase().slice(0, 254);
-  const row = await findByToken(c.env.DB, token, Date.now());
+  const row = await findByToken(c.env.DB, token, now);
   if (row?.state !== "pending" || row.inert === 1) {
     return endedResponse(c);
   }
@@ -413,12 +563,14 @@ export async function inviteCodePost(c: Ctx): Promise<Response> {
     row,
     typed,
     keys,
+    now,
   );
   return inviteRender(
     <CodePage
       productName={c.env.PRODUCT_NAME}
       next={`/i/${token}`}
       email={typed}
+      resent={form.resend === "1"}
     />,
   );
 }
@@ -436,7 +588,7 @@ export async function inviteAcceptPost(c: Ctx): Promise<Response> {
     return withInviteHeaders(await renderStatus(403, c.env.PRODUCT_NAME));
   }
   if (!invitationsOpen(c.env)) {
-    return endedResponse(c);
+    return invitationsClosedResponse(c.env);
   }
   const user = await sessionOf(c);
   if (!user) {

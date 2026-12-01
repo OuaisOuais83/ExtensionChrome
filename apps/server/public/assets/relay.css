@@ -610,6 +610,7 @@ main:focus {
 
 .facts dd {
   margin: 0;
+  min-width: 0;
   font-weight: var(--weight-bold);
   overflow-wrap: anywhere;
 }
@@ -995,6 +996,7 @@ main:focus {
 }
 
 .account-email {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 

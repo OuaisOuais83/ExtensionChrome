@@ -313,7 +313,7 @@ export function Page(props: PageProps) {
   );
 }
 
-export type StatusCode = 400 | 403 | 404 | 429 | 500;
+export type StatusCode = 400 | 403 | 404 | 429 | 500 | 503;
 
 interface StatusCopy {
   heading: string;
@@ -359,6 +359,12 @@ const STATUS_COPY: Record<StatusCode, StatusCopy> = {
     body: "Réessayez dans un instant. Si elle continue, prévenez la personne qui vous a invité(e).",
     action: "Réessayer la page",
   },
+  // Only the default copy of a closed feature: the invitation pages render their own body (P41).
+  503: {
+    heading: "Ce service n'est pas disponible pour le moment",
+    body: "Réessayez plus tard.",
+    action: "Aller à l'accueil",
+  },
 };
 
 export interface StatusPageProps {
@@ -374,6 +380,9 @@ export interface StatusPageProps {
 }
 
 function defaultActionHref(status: StatusCode): string {
+  if (status === 503) {
+    return "/";
+  }
   return status === 500 ? "" : "/installer";
 }
 
