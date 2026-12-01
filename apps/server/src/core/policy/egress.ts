@@ -15,6 +15,7 @@ import {
 import { z } from "zod";
 import { logEvent } from "../../log.ts";
 import { type Keyring, type KeyWrap, open, seal } from "../../vault/vault.ts";
+import { maintainInvitations } from "../invite/retention.ts";
 import {
   type NotificationRef,
   notificationId,
@@ -201,7 +202,8 @@ export async function expirePendings(
 // The egress part of the hourly maintenance (the scheduled handler of src/index.ts): held sends
 // past their validity are purged, and so are the rate windows nobody can read any more (phase 4);
 // messages past their validity are aligned and the bytes of every closed message are destroyed,
-// and unconfirmed contact requests past their invitation are closed (phase 5, ./retention.ts).
+// and unconfirmed contact requests past their invitation are closed (phase 5, ./retention.ts);
+// invitations that hold a brief are expired, erased and purged last (phase 6, ../invite/retention.ts).
 // Each step runs in its own try/catch, so one failing never skips another; the error itself is
 // never logged (it can carry request data), only the outcome and integer counts.
 export async function runEgressMaintenance(
@@ -228,6 +230,14 @@ export async function runEgressMaintenance(
     expiredRequests: claims?.expiredRequests ?? 0,
     purgeOutcome,
   });
+  // Phase 6: the expiry and erasure of held invitation briefs, the purge of invitation rows and of
+  // reports (plan 06-11). After the phase-5 steps, in a try/catch of its own: it logs its own line
+  // and never throws, and nothing it does can skip a step above.
+  try {
+    await maintainInvitations(db, now);
+  } catch {
+    // Nothing to report: the error can carry request data.
+  }
 }
 
 // The identical open request of this user, if any (same recipient, or same invited address, and

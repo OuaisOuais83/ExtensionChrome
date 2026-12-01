@@ -34,11 +34,17 @@ Le trousseau est un petit JSON : `{"current": "<identifiant>", "keys": {"<identi
    `wrangler d1 execute relay-db --remote --command "SELECT key_ref, count(*) FROM message_key WHERE kind = 'kms' GROUP BY key_ref"`
 
    Il ne doit plus rester qu'un seul identifiant, le nouveau. La ligne de journal `vault_rewrap` donne les mêmes chiffres : `remaining` doit être à 0.
+
+   Depuis la phase 6, un brief retenu dans une invitation garde sa clé emballée sur la ligne de l'invitation, pas dans `message_key`, jusqu'à la confirmation du contact par l'expéditeur. La même exécution horaire les ré-emballe aussi (jusqu'à 200 par exécution) et les compte dans `rewrapped`, `orphaned` et `remaining`. La requête qui les compte :
+
+   `wrangler d1 execute relay-db --remote --command "SELECT wrap_ref, count(*) FROM brief_invitation WHERE wrap IS NOT NULL GROUP BY wrap_ref"`
+
+   Une invitation close ou expirée n'a plus d'emballage (la ligne est vide) : elle ne figure pas dans ce décompte. Les envois en attente de confirmation (phase 4) gardent aussi un emballage, mais au plus une heure et demie : la requête `SELECT wrap_ref, count(*) FROM pending_send WHERE wrap IS NOT NULL GROUP BY wrap_ref` doit être vide avant de retirer une clé, sans attendre de ré-emballage.
 5. Seulement alors, retirer l'ancienne clé : `node apps/server/scripts/gen-keyring.ts --remove <ancien-identifiant>` (trousseau sur l'entrée standard). Sauvegarder le résultat, poser le secret (`wrangler secret put VAULT_KEYRING`), déployer.
 
 ## Règle d'or : ne jamais retirer une clé tant qu'elle emballe encore un message
 
-Tant que la requête de l'étape 4 montre un nombre supérieur à zéro pour une clé, ne la retirez pas. Les messages concernés deviendraient illisibles : à la lecture, ils échouent en fermé (`vault_no_usable_wrap`) et le destinataire voit une page « message indisponible ». La ligne `vault_rewrap` le signale : `orphaned` est supérieur à zéro. Remède : remettre la clé retirée dans le trousseau depuis la copie sauvegardée, poser le secret, déployer ; la maintenance horaire reprend là où elle s'était arrêtée.
+Tant que l'une des requêtes de l'étape 4 (messages, invitations retenues, envois en attente) montre un nombre supérieur à zéro pour une clé, ne la retirez pas. Les messages et les briefs retenus dans une invitation concernés deviendraient illisibles : à la lecture, ils échouent en fermé (`vault_no_usable_wrap`) et le destinataire voit une page « message indisponible ». La ligne `vault_rewrap` le signale : `orphaned` est supérieur à zéro. Remède : remettre la clé retirée dans le trousseau depuis la copie sauvegardée, poser le secret, déployer ; la maintenance horaire reprend là où elle s'était arrêtée.
 
 ## 3. Compromission soupçonnée
 

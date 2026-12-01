@@ -1,8 +1,10 @@
 // Key rotation job (plan 03-09, SEC-01): wraps every data key under the current master key so an
-// old key can be removed from the keyring. Only message_key rows are rewritten; a ciphertext is
-// never read or written here. The job is idempotent and resumable: each message is one D1 batch
-// that adds the new wrap and removes the old one only if the new one exists, so a message always
-// keeps at least one wrap, whatever fails and whenever the job stops.
+// old key can be removed from the keyring. Only wraps are rewritten (message_key rows, and, since
+// plan 06-11, the wrap a held invitation brief keeps on its own row); a ciphertext is never read or
+// written here. The job is idempotent and resumable: each message is one D1 batch that adds the new
+// wrap and removes the old one only if the new one exists, and each invitation is one conditional
+// UPDATE that replaces the wrap in place, so a message or an invitation always keeps a usable
+// wrap, whatever fails and whenever the job stops.
 import { logEvent } from "../log.ts";
 import {
   type Keyring,
@@ -48,6 +50,99 @@ async function count(
     .bind(...binds)
     .first<{ n: number }>();
   return row?.n ?? 0;
+}
+
+async function countInvitations(
+  db: D1Database,
+  where: string,
+  binds: readonly unknown[],
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT count(*) AS n FROM brief_invitation WHERE wrap IS NOT NULL AND ${where}`,
+    )
+    .bind(...binds)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+interface InvitationWrapRow {
+  id: string;
+  message_id: string;
+  wrap_ref: string;
+  wrap: unknown;
+}
+
+// The wrap of every held invitation brief (plan 06-11, decision P9). A held brief keeps its one
+// wrap on its own row (wrap_ref, wrap) until the sender's confirmation copies it into message_key,
+// so the message_key walk above never sees it, and a key removed from the ring while a brief is
+// still held would strand that brief. Same rules as the walk above:
+//   - only rows that still hold a wrap (an erased brief has none and is left alone) under a key
+//     the ring still holds are selected, so unknown keys cannot starve the others;
+//   - the new wrap binds the message id the brief will carry (the invitation's message_id), the
+//     same AAD the release batch relies on;
+//   - the replacement is ONE statement that acts only while the row still holds the old wrap: if
+//     the invitation was closed or released in between, nothing changes; there is no moment at
+//     which the row holds no wrap;
+//   - a wrap whose key is not in the ring is counted as orphaned and never deleted.
+async function rewrapInvitations(
+  db: D1Database,
+  ring: Keyring,
+  limit: number,
+): Promise<RewrapResult> {
+  const known = [...ring.keks.keys()];
+  const stale = known.filter((kid) => kid !== ring.current);
+  let rewrapped = 0;
+
+  if (stale.length > 0 && limit > 0) {
+    const marks = stale.map((_, index) => `?${index + 2}`).join(", ");
+    const rows = await db
+      .prepare(
+        `SELECT id, message_id, wrap_ref, wrap FROM brief_invitation
+          WHERE wrap IS NOT NULL AND wrap_ref IN (${marks})
+          ORDER BY id LIMIT ?1`,
+      )
+      .bind(limit, ...stale)
+      .all<InvitationWrapRow>();
+    for (const row of rows.results) {
+      let next: KeyWrap;
+      try {
+        next = await rewrapKey(ring, row.message_id, {
+          kind: "kms",
+          keyRef: row.wrap_ref,
+          wrapped: new Uint8Array(row.wrap as ArrayBuffer | number[]),
+        });
+      } catch {
+        // A wrap that does not open is left as it is and counted as remaining.
+        continue;
+      }
+      try {
+        const result = await db
+          .prepare(
+            `UPDATE brief_invitation
+                SET wrap = ?3, wrap_ref = ?4
+              WHERE id = ?1 AND wrap_ref = ?2 AND wrap IS NOT NULL`,
+          )
+          .bind(row.id, row.wrap_ref, blob(next.wrapped), next.keyRef)
+          .run();
+        rewrapped += result.meta.changes ?? 0;
+      } catch {
+        // The store is failing: stop here, the next run resumes (the old wrap is still in place).
+        break;
+      }
+    }
+  }
+
+  const marks = known.map((_, index) => `?${index + 1}`).join(", ");
+  const orphaned = await countInvitations(
+    db,
+    `wrap_ref NOT IN (${marks})`,
+    known,
+  );
+  const remaining = await countInvitations(db, "wrap_ref <> ?1", [
+    ring.current,
+  ]);
+  return { rewrapped, orphaned, remaining };
 }
 
 export async function rewrapPending(
@@ -113,7 +208,22 @@ export async function rewrapPending(
   const marks = known.map((_, index) => `?${index + 1}`).join(", ");
   const orphaned = await count(db, `key_ref NOT IN (${marks})`, known);
   const remaining = await count(db, "key_ref <> ?1", [ring.current]);
-  return { rewrapped, orphaned, remaining };
+
+  // The held invitation briefs, after the messages, with a budget of their own so that a long
+  // backlog of messages cannot starve them. A failure here never undoes or hides the messages above:
+  // wraps that could not be looked at keep the removal of the old key blocked (remaining is not
+  // zero), exactly as an unreadable wrap does.
+  let held: RewrapResult;
+  try {
+    held = await rewrapInvitations(db, ring, limit);
+  } catch {
+    held = { rewrapped: 0, orphaned: 0, remaining: 1 };
+  }
+  return {
+    rewrapped: rewrapped + held.rewrapped,
+    orphaned: orphaned + held.orphaned,
+    remaining: remaining + held.remaining,
+  };
 }
 
 // Hourly entry point. Never throws, never logs anything but counts: a broken keyring or an
