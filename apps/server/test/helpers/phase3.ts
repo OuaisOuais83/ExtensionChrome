@@ -69,7 +69,10 @@ export async function insertContactPair(
 export interface ToolCall {
   // True for an isError result and for a protocol-level error alike.
   isError: boolean;
+  // All content blocks joined by a newline.
   text: string;
+  // The text of each content block, in order (the count line of phase 04.1 is the last one).
+  blocks: string[];
   // biome-ignore lint/suspicious/noExplicitAny: test helper over untyped structured content
   structured: Record<string, any> | undefined;
   raw: RpcBody | undefined;
@@ -106,6 +109,7 @@ export async function callTool(
     return {
       isError: true,
       text: message,
+      blocks: [message],
       structured: undefined,
       raw: body,
     };
@@ -113,6 +117,7 @@ export async function callTool(
   return {
     isError: result.isError === true,
     text: (result.content ?? []).map((item) => item.text).join("\n"),
+    blocks: (result.content ?? []).map((item) => item.text),
     structured: result.structuredContent,
     raw: body,
   };
