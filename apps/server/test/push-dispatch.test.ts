@@ -3,6 +3,10 @@
 // message id only. The request body is decrypted by the independent RFC 8291 oracle of
 // test/helpers/webpush-decrypt.ts, never by the library; fetch is tested by spying on
 // globalThis.fetch (the push endpoint is answered, every other URL goes to the original fetch).
+import {
+  createExecutionContext,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
@@ -19,13 +23,18 @@ import {
   arrivalPayload,
   clearVapidCache,
   dispatchArrivalPush,
+  runPushMaintenance,
+  sendTestPush,
+  testPayload,
 } from "../src/core/push.ts";
 import {
   listSubscriptions,
   parseSubscription,
+  purgeSubscriptions,
   upsertSubscription,
 } from "../src/core/push-subscriptions.ts";
 import { testOutbox } from "../src/email/sender.ts";
+import worker from "../src/index.ts";
 import { callInProcess } from "./helpers/in-process.ts";
 import { type ConsoleCapture, captureConsole } from "./helpers/oauth-flow.ts";
 import {
@@ -36,7 +45,8 @@ import {
   insertContactPair,
   sampleBrief,
 } from "./helpers/phase3.ts";
-import { freshEmail } from "./helpers/signin.ts";
+import { acceptedMessage, openMessage, readerPair } from "./helpers/phase4.ts";
+import { freshEmail, page, post } from "./helpers/signin.ts";
 import {
   type BrowserKeys,
   b64uEncode,
@@ -1033,5 +1043,435 @@ describe("upsert", () => {
     expect(await countRows("push_subscription", "user_id = ?1", [full])).toBe(
       LIMITS.pushSubscriptionsPerUser,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Plan 04.1-05: the confirmation site, the hourly purge and the test notification
+// ---------------------------------------------------------------------------------------------
+
+async function plainUserId(prefix: string): Promise<string> {
+  const id = `u_${crypto.randomUUID().replaceAll("-", "")}`;
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+     VALUES (?1, ?2, ?3, 1, ?4, ?4)`,
+  )
+    .bind(id, "Personne Test", freshEmail(prefix), now)
+    .run();
+  return id;
+}
+
+describe("confirmation site", () => {
+  let a: ClaudeAccount;
+  let b: ClaudeAccount;
+  let capture: ConsoleCapture;
+
+  // A reader (b) who read a message of a and whose Claude asks to send to a: the send is held.
+  async function held(tag: string): Promise<string> {
+    const reply = await callTool(b.token, "send_message", {
+      to: a.email,
+      ...sampleBrief(`CANARY-PUSH-CONFIRM-${tag}`),
+    });
+    expect(reply.isError, reply.text).toBe(false);
+    const id = /\/confirmer\/([0-9a-f]{32})/.exec(reply.text)?.[1];
+    expect(id).toBeDefined();
+    return id ?? "";
+  }
+
+  beforeAll(async () => {
+    ({ a, b } = await readerPair("push-confirm"));
+    const message = await acceptedMessage(a, b);
+    const read = await openMessage(b.token, message.id);
+    expect(read.isError).toBe(false);
+    await settle();
+  });
+
+  beforeEach(() => {
+    capture = captureConsole();
+    clearVapidCache();
+  });
+
+  afterEach(() => {
+    capture.restore();
+    vi.restoreAllMocks();
+  });
+
+  it("pushes once to the recipient when the user confirms the held send", async () => {
+    const sub = await subscribe(a.id);
+    const calls = spyPush();
+    const id = await held("ok");
+    await settle();
+    expect(calls).toHaveLength(0);
+
+    const confirmed = await post(
+      `/confirmer/${id}/envoyer`,
+      {},
+      { cookie: b.cookie },
+    );
+    expect(confirmed.status).toBe(303);
+    expect(confirmed.headers.get("Location")).toBe(
+      "/envois-en-attente?msg=envoye",
+    );
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    const call = calls[0];
+    if (!call) {
+      throw new Error("no push call");
+    }
+    expect(call.url).toBe(sub.endpoint);
+    expect(call.headers.get("topic")).toBe("arrivee");
+    const sent = await env.DB.prepare(
+      "SELECT id FROM message WHERE sender_id = ?1 AND recipient_id = ?2",
+    )
+      .bind(b.id, a.id)
+      .first<{ id: string }>();
+    const payload = JSON.parse(
+      new TextDecoder().decode(
+        await decryptWebPush({
+          body: call.body,
+          privateKey: sub.keys.privateKey,
+          publicRaw: sub.keys.publicRaw,
+          authRaw: sub.keys.authRaw,
+        }),
+      ),
+    ) as Record<string, unknown>;
+    expect(payload).toEqual({
+      v: 1,
+      type: "arrivee",
+      id: sent?.id,
+      title: `Nouveau message sur ${env.PRODUCT_NAME}`,
+      body: `De ${b.email} (adresse vérifiée par ${env.PRODUCT_NAME}).`,
+    });
+    // The arrival e-mail path is unchanged.
+    await vi.waitFor(() => {
+      expect(
+        testOutbox().filter(
+          (mail) =>
+            mail.to === a.email &&
+            mail.subject === `Nouveau message sur ${env.PRODUCT_NAME}`,
+        ),
+      ).toHaveLength(1);
+    });
+
+    // A second confirmation of the same request answers already-decided and pushes nothing.
+    const again = await post(
+      `/confirmer/${id}/envoyer`,
+      {},
+      { cookie: b.cookie },
+    );
+    expect(again.status).toBe(303);
+    await settle();
+    expect(calls).toHaveLength(1);
+    await resetSubs(a.id);
+  });
+
+  it("pushes nothing when the request is cancelled", async () => {
+    await subscribe(a.id);
+    const calls = spyPush();
+    const id = await held("cancel");
+    const cancelled = await post(
+      `/confirmer/${id}/annuler`,
+      {},
+      { cookie: b.cookie },
+    );
+    expect(cancelled.status).toBe(303);
+    // A confirmation after the cancellation sends nothing either.
+    await post(`/confirmer/${id}/envoyer`, {}, { cookie: b.cookie });
+    await settle();
+    expect(calls).toHaveLength(0);
+    await resetSubs(a.id);
+  });
+
+  it("pushes nothing when the request has expired", async () => {
+    await subscribe(a.id);
+    const calls = spyPush();
+    const id = await held("expired");
+    await env.DB.prepare(
+      "UPDATE pending_send SET expires_at = ?1 WHERE id = ?2",
+    )
+      .bind(Date.now() - 1000, id)
+      .run();
+    await post(`/confirmer/${id}/envoyer`, {}, { cookie: b.cookie });
+    await settle();
+    expect(calls).toHaveLength(0);
+    const shown = await page(`/confirmer/${id}`, b.cookie);
+    expect(shown.response.status).toBe(200);
+    await resetSubs(a.id);
+  });
+});
+
+describe("purge", () => {
+  let capture: ConsoleCapture;
+
+  beforeEach(() => {
+    capture = captureConsole();
+  });
+
+  afterEach(() => {
+    capture.restore();
+    vi.restoreAllMocks();
+  });
+
+  function cleanupLines(): Record<string, unknown>[] {
+    return capture.lines.flatMap((line) => {
+      try {
+        const parsed = JSON.parse(line) as Record<string, unknown>;
+        return parsed.event === "push_cleanup" ? [parsed] : [];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  it("deletes expired and long-failing subscriptions, keeps the others, logs the count only", async () => {
+    await purgeSubscriptions(env.DB, Date.now());
+    const user = await plainUserId("purge");
+    const now = Date.now();
+    const expired = await insertSub(user);
+    await env.DB.prepare(
+      "UPDATE push_subscription SET expires_at = ?1 WHERE endpoint = ?2",
+    )
+      .bind(now - 1000, expired.endpoint)
+      .run();
+    const failing = await insertSub(user, { failureCount: 5 });
+    const almost = await insertSub(user, { failureCount: 4 });
+    const healthy = await insertSub(user);
+    const future = await insertSub(user);
+    await env.DB.prepare(
+      "UPDATE push_subscription SET expires_at = ?1 WHERE endpoint = ?2",
+    )
+      .bind(now + 3600 * 1000, future.endpoint)
+      .run();
+
+    await runPushMaintenance(env.DB, now);
+
+    expect(await subState(expired.endpoint)).toBeNull();
+    expect(await subState(failing.endpoint)).toBeNull();
+    expect(await subState(almost.endpoint)).not.toBeNull();
+    expect(await subState(healthy.endpoint)).not.toBeNull();
+    expect(await subState(future.endpoint)).not.toBeNull();
+    expect(cleanupLines()).toEqual([
+      { event: "push_cleanup", purgedSubscriptions: 2 },
+    ]);
+    const logged = capture.text();
+    expect(logged).not.toContain(expired.endpoint);
+    expect(logged).not.toContain(failing.endpoint);
+  });
+
+  it("deletes at most 500 rows per run", async () => {
+    await purgeSubscriptions(env.DB, Date.now());
+    const user = await plainUserId("purge-cap");
+    const keys = await newBrowserKeys();
+    const statements = [];
+    for (let index = 0; index < 501; index += 1) {
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO push_subscription
+             (id, user_id, endpoint, p256dh, auth, service, created_at, failure_count)
+           VALUES (?1, ?2, ?3, ?4, ?5, 'google', ?6, 5)`,
+        ).bind(
+          `psh_${index.toString().padStart(22, "0")}`,
+          user,
+          `https://fcm.googleapis.com/fcm/send/${randomPath()}`,
+          keys.p256dh,
+          keys.auth,
+          1000,
+        ),
+      );
+    }
+    await env.DB.batch(statements);
+    expect(await purgeSubscriptions(env.DB, Date.now())).toBe(500);
+    expect(await countRows("push_subscription", "user_id = ?1", [user])).toBe(
+      1,
+    );
+    expect(await purgeSubscriptions(env.DB, Date.now())).toBe(1);
+    expect(await countRows("push_subscription", "user_id = ?1", [user])).toBe(
+      0,
+    );
+  });
+
+  function dbFailingOn(fragments: string[]): D1Database {
+    return new Proxy(env.DB, {
+      get(target, property) {
+        if (property === "prepare") {
+          return (sql: string) => {
+            if (fragments.some((fragment) => sql.includes(fragment))) {
+              throw new Error("injected failure");
+            }
+            return target.prepare(sql);
+          };
+        }
+        const value = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+
+  async function runScheduled(over: Partial<Env>): Promise<void> {
+    const ctx = createExecutionContext();
+    await worker.scheduled(
+      {
+        scheduledTime: Date.now(),
+        cron: "17 * * * *",
+        noRetry() {},
+      } as ScheduledController,
+      { ...env, ...over } as Env,
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+  }
+
+  it("runs from the scheduled handler, even when the Vault and the egress maintenance cannot run", async () => {
+    const user = await plainUserId("purge-cron");
+    const dead = await insertSub(user, { failureCount: 5 });
+    await runScheduled({
+      VAULT_KEYRING: "not a keyring",
+      DB: dbFailingOn(["pending_send", "rate_bucket", "send_fanout"]),
+    });
+    expect(await subState(dead.endpoint)).toBeNull();
+  });
+
+  it("does not stop the egress purge when the push purge fails", async () => {
+    const user = await plainUserId("purge-egress");
+    const old = 1000;
+    const key = `test:purge:${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "INSERT INTO rate_bucket (key, window_start, count) VALUES (?1, ?2, 1)",
+    )
+      .bind(key, old)
+      .run();
+    const dead = await insertSub(user, { failureCount: 5 });
+    await runScheduled({ DB: dbFailingOn(["push_subscription"]) });
+    expect(await subState(dead.endpoint)).not.toBeNull();
+    expect(await countRows("rate_bucket", "key = ?1", [key])).toBe(0);
+  });
+});
+
+describe("test push", () => {
+  let capture: ConsoleCapture;
+  let owner: ClaudeAccount;
+  let stranger: ClaudeAccount;
+
+  beforeAll(async () => {
+    owner = await accountWithClaude("push-test-o");
+    stranger = await accountWithClaude("push-test-x");
+  });
+
+  beforeEach(() => {
+    capture = captureConsole();
+    clearVapidCache();
+  });
+
+  afterEach(() => {
+    capture.restore();
+    vi.restoreAllMocks();
+  });
+
+  function essaiLines(): Record<string, unknown>[] {
+    return pushLines(capture).filter((line) => line.pushKind === "essai");
+  }
+
+  it("sends one push of type essai with the exact copy and no id", async () => {
+    const sub = await subscribe(owner.id);
+    const row = await env.DB.prepare(
+      "SELECT id FROM push_subscription WHERE endpoint = ?1",
+    )
+      .bind(sub.endpoint)
+      .first<{ id: string }>();
+    const calls = spyPush();
+
+    const outcome = await sendTestPush(
+      env,
+      owner.id,
+      row?.id ?? "",
+      Date.now(),
+    );
+    expect(outcome).toBe("sent");
+    expect(calls).toHaveLength(1);
+    const call = calls[0];
+    if (!call) {
+      throw new Error("no push call");
+    }
+    expect(call.url).toBe(sub.endpoint);
+    expect(call.headers.get("topic")).toBe("essai");
+    const payload = JSON.parse(
+      new TextDecoder().decode(
+        await decryptWebPush({
+          body: call.body,
+          privateKey: sub.keys.privateKey,
+          publicRaw: sub.keys.publicRaw,
+          authRaw: sub.keys.authRaw,
+        }),
+      ),
+    ) as Record<string, unknown>;
+    expect(payload).toEqual({
+      v: 1,
+      type: "essai",
+      title: `Essai des notifications ${env.PRODUCT_NAME}`,
+      body: "Les notifications fonctionnent sur ce navigateur. Elles indiquent seulement l'adresse vérifiée de l'expéditeur, jamais le texte.",
+    });
+    expect(payload).toEqual(testPayload(env.PRODUCT_NAME));
+    expect(Object.keys(payload)).not.toContain("id");
+    expect(essaiLines()).toEqual([
+      {
+        event: "push_send",
+        pushKind: "essai",
+        pushService: "google",
+        pushOutcome: "sent",
+      },
+    ]);
+    expect(capture.text()).not.toContain(sub.endpoint);
+    const state = await subState(sub.endpoint);
+    expect(state?.last_success_at).not.toBeNull();
+    await resetSubs(owner.id);
+  });
+
+  it("deletes the subscription on a 410 and answers gone", async () => {
+    const sub = await insertSub(owner.id);
+    const calls = spyPush(() => new Response(null, { status: 410 }));
+    expect(await sendTestPush(env, owner.id, sub.id, Date.now())).toBe("gone");
+    expect(calls).toHaveLength(1);
+    expect(await subState(sub.endpoint)).toBeNull();
+  });
+
+  it("answers failed on a 500 and counts the failure", async () => {
+    const sub = await insertSub(owner.id);
+    spyPush(() => new Response(null, { status: 500 }));
+    expect(await sendTestPush(env, owner.id, sub.id, Date.now())).toBe(
+      "failed",
+    );
+    expect((await subState(sub.endpoint))?.failure_count).toBe(1);
+    await resetSubs(owner.id);
+  });
+
+  it("answers not_found, without any request, for another user's subscription or an unknown id", async () => {
+    const sub = await insertSub(stranger.id);
+    const calls = spyPush();
+    expect(await sendTestPush(env, owner.id, sub.id, Date.now())).toBe(
+      "not_found",
+    );
+    expect(
+      await sendTestPush(env, owner.id, `psh_${"Z".repeat(22)}`, Date.now()),
+    ).toBe("not_found");
+    expect(calls).toHaveLength(0);
+    expect(await subState(sub.endpoint)).not.toBeNull();
+    await resetSubs(stranger.id);
+  });
+
+  it("answers not_configured, without any request, when the VAPID key is missing", async () => {
+    const sub = await insertSub(owner.id);
+    const calls = spyPush();
+    expect(
+      await sendTestPush(
+        { ...env, VAPID_PRIVATE_KEY: undefined } as Env,
+        owner.id,
+        sub.id,
+        Date.now(),
+      ),
+    ).toBe("not_configured");
+    expect(calls).toHaveLength(0);
+    await resetSubs(owner.id);
   });
 });
