@@ -95,6 +95,7 @@ import {
   retirerInvitationGet,
   retirerInvitationPost,
 } from "./pages/partager.tsx";
+import { premiersPasGet } from "./pages/premiers-pas.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -268,6 +269,10 @@ app.post("/invitation", invitationCodePost);
 app.get("/partager/:id", partagerGet);
 app.get("/partager/:id/retirer", retirerInvitationGet);
 app.post("/partager/:id/retirer", retirerInvitationPost);
+// The invited person's first steps (plan 06-10, UI-SPEC P36): where the acceptance lands. GET never
+// writes; the claimer only, every other id is the uniform 404. Not behind the closed-flag gate: the
+// person is a member now.
+app.get("/premiers-pas/:id", premiersPasGet);
 // Message page of the recipient (plan 03-01). GET never changes state; the two POSTs check the
 // same origin first and take the user from the session only.
 // The inbox and the send counter (plan 03-08). The file route comes before the page route.

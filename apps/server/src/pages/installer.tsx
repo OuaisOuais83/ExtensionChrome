@@ -14,6 +14,7 @@ import {
   CommandBlock,
   Details,
   Figure,
+  type StepItem,
   Steps,
 } from "../ui/components.tsx";
 import { fr, Page, renderPage } from "../ui/page.tsx";
@@ -205,15 +206,25 @@ export interface InstallerPageProps {
   connected?: boolean;
 }
 
-export function InstallerPage(props: InstallerPageProps) {
-  const { env, account } = props;
-  const steps = props.steps ?? INSTALL_STEPS;
-  const screenshots = props.screenshots ?? new Set<number>();
+export interface InstallStepItemsOptions {
+  env: InstallEnv;
+  account: Pick<SessionUser, "email"> | null;
+  steps?: readonly InstallStep[];
+  // Step numbers whose screenshot file exists. Default: none.
+  screenshots?: ReadonlySet<number>;
+}
+
+// The numbered steps of the guide, built from the data list and nothing else. Shared with the
+// invitee's guide (plan 06-10, UI-SPEC P36), which shows the very same steps and links.
+export function installStepItems(options: InstallStepItemsOptions): StepItem[] {
+  const { env, account } = options;
+  const steps = options.steps ?? INSTALL_STEPS;
+  const screenshots = options.screenshots ?? new Set<number>();
   const productName = env.PRODUCT_NAME;
   const base = baseOf(env);
   const values = { PRODUCT_NAME: productName, EMAIL: account?.email };
 
-  const items = steps.map((step, index) => {
+  return steps.map((step, index) => {
     const number = index + 1;
     const done = step.id === "account" && account !== null && !!step.done;
     const title = fill(
@@ -277,6 +288,15 @@ export function InstallerPage(props: InstallerPageProps) {
       ),
     };
   });
+}
+
+export function InstallerPage(props: InstallerPageProps) {
+  const { env, account } = props;
+  const steps = props.steps ?? INSTALL_STEPS;
+  const screenshots = props.screenshots ?? new Set<number>();
+  const productName = env.PRODUCT_NAME;
+  const values = { PRODUCT_NAME: productName, EMAIL: account?.email };
+  const items = installStepItems({ env, account, steps, screenshots });
 
   return (
     <Page

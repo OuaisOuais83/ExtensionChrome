@@ -255,6 +255,80 @@ export async function rejectInvitationRequest(
   return { changed: results[0]?.meta.changes === 1 };
 }
 
+// What the invited person's guide shows (plan 06-10, UI-SPEC P36, D64, D77): where the invitation
+// stands for the person who claimed it. « waiting »: claimed, the sender has not decided and the
+// time has not run out (a claim the sender silenced reads the same, D76). « released »: the sender
+// confirmed and the brief is a message of theirs. « ended »: the sender refused, the time ran out
+// (stored or read-time) or the invitation ended in any other way; one neutral word for all, so the
+// page tells nothing about why.
+export type GuideVariant = "waiting" | "released" | "ended";
+
+export interface GuideView {
+  variant: GuideVariant;
+  // The sender's verified address (the invitee has claimed: it is theirs to see, as on P35).
+  senderEmail: string;
+  expiresAt: number;
+  // The message the brief became once released; the page links it only for « released ».
+  messageId: string;
+  // The two were contacts before this confirmation (the « déjà » flash of the released variant).
+  alreadyContacts: boolean;
+  // At least one Claude is connected to the account. Not looked up for an ended invitation.
+  connected: boolean;
+}
+
+// The invitation as its claimer sees it, or null for anybody else: the claimer is part of the WHERE,
+// so another account, the sender and an unknown or malformed id are one answer (T-06-49). The
+// connected-Claude predicate is the caller's (it needs the OAuth store, not only D1).
+export async function getGuideView(
+  db: D1Database,
+  invitationId: string,
+  userId: string,
+  now: number,
+  isConnected: (userId: string) => Promise<boolean>,
+): Promise<GuideView | null> {
+  if (!INVITE_ID_PATTERN.test(invitationId)) {
+    return null;
+  }
+  const row = await db
+    .prepare(
+      `SELECT bi.state AS state, bi.expires_at AS expires_at, bi.message_id AS message_id,
+              s."email" AS sender_email,
+              EXISTS (SELECT 1 FROM contact c
+                       WHERE c.owner_id = bi.claimed_by AND c.contact_user_id = bi.sender_id
+                         AND c.status = 'active'
+                         AND c.created_at < COALESCE(bi.resolved_at, 0)) AS already
+         FROM brief_invitation bi
+         JOIN "user" s ON s."id" = bi.sender_id
+        WHERE bi.id = ?1 AND bi.claimed_by = ?2`,
+    )
+    .bind(invitationId, userId)
+    .first<{
+      state: string;
+      expires_at: number;
+      message_id: string;
+      sender_email: string;
+      already: number;
+    }>();
+  if (!row) {
+    return null;
+  }
+  const effective = effectiveInvitationState(row, now);
+  const variant: GuideVariant =
+    effective === "claimed"
+      ? "waiting"
+      : effective === "confirmed"
+        ? "released"
+        : "ended";
+  return {
+    variant,
+    senderEmail: row.sender_email,
+    expiresAt: row.expires_at,
+    messageId: row.message_id,
+    alreadyContacts: row.already === 1,
+    connected: variant === "ended" ? false : await isConnected(userId),
+  };
+}
+
 // What the sender's web pages show of one invitation of theirs (plan 06-08, UI-SPEC P42, D74, D76,
 // D77). The state is the sender-facing one: read-time expiry applied, an inert row and a silenced
 // claim read as pending, a report reads as a refusal. The invited person's verified address is
