@@ -135,6 +135,23 @@ export async function requestCode(
   }
 }
 
+// Whether `ownerId` holds a blocked row for `otherId` (phase-5 D44: a block is a contact row of
+// status 'blocked'; a deleted contact is 'removed' and never counts).
+export async function hasBlocked(
+  db: D1Database,
+  ownerId: string,
+  otherId: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS found FROM contact
+        WHERE owner_id = ?1 AND contact_user_id = ?2 AND status = 'blocked'`,
+    )
+    .bind(ownerId, otherId)
+    .first<{ found: number }>();
+  return row !== null;
+}
+
 function base64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) {
@@ -161,6 +178,11 @@ export type ClaimOutcome = "claimed" | "replay" | "lost";
 // still has to confirm: owner rule O5), and the sender is told by the phase-3 notification. The
 // brief stays sealed and no contact exists until the sender confirms. A replay by the claimer
 // answers the same way and writes nothing.
+//
+// Blocks (UI-SPEC D76, phase-5 D44). The invitee who blocked the sender claims nothing: the
+// UPDATE refuses it. A claim by a person the sender blocked is stored with silenced_at = now: the
+// notification statement below (condition silenced_at IS NULL) writes nothing for it, the sender
+// lists no request and no open link for it, and the invitee follows the normal flow, never told.
 export async function claimInvitation(
   db: D1Database,
   row: InvitationByToken,
@@ -195,7 +217,11 @@ export async function claimInvitation(
         `UPDATE brief_invitation
             SET state = 'claimed', claimed_by = ?2, claimed_at = ?3, request_id = ?4
           WHERE id = ?1 AND state = 'pending' AND inert = 0 AND expires_at > ?3
-            AND invitee_hmac = ?5 AND sender_id <> ?2`,
+            AND invitee_hmac = ?5 AND sender_id <> ?2
+            AND NOT EXISTS (
+              SELECT 1 FROM contact c
+               WHERE c.owner_id = ?2 AND c.contact_user_id = brief_invitation.sender_id
+                 AND c.status = 'blocked')`,
       )
       .bind(row.id, user.id, now, requestId, sessionHmac),
     db
@@ -203,7 +229,13 @@ export async function claimInvitation(
         `INSERT INTO contact_invitation
            (id, inviter_id, token_hash, state, invitee_id, created_at, expires_at, claimed_at,
             silenced_at)
-         SELECT request_id, sender_id, ?5, 'claimed', claimed_by, ?3, expires_at, ?3, NULL
+         SELECT request_id, sender_id, ?5, 'claimed', claimed_by, ?3, expires_at, ?3,
+                CASE WHEN EXISTS (
+                       SELECT 1 FROM contact c
+                        WHERE c.owner_id = brief_invitation.sender_id
+                          AND c.contact_user_id = brief_invitation.claimed_by
+                          AND c.status = 'blocked')
+                     THEN ?3 ELSE NULL END
            FROM brief_invitation
           WHERE id = ?1 AND state = 'claimed' AND claimed_by = ?2 AND claimed_at = ?3
             AND request_id = ?4`,

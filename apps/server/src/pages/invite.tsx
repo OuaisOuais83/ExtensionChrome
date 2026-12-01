@@ -19,6 +19,7 @@ import {
 import {
   claimInvitation,
   findByToken,
+  hasBlocked,
   type InvitationByToken,
   requestCode,
 } from "../core/invite/visitor.ts";
@@ -37,6 +38,7 @@ import {
   Card,
   DefinitionList,
   Field,
+  Icon,
   UntrustedInline,
 } from "../ui/components.tsx";
 import {
@@ -109,6 +111,13 @@ const COPY = {
   ],
   verify:
     "Acceptez seulement si vous connaissez cette adresse et attendiez un message de sa part.",
+  refuseNote:
+    "Si vous refusez, le message reste fermé et ne pourra pas être lu.",
+  reportLink: "Signaler cette invitation",
+  blockedHeading: "Vous avez bloqué cette personne",
+  blockedBefore: (email: string) =>
+    `${email} fait partie de vos contacts bloqués, donc vous ne pouvez pas accepter son invitation. Pour l'accepter, débloquez d'abord cette personne depuis « Contacts », puis rouvrez ce lien avant le `,
+  blockedAction: "Voir mes contacts",
   accept: "Accepter l'invitation",
   account: (email: string) => `Vous êtes connecté(e) avec ${email}.`,
   switchAccount: "Ce n'est pas vous ? Changer de compte",
@@ -410,17 +419,48 @@ function DecisionPage(props: {
           </ul>
         </section>
         <p class="verify">{fr(COPY.verify)}</p>
-        <div class="actions">
+        <div class="actions actions--pair">
+          <Button variant="secondary" href={`/i/${token}/refuser`}>
+            {COPY.refuse}
+          </Button>
           <form method="post" action={`/i/${token}/accepter`}>
             <Button variant="primary">{COPY.accept}</Button>
           </form>
         </div>
+        <p class="caption">{fr(COPY.refuseNote)}</p>
         <div class="account-line">
           <p class="caption">{fr(COPY.account(props.viewerEmail))}</p>
           <form method="post" action="/deconnexion">
             <input type="hidden" name="next" value={`/i/${token}`} />
             <Button variant="link">{fr(COPY.switchAccount)}</Button>
           </form>
+        </div>
+        <p class="caption">
+          <a href={`/i/${token}/signaler`}>{COPY.reportLink}</a>
+        </p>
+      </div>
+    </Page>
+  );
+}
+
+// P35-X: the invited person blocked the sender (UI-SPEC D76, phase-5 D44). A normal page with the
+// sender's verified address as data and no button that accepts; the invitation stays pending, so
+// the sender, who cannot tell a block from a delete, keeps seeing an unanswered invitation.
+function BlockedPage(props: { productName: string; row: InvitationByToken }) {
+  return (
+    <Page title={TITLE} productName={props.productName} shell="focus">
+      <div class="status">
+        <h1>
+          <Icon name="ban" /> {COPY.blockedHeading}
+        </h1>
+        <p>
+          {fr(COPY.blockedBefore(props.row.sender_email))}
+          <Moment at={props.row.expires_at} />.
+        </p>
+        <div class="actions">
+          <Button variant="secondary" href="/contacts">
+            {COPY.blockedAction}
+          </Button>
         </div>
       </div>
     </Page>
@@ -471,6 +511,12 @@ export async function inviteGet(c: Ctx): Promise<Response> {
       if (user.name.trim() === "") {
         return inviteRedirect(
           `/bienvenue?next=${encodeURIComponent(`/i/${token}`)}`,
+        );
+      }
+      // The invitee blocked the sender: the phase-5 page, with no way to accept (D76).
+      if (await hasBlocked(c.env.DB, user.id, row.sender_id)) {
+        return inviteRender(
+          <BlockedPage productName={c.env.PRODUCT_NAME} row={row} />,
         );
       }
       return inviteRender(
@@ -600,6 +646,26 @@ export async function inviteAcceptPost(c: Ctx): Promise<Response> {
     return endedResponse(c);
   }
   const keys = await inviteKeys(c.env.INVITATION_SECRET);
+  // A forged acceptance by the person who blocked the sender gets the page of the block and
+  // writes nothing. Only the proven invitee is told, so the page never shows the sender's address
+  // to another session.
+  if (
+    user.emailVerified &&
+    row.state === "pending" &&
+    row.inert === 0 &&
+    row.invitee_hmac !== null &&
+    (await addressHmac(keys.piiKey, user.email)) === row.invitee_hmac &&
+    (await hasBlocked(c.env.DB, user.id, row.sender_id))
+  ) {
+    logEvent({
+      event: "invitation_step",
+      inviteStep: "claim",
+      stepOutcome: "unchanged",
+    });
+    return inviteRender(
+      <BlockedPage productName={c.env.PRODUCT_NAME} row={row} />,
+    );
+  }
   const claim = await claimInvitation(c.env.DB, row, user, keys, now);
   if (claim.outcome === "lost") {
     logEvent({

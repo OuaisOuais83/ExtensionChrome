@@ -27,8 +27,12 @@ const MINUTE_MS = 60_000;
 // open one, or a claim recorded silenced because the claimer was blocked by the creator (UI-SPEC
 // D44, decision P4). The creator cannot tell the two apart anywhere: both are listed, both count
 // toward the cap, both disappear at expires_at. The caller still tests expires_at.
-const PENDING_LINK =
-  "(state = 'open' OR (state = 'claimed' AND silenced_at IS NOT NULL))";
+//
+// A request born from an invitation that holds a brief (plan 06-05, brief_invitation.request_id)
+// is never a link of its creator, whether or not the claim was silenced: it was not made on the
+// links page and must neither be listed there nor count toward the cap.
+const PENDING_LINK = `(state = 'open' OR (state = 'claimed' AND silenced_at IS NOT NULL))
+  AND NOT EXISTS (SELECT 1 FROM brief_invitation bi WHERE bi.request_id = contact_invitation.id)`;
 
 // A claim the viewer has a block on, either side of the pair: an owner row of the given status.
 const BLOCKED_ROW = (ownerCol: string, contactCol: string): string =>
