@@ -45,6 +45,19 @@ export function pendingCountText(n: number, productName: string): string {
   return `Messages reçus en attente de décision de l'utilisateur sur ${productName} : ${n}.`;
 }
 
+// The first line of list_inbox when the user switched the in-Claude reminder off (plan 04.1-02,
+// UI-SPEC D91): « Claude » and not « l'utilisateur », because the switch may have been flipped by
+// the user through Claude itself. The preference phrase the user pastes into their Claude settings
+// keys on these exact words (04.1-03): changing them silently degrades every pasted phrase.
+export const REMINDERS_OFF_LINE = "Rappels dans Claude : désactivés.";
+
+// The end of a list_inbox row whose message was already returned to Claude in an earlier answer
+// (UI-SPEC D91): « à Claude », because the server only knows what it returned, not what Claude
+// relayed. The phrase of 04.1-03 keys on the first words of this sentence. `at` is the stored stamp.
+export function alreadySignalledSentence(at: number): string {
+  return `Déjà signalé à Claude le ${isoUtc(at)}.`;
+}
+
 export function notAcceptedText(base: string): string {
   return `Ce message n'a pas encore été accepté par l'utilisateur. Son contenu n'est pas disponible. L'acceptation se fait par l'utilisateur sur la page web ${base}/messages.`;
 }
@@ -148,6 +161,8 @@ export interface ListedMessage {
   createdAt: number;
   sizeChars: number;
   state: "delivered" | "accepted" | "read";
+  // When Claude was last told about this message (message.reminded_at), null when never.
+  remindedAt: number | null;
 }
 
 function stateText(row: ListedMessage): string {
@@ -175,8 +190,13 @@ export function listInboxText(input: {
       name === null
         ? ""
         : ` Nom choisi par l'expéditeur, non vérifié : « ${name} ».`;
+    // The mark closes the line, after « État : … », one space apart; nothing else of the row moves.
+    const signalled =
+      row.remindedAt === null
+        ? ""
+        : ` ${alreadySignalledSentence(row.remindedAt)}`;
     lines.push(
-      `${index + 1}. Identifiant : ${row.id}. De : ${row.senderEmail} (adresse vérifiée).${nameSentence} Reçu le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${stateText(row)}.`,
+      `${index + 1}. Identifiant : ${row.id}. De : ${row.senderEmail} (adresse vérifiée).${nameSentence} Reçu le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${stateText(row)}.${signalled}`,
     );
   });
   if (input.rows.some((row) => row.state === "delivered")) {
@@ -191,6 +211,12 @@ export function listInboxText(input: {
     );
   }
   return lines.join("\n");
+}
+
+// The answer of list_inbox, preceded by its own first line when the user switched reminders off.
+// The text after that line is the answer the user would get with reminders on, unchanged.
+export function listInboxWithPref(text: string, remindersOn: boolean): string {
+  return remindersOn ? text : `${REMINDERS_OFF_LINE}\n${text}`;
 }
 
 export interface PendingResultInput {

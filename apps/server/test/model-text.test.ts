@@ -163,6 +163,8 @@ const ROWS: ListedMessage[] = corpus.slice(0, 60).map((entry, index) => ({
     | "delivered"
     | "accepted"
     | "read",
+  // Half of the rows carry the « Déjà signalé à Claude le » sentence (plan 04.1-02).
+  remindedAt: index % 2 === 0 ? null : NOW - 5000,
 }));
 
 describe("the other templates with hostile content", () => {

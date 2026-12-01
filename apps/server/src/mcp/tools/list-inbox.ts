@@ -2,17 +2,21 @@
 // only: the opaque identifier, the verified e-mail of the sender, the reception date, the size and
 // the state. No title, no preview, no text for any state, and no query below selects the payload
 // column or the Vault. A sender-chosen name appears only through safeDisplayName, in its labelled
-// sentence. The tool writes nothing (decision R8).
+// sentence. The tool writes nothing (decision R8). What it showed is stamped as « signalled » by the
+// wrapper in register.ts, after this handler has read (plan 04.1-02, research Pitfall 15 and A14):
+// the handler only reports the ids it listed (ToolStep.signalled) and so stays read-only.
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
 import { markTainted } from "../../core/policy/egress.ts";
+import { getReminderPref } from "../../core/reminders.ts";
 import {
   EMPTY_INBOX_TEXT,
   LIST_FAILED_TEXT,
   LIST_MAX_MESSAGES,
   type ListedMessage,
   listInboxText,
+  listInboxWithPref,
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../../read/model-text.ts";
@@ -46,13 +50,15 @@ const RowSchema = z.strictObject({
   created_at: z.number().int().positive(),
   size_chars: z.number().int().positive(),
   state: z.enum(["delivered", "accepted", "read"]),
+  reminded_at: z.number().int().positive().nullable(),
   total: z.number().int().nonnegative(),
 });
 
-function plain(text: string): ToolStep {
+function plain(text: string, signalled: readonly string[] = []): ToolStep {
   return {
     outcome: "ok",
     result: { content: [{ type: "text" as const, text }] },
+    signalled,
   };
 }
 
@@ -85,7 +91,7 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
   const result = await db
     .prepare(
       `SELECT m."id" AS id, u."email" AS sender_email, u."name" AS sender_name,
-              m.created_at, m.size_chars, m.state, COUNT(*) OVER () AS total
+              m.created_at, m.size_chars, m.state, m.reminded_at, COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
         WHERE m.recipient_id = ?1
           AND m.state IN ('delivered', 'accepted', 'read')
@@ -112,12 +118,28 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
       createdAt: row.created_at,
       sizeChars: row.size_chars,
       state: row.state,
+      remindedAt: row.reminded_at,
     });
   }
-  if (rows.length === 0) {
-    return plain(EMPTY_INBOX_TEXT);
+  // The user's own switch: the listing says so on its first line. A preference that cannot be read
+  // counts as « on »: the listing is still served (it is what the user asked for).
+  let remindersOn = true;
+  try {
+    remindersOn = (await getReminderPref(db, userId)).enabled;
+  } catch {
+    remindersOn = true;
   }
-  return plain(listInboxText({ total, rows, base: deps.base }));
+  if (rows.length === 0) {
+    return plain(listInboxWithPref(EMPTY_INBOX_TEXT, remindersOn));
+  }
+  // The ids shown, in the order shown: the wrapper stamps them after this read (decision N3).
+  return plain(
+    listInboxWithPref(
+      listInboxText({ total, rows, base: deps.base }),
+      remindersOn,
+    ),
+    rows.map((row) => row.id),
+  );
 }
 
 // Read-only: it records nothing and returns no third-party text beyond the filtered name.
