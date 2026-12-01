@@ -163,6 +163,38 @@ describe("GET /appareils", () => {
     );
   });
 
+  it("shows the link line to the notifications page under the lead, with and without a connected Claude", async () => {
+    const line =
+      'Pour être prévenu(e) d\'un nouveau message dans Claude ou par votre navigateur, <a href="/notifications">régler les notifications</a>.';
+    const empty = await newAccount();
+    const withoutClaude = await page("/appareils", empty.cookie);
+    expect(withoutClaude.text).toContain(`<p>${line}</p>`);
+    expect(withoutClaude.text.split(line)).toHaveLength(2);
+    expect(
+      withoutClaude.text.indexOf("Retirez l'accès de celles"),
+    ).toBeLessThan(withoutClaude.text.indexOf(line));
+    expect(withoutClaude.text.indexOf(line)).toBeLessThan(
+      withoutClaude.text.indexOf("Aucun Claude n'est relié à votre compte."),
+    );
+    // A text link: no new primary button, no nav item.
+    expect(withoutClaude.html.match(/btn--primary/g)).toHaveLength(1);
+    expect(withoutClaude.html).not.toMatch(
+      /<nav[\s\S]*\/notifications[\s\S]*<\/nav>/,
+    );
+
+    const connected = await newAccount();
+    await connect(connected.cookie, "Claude (test)");
+    const withClaude = await page("/appareils", connected.cookie);
+    expect(withClaude.text).toContain(`<p>${line}</p>`);
+    expect(withClaude.text.split(line)).toHaveLength(2);
+    expect(withClaude.text.indexOf(line)).toBeLessThan(
+      withClaude.text.indexOf('<ul class="rows">'),
+    );
+    expect(withClaude.html).not.toMatch(
+      /<nav[\s\S]*\/notifications[\s\S]*<\/nav>/,
+    );
+  });
+
   it("keeps the connected-Claudes link out of the signed-out navigation", async () => {
     const { html } = await page("/installer");
     expect(html).not.toContain("Claudes connectés");

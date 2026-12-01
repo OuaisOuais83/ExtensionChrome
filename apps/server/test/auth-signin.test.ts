@@ -82,6 +82,8 @@ describe("GET /connexion context sentences of phase 3", () => {
     confirmation:
       "Votre Claude a demandé un envoi qui attend votre confirmation. Connectez-vous avec le compte relié à votre Claude pour l'examiner.",
     enAttente: "Connectez-vous pour consulter vos envois en attente.",
+    // Phase 04.1
+    notifications: "Connectez-vous pour régler vos notifications.",
   };
 
   async function contextOf(next: string) {
@@ -106,6 +108,7 @@ describe("GET /connexion context sentences of phase 3", () => {
     ["/messages", "continuer"],
     [`/confirmer/${"0123456789abcdef".repeat(2)}`, "confirmation"],
     ["/envois-en-attente", "enAttente"],
+    ["/notifications", "notifications"],
   ] as const)(
     "%s shows the %s sentence in one info alert and keeps next",
     async (next, key) => {
@@ -131,6 +134,8 @@ describe("GET /connexion context sentences of phase 3", () => {
     `/confirmer/${"0123456789ABCDEF".repeat(2)}`,
     "/confirmer/0123",
     "/envois-en-attente/x",
+    "/notifications/rappels",
+    "/notifications?msg=rappels-actives",
   ])("%s shows none of them", async (next) => {
     const { text } = await contextOf(next);
     for (const sentence of Object.values(sentences)) {
@@ -195,7 +200,7 @@ describe("sign-in returns to a phase-4 destination", () => {
     );
   }
 
-  it.each([`/confirmer/${hex32}`, "/envois-en-attente"])(
+  it.each([`/confirmer/${hex32}`, "/envois-en-attente", "/notifications"])(
     "a named account goes straight to %s",
     async (destination) => {
       const { email, cookie } = await signIn();

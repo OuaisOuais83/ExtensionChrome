@@ -115,6 +115,33 @@ describe("safeNext refuses what only looks like a phase-4 destination", () => {
   });
 });
 
+// Phase 04.1: the notifications settings page. The exact path only.
+describe("safeNext accepts the notifications page", () => {
+  it("/notifications", () => {
+    expect(safeNext("/notifications")).toBe("/notifications");
+  });
+});
+
+describe("safeNext refuses what only looks like the notifications page", () => {
+  it.each([
+    "/notifications/rappels",
+    "/notifications/",
+    "/notifications?x=1",
+    "/notifications?msg=rappels-actives",
+    "/notifications#x",
+    "/notifications%2frappels",
+    "/notifications\\x",
+    "//notifications",
+    "//evil.example/notifications",
+    "https://evil.example/notifications",
+    "/notificationsx",
+    "/notification",
+    "/Notifications",
+  ])("%s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});
+
 describe("safeNext falls back for everything else", () => {
   const tooLong = `/authorize?${"a".repeat(2049 - "/authorize?".length)}`;
   it.each<[string, unknown]>([
