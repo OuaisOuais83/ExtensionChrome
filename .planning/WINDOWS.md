@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 9
-waived_count: 0
-fixed_count: 2
-total_count: 11
-last_updated: 2026-12-01T11:17:38.990Z
+open_count: 11
+waived_count: 1
+fixed_count: 3
+total_count: 15
+last_updated: 2026-12-01T11:37:05.875Z
 ---
 
 # Broken Windows Ledger
@@ -21,11 +21,15 @@ last_updated: 2026-12-01T11:17:38.990Z
 | 4 | 3 | unrun-verify | apps/server/src/pages/message.tsx |  | 03-10 deploy-time checks: send from claude.ai web, mobile app and Desktop; e-mail link opened from a phone mail app (no session, sign-in, back to the message); VAULT_KEYRING generated, backed up and set (03-VAULT-RUNBOOK.md); migrations 0004 to 0006 applied remotely with triggers accepted; blocks phase 3 verification (plan 01-07) | open |  | 2026-11-30T17:35:25.847Z |  |
 | 5 | 3 | todo | apps/server/src/ui/page.tsx |  | 03-10 review quick-wins, not defects: long verified e-mail breaks mid-word at 320 px (consider wbr after @); nav 'Se déconnecter' button text sits 1 px right of the links; inbox rows differ only by time and size when one sender sent several messages | open |  | 2026-11-30T17:35:25.911Z |  |
 | 6 | 4 | stub | apps/server/src/pages/confirmer.tsx |  | UntrustedBlock label « Écrit par votre Claude » uses the phase-3 who slot as a stop-gap; 04-07 renders the self-written label | fixed |  | 2026-12-01T08:22:59.043Z | 2026-12-01T09:47:04.001Z |
-| 7 | 4 | stub | apps/server/src/read/model-text.ts |  | pendingResultText cites the « Envois en attente » rubrique that 04-09 builds; no list page exists yet | open |  | 2026-12-01T08:22:59.118Z |  |
+| 7 | 4 | stub | apps/server/src/read/model-text.ts |  | pendingResultText cites the « Envois en attente » rubrique that 04-09 builds; no list page exists yet | fixed |  | 2026-12-01T08:22:59.118Z | 2026-12-01T11:37:03.502Z |
 | 8 | 4 | deviation | apps/server/wrangler.jsonc |  | SPIKE_TOOLS is on in production until the owner has done the 01-07 real-account measurements; switch to off and redeploy, then check tools/list holds neither spike tool (T-04-19, T-04-20) | open |  | 2026-12-01T09:07:54.118Z |  |
 | 9 | 4 | deviation | apps/server/src/pages/confirmer.tsx |  | UI-SPEC says a daily retry reads « à partir de demain {heure} »; the page says « demain » only when the Paris calendar day of the retry differs from today's in Paris (04-08 capClosing), otherwise « à partir de {heure} ». Owner to ratify or amend the UI-SPEC row | open |  | 2026-12-01T10:07:53.196Z |  |
 | 10 | 4 | deviation | fixtures/injection/NOTICE.md |  | InjecAgent not vendored: licence could not be confirmed MIT (GitHub API refused for this session, no licence file on raw.githubusercontent.com); corpus is hand-written only | open |  | 2026-12-01T11:17:38.933Z |  |
 | 11 | 4 | unrun-verify | .planning/phases/04-lecture-dans-claude-sans-danger/04-11-PLAN.md |  | 04-11 verify command gh api repos/uiuc-kang-lab/InjecAgent/license could not run (repository not enabled for this session) | open |  | 2026-12-01T11:17:38.990Z |  |
+| 12 | 4 | unrun-verify | apps/server/test/ui-pages.test.ts |  | 04-12 end-of-phase owner checks not run in the session: two real browser windows with Claude Code on local MCP (list, read, held reply, web confirmation, A sees the message); 320/375/414/768 px, 200% zoom, keyboard-only (Annuler before Confirmer), VoiceOver or TalkBack on /confirmer/:id, forced-colors and grayscale, throttled-network double click, nav height at 320 px (measured 4 rows locally) | open |  | 2026-12-01T11:37:03.245Z |  |
+| 13 | 4 | unrun-verify | .planning/phases/04-lecture-dans-claude-sans-danger/04-INJECTION-LIVE.md |  | 04-12 post-deploy owner checks: 'lis mes messages' on claude.ai web, Desktop and mobile (RECV-04), 04-INJECTION-LIVE.md protocol, confirmation link relayed by Claude opened from a phone, e-mail link opened from a phone mail app (no session -> sign-in -> list), Workers Paid plan active (sanitiser CPU budget, A11), SPIKE_TOOLS back to off | open |  | 2026-12-01T11:37:03.308Z |  |
+| 14 | 4 | todo | apps/server/src/pages/confirmer.tsx |  | 04-12 Critique style-only findings for the Linear-inspired visual pass after phase 6: 'Retour aux messages' link is centred under left-aligned content on the decided, 404, 409 and 500 pages; on the hourly-cap 409 the error alert sits above the h1 and pushes the title down; nav 'Se déconnecter' text 1 px right of the links (see 5); inbox rows differ only by time and size | open |  | 2026-12-01T11:37:03.371Z |  |
+| 15 | 4 | deviation | apps/server/src/read/model-text.ts |  | 04-11 threat flag decided in 04-12: instruction-like local part of the verified sender e-mail (<= 64 chars of [A-Za-z0-9._%+'-], no space) kept as displayed, accepted at low risk (it is a verified fact of the service, shown in a server-authored sentence before the sender-text rule, and the sender must own the mailbox); revisit if the live protocol shows a surface following it | waived | Accepted at low risk by the 04-12 decision: the verified address is a service fact, bounded to 64 characters without spaces; revisit only if the live protocol shows a surface following it | 2026-12-01T11:37:03.437Z | 2026-12-01T11:37:05.875Z |
 
 ````json
 [
@@ -114,10 +118,10 @@ last_updated: 2026-12-01T11:17:38.990Z
     "file": "apps/server/src/read/model-text.ts",
     "line": null,
     "description": "pendingResultText cites the « Envois en attente » rubrique that 04-09 builds; no list page exists yet",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-01T08:22:59.118Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-01T11:37:03.502Z",
     "milestone": null
   },
   {
@@ -170,6 +174,58 @@ last_updated: 2026-12-01T11:17:38.990Z
     "reason": "",
     "recorded_at": "2026-12-01T11:17:38.990Z",
     "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 12,
+    "kind": "unrun-verify",
+    "phase": "4",
+    "file": "apps/server/test/ui-pages.test.ts",
+    "line": null,
+    "description": "04-12 end-of-phase owner checks not run in the session: two real browser windows with Claude Code on local MCP (list, read, held reply, web confirmation, A sees the message); 320/375/414/768 px, 200% zoom, keyboard-only (Annuler before Confirmer), VoiceOver or TalkBack on /confirmer/:id, forced-colors and grayscale, throttled-network double click, nav height at 320 px (measured 4 rows locally)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T11:37:03.245Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 13,
+    "kind": "unrun-verify",
+    "phase": "4",
+    "file": ".planning/phases/04-lecture-dans-claude-sans-danger/04-INJECTION-LIVE.md",
+    "line": null,
+    "description": "04-12 post-deploy owner checks: 'lis mes messages' on claude.ai web, Desktop and mobile (RECV-04), 04-INJECTION-LIVE.md protocol, confirmation link relayed by Claude opened from a phone, e-mail link opened from a phone mail app (no session -> sign-in -> list), Workers Paid plan active (sanitiser CPU budget, A11), SPIKE_TOOLS back to off",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T11:37:03.308Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 14,
+    "kind": "todo",
+    "phase": "4",
+    "file": "apps/server/src/pages/confirmer.tsx",
+    "line": null,
+    "description": "04-12 Critique style-only findings for the Linear-inspired visual pass after phase 6: 'Retour aux messages' link is centred under left-aligned content on the decided, 404, 409 and 500 pages; on the hourly-cap 409 the error alert sits above the h1 and pushes the title down; nav 'Se déconnecter' text 1 px right of the links (see 5); inbox rows differ only by time and size",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T11:37:03.371Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 15,
+    "kind": "deviation",
+    "phase": "4",
+    "file": "apps/server/src/read/model-text.ts",
+    "line": null,
+    "description": "04-11 threat flag decided in 04-12: instruction-like local part of the verified sender e-mail (<= 64 chars of [A-Za-z0-9._%+'-], no space) kept as displayed, accepted at low risk (it is a verified fact of the service, shown in a server-authored sentence before the sender-text rule, and the sender must own the mailbox); revisit if the live protocol shows a surface following it",
+    "status": "waived",
+    "reason": "Accepted at low risk by the 04-12 decision: the verified address is a service fact, bounded to 64 characters without spaces; revisit only if the live protocol shows a surface following it",
+    "recorded_at": "2026-12-01T11:37:03.437Z",
+    "resolved_at": "2026-12-01T11:37:05.875Z",
     "milestone": null
   }
 ]
