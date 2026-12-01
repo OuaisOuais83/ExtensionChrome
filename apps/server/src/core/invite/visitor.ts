@@ -59,7 +59,9 @@ export async function findByToken(
 // Sends the phase-2 sign-in code to the typed address, and only when it is the invited one. The
 // caller answers the same page whatever happens here: nothing is returned and nothing is thrown,
 // so a mismatch, a spent counter and a failed send are indistinguishable from a send (a failure
-// is a log event only).
+// is a log event only). Timing is best effort: a mismatch computes the same address HMAC and reads
+// the same row the match goes on to update, so the two branches do comparable work before the
+// send itself.
 export async function requestCode(
   env: Env,
   makeAuth: () => Auth,
@@ -71,14 +73,20 @@ export async function requestCode(
 ): Promise<void> {
   try {
     const address = isAcceptableAddress(typedAddress);
+    const typedHmac = await addressHmac(keys.piiKey, address ?? typedAddress);
     if (
       address === null ||
       row.state !== "pending" ||
       row.inert === 1 ||
       row.expires_at <= now ||
       row.invitee_hmac === null ||
-      (await addressHmac(keys.piiKey, address)) !== row.invitee_hmac
+      typedHmac !== row.invitee_hmac
     ) {
+      await env.DB.prepare(
+        "SELECT otp_sends FROM brief_invitation WHERE id = ?1",
+      )
+        .bind(row.id)
+        .first();
       return;
     }
     // The counter first: five codes per invitation, however the sends end (decision P7).
@@ -96,7 +104,7 @@ export async function requestCode(
       });
       return;
     }
-    await callAuth(
+    const sent = await callAuth(
       env,
       makeAuth(),
       request,
@@ -106,10 +114,16 @@ export async function requestCode(
         type: "sign-in",
       },
     );
+    // The library answers 429 when its own limit is reached: logged, never shown.
     logEvent({
       event: "invitation_step",
       inviteStep: "code_request",
-      stepOutcome: "changed",
+      stepOutcome:
+        sent.status === 429
+          ? "rate_limited"
+          : sent.ok
+            ? "changed"
+            : "unchanged",
     });
   } catch {
     // Never echoed: the page is the same on every path.

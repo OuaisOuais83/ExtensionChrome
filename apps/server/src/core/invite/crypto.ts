@@ -159,6 +159,15 @@ export async function addressHmac(
   return toHex(await hmacBytes(piiKey, `invitee:v1:${normalizeEmail(email)}`));
 }
 
+// Keyed digest of a client address for the per-IP buckets (label ip:): 32 hex characters, so the
+// rate_bucket table never holds an address and an address cannot be rebuilt from it.
+export async function ipBucketDigest(
+  piiKey: Uint8Array,
+  address: string,
+): Promise<string> {
+  return toHex(await hmacBytes(piiKey, `ip:${address}`)).slice(0, 32);
+}
+
 // « p***@domaine »: first character and domain, shown only to the sender and purged with the row.
 export function maskEmail(email: string): string {
   const normalised = normalizeEmail(email);

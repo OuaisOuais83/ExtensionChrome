@@ -24,6 +24,9 @@ const SUMMARY_ID = "resume-erreurs";
 
 const COPY = {
   lead: "Ce nom s'affiche pour confirmer à quel compte votre Claude est relié.",
+  // Added when the person comes from an invitation link (next = /i/<token>).
+  inviteLead:
+    "Ce nom sera visible par la personne qui vous a invité(e) et par vos futurs contacts.",
   helper: "Au moins 2 caractères.",
   invalid: "Indiquez votre nom (2 caractères minimum, 80 maximum).",
   generic:
@@ -44,7 +47,13 @@ export function BienvenuePage(props: BienvenuePageProps) {
     <Page title="Votre nom" productName={props.productName} shell="focus">
       <div class="form-page">
         <h1>Votre nom</h1>
-        <p>{fr(COPY.lead)}</p>
+        <p>
+          {fr(
+            props.next.startsWith("/i/")
+              ? `${COPY.lead} ${COPY.inviteLead}`
+              : COPY.lead,
+          )}
+        </p>
         {fieldError ? (
           <Alert
             kind="error"

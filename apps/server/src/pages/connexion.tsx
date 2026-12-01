@@ -16,6 +16,7 @@ import {
 } from "../auth/internal.ts";
 import { DEFAULT_NEXT, safeNext } from "../auth/next-url.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import { INVITE_LIMITS } from "../core/invite/config.ts";
 import { deleteSubscription } from "../core/push-subscriptions.ts";
 import { trackedMailer } from "../email/sender.ts";
 import { logEvent } from "../log.ts";
@@ -57,12 +58,26 @@ const COPY = {
   malformedCode: "Le code comporte 6 chiffres.",
   generic:
     "Une erreur est survenue de notre côté. Réessayez dans un instant. Si elle continue, prévenez la personne qui vous a invité(e).",
+  inviteTitle: "Entrez votre code",
+  inviteLead: (email: string) =>
+    `Si ${email} est bien l'adresse de cette invitation, nous venons d'y envoyer un code à 6 chiffres. Il est valable 10 minutes.`,
+  inviteResentLead: (email: string) =>
+    `Si ${email} est bien l'adresse de cette invitation, un nouveau code vient d'y être envoyé.`,
+  inviteNoMailLead: "Rien reçu ?",
+  inviteNoMail: (max: number) =>
+    `Regardez dans vos courriers indésirables. Si rien n'arrive, cette adresse n'est sans doute pas celle que l'expéditeur a utilisée : dans ce cas, aucun code n'est envoyé. Après ${max} demandes, ce lien n'envoie plus de code : demandez alors un nouveau lien à l'expéditeur.`,
+  inviteCodeHelper: (product: string) =>
+    `Il se trouve dans l'e-mail de connexion ${product} le plus récent.`,
+  inviteVerify: "Vérifier le code",
+  inviteResend: "Renvoyer un code",
   googleLink: "Continuer avec Google",
   googleDivider: "ou",
   googleFailed:
     "La connexion avec Google n'a pas abouti. Réessayez, ou recevez un code par e-mail.",
   invitationContext:
     "Vous avez reçu une invitation à devenir contact. Connectez-vous pour la consulter. Si vous n'avez pas encore de compte, il sera créé à votre première connexion.",
+  briefInviteContext:
+    "Vous avez reçu une invitation avec un message. Connectez-vous avec l'adresse e-mail à laquelle elle vous a été envoyée.",
   messageContext:
     "Vous avez reçu un message. Connectez-vous avec l'adresse e-mail qui l'a reçu pour le consulter.",
   requestContext:
@@ -83,6 +98,8 @@ export type Notice =
   | "authorize"
   | "deconnecte"
   | "session-expiree"
+  // Phase 6: an invitation that holds a brief (the link /i/<token>).
+  | "invitation-message"
   // Phase 3: why a visitor without a session is asked to sign in, from the validated next.
   | "invitation"
   | "message"
@@ -100,6 +117,7 @@ const NOTICE_COPY: Record<Notice, string> = {
   authorize: COPY.authorizeContext,
   deconnecte: COPY.signedOut,
   "session-expiree": COPY.sessionExpired,
+  "invitation-message": COPY.briefInviteContext,
   invitation: COPY.invitationContext,
   message: COPY.messageContext,
   demande: COPY.requestContext,
@@ -112,6 +130,9 @@ const NOTICE_COPY: Record<Notice, string> = {
 
 // The context follows the validated destination only, never the raw query.
 function contextOf(next: string): Notice | undefined {
+  if (next.startsWith("/i/")) {
+    return "invitation-message";
+  }
   if (next.startsWith("/invitations/")) {
     return "invitation";
   }
@@ -275,8 +296,157 @@ function codeFieldError(error: CodeError | undefined): string | undefined {
   return undefined;
 }
 
+// The link token of a validated next that points at an invitation (/i/<40 hex>), or null.
+const INVITE_NEXT = /^\/i\/([0-9a-f]{40})$/;
+
+export function inviteTokenOf(next: string): string | null {
+  return INVITE_NEXT.exec(next)?.[1] ?? null;
+}
+
+// The error alerts of the code page, in the order of the phase-2 page; the invitation variant
+// shows the same ones with the same sentences.
+function CodeErrorAlerts(props: { error: CodeError | undefined }) {
+  const fieldError = codeFieldError(props.error);
+  return (
+    <>
+      {fieldError ? (
+        <Alert
+          kind="error"
+          lead={fr(COPY.wrongCodeLead)}
+          id={SUMMARY_ID}
+          tabindex={-1}
+          autofocus
+        >
+          {props.error === "wrong-code" ? (
+            <p>{fr(COPY.wrongCodeBody)}</p>
+          ) : null}
+          <p>
+            <a href="#code">{fieldError}</a>
+          </p>
+        </Alert>
+      ) : null}
+      {props.error === "rate-limited" ? (
+        <Alert kind="error" id={SUMMARY_ID} tabindex={-1} autofocus>
+          {fr(COPY.rateLimitVerify)}
+        </Alert>
+      ) : null}
+      {props.error === "send-failed" ? (
+        <Alert kind="error" id={SUMMARY_ID} tabindex={-1} autofocus>
+          {fr(COPY.sendFailed)}
+        </Alert>
+      ) : null}
+      {props.error === "generic" ? (
+        <Alert kind="error" id={SUMMARY_ID} tabindex={-1} autofocus>
+          {fr(COPY.generic)}
+        </Alert>
+      ) : null}
+    </>
+  );
+}
+
+// P34: the code page of an invitation (UI-SPEC P33b). The typed address is the only thing it
+// shows back, and it stays in POST bodies and hidden fields: « Changer d'adresse e-mail » goes to
+// the link page with nothing in the URL, and « Renvoyer un code » posts to the link's own route.
+function InviteCodePage(props: CodePageProps & { token: string }) {
+  const fieldError = codeFieldError(props.error);
+  const hasSummary = props.error !== undefined;
+  const resendAction = `/i/${props.token}/code`;
+  const changeAddress = `/i/${props.token}`;
+  const noMail = (
+    <Alert kind="info" lead={fr(COPY.inviteNoMailLead)}>
+      <p>{fr(COPY.inviteNoMail(INVITE_LIMITS.maxOtpSends))}</p>
+    </Alert>
+  );
+  if (props.error === "locked" || props.error === "expired") {
+    const locked = props.error === "locked";
+    return (
+      <Page
+        title={COPY.inviteTitle}
+        productName={props.productName}
+        shell="focus"
+      >
+        <div class="form-page">
+          <h1>{COPY.inviteTitle}</h1>
+          {noMail}
+          <Alert
+            kind="error"
+            lead={fr(locked ? COPY.lockedLead : COPY.expiredLead)}
+            id={SUMMARY_ID}
+            tabindex={-1}
+            autofocus
+          >
+            <p>{fr(locked ? COPY.lockedBody : COPY.expiredBody)}</p>
+          </Alert>
+          <form method="post" action={resendAction}>
+            <input type="hidden" name="email" value={props.email} />
+            <input type="hidden" name="resend" value="1" />
+            <div class="actions">
+              <Button variant="primary">{COPY.newCode}</Button>
+            </div>
+          </form>
+          <div class="actions">
+            <Button variant="link" href={changeAddress}>
+              Changer d'adresse e-mail
+            </Button>
+          </div>
+        </div>
+      </Page>
+    );
+  }
+  return (
+    <Page
+      title={COPY.inviteTitle}
+      productName={props.productName}
+      shell="focus"
+    >
+      <div class="form-page">
+        <h1>{COPY.inviteTitle}</h1>
+        <p class="account-email">
+          {fr(
+            props.resent
+              ? COPY.inviteResentLead(props.email)
+              : COPY.inviteLead(props.email),
+          )}
+        </p>
+        {noMail}
+        <CodeErrorAlerts error={props.error} />
+        <form method="post" action="/connexion/code">
+          <input type="hidden" name="email" value={props.email} />
+          <input type="hidden" name="next" value={props.next} />
+          <Field
+            name="code"
+            label="Code à 6 chiffres"
+            kind="code"
+            helper={fr(COPY.inviteCodeHelper(props.productName))}
+            error={fieldError}
+            required
+            autofocus={!hasSummary}
+          />
+          <div class="actions">
+            <Button variant="primary">{COPY.inviteVerify}</Button>
+          </div>
+        </form>
+        <div class="actions">
+          <form method="post" action={resendAction}>
+            <input type="hidden" name="email" value={props.email} />
+            <input type="hidden" name="resend" value="1" />
+            <Button variant="secondary">{COPY.inviteResend}</Button>
+          </form>
+          <Button variant="link" href={changeAddress}>
+            Changer d'adresse e-mail
+          </Button>
+        </div>
+      </div>
+    </Page>
+  );
+}
+
 // P2: code entry.
 export function CodePage(props: CodePageProps) {
+  const inviteToken = inviteTokenOf(props.next);
+  if (inviteToken !== null) {
+    return <InviteCodePage {...props} token={inviteToken} />;
+  }
   const fieldError = codeFieldError(props.error);
   const hasSummary = props.error !== undefined;
   const changeAddress = `/connexion?email=${encodeURIComponent(props.email)}&next=${encodeURIComponent(props.next)}`;
@@ -330,37 +500,7 @@ export function CodePage(props: CodePageProps) {
             {fr(`Un nouveau code vient d'être envoyé à ${props.email}.`)}
           </Alert>
         ) : null}
-        {fieldError ? (
-          <Alert
-            kind="error"
-            lead={fr(COPY.wrongCodeLead)}
-            id={SUMMARY_ID}
-            tabindex={-1}
-            autofocus
-          >
-            {props.error === "wrong-code" ? (
-              <p>{fr(COPY.wrongCodeBody)}</p>
-            ) : null}
-            <p>
-              <a href="#code">{fieldError}</a>
-            </p>
-          </Alert>
-        ) : null}
-        {props.error === "rate-limited" ? (
-          <Alert kind="error" id={SUMMARY_ID} tabindex={-1} autofocus>
-            {fr(COPY.rateLimitVerify)}
-          </Alert>
-        ) : null}
-        {props.error === "send-failed" ? (
-          <Alert kind="error" id={SUMMARY_ID} tabindex={-1} autofocus>
-            {fr(COPY.sendFailed)}
-          </Alert>
-        ) : null}
-        {props.error === "generic" ? (
-          <Alert kind="error" id={SUMMARY_ID} tabindex={-1} autofocus>
-            {fr(COPY.generic)}
-          </Alert>
-        ) : null}
+        <CodeErrorAlerts error={props.error} />
         <form method="post" action="/connexion/code">
           <input type="hidden" name="email" value={props.email} />
           <input type="hidden" name="next" value={props.next} />
@@ -435,7 +575,7 @@ async function errorCodeOf(response: Response): Promise<string | undefined> {
   return undefined;
 }
 
-function googleEnabled(env: Env): boolean {
+export function googleEnabled(env: Env): boolean {
   return Boolean(env.GOOGLE_CLIENT_ID) && Boolean(env.GOOGLE_CLIENT_SECRET);
 }
 
