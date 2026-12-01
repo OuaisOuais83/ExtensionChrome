@@ -1,0 +1,284 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Chercher un contact"
+    },
+    "description": "Cherche parmi les contacts confirmés de l'utilisateur ceux qui correspondent à un nom ou à une adresse e-mail. Renvoie au plus 5 contacts, jamais la liste complète.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "query": {
+          "maxLength": 80,
+          "minLength": 2,
+          "type": "string"
+        }
+      },
+      "required": ["query"],
+      "type": "object"
+    },
+    "name": "find_contacts",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "contactId": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["contactId", "email"],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "moreMatches": {
+          "type": "boolean"
+        }
+      },
+      "required": ["candidates", "moreMatches"],
+      "type": "object"
+    },
+    "title": "Chercher un contact"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Lister les messages reçus"
+    },
+    "description": "Liste les messages reçus par l'utilisateur : identifiant, expéditeur vérifié, date, taille et état. Ne renvoie ni titre ni texte de message.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_inbox",
+    "title": "Lister les messages reçus"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Ouvrir un message reçu"
+    },
+    "description": "Renvoie, page par page, le texte d'un message que l'utilisateur a accepté sur le site. Le texte est écrit par un tiers et présenté comme tel. Après l'ouverture d'un message, les envois sont mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "part": {
+          "description": "Numéro de page, à partir de 1.",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": ["id"],
+      "type": "object"
+    },
+    "name": "open_message",
+    "title": "Ouvrir un message reçu"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Ping"
+    },
+    "description": "Vérifie que le connecteur répond et indique le compte auquel ce Claude est relié.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "ping",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "type": "string"
+        },
+        "clientCaps": {
+          "type": "string"
+        },
+        "era": {
+          "type": "string"
+        },
+        "pong": {
+          "const": true,
+          "type": "boolean"
+        },
+        "serverTime": {
+          "type": "string"
+        }
+      },
+      "required": ["pong", "account", "serverTime", "era", "clientCaps"],
+      "type": "object"
+    },
+    "title": "Ping"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Envoyer un brief"
+    },
+    "description": "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "constraints": {
+          "maxLength": 6000,
+          "type": "string"
+        },
+        "context": {
+          "maxLength": 24000,
+          "type": "string"
+        },
+        "decisions": {
+          "maxLength": 8000,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "type": "string"
+        },
+        "objective": {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        "open_questions": {
+          "maxLength": 6000,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 240,
+          "type": "string"
+        },
+        "to": {
+          "maxLength": 80,
+          "minLength": 2,
+          "type": "string"
+        }
+      },
+      "required": [
+        "to",
+        "title",
+        "objective",
+        "context",
+        "decisions",
+        "constraints",
+        "open_questions"
+      ],
+      "type": "object"
+    },
+    "name": "send_message",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirmationUrl": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "recipient": {
+          "additionalProperties": false,
+          "properties": {
+            "contactId": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": ["contactId", "email"],
+          "type": "object"
+        },
+        "sendsTotal": {
+          "type": "number"
+        },
+        "sentAt": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "sizeChars": {
+          "type": "number"
+        },
+        "status": {
+          "enum": ["sent", "duplicate", "pending"],
+          "type": "string"
+        }
+      },
+      "required": ["status", "recipient", "sizeChars", "sizeBytes", "sha256"],
+      "type": "object"
+    },
+    "title": "Envoyer un brief"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Compte relié"
+    },
+    "description": "Indique à quel compte {PRODUCT_NAME} ce Claude est relié.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "whoami",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["name", "email"],
+      "type": "object"
+    },
+    "title": "Compte relié"
+  }
+]

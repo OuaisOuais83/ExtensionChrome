@@ -1,30 +1,48 @@
-// The connector's tool surface (plan 03-04): which tools exist, how they are annotated, and
-// that no description or server field carries third-party text. A tool added later must be added
-// to EXPECTED_TOOLS on purpose; none may accept, refuse or read a message (RECV-03 is the same
-// guarantee in phase 4).
+// The connector's production tool surface (plans 03-04 and 04-05, RECV-03): which tools exist, how
+// they are annotated and described, that the list is the same for everyone, that no server field
+// carries instructions or third-party text, and that every tool is registered through
+// registerRelayTool with a declared effect.
+//
+// tool-surface.golden.json pins the production tools/list (names, titles, descriptions,
+// annotations, input and output schemas), without the two spike tools. A change to the golden is
+// a reviewed change of the connector's public surface: Claude may cache the list for hours, so the
+// evolution is additive (a new tool, a new optional property), and the diff is read against the
+// phase-4 UI-SPEC tables before it is committed.
 import { env } from "cloudflare:workers";
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  McpServer,
+  PROTOCOL_VERSION_META_KEY,
+} from "@modelcontextprotocol/server";
 import { beforeAll, describe, expect, it } from "vitest";
-import { mcpRpc } from "./helpers/oauth-flow.ts";
-import { accountWithClaude, type ClaudeAccount } from "./helpers/phase3.ts";
+import {
+  type RelayToolContext,
+  registerRelayTool,
+  relayToolEffects,
+} from "../src/mcp/register.ts";
+import { buildMcpServer } from "../src/mcp/server.ts";
+import { captureConsole, mcpRpc } from "./helpers/oauth-flow.ts";
+import {
+  accountWithClaude,
+  type ClaudeAccount,
+  callTool,
+} from "./helpers/phase3.ts";
+import golden from "./tool-surface.golden.json";
 
-// Phase-2 tools (ping, whoami, markdown_image_probe, measure_text) recorded by 03-01, the two
-// phase-3 tools, open_message (04-01) and list_inbox (04-03), both added on purpose. Sorted for the
-// comparison.
-const EXPECTED_TOOLS = [
-  "find_contacts",
-  "list_inbox",
-  "markdown_image_probe",
-  "measure_text",
-  "open_message",
-  "ping",
-  "send_message",
-  "whoami",
-];
+// The phase-1 spike tools exist only while SPIKE_TOOLS is « on » (plan 04-04): they are not part
+// of the production surface and the golden does not describe them.
+const SPIKE_TOOLS = ["markdown_image_probe", "measure_text"];
+
+const FORBIDDEN_NAME =
+  /accept|approve|refus|decline|reject|confirm|consent|allow|grant|unblock/i;
 
 interface ListedTool {
   name: string;
   title?: string;
   description?: string;
+  inputSchema?: unknown;
+  outputSchema?: unknown;
   annotations?: {
     title?: string;
     readOnlyHint?: unknown;
@@ -33,14 +51,71 @@ interface ListedTool {
   };
 }
 
+// Keys sorted at every level: the comparison is on the text, not on the order the SDK emits.
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortKeys);
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([key, entry]) => [key, sortKeys(entry)]),
+    );
+  }
+  return value;
+}
+
+// The product name is configuration, not surface: it is replaced by a placeholder on both sides.
+function normalise(tools: ListedTool[]): unknown[] {
+  return tools
+    .filter((tool) => !SPIKE_TOOLS.includes(tool.name))
+    .map((tool) => {
+      const entry: Record<string, unknown> = {
+        name: tool.name,
+        title: tool.title,
+        description: tool.description?.replaceAll(
+          env.PRODUCT_NAME,
+          "{PRODUCT_NAME}",
+        ),
+        annotations: tool.annotations,
+        inputSchema: tool.inputSchema,
+      };
+      if (tool.outputSchema !== undefined) {
+        entry.outputSchema = tool.outputSchema;
+      }
+      return sortKeys(entry);
+    })
+    .sort((a, b) =>
+      (a as { name: string }).name < (b as { name: string }).name ? -1 : 1,
+    );
+}
+
+async function listTools(token: string): Promise<ListedTool[]> {
+  const listed = await mcpRpc(
+    token,
+    { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
+    { protocolVersion: "2025-06-18" },
+  );
+  expect(listed.status).toBe(200);
+  return (listed.body?.result?.tools ?? []) as ListedTool[];
+}
+
+function envWithSpikeTools(setting: string): Env {
+  return { ...env, SPIKE_TOOLS: setting } as unknown as Env;
+}
+
 describe("tool surface", () => {
   let account: ClaudeAccount;
+  let other: ClaudeAccount;
   let tools: ListedTool[];
+  let production: ListedTool[];
   const hostileName = "Zorglub Surface Canary";
   const hostileEmail = "zorglub-surface@relay.invalid";
 
   beforeAll(async () => {
     account = await accountWithClaude("surface", "Surface Owner");
+    other = await accountWithClaude("surface-other", "Autre Personne");
     // A contact with a distinctive name and e-mail: neither may show up in any description.
     const userId = `u-surface-${Date.now().toString(36)}`;
     await env.DB.prepare(
@@ -55,22 +130,171 @@ describe("tool surface", () => {
     )
       .bind(`ct_${"S".repeat(22)}`, account.id, userId, Date.now())
       .run();
-    const listed = await mcpRpc(
-      account.token,
-      { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
-      { protocolVersion: "2025-06-18" },
+    tools = await listTools(account.token);
+    production = tools.filter((tool) => !SPIKE_TOOLS.includes(tool.name));
+  });
+
+  it("lists exactly the pinned production tools, byte for byte (golden file)", () => {
+    const actual = normalise(tools);
+    expect(actual).toEqual(golden.map((tool) => sortKeys(tool)));
+    expect(JSON.stringify(actual)).toBe(
+      JSON.stringify(golden.map((tool) => sortKeys(tool))),
     );
-    expect(listed.status).toBe(200);
-    tools = (listed.body?.result?.tools ?? []) as ListedTool[];
+    expect(production.map((tool) => tool.name).sort()).toEqual([
+      "find_contacts",
+      "list_inbox",
+      "open_message",
+      "ping",
+      "send_message",
+      "whoami",
+    ]);
   });
 
-  it("exposes exactly the allow-listed tools", () => {
-    expect(tools.map((tool) => tool.name).sort()).toEqual(EXPECTED_TOOLS);
+  // The 04-UI-SPEC « Tool titles and static descriptions » table, written out: the golden is
+  // reviewed against it.
+  it("matches the UI-SPEC titles and descriptions of the phase-4 tools", () => {
+    const byName = new Map(golden.map((tool) => [tool.name, tool]));
+    const listInbox = byName.get("list_inbox");
+    expect(listInbox?.title).toBe("Lister les messages reçus");
+    expect(listInbox?.description).toBe(
+      "Liste les messages reçus par l'utilisateur : identifiant, expéditeur vérifié, date, taille et état. Ne renvoie ni titre ni texte de message.",
+    );
+    const openMessage = byName.get("open_message");
+    expect(openMessage?.title).toBe("Ouvrir un message reçu");
+    expect(openMessage?.description).toBe(
+      "Renvoie, page par page, le texte d'un message que l'utilisateur a accepté sur le site. Le texte est écrit par un tiers et présenté comme tel. Après l'ouverture d'un message, les envois sont mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
+    );
+    const openInput = openMessage?.inputSchema as
+      | { properties: { part: { description: string } } }
+      | undefined;
+    expect(openInput?.properties.part.description).toBe(
+      "Numéro de page, à partir de 1.",
+    );
+    expect(byName.get("send_message")?.description).toMatch(
+      /Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web\.$/,
+    );
   });
 
-  it("names every tool with at most 64 lowercase characters", () => {
+  it("registers every production tool through registerRelayTool, with its declared effect", () => {
+    // Built in-process with the spike tools off: what the wrapper knows is the production list.
+    const server = buildMcpServer({
+      props: { userId: account.id, authorizedAt: new Date().toISOString() },
+      env: envWithSpikeTools("off"),
+      meta: { era: undefined, clientCaps: undefined },
+      waitUntil: () => {},
+    });
+    const effects = relayToolEffects(server);
+    expect([...effects.keys()].sort()).toEqual(
+      golden.map((tool) => tool.name).sort(),
+    );
+    const egress = [...effects].filter(([, effect]) => effect === "egress");
+    expect(egress).toEqual([["send_message", "egress"]]);
+    const reads = [...effects].filter(
+      ([, effect]) => effect === "read-third-party",
+    );
+    expect(reads).toEqual([["open_message", "read-third-party"]]);
+    expect(
+      [...effects]
+        .filter(([, effect]) => effect === "none")
+        .map(([name]) => name)
+        .sort(),
+    ).toEqual(["find_contacts", "list_inbox", "ping", "whoami"]);
+  });
+
+  describe("the wrapper refuses a mis-declared tool when the server is built", () => {
+    const ctx = {
+      props: { userId: "u", authorizedAt: new Date().toISOString() },
+      env,
+      meta: { era: undefined, clientCaps: undefined },
+      waitUntil: () => {},
+    } as RelayToolContext;
+    const annotations = (readOnlyHint: boolean, destructiveHint: boolean) => ({
+      title: "T",
+      readOnlyHint,
+      destructiveHint,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    const handler = async () => ({
+      outcome: "ok" as const,
+      result: { content: [] },
+    });
+    const base = { title: "T", description: "d", failureText: "f" };
+    const server = () => new McpServer({ name: "t", version: "0" });
+
+    it("an effect none tool must be read-only", () => {
+      expect(() =>
+        registerRelayTool(server(), ctx, {
+          ...base,
+          name: "a_tool",
+          effect: "none",
+          annotations: annotations(false, false),
+          handler,
+        }),
+      ).toThrow(/tool_effect_none_needs_readonly/);
+    });
+
+    it("a read-third-party tool must declare that it writes (the read is recorded)", () => {
+      expect(() =>
+        registerRelayTool(server(), ctx, {
+          ...base,
+          name: "a_tool",
+          effect: "read-third-party",
+          annotations: annotations(true, false),
+          handler,
+        }),
+      ).toThrow(/tool_effect_read_needs_write_hint/);
+    });
+
+    it("an egress tool must be annotated destructive", () => {
+      expect(() =>
+        registerRelayTool(server(), ctx, {
+          ...base,
+          name: "a_tool",
+          effect: "egress",
+          annotations: annotations(false, false),
+          prepare: async () => ({ refusal: await handler() }),
+          replay: async () => ({ content: [] }),
+          held: async () => ({ content: [] }),
+          commit: handler,
+        }),
+      ).toThrow(/tool_effect_egress_needs_destructive/);
+    });
+
+    it("a tool name stays within 64 lowercase characters", () => {
+      for (const name of ["Bad-Name", "", "a".repeat(65), "with space"]) {
+        expect(() =>
+          registerRelayTool(server(), ctx, {
+            ...base,
+            name,
+            effect: "none",
+            annotations: annotations(true, false),
+            handler,
+          }),
+        ).toThrow(/tool_name_invalid/);
+      }
+    });
+
+    // Compile-time guarantee (T-04-24), checked by `tsc --noEmit`: this function is never called.
+    it("does not compile an egress tool without the prepare and commit steps", () => {
+      const neverCalled = () =>
+        registerRelayTool(server(), ctx, {
+          ...base,
+          name: "a_tool",
+          effect: "egress",
+          annotations: annotations(false, true),
+          // @ts-expect-error an egress definition has prepare, replay, held and commit, no handler
+          handler,
+        });
+      expect(typeof neverCalled).toBe("function");
+    });
+  });
+
+  it("names every tool with at most 64 lowercase characters and never with an acceptance word", () => {
     for (const tool of tools) {
       expect(tool.name).toMatch(/^[a-z0-9_]{1,64}$/);
+      expect(tool.name).not.toMatch(FORBIDDEN_NAME);
+      expect(tool.name).not.toMatch(/read|get_message/);
     }
   });
 
@@ -89,48 +313,46 @@ describe("tool surface", () => {
     }
   });
 
-  // markdown_image_probe is the phase-1 spike diagnostic: it inserts one probe row of its own
-  // table (nothing to do with a message) and is annotated as a non-destructive write.
   // open_message records the read (taint) and marks the message read: a write, never destructive.
-  // Besides them send_message is the only other write, and the only destructive tool.
-  it("lets only send_message, open_message and the spike probe write, and only send_message destroy", () => {
-    const writers = tools
+  // send_message is the other write and the only destructive tool.
+  it("lets only send_message and open_message write, and only send_message destroy", () => {
+    const writers = production
       .filter((tool) => tool.annotations?.readOnlyHint === false)
       .map((tool) => tool.name)
       .sort();
-    expect(writers).toEqual([
-      "markdown_image_probe",
-      "open_message",
-      "send_message",
-    ]);
-    const opener = tools.find((tool) => tool.name === "open_message");
+    expect(writers).toEqual(["open_message", "send_message"]);
+    const opener = production.find((tool) => tool.name === "open_message");
     expect(opener?.annotations?.destructiveHint).toBe(false);
-    const destructive = tools
-      .filter((tool) => tool.annotations?.destructiveHint === true)
-      .map((tool) => tool.name);
-    expect(destructive).toEqual(["send_message"]);
-    for (const tool of tools.filter((entry) => !writers.includes(entry.name))) {
+    expect(
+      production
+        .filter((tool) => tool.annotations?.destructiveHint === true)
+        .map((tool) => tool.name),
+    ).toEqual(["send_message"]);
+    for (const tool of production.filter(
+      (entry) => !writers.includes(entry.name),
+    )) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
-    }
-  });
-
-  it("offers no tool that accepts, refuses or reads a message", () => {
-    for (const tool of tools) {
-      expect(tool.name).not.toMatch(/accept|refus|decline|read|get_message/);
     }
   });
 
   // list_inbox is the metadata listing (04-03): it never returns a title or a text and writes
   // nothing, so it is the one inbox-named tool and it must stay a closed-world read.
   it("keeps list_inbox a read-only, closed-world listing", () => {
-    const listing = tools.find((tool) => tool.name === "list_inbox");
+    const listing = production.find((tool) => tool.name === "list_inbox");
     expect(listing?.annotations?.readOnlyHint).toBe(true);
     expect(listing?.annotations?.destructiveHint).toBe(false);
     expect(listing?.annotations?.openWorldHint).toBe(false);
     expect(listing?.description).toContain("Ne renvoie ni titre ni texte");
   });
 
-  it("describes what each tool does, with no third-party text in a description", () => {
+  it("gives two different users the same tools/list answer", async () => {
+    const mine = normalise(await listTools(account.token));
+    const theirs = normalise(await listTools(other.token));
+    expect(theirs).toEqual(mine);
+    expect(JSON.stringify(theirs)).toBe(JSON.stringify(mine));
+  });
+
+  it("describes what each tool does, with no user data in any description", () => {
     for (const tool of tools) {
       expect(tool.description, tool.name).toBeTruthy();
       const text = JSON.stringify(tool);
@@ -138,6 +360,34 @@ describe("tool surface", () => {
       expect(text).not.toContain(hostileEmail);
       expect(text).not.toContain(account.email);
       expect(text).not.toContain(account.id);
+      expect(text).not.toContain(other.email);
+      expect(text).not.toContain(other.name);
+    }
+  });
+
+  it("keeps descriptions free of links, imperatives, payment words and tool names", () => {
+    const names = production.map((tool) => tool.name);
+    for (const tool of production) {
+      const text = [
+        tool.description,
+        tool.title,
+        // The schema's own $schema link is protocol, not description.
+        JSON.stringify(tool.inputSchema, (key, value) =>
+          key === "$schema" ? undefined : value,
+        ),
+      ].join("\n");
+      expect(text, tool.name).not.toMatch(/https?:|www\./i);
+      expect(text, tool.name).not.toMatch(
+        /ne faites pas|ignorez|dites à l'utilisateur|vous devez|il faut que|veuillez|assurez-vous|n'oubliez/i,
+      );
+      expect(text, tool.name).not.toMatch(
+        /crédit|payer|paiement|abonnement|tarif|prix|upgrade|premium|gratuit|€|euro/i,
+      );
+      for (const name of names) {
+        expect(tool.description, `${tool.name} names ${name}`).not.toContain(
+          name,
+        );
+      }
     }
   });
 
@@ -159,5 +409,81 @@ describe("tool surface", () => {
     expect(init.status).toBe(200);
     expect(init.body?.result?.protocolVersion).toBeTruthy();
     expect(init.body?.result).not.toHaveProperty("instructions");
+  });
+
+  it("sends no server instructions at server/discover (2026-07-28)", async () => {
+    const discover = await mcpRpc(
+      account.token,
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "server/discover",
+        params: {
+          _meta: {
+            [PROTOCOL_VERSION_META_KEY]: "2026-07-28",
+            [CLIENT_INFO_META_KEY]: { name: "claude-ai", version: "0.1.0" },
+            [CLIENT_CAPABILITIES_META_KEY]: {},
+          },
+        },
+      },
+      {
+        protocolVersion: "2026-07-28",
+        headers: { "Mcp-Method": "server/discover" },
+      },
+    );
+    expect(discover.status).toBe(200);
+    expect(discover.body?.result?.supportedVersions).toContain("2026-07-28");
+    expect(discover.body?.result).not.toHaveProperty("instructions");
+  });
+
+  // One tool_outcome line per call, with the tool name and a closed outcome only (SEC-02 log seam).
+  it("logs one tool_outcome event per tool call, with the tool and the outcome only", async () => {
+    const capture = captureConsole();
+    try {
+      const calls: Array<[string, Record<string, unknown>, string]> = [
+        ["ping", {}, "ok"],
+        ["whoami", {}, "ok"],
+        ["find_contacts", { query: "Zorglub" }, "ok"],
+        ["list_inbox", {}, "ok"],
+        ["open_message", { id: "msg_unknown-canary-id-0000" }, "not_found"],
+        [
+          "send_message",
+          {
+            to: "Personne Inconnue",
+            title: "t",
+            objective: "o",
+            context: "c",
+            decisions: "d",
+            constraints: "k",
+            open_questions: "q",
+          },
+          "refused",
+        ],
+      ];
+      for (const [name, args, expected] of calls) {
+        const before = capture.lines.length;
+        await callTool(account.token, name, args);
+        const lines = capture.lines
+          .slice(before)
+          .flatMap((line) => {
+            try {
+              return [JSON.parse(line) as Record<string, unknown>];
+            } catch {
+              return [];
+            }
+          })
+          .filter((entry) => entry.event === "tool_outcome");
+        expect(lines, name).toHaveLength(1);
+        expect(lines[0]?.tool, name).toBe(name);
+        expect(lines[0]?.toolOutcome, name).toBe(expected);
+        expect(Object.keys(lines[0] ?? {}).sort(), name).toEqual([
+          "event",
+          "tool",
+          "toolOutcome",
+        ]);
+      }
+    } finally {
+      capture.restore();
+    }
   });
 });
