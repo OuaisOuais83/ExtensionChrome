@@ -8,6 +8,7 @@ import {
   confirmRequestStatements,
   INVITATION_ID_PATTERN,
   LIST_LIMIT,
+  rejectRequestStatement,
 } from "../contacts.ts";
 import { MESSAGE_TTL_MS } from "../send-message.ts";
 import {
@@ -17,7 +18,11 @@ import {
   windowCounts,
 } from "./create.ts";
 import { INVITE_ID_PATTERN } from "./crypto.ts";
-import { type InvitationState, senderFacingState } from "./state.ts";
+import {
+  effectiveInvitationState,
+  type InvitationState,
+  senderFacingState,
+} from "./state.ts";
 
 export interface InvitationOfRequest {
   id: string;
@@ -147,6 +152,107 @@ export async function confirmInvitationRequest(
   ]);
   const changed = results[0]?.meta.changes === 1;
   return { changed, notificationId: changed ? confirm.notificationId : null };
+}
+
+// What the sender's confirmation page shows of an invitation-born request (plan 06-10, UI-SPEC P44,
+// D56, D77): the claimer's verified address in full, the name they chose (untrusted), the dates and
+// the size of the brief that waits. Never the text. `expired` says that the time ran out while the
+// stored state still reads claimed: the page then sends the sender to the expired share page and
+// no decision is taken.
+export interface InvitationRequestView {
+  expired: boolean;
+  invitationId: string;
+  inviteeEmail: string;
+  inviteeName: string;
+  claimedAt: number;
+  sentAt: number;
+  sizeChars: number;
+  expiresAt: number;
+}
+
+// The invitation-born request of this sender that can still be decided, or that ran out its time
+// (read-time expiry, D77). A silenced claim, a handled one, another sender's and an unknown or
+// malformed id are one answer: null, the phase-3 404.
+export async function getInvitationRequestView(
+  db: D1Database,
+  requestId: string,
+  senderId: string,
+  now: number,
+): Promise<InvitationRequestView | null> {
+  if (!INVITATION_ID_PATTERN.test(requestId)) {
+    return null;
+  }
+  const row = await db
+    .prepare(
+      `SELECT bi.id AS id, bi.state AS state, bi.expires_at AS expires_at,
+              bi.size_chars AS size_chars, bi.created_at AS created_at,
+              COALESCE(bi.claimed_at, ci.claimed_at) AS claimed_at,
+              ci.silenced_at AS silenced_at, u."email" AS email, u."name" AS name
+         FROM brief_invitation bi
+         JOIN contact_invitation ci ON ci.id = bi.request_id
+         JOIN "user" u ON u."id" = bi.claimed_by
+        WHERE bi.request_id = ?1 AND bi.sender_id = ?2 AND ci.inviter_id = ?2`,
+    )
+    .bind(requestId, senderId)
+    .first<{
+      id: string;
+      state: string;
+      expires_at: number;
+      size_chars: number;
+      created_at: number;
+      claimed_at: number | null;
+      silenced_at: number | null;
+      email: string;
+      name: string | null;
+    }>();
+  if (!row || row.silenced_at !== null) {
+    return null;
+  }
+  const effective = effectiveInvitationState(row, now);
+  if (effective !== "claimed" && effective !== "expired") {
+    return null;
+  }
+  return {
+    expired: effective === "expired",
+    invitationId: row.id,
+    inviteeEmail: row.email,
+    inviteeName: row.name ?? "",
+    claimedAt: Number(row.claimed_at ?? row.created_at),
+    sentAt: row.created_at,
+    sizeChars: row.size_chars,
+    expiresAt: row.expires_at,
+  };
+}
+
+// The sender refuses the request of an invitation (UI-SPEC D56, P44): the phase-3 refusal and the
+// end of the invitation are one batch. The second statement acts only when the first one applied
+// (same resolved_at), so the brief is erased exactly when the request was refused, and a request
+// that is silenced, handled, expired or another sender's changes nothing. No notification is
+// written: the invited person is not told of the refusal (decision P9).
+export async function rejectInvitationRequest(
+  db: D1Database,
+  requestId: string,
+  senderId: string,
+  now: number,
+): Promise<{ changed: boolean }> {
+  if (!INVITATION_ID_PATTERN.test(requestId)) {
+    return { changed: false };
+  }
+  const results = await db.batch([
+    rejectRequestStatement(db, requestId, senderId, now),
+    db
+      .prepare(
+        `UPDATE brief_invitation
+            SET state = 'sender_declined', resolved_at = ?3, ciphertext = NULL, wrap = NULL,
+                wrap_ref = NULL, erased_at = ?3
+          WHERE request_id = ?1 AND sender_id = ?2 AND state = 'claimed' AND expires_at > ?3
+            AND EXISTS (SELECT 1 FROM contact_invitation ci
+                         WHERE ci.id = brief_invitation.request_id AND ci.state = 'rejected'
+                           AND ci.resolved_at = ?3)`,
+      )
+      .bind(requestId, senderId, now),
+  ]);
+  return { changed: results[0]?.meta.changes === 1 };
 }
 
 // What the sender's web pages show of one invitation of theirs (plan 06-08, UI-SPEC P42, D74, D76,

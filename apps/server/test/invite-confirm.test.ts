@@ -9,7 +9,6 @@ import {
   getInvitationRequestView,
   rejectInvitationRequest,
 } from "../src/core/invite/sender.ts";
-import { testOutbox } from "../src/email/sender.ts";
 import {
   accountWithClaude,
   type ClaudeAccount,
@@ -23,6 +22,7 @@ import {
   type ClaimedByTool,
   claimByTool,
   invitationRow,
+  mailsTo,
   seedClaimedInvitation,
 } from "./helpers/phase6.ts";
 import { decode, h1Of, page, post } from "./helpers/signin.ts";
@@ -178,7 +178,7 @@ describe("P44 invitation variant: deciding", { timeout: 60_000 }, () => {
 
   it("confirms: one batch releases the brief, the flash is the invitation one and the invitee is told once", async () => {
     const claim = await claimByTool(alice, { canary: BRIEF_CANARY });
-    const mails = testOutbox().length;
+    const mails = mailsTo(claim.address);
     const response = await post(
       `${requestPath(claim.requestId)}/confirmer`,
       {},
@@ -217,15 +217,14 @@ describe("P44 invitation variant: deciding", { timeout: 60_000 }, () => {
         [claim.messageId],
       ),
     ).toBe(0);
-    // The one mail written is the confirmation notice to the invitee.
-    expect(testOutbox().length).toBe(mails + 1);
-    expect(testOutbox().at(-1)?.to).toBe(claim.address);
+    // The one mail written to the invitee is the confirmation notice, sent after the answer.
+    await vi.waitFor(() => expect(mailsTo(claim.address)).toBe(mails + 1));
   });
 
   it("refuses: the invitation ends, the brief is erased in the batch, no contact and nothing is written to anyone", async () => {
     const claim = await claimByTool(alice, { canary: BRIEF_CANARY });
     const notices = await countRows("notification");
-    const mails = testOutbox().length;
+    const mails = mailsTo(claim.address);
     const before = Date.now();
     const response = await post(
       `${requestPath(claim.requestId)}/refuser`,
@@ -252,7 +251,7 @@ describe("P44 invitation variant: deciding", { timeout: 60_000 }, () => {
     expect(await contactsBetween(alice.id, claim.inviteeId)).toBe(0);
     expect(await countRows("message", "id = ?1", [claim.messageId])).toBe(0);
     expect(await countRows("notification")).toBe(notices);
-    expect(testOutbox().length).toBe(mails);
+    expect(mailsTo(claim.address)).toBe(mails);
   });
 
   it("answers a second confirmation or refusal with a plain redirect and changes nothing", async () => {

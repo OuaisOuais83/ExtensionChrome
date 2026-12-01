@@ -694,6 +694,24 @@ export async function confirmRequest(
   return { changed, notificationId: changed ? notice : null };
 }
 
+// The statement of a refusal, exported so that a refusal that ends more than the request (an
+// invitation's held brief, plan 06-10) runs exactly this one first, in the same batch. Its change
+// count says whether the refusal applied.
+export function rejectRequestStatement(
+  db: D1Database,
+  id: string,
+  inviterId: string,
+  now: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE contact_invitation SET state = 'rejected', resolved_at = ?3
+        WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'
+          AND silenced_at IS NULL AND expires_at > ?3`,
+    )
+    .bind(id, inviterId, now);
+}
+
 // The inviter says no: the request is closed and nothing else is written.
 export async function rejectRequest(
   db: D1Database,
@@ -704,14 +722,7 @@ export async function rejectRequest(
   if (!INVITATION_ID_PATTERN.test(id)) {
     return { changed: false };
   }
-  const result = await db
-    .prepare(
-      `UPDATE contact_invitation SET state = 'rejected', resolved_at = ?3
-        WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'
-          AND silenced_at IS NULL AND expires_at > ?3`,
-    )
-    .bind(id, inviterId, now)
-    .run();
+  const result = await rejectRequestStatement(db, id, inviterId, now).run();
   return { changed: result.meta.changes === 1 };
 }
 
