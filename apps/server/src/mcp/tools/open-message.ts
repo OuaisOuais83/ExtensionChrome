@@ -19,6 +19,11 @@ import {
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../../read/model-text.ts";
+import {
+  type Report,
+  SANITIZER_VERSION,
+  sanitizeForModel,
+} from "../../read/sanitize.ts";
 import { type Keyring, keyringFromEnv } from "../../vault/vault.ts";
 
 export interface OpenMessageDeps {
@@ -57,6 +62,16 @@ async function senderOf(
     .bind(id, userId)
     .first<{ sender_id: string }>();
   return row?.sender_id ?? null;
+}
+
+function sumReports(a: Report, b: Report): Report {
+  return {
+    invisibleRemoved: a.invisibleRemoved + b.invisibleRemoved,
+    hiddenTagText: a.hiddenTagText || b.hiddenTagText,
+    images: a.images + b.images,
+    links: a.links + b.links,
+    html: a.html + b.html,
+  };
 }
 
 export async function openMessageForModel(
@@ -111,6 +126,11 @@ export async function openMessageForModel(
   // first line and the blank line that follows.
   const firstBreak = opened.canonical.indexOf("\n\n");
   const body = firstBreak === -1 ? "" : opened.canonical.slice(firstBreak + 2);
+  // Sanitised after the slice (a single page here; 04-03 slices first, research Pitfall 2). The
+  // title and the body are separate texts, so each is sanitised alone and the counts are summed.
+  // The stored message and the web page keep the sender's original.
+  const cleanTitle = sanitizeForModel(opened.brief.title);
+  const cleanBody = sanitizeForModel(body);
   const text = buildEnvelope({
     productName: deps.productName,
     senderEmail: meta.senderEmail,
@@ -119,8 +139,10 @@ export async function openMessageForModel(
     page: 1,
     pages: 1,
     sha256: meta.contentSha256,
-    title: opened.brief.title,
-    body,
+    title: cleanTitle.text,
+    body: cleanBody.text,
+    report: sumReports(cleanTitle.report, cleanBody.report),
+    sanitizerVersion: SANITIZER_VERSION,
   });
 
   // Marked read on the first reading only; the acceptance columns are never written here.

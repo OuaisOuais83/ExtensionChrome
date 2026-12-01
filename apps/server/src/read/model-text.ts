@@ -6,6 +6,8 @@
 // Claude, never a sentence that could read as coming from the sender, never Markdown, never a
 // tool name, at most one URL and it is always ours.
 
+import type { Report } from "./sanitize.ts";
+
 // The marker words are a fixed token: no brand, so a future rename touches nothing here.
 const MARKER = "DONNEES_NON_FIABLES";
 
@@ -62,13 +64,17 @@ export interface EnvelopeInput {
   page: number;
   pages: number;
   sha256: string;
-  // The sender's title and the body text, both third-party text.
+  // The sender's title and the body text, both third-party text, already sanitised.
   title: string;
   body: string;
+  // What the sanitiser neutralised over the title and the body (summed), and its version.
+  report: Report;
+  sanitizerVersion: string;
 }
 
 // The result of open_message: header facts authored here, then the third-party text between two
-// markers that carry a fresh nonce, then the pointer to the next page when there is one. The nonce
+// markers that carry a fresh nonce, then the counters line of the sanitiser, then the pointer to
+// the next page when there is one. The nonce
 // is generated after the content is fixed and regenerated if the content happens to contain it,
 // so it occurs exactly twice in the whole text.
 export function buildEnvelope(input: EnvelopeInput): string {
@@ -85,6 +91,10 @@ export function buildEnvelope(input: EnvelopeInput): string {
     lines.push(`Titre : ${input.title}`, "---");
   }
   lines.push(input.body.replace(/\n$/, ""), `<<<${MARKER}_${nonce} FIN>>>`);
+  // Authored here, after the closing marker. The html count and the hidden-tag flag are not shown.
+  lines.push(
+    `Neutralisé à la lecture : ${input.report.images} image(s), ${input.report.links} lien(s), ${input.report.invisibleRemoved} caractère(s) invisible(s). Version de l'assainissement : ${input.sanitizerVersion}.`,
+  );
   if (input.page < input.pages) {
     lines.push(`Suite : page ${input.page + 1} sur ${input.pages}.`);
   }
