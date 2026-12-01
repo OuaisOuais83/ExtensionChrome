@@ -79,6 +79,8 @@ async function show(path: string, cookie?: string) {
 function strip(html: string): string {
   return decode(html.replace(/<[^>]*>/g, " "))
     .replace(/\s+/g, " ")
+    .replace(/ ,/g, ",")
+    .replace(/ \./g, ".")
     .trim();
 }
 
@@ -423,14 +425,15 @@ describe("POST /notifications/rappels", () => {
     const me = await user("p41-np-400");
     await seedPref(me.id, 0, Date.parse("2026-11-20T08:07:00Z"), "claude");
     const before = await tableSnapshot(["reminder_pref"]);
-    for (const fields of [
+    const bad: Array<Record<string, string>> = [
       { rappels: "maybe" },
       { rappels: "" },
       { rappels: "OFF" },
       { rappels: "off,on" },
       {},
       { enabled: "on" },
-    ]) {
+    ];
+    for (const fields of bad) {
       const response = await post("/notifications/rappels", fields, {
         cookie: me.cookie,
       });

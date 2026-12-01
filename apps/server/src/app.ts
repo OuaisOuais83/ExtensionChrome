@@ -50,6 +50,7 @@ import {
   messageRefusePost,
 } from "./pages/message.tsx";
 import { messagesGet } from "./pages/messages.tsx";
+import { notificationsGet, rappelsPost } from "./pages/notifications.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -145,6 +146,10 @@ app.get("/installer/*", serveStatic);
 app.get("/appareils", appareilsGet);
 app.get("/appareils/:grantId/retirer", retirerGet);
 app.post("/appareils/:grantId/retirer", retirerPost);
+// The notifications settings page (plan 04.1-03). GET never changes state; the POST checks the
+// same origin first, then the session, and takes the user from the session only.
+app.get("/notifications", notificationsGet);
+app.post("/notifications/rappels", rappelsPost);
 // Contact book and invitation link (plan 03-06). The link page consumes its one-time ticket on
 // the first GET (documented exception); every POST checks the same origin first.
 app.get("/contacts", contactsGet);
