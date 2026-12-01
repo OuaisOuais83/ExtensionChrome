@@ -12,6 +12,7 @@ import {
   canonicalBriefMarkdown,
 } from "@relay/shared";
 import { z } from "zod";
+import { logEvent } from "../../log.ts";
 import { type Keyring, type KeyWrap, open, seal } from "../../vault/vault.ts";
 import {
   type NotificationRef,
@@ -19,6 +20,7 @@ import {
   notificationStatement,
   readNotification,
 } from "../notify.ts";
+import { expireUnconfirmedClaims, purgeClosedMessages } from "../retention.ts";
 import type { PreparedSend } from "../send-message.ts";
 import {
   admitBucket,
@@ -174,13 +176,35 @@ export async function expirePendings(
 }
 
 // The egress part of the hourly maintenance (the scheduled handler of src/index.ts): held sends
-// past their validity are purged, and so are the rate windows nobody can read any more.
+// past their validity are purged, and so are the rate windows nobody can read any more (phase 4);
+// messages past their validity are aligned and the bytes of every closed message are destroyed,
+// and unconfirmed contact requests past their invitation are closed (phase 5, ./retention.ts).
+// Each step runs in its own try/catch, so one failing never skips another; the error itself is
+// never logged (it can carry request data), only the outcome and integer counts.
 export async function runEgressMaintenance(
   db: D1Database,
   now: number,
 ): Promise<void> {
-  await expirePendings(db, now);
-  await cleanupBuckets(db, now);
+  let purgeOutcome: "ok" | "partial" = "ok";
+  const step = async <T>(job: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await job();
+    } catch {
+      purgeOutcome = "partial";
+      return null;
+    }
+  };
+  await step(() => expirePendings(db, now));
+  await step(() => cleanupBuckets(db, now));
+  const messages = await step(() => purgeClosedMessages(db, now));
+  const claims = await step(() => expireUnconfirmedClaims(db, now));
+  logEvent({
+    event: "purge",
+    purgedMessages: messages?.purged ?? 0,
+    expiredMessages: messages?.expired ?? 0,
+    expiredRequests: claims?.expiredRequests ?? 0,
+    purgeOutcome,
+  });
 }
 
 // The identical open request of this user, if any (same recipient and text).

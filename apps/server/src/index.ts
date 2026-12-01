@@ -2,6 +2,7 @@
 // so the guard has to be evaluated before any of them.
 import "./console-guard.ts";
 
+import { retryStuckNotifications } from "./core/notify.ts";
 import { runEgressMaintenance } from "./core/policy/egress.ts";
 import { runPushMaintenance } from "./core/push.ts";
 import { type LogEvent, logEvent, routeTemplate } from "./log.ts";
@@ -71,7 +72,9 @@ export default {
   // Hourly cron (wrangler.jsonc triggers.crons): Vault key rotation, the purge of held sends past
   // their validity and of the old rate-limit windows, and the purge of expired or long-failing
   // browser subscriptions. Each job is isolated from the others: one failing never skips another.
-  // Phase 5 adds message expiry to this same handler.
+  // Phase 5 adds, in this same handler: the alignment and erasure of expired and closed messages
+  // and the closing of expired requests (inside the egress maintenance), and the recovery of
+  // e-mails left in « pending » or « sending » (retryStuckNotifications).
   async scheduled(
     _controller: ScheduledController,
     env: Env,
@@ -80,5 +83,10 @@ export default {
     ctx.waitUntil(isolated(() => runVaultMaintenance(env)));
     ctx.waitUntil(isolated(() => runEgressMaintenance(env.DB, Date.now())));
     ctx.waitUntil(isolated(() => runPushMaintenance(env.DB, Date.now())));
+    ctx.waitUntil(
+      isolated(async () => {
+        await retryStuckNotifications(env, Date.now());
+      }),
+    );
   },
 } satisfies ExportedHandler<Env>;

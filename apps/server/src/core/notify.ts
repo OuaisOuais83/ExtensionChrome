@@ -405,3 +405,68 @@ export async function dispatchNotification(
     // Nothing to report: a message never carries an exception text into a log.
   }
 }
+
+// The recovery sweep of the hourly run (plan 05-07, decision P10). An arrival or contact e-mail
+// whose row stayed « pending » (the tool answered but the dispatch never ran) or « sending » (the
+// Worker stopped between the claim and the provider) for more than 5 minutes is sent again:
+//   - a request e-mail whose invitation is no longer a live claim (expired, answered, silenced) is
+//     suppressed instead of sent;
+//   - a « sending » row that tried fewer than 3 times goes back to « pending »;
+//   - the 20 oldest « pending » rows are dispatched, one by one, through the normal path: its claim
+//     makes a repeat harmless, the closed-message re-check suppresses an e-mail about a recalled,
+//     refused or expired message, and the provider's idempotency key (the row id) absorbs a mail
+//     that had in fact left.
+// A held-send notification is not retried: its request lives 30 minutes.
+const STUCK_AFTER_MS = 5 * 60 * 1000;
+const STUCK_BATCH = 20;
+const STUCK_KINDS =
+  "('message_received', 'contact_request', 'contact_confirmed')";
+
+export async function retryStuckNotifications(
+  env: Env,
+  now: number,
+): Promise<{ retried: number }> {
+  const cutoff = now - STUCK_AFTER_MS;
+  // The first two steps are courtesies to the third: one failing never stops the dispatch.
+  try {
+    await env.DB.prepare(
+      `UPDATE notification SET state = 'suppressed'
+        WHERE id IN (SELECT n.id FROM notification n
+                       LEFT JOIN contact_invitation i ON i.id = n.ref_id
+                      WHERE n.kind = 'contact_request' AND n.state IN ('pending', 'sending')
+                        AND n.created_at <= ?1
+                        AND (i.id IS NULL OR i.state <> 'claimed' OR i.silenced_at IS NOT NULL
+                             OR i.expires_at <= ?2)
+                      LIMIT ?3)`,
+    )
+      .bind(cutoff, now, STUCK_BATCH)
+      .run();
+  } catch {
+    // Left for the next run.
+  }
+  try {
+    await env.DB.prepare(
+      `UPDATE notification SET state = 'pending'
+        WHERE id IN (SELECT id FROM notification
+                      WHERE state = 'sending' AND created_at <= ?1 AND attempts < 3
+                        AND kind IN ${STUCK_KINDS}
+                      LIMIT ?2)`,
+    )
+      .bind(cutoff, STUCK_BATCH)
+      .run();
+  } catch {
+    // Left for the next run.
+  }
+  const stuck = await env.DB.prepare(
+    `SELECT id FROM notification
+      WHERE state = 'pending' AND created_at <= ?1 AND kind IN ${STUCK_KINDS}
+      ORDER BY created_at, id LIMIT ?2`,
+  )
+    .bind(cutoff, STUCK_BATCH)
+    .all<{ id: string }>();
+  for (const row of stuck.results) {
+    await dispatchNotification(env, row.id);
+  }
+  logEvent({ event: "purge", retriedNotifications: stuck.results.length });
+  return { retried: stuck.results.length };
+}

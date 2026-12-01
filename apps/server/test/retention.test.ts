@@ -771,7 +771,7 @@ describe("the recovery of e-mails left behind", () => {
     try {
       await runScheduled({
         VAULT_KEYRING: "not a keyring",
-        DB: failingOn(/attempts < 3/),
+        DB: failingOn(/ORDER BY created_at/),
       });
       expect((await messageRow(closing))?.ciphertext).toBeNull();
       expect(await notificationState("message_received", sent)).toBe("pending");
