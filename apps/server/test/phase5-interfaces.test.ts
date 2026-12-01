@@ -344,8 +344,17 @@ describe("the closed state lists phase 6 extends, from sqlite_master", () => {
 });
 
 describe("pending_send as built (read by 06-09 before its rebuild)", () => {
-  it("is the migration 0007 table, untouched by every later migration", async () => {
-    const sql = await tableSql("pending_send");
+  it("is the migration 0007 table, rebuilt only by 0014_pending_send_invitee", async () => {
+    // 06-09 rebuilt the table on purpose: the as-built DDL is read from the 0007 file, and the live
+    // table (invite-egress.test.ts) is proven against the 0014 file.
+    const migration = (
+      env as unknown as {
+        TEST_MIGRATIONS: { name: string; queries: string[] }[];
+      }
+    ).TEST_MIGRATIONS.find((entry) =>
+      entry.name.startsWith("0007_read_guards"),
+    );
+    const sql = (migration?.queries ?? []).join("\n");
     expect(sql).toContain(
       'recipient_id TEXT NOT NULL REFERENCES "user"("id") ON DELETE CASCADE',
     );
@@ -562,18 +571,17 @@ describe("the sender, claim and block behaviour phase 6 builds on", () => {
 });
 
 describe("migration numbering seen from phase 6", () => {
-  it("numbers the invitation schema 0013, after 0011_notifications and 0012_lifecycle", () => {
+  it("numbers the invitation schema 0013 and the held-invitation rebuild 0014, after 0011_notifications and 0012_lifecycle", () => {
     const migrations = (
       env as unknown as {
         TEST_MIGRATIONS: { name: string; queries: string[] }[];
       }
     ).TEST_MIGRATIONS.map((migration) => migration.name).sort();
-    expect(migrations).toHaveLength(13);
-    expect(migrations.at(-1)).toMatch(/^0013_invitations/);
-    expect(migrations.at(-2)).toMatch(/^0012_lifecycle/);
-    expect(migrations.at(-3)).toMatch(/^0011_notifications/);
-    // The pending_send rebuild of plan 06-09 is 0014 (the plans said 0013): the highest file will
-    // move there on purpose, and this pin with it.
+    expect(migrations).toHaveLength(14);
+    expect(migrations.at(-1)).toMatch(/^0014_pending_send_invitee/);
+    expect(migrations.at(-2)).toMatch(/^0013_invitations/);
+    expect(migrations.at(-3)).toMatch(/^0012_lifecycle/);
+    expect(migrations.at(-4)).toMatch(/^0011_notifications/);
   });
 });
 

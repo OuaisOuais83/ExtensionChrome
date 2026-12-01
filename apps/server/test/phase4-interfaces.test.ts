@@ -512,13 +512,14 @@ describe("the state lists the phase reads, from sqlite_master", () => {
 
 describe("migration 0012_lifecycle", () => {
   it("is the twelfth migration, after 0011_notifications of phase 04.1 and before 0013_invitations of phase 6", () => {
-    // Phase 6 (06-01) adds 0013_invitations after it: this test pins the position of 0012 and the
-    // count, deliberately updated (the highest file is pinned by phase5-interfaces.test.ts).
+    // Phase 6 (06-01) adds 0013_invitations after it and 06-09 adds 0014_pending_send_invitee: this
+    // test pins the position of 0012 and 0013 and the count, deliberately updated (the highest
+    // file is pinned by phase5-interfaces.test.ts).
     const names = migrations().map((migration) => migration.name);
     expect(names.slice(0, 12).at(-1)).toMatch(/^0012_lifecycle/);
     expect(names.slice(0, 12).at(-2)).toMatch(/^0011_notifications/);
-    expect(names.at(-1)).toMatch(/^0013_invitations/);
-    expect(names).toHaveLength(13);
+    expect(names[12]).toMatch(/^0013_invitations/);
+    expect(names).toHaveLength(14);
   });
 
   it("adds a nullable status_at to contact and a nullable silenced_at to contact_invitation", async () => {
