@@ -102,9 +102,12 @@ describe("GET /installer signed out", () => {
       `Voici les ${INSTALL_STEPS.length} étapes, dans l'ordre. La première se fait ici, les autres dans Claude.`,
     );
     expect(INSTALL_STEPS).toHaveLength(6);
+    // Phase 4 (plan 04-10): reading in Claude exists, and so does the held send after a read.
     expect(text).toContain(
-      "Le service est en phase de test : depuis votre Claude relié, vous pouvez envoyer un brief à l'un de vos contacts, qui le lit sur le web après l'avoir accepté. La lecture directement dans Claude ouvrira ensuite.",
+      "Le service est en phase de test : depuis votre Claude relié, vous pouvez envoyer un brief à l'un de vos contacts, et lire ceux que vous avez acceptés sur le web. Après une lecture, vos envois attendent votre confirmation sur une page web.",
     );
+    expect(text).not.toContain("La lecture directement dans Claude ouvrira");
+    expect(text).not.toContain("qui le lit sur le web après l'avoir accepté");
     expect(text).not.toContain(
       "permet pour l'instant de vérifier la connexion",
     );

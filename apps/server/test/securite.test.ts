@@ -2,6 +2,8 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { describe, expect, it } from "vitest";
+import { fmtDuration, TAINT_TTL_MS } from "../src/core/policy/egress.ts";
+import securiteSource from "../src/pages/securite.tsx?raw";
 import {
   BASE,
   connectAndGetToken,
@@ -24,14 +26,22 @@ function decodeEntities(html: string): string {
     .replaceAll("&amp;", "&");
 }
 
+// The new sections go through fr(): their sentences carry no-break spaces before « : ; ? » and
+// inside the guillemets. `flat` reads them with ordinary spaces; `text` stays byte-exact.
+function flatten(text: string): string {
+  return text.replaceAll("\u00a0", " ").replaceAll("\u202f", " ");
+}
+
 async function getPage(path: string): Promise<{
   response: Response;
   html: string;
   text: string;
+  flat: string;
 }> {
   const response = await SELF.fetch(`${BASE}${path}`, { redirect: "manual" });
   const html = await response.text();
-  return { response, html, text: decodeEntities(html) };
+  const text = decodeEntities(html);
+  return { response, html, text, flat: flatten(text) };
 }
 
 describe("CONFIDENTIALITY_STATEMENT_FR", () => {
@@ -90,18 +100,84 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
     expect(text).toContain("empreinte SHA-256");
   });
 
-  it("makes no claim about Claude reading messages or about deletion", async () => {
+  it("makes no claim of deletion, and no phase-3 claim that nothing is stored or that Claude reads freely", async () => {
     const { text } = await getPage(path);
     for (const phrase of [
       "ne stocke encore aucun message",
       "lit vos messages",
       "lit le message",
-      "lire dans Claude",
       "supprimé",
       "effacé",
     ]) {
       expect(text).not.toContain(phrase);
     }
+  });
+
+  it("states in the present tense what phase 4 delivers, between « Ce que nous ne faisons pas » and « Où sont vos données »", async () => {
+    const { html, text, flat } = await getPage(path);
+    const window = fmtDuration(TAINT_TTL_MS);
+    const order = [
+      "<h2>Ce que nous ne faisons pas</h2>",
+      "<h2>Quand votre Claude lit un message reçu</h2>",
+      '<h2 id="limites">Ce que ces règles ne garantissent pas</h2>',
+      "<h2>Où sont vos données</h2>",
+    ].map((heading) => html.indexOf(heading));
+    expect(order.every((index) => index > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    for (const sentence of [
+      "Votre Claude ne peut lire un message reçu qu'après que vous l'avez accepté vous-même, sur une page web de ce service. Aucun outil du service ne permet d'accepter un message. Avant l'acceptation, votre Claude ne voit que des informations produites par le service (l'adresse e-mail vérifiée de l'expéditeur, la date et la taille), et le nom que l'expéditeur a lui-même choisi, présenté comme non vérifié, filtré et limité en longueur.",
+      "Quand votre Claude lit un message accepté, le texte lui arrive présenté comme écrit par quelqu'un d'autre, entre des repères choisis au hasard à chaque lecture. Nous retirons d'abord les caractères invisibles et nous neutralisons les images et les liens écrits en Markdown.",
+      `Après chaque lecture d'un message, tout envoi demandé par votre Claude reste en attente pendant ${window} : il ne part que si vous le confirmez sur une page web de ce service, où vous voyez le destinataire et le texte exact. Aucun outil du service ne peut donner cette confirmation.`,
+      "Les envois sont aussi plafonnés par compte, par heure, par jour et par destinataire. Au-delà, l'envoi est refusé et rien ne part.",
+      "Ces règles réduisent le risque qu'un message cherche à diriger votre Claude ; elles ne le suppriment pas. Nous ne pouvons pas promettre qu'un texte reçu n'influencera jamais votre Claude.",
+      `La confirmation s'applique pendant ${window} après la dernière lecture. Si une même conversation se poursuit plus longtemps, les envois suivants ne demandent plus de confirmation.`,
+      "Si un agent pilote votre navigateur à votre place, il peut ouvrir la page de confirmation et la valider. Cette page est la meilleure protection que nous offrons aujourd'hui ; ce n'est pas une garantie absolue.",
+      "Ces règles ne concernent que ce service. Elles ne contrôlent pas ce que votre Claude fait avec vos autres connecteurs, par exemple une messagerie, des documents ou un navigateur.",
+    ]) {
+      expect(flat).toContain(sentence);
+    }
+    // fr() ran on the new paragraphs: a no-break space before the colon and inside guillemets.
+    expect(text).toContain(`pendant ${window}\u00a0:`);
+  });
+
+  it("computes the window from the constant and never writes a literal duration", async () => {
+    const { flat } = await getPage(path);
+    expect(flat).toContain(`pendant ${fmtDuration(TAINT_TTL_MS)} :`);
+    // The source holds no literal « 2 heures »: if the constant changes, the page follows.
+    expect(securiteSource).not.toContain("2 heures");
+    expect(securiteSource).toContain("fmtDuration(TAINT_TTL_MS)");
+  });
+
+  it("keeps every phase-3 sentence of the page unchanged", async () => {
+    const { text } = await getPage(path);
+    for (const sentence of [
+      "Nous ne journalisons que des métadonnées techniques, jamais de contenu.",
+      "Aucune publicité n'apparaît dans les résultats de nos outils. Aucun outil du service ne lit l'historique de vos conversations.",
+      "Aucune action ne sera jamais déclenchée automatiquement à l'arrivée d'un message.",
+      "Base de données et stockage de fichiers : créés dans la juridiction Union européenne de l'hébergeur.",
+      "Contact : le porteur du projet, dont l'adresse est communiquée aux testeurs invités.",
+    ]) {
+      expect(text).toContain(sentence);
+    }
+  });
+
+  it("makes no promise of injection-proofing in the new sections", async () => {
+    const { html } = await getPage(path);
+    const start = html.indexOf(
+      "<h2>Quand votre Claude lit un message reçu</h2>",
+    );
+    const end = html.indexOf("<h2>Où sont vos données</h2>");
+    const added = flatten(decodeEntities(html.slice(start, end)));
+    expect(added.length).toBeGreaterThan(500);
+    expect(added).not.toMatch(FORBIDDEN_WORDING);
+    expect(added).not.toMatch(
+      /inviolable|sans risque|protégé contre|garanti(?!es)|infaillible|\ba compris\b|\ba bien lu\b|empêche/i,
+    );
+  });
+
+  it("links the confirmation page to the limits section: the anchor exists once", async () => {
+    const { html } = await getPage(path);
+    expect(html.split('id="limites"')).toHaveLength(2);
   });
 
   it("never uses end-to-end wording anywhere on the page", async () => {
