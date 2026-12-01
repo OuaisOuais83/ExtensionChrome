@@ -111,6 +111,8 @@ const ARRIVAL = {
   title: "Titre",
   body: "Corps du texte",
 };
+const ASK = "Ouvre mes briefs HopBrief en attente";
+const CLAUDE_URL = `https://claude.ai/new?q=${encodeURIComponent(ASK)}`;
 const TEST_NOTICE = { v: 1, type: "essai", title: "Essai", body: "Corps" };
 
 describe("sw.js: push", () => {
@@ -126,6 +128,41 @@ describe("sw.js: push", () => {
       lang: "fr",
       dir: "ltr",
       data: { path: `/messages/${ID}` },
+    });
+  });
+
+  it("adds the Ouvrir dans Claude action only when the payload carries a valid phrase", async () => {
+    const worker = loadWorker();
+    await dispatch(worker, "push", pushData({ ...ARRIVAL, ask: ASK }));
+    assert.deepEqual(worker.shown[0]?.options, {
+      body: "Corps du texte",
+      tag: ID,
+      lang: "fr",
+      dir: "ltr",
+      actions: [{ action: "claude", title: "Ouvrir dans Claude" }],
+      data: { path: `/messages/${ID}`, ask: ASK },
+    });
+    for (const ask of ["", "x".repeat(121), 5, null, ["a"], { a: 1 }]) {
+      const other = loadWorker();
+      await dispatch(other, "push", pushData({ ...ARRIVAL, ask }));
+      assert.equal(other.shown.length, 1);
+      assert.deepEqual(plain(other.shown[0]?.options), {
+        body: "Corps du texte",
+        tag: ID,
+        lang: "fr",
+        dir: "ltr",
+        data: { path: `/messages/${ID}` },
+      });
+    }
+    // The test notice never carries the action, whatever the payload says.
+    const test = loadWorker();
+    await dispatch(test, "push", pushData({ ...TEST_NOTICE, ask: ASK }));
+    assert.deepEqual(plain(test.shown[0]?.options), {
+      body: "Corps",
+      tag: "essai",
+      lang: "fr",
+      dir: "ltr",
+      data: { path: "/notifications" },
     });
   });
 
@@ -209,9 +246,10 @@ describe("sw.js: push", () => {
 });
 
 describe("sw.js: notificationclick", () => {
-  async function click(worker: Worker, data: unknown) {
+  async function click(worker: Worker, data: unknown, action?: string) {
     let closed = 0;
     await dispatch(worker, "notificationclick", {
+      ...(action === undefined ? {} : { action }),
       notification: {
         close() {
           closed += 1;
@@ -230,6 +268,35 @@ describe("sw.js: notificationclick", () => {
       `${ORIGIN}/messages/${ID}`,
       `${ORIGIN}/notifications`,
     ]);
+  });
+
+  it("opens claude.ai with the fixed phrase on the claude action, and the decision page on a plain click", async () => {
+    const worker = loadWorker();
+    const data = { path: `/messages/${ID}`, ask: ASK };
+    assert.equal(await click(worker, data, "claude"), 1);
+    assert.equal(await click(worker, data, ""), 1);
+    assert.equal(await click(worker, data), 1);
+    assert.deepEqual(worker.opened, [
+      CLAUDE_URL,
+      `${ORIGIN}/messages/${ID}`,
+      `${ORIGIN}/messages/${ID}`,
+    ]);
+  });
+
+  it("opens nothing on the claude action without a valid phrase, and ignores other action names", async () => {
+    const worker = loadWorker();
+    for (const data of [
+      { path: `/messages/${ID}` },
+      { path: `/messages/${ID}`, ask: "" },
+      { path: `/messages/${ID}`, ask: "x".repeat(121) },
+      { path: `/messages/${ID}`, ask: 5 },
+      null,
+    ]) {
+      assert.equal(await click(worker, data, "claude"), 1);
+    }
+    assert.deepEqual(worker.opened, []);
+    await click(worker, { path: `/messages/${ID}`, ask: ASK }, "autre");
+    assert.deepEqual(worker.opened, [`${ORIGIN}/messages/${ID}`]);
   });
 
   it("opens nothing for any other path, an absolute URL, a traversal or a missing path", async () => {
@@ -936,6 +1003,17 @@ function literals(source: string): string[] {
 
 const LITERAL_SHAPE = /^[A-Za-z0-9_./:#?=-]*$/;
 
+// The two literals of the « Ouvrir dans Claude » action, allowed in sw.js on purpose (owner
+// decision 2026-12-01): the fixed address prefix of claude.ai and the label of the action. The
+// phrase itself is never in the worker: the server writes it into the payload.
+const SW_CLAUDE_URL = "https://claude.ai/new?q=";
+const SW_CLAUDE_LABEL = "Ouvrir dans Claude";
+function allowedInSw(name: string, value: string): boolean {
+  return (
+    name === "sw.js" && (value === SW_CLAUDE_URL || value === SW_CLAUDE_LABEL)
+  );
+}
+
 const FILES = [
   ["sw.js", SW],
   ["activer.js", ACTIVER],
@@ -958,14 +1036,18 @@ describe("literal rules", () => {
   for (const [name, source] of FILES) {
     it(`${name}: every string literal is an identifier, a path or an event name`, () => {
       const bad = literals(source).filter(
-        (value) => !LITERAL_SHAPE.test(value),
+        (value) => !LITERAL_SHAPE.test(value) && !allowedInSw(name, value),
       );
       assert.deepEqual(bad, []);
     });
 
     it(`${name}: no URL, no text sink, no code generation, ASCII only`, () => {
       for (const value of literals(source)) {
-        assert.equal(/^(https?:)?\/\//.test(value), false, value);
+        assert.equal(
+          /^(https?:)?\/\//.test(value) && !allowedInSw(name, value),
+          false,
+          value,
+        );
       }
       const forbidden: Array<[string, RegExp]> = [
         ["innerHTML", /innerHTML/],
@@ -1025,7 +1107,12 @@ describe("literal rules", () => {
     assert.equal(/["']fetch["']/.test(SW), false);
     assert.equal(/importScripts/.test(SW), false);
     for (const value of literals(SW)) {
-      assert.equal(/\s/.test(value), false, value);
+      assert.equal(/\s/.test(value) && value !== SW_CLAUDE_LABEL, false, value);
     }
+    // The fixed address and the label are there, and no phrase and no product name.
+    assert.ok(literals(SW).includes(SW_CLAUDE_URL));
+    assert.ok(literals(SW).includes(SW_CLAUDE_LABEL));
+    assert.equal(/Ouvre mes briefs/.test(SW.replace(/\/\/.*$/gm, "")), false);
+    assert.equal(/HopBrief/.test(SW.replace(/\/\/.*$/gm, "")), false);
   });
 });

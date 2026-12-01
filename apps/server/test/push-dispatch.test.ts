@@ -227,11 +227,12 @@ describe("tracer", () => {
     );
     const payload = JSON.parse(plaintext) as Record<string, unknown>;
     expect(Object.keys(payload).sort()).toEqual(
-      ["body", "id", "title", "type", "v"].sort(),
+      ["ask", "body", "id", "title", "type", "v"].sort(),
     );
     expect(payload).toEqual({
       v: 1,
       type: "arrivee",
+      ask: `Ouvre mes briefs ${env.PRODUCT_NAME} en attente`,
       id: sent.messageId,
       title: `Nouveau message sur ${env.PRODUCT_NAME}`,
       body: `De ${a.email} (adresse vérifiée par ${env.PRODUCT_NAME}).`,
@@ -1140,6 +1141,7 @@ describe("confirmation site", () => {
     expect(payload).toEqual({
       v: 1,
       type: "arrivee",
+      ask: `Ouvre mes briefs ${env.PRODUCT_NAME} en attente`,
       id: sent?.id,
       title: `Nouveau message sur ${env.PRODUCT_NAME}`,
       body: `De ${b.email} (adresse vérifiée par ${env.PRODUCT_NAME}).`,
