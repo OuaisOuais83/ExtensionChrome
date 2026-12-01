@@ -4,10 +4,10 @@ current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: verifying
 stopped_at: Completed 04-12-PLAN.md
-last_updated: "2026-12-01T11:38:13.273Z"
+last_updated: "2026-12-01T11:39:41.735Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: a85d9b8a3c0eaf45fc805de36053d09176536542
+state_head: 118de6ddce0d16feff9114e33c37d3d7b6720019
 progress:
   total_phases: 7
   completed_phases: 0
@@ -194,6 +194,7 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-10: new /securite paragraphs go through fr(); phase-3 sentences stay byte-identical; the taint window on pages always comes from fmtDuration(TAINT_TTL_MS)
 - [Phase 4]: 04-11: no third-party data vendored in the injection corpus (InjecAgent licence could not be confirmed MIT); corpus is hand-written only
 - [Phase 4]: 04-12: instruction-like local part of the verified sender e-mail accepted at low risk, no stricter display rule (WINDOWS 15)
+- [Phase Deploy 2026-12-01]: Phase 4 déployée par l'orchestrateur : migrations distantes 0008–0010 appliquées, Worker version 5a04ddb9 (commit 118de6d, SPIKE_TOOLS off, 790.78 KiB gzip, démarrage 228 ms), SMOKE PUBLIC OK https://app.hopbrief.com. Outils de mesure à rallumer seulement pour la fenêtre de mesures du porteur.
 
 ### Pending Todos
 
