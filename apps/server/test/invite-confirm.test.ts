@@ -10,9 +10,15 @@ import {
   rejectInvitationRequest,
 } from "../src/core/invite/sender.ts";
 import {
+  parseSubscription,
+  upsertSubscription,
+} from "../src/core/push-subscriptions.ts";
+import {
   accountWithClaude,
   type ClaudeAccount,
+  callTool,
   countRows,
+  sampleBrief,
 } from "./helpers/phase3.ts";
 import { type Person, person } from "./helpers/phase3-journey.ts";
 import { tableSnapshot } from "./helpers/phase4.ts";
@@ -26,6 +32,7 @@ import {
   seedClaimedInvitation,
 } from "./helpers/phase6.ts";
 import { decode, h1Of, page, post } from "./helpers/signin.ts";
+import { newBrowserKeys } from "./helpers/webpush-decrypt.ts";
 
 const PRODUCT = env.PRODUCT_NAME;
 const BRIEF_CANARY = "CANARI-CONFIRM-BRIEF";
@@ -49,6 +56,20 @@ async function contactsBetween(a: string, b: string): Promise<number> {
     "(owner_id = ?1 AND contact_user_id = ?2) OR (owner_id = ?2 AND contact_user_id = ?1)",
     [a, b],
   );
+}
+
+// The sender confirms, then the confirmation notice that runs after the answer has been sent.
+async function confirmAndSettle(
+  sender: ClaudeAccount,
+  claim: ClaimedByTool,
+): Promise<void> {
+  const response = await post(
+    `${requestPath(claim.requestId)}/confirmer`,
+    {},
+    { cookie: sender.cookie },
+  );
+  expect(response.status).toBe(303);
+  await vi.waitFor(() => expect(mailsTo(claim.address)).toBe(2));
 }
 
 describe("P44 invitation variant: the page", { timeout: 60_000 }, () => {
@@ -219,6 +240,55 @@ describe("P44 invitation variant: deciding", { timeout: 60_000 }, () => {
     ).toBe(0);
     // The one mail written to the invitee is the confirmation notice, sent after the answer.
     await vi.waitFor(() => expect(mailsTo(claim.address)).toBe(mails + 1));
+  });
+
+  it("never pushes the released brief to a browser: no arrival notice, no Web Push (D66)", async () => {
+    const claim = await claimByTool(alice, { canary: BRIEF_CANARY });
+    const keys = await newBrowserKeys();
+    const parsed = await parseSubscription({
+      endpoint: `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID().replaceAll("-", "")}`,
+      expirationTime: null,
+      keys: { p256dh: keys.p256dh, auth: keys.auth },
+    });
+    if (!parsed.ok) {
+      throw new Error(`subscription refused: ${parsed.reason}`);
+    }
+    await upsertSubscription(env.DB, claim.inviteeId, parsed, Date.now());
+    const realFetch = globalThis.fetch;
+    const pushed: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : (input as Request).url;
+      if (url.startsWith("https://")) {
+        pushed.push(url);
+        return new Response(null, { status: 201 });
+      }
+      return realFetch(input, init);
+    });
+    try {
+      await confirmAndSettle(alice, claim);
+      expect(pushed).toEqual([]);
+      expect(
+        await countRows(
+          "notification",
+          "user_id = ?1 AND kind = 'message_received'",
+          [claim.inviteeId],
+        ),
+      ).toBe(0);
+      // Positive control: a message sent to the same person afterwards, now a contact, is pushed.
+      const sent = await callTool(alice.token, "send_message", {
+        to: claim.address,
+        ...sampleBrief(),
+      });
+      expect(sent.isError, sent.text).toBe(false);
+      await vi.waitFor(() => expect(pushed).toHaveLength(1));
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("refuses: the invitation ends, the brief is erased in the batch, no contact and nothing is written to anyone", async () => {
