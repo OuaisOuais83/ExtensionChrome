@@ -3,13 +3,19 @@
 // name only through safeDisplayName in its labelled sentence; nothing written. Every line of every
 // result must match one allow-list pattern, whatever the sender wrote.
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
-import { listInboxForModel } from "../src/mcp/tools/list-inbox.ts";
-import { pendingCountText } from "../src/read/model-text.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setReminderPref } from "../src/core/reminders.ts";
+import {
+  listInboxForModel,
+  listInboxStep,
+} from "../src/mcp/tools/list-inbox.ts";
+import { assertServerAuthoredText } from "./helpers/compromised-model.ts";
 import {
   accountWithClaude,
+  type ClaudeAccount,
   callTool,
   insertContactPair,
+  sampleBrief,
 } from "./helpers/phase3.ts";
 import {
   acceptedMessage,
@@ -39,7 +45,7 @@ const NAME = String.raw`[\p{L}\p{M}'’ .-]{2,40}`;
 const ALLOWED: RegExp[] = [
   /^Messages reçus : \d+\.$/u,
   new RegExp(
-    String.raw`^\d{1,2}\. Identifiant : msg_[A-Za-z0-9_-]{22}\. De : [^\s<>()«»:]+@[^\s<>()«»:]+ \(adresse vérifiée\)\.( Nom choisi par l'expéditeur, non vérifié : « ${NAME} »\.)? Reçu le \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\. \d+ caractères\. État : (en attente d'acceptation par l'utilisateur sur la page web|accepté, \d+ page\(s\), pas encore transmis|accepté, \d+ page\(s\), déjà transmis)\.$`,
+    String.raw`^\d{1,2}\. Identifiant : msg_[A-Za-z0-9_-]{22}\. De : [^\s<>()«»:]+@[^\s<>()«»:]+ \(adresse vérifiée\)\.( Nom choisi par l'expéditeur, non vérifié : « ${NAME} »\.)? Reçu le \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\. \d+ caractères\. État : (en attente d'acceptation par l'utilisateur sur la page web|accepté, \d+ page\(s\), pas encore transmis|accepté, \d+ page\(s\), déjà transmis)\.( Déjà signalé à Claude le \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\.)?$`,
     "u",
   ),
   new RegExp(
@@ -48,6 +54,7 @@ const ALLOWED: RegExp[] = [
   /^Les titres et les textes des messages ne figurent pas dans cette liste\.$/,
   /^Les 50 messages les plus récents sont affichés\.$/,
   /^Aucun message reçu\.$/,
+  /^Rappels dans Claude : désactivés\.$/,
 ];
 
 function assertAllowListed(text: string): void {
@@ -108,8 +115,8 @@ describe("list_inbox", () => {
     const answer = await callTool(b.token, "list_inbox", {});
     expect(answer.isError).toBe(false);
     const lead = `De : ${a.email} (adresse vérifiée). Nom choisi par l'expéditeur, non vérifié : « Alice Expéditrice ».`;
-    // B has a message awaiting a decision, so this first answer also ends with the count line of
-    // phase 04.1 (a separate trailing block); the list itself is the first block.
+    // Phase 04.1-02: the listing stamps every row it shows, so the count line has nothing due and
+    // this answer is the list alone (one block).
     expect(answer.blocks[0]).toBe(
       [
         "Messages reçus : 3.",
@@ -121,11 +128,10 @@ describe("list_inbox", () => {
       ].join("\n"),
     );
     assertAllowListed(answer.blocks[0] as string);
-    expect(answer.blocks).toHaveLength(2);
-    expect(answer.blocks[1]).toBe(pendingCountText(1, env.PRODUCT_NAME));
+    expect(answer.blocks).toHaveLength(1);
     expect(answer.structured).toBeUndefined();
     const result = answer.raw?.result as { content: unknown[] } | undefined;
-    expect(result?.content).toHaveLength(2);
+    expect(result?.content).toHaveLength(1);
     // None of the sender-written titles or bodies is in the list.
     for (const word of ["Titre", "Corps"]) {
       expect(answer.text).not.toContain(word);
@@ -361,8 +367,8 @@ describe("list_inbox", () => {
       }
       expect(await tableSnapshot(tables)).toBe(before);
       // Phase 04.1: the only write of a tool call on a message row is the reminder stamp
-      // (reminded_at), set on the delivered message the first answer signalled. Every other column
-      // is identical.
+      // (reminded_at), set by the wrapper on every row the listing showed (04.1-02). Every other
+      // column is identical.
       const withoutStamp = (snapshot: string): string => {
         const parsed = JSON.parse(snapshot) as {
           message: Array<Record<string, unknown>>;
@@ -382,7 +388,7 @@ describe("list_inbox", () => {
       expect(
         stamps.results.map((row) => [row.state, row.reminded_at !== null]),
       ).toEqual([
-        ["accepted", false],
+        ["accepted", true],
         ["delivered", true],
       ]);
       expect(await taintOf(b.id)).toBeNull();
@@ -397,5 +403,278 @@ describe("list_inbox", () => {
       expect(taint?.tainted_until).toBe(now + 2 * 3600 * 1000);
       expect(taint?.source_sender_id).toBeNull();
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Plan 04.1-02, Task 1: what Claude was already told is marked on its row (« Je l'ai fait »), a
+// switched-off reminder is said on the first line, and the handler still writes nothing: the
+// wrapper stamps the rows it showed after the handler has read (research Pitfall 15).
+// ---------------------------------------------------------------------------------------------
+
+const FROZEN = Date.now();
+const OFF_LINE = "Rappels dans Claude : désactivés.";
+const MARK =
+  /Déjà signalé à Claude le (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\.$/;
+
+function rowLines(text: string): string[] {
+  return text
+    .split("\n")
+    .filter((entry) => /^\d+\. Identifiant : /.test(entry));
+}
+
+async function remindedAtOf(id: string): Promise<number | null> {
+  const row = await env.DB.prepare(
+    "SELECT reminded_at FROM message WHERE id = ?1",
+  )
+    .bind(id)
+    .first<{ reminded_at: number | null }>();
+  return row?.reminded_at ?? null;
+}
+
+async function sendBrief(
+  from: ClaudeAccount,
+  to: ClaudeAccount,
+  canary: string,
+): Promise<string> {
+  const sent = await callTool(from.token, "send_message", {
+    to: to.email,
+    ...sampleBrief(canary),
+  });
+  expect(sent.isError, sent.text).toBe(false);
+  return String(sent.structured?.messageId);
+}
+
+// A D1 whose statements fail to prepare when their text matches.
+function dbFailingOn(pattern: RegExp): D1Database {
+  return new Proxy(env.DB, {
+    get(target, prop) {
+      if (prop === "prepare") {
+        return (sql: string) => {
+          if (pattern.test(sql)) {
+            throw new Error("injected failure");
+          }
+          return target.prepare(sql);
+        };
+      }
+      const value = Reflect.get(target, prop);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+// A D1 that records the text of every statement prepared through it.
+function recordingDb(statements: string[]): D1Database {
+  return new Proxy(env.DB, {
+    get(target, prop) {
+      if (prop === "prepare") {
+        return (sql: string) => {
+          statements.push(sql);
+          return target.prepare(sql);
+        };
+      }
+      const value = Reflect.get(target, prop);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+describe("list_inbox reminder markers (04.1-02)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(FROZEN);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("marks nothing on the first listing, stamps the rows it showed, and the next listing marks them", async () => {
+    const { a, b } = await readerPair("p41-li-mark");
+    const first = await sendBrief(a, b, "mark-one");
+    const second = await sendBrief(a, b, "mark-two");
+    const answer = await callTool(b.token, "list_inbox", {});
+    expect(answer.isError).toBe(false);
+    // Nothing is marked, no off line, and no count line: the listed rows are stamped before the
+    // claim looks for something due (decision N3).
+    expect(answer.blocks).toHaveLength(1);
+    expect(answer.text).not.toContain("Déjà signalé");
+    expect(answer.text.split("\n")[0]).toBe("Messages reçus : 2.");
+    expect(rowLines(answer.text)).toHaveLength(2);
+    expect(await remindedAtOf(first)).toBe(FROZEN);
+    expect(await remindedAtOf(second)).toBe(FROZEN);
+    assertAllowListed(answer.text);
+
+    vi.setSystemTime(FROZEN + 60_000);
+    const again = await callTool(b.token, "list_inbox", {});
+    expect(again.blocks).toHaveLength(1);
+    const rows = rowLines(again.text);
+    expect(rows).toHaveLength(2);
+    for (const entry of rows) {
+      expect(entry.endsWith(` Déjà signalé à Claude le ${iso(FROZEN)}.`)).toBe(
+        true,
+      );
+      expect(MARK.exec(entry)?.[1]).toBe(iso(FROZEN));
+      // One space after « État : … », and the sentence is the last thing of the line.
+      expect(entry).toMatch(/\. État : [^\n]+\. Déjà signalé à Claude le /);
+    }
+    expect(await remindedAtOf(first)).toBe(FROZEN + 60_000);
+    expect(await remindedAtOf(second)).toBe(FROZEN + 60_000);
+    assertAllowListed(again.text);
+  });
+
+  it("marks a message that was accepted on the web before any call on the next listing, not the first", async () => {
+    const { a, b } = await readerPair("p41-li-accepted");
+    const accepted = await acceptedMessage(a, b);
+    const first = await callTool(b.token, "list_inbox", {});
+    expect(first.text).toContain(`Identifiant : ${accepted.id}.`);
+    expect(first.text).not.toContain("Déjà signalé");
+    expect(first.blocks).toHaveLength(1);
+    vi.setSystemTime(FROZEN + 60_000);
+    const next = await callTool(b.token, "list_inbox", {});
+    const row = rowLines(next.text).find((entry) =>
+      entry.includes(accepted.id),
+    );
+    expect(row).toBeDefined();
+    expect(MARK.exec(row ?? "")?.[1]).toBe(iso(FROZEN));
+  });
+
+  it("shows the mark with the time of the count line when a ping announced the message first", async () => {
+    const { a, b } = await readerPair("p41-li-ping");
+    const id = await sendBrief(a, b, "ping-first");
+    const ping = await callTool(b.token, "ping", {});
+    expect(ping.blocks).toHaveLength(2);
+    expect(await remindedAtOf(id)).toBe(FROZEN);
+    vi.setSystemTime(FROZEN + 120_000);
+    const listed = await callTool(b.token, "list_inbox", {});
+    const row = rowLines(listed.text).find((entry) => entry.includes(id));
+    expect(MARK.exec(row ?? "")?.[1]).toBe(iso(FROZEN));
+    expect(listed.blocks).toHaveLength(1);
+  });
+
+  it("carries nothing on a row that is new, while an older row of the same answer is marked", async () => {
+    const { a, b } = await readerPair("p41-li-newrow");
+    const old = await sendBrief(a, b, "old-row");
+    await callTool(b.token, "list_inbox", {});
+    vi.setSystemTime(FROZEN + 60_000);
+    const fresh = await sendBrief(a, b, "new-row");
+    const listed = await callTool(b.token, "list_inbox", {});
+    const oldRow = rowLines(listed.text).find((entry) => entry.includes(old));
+    const freshRow = rowLines(listed.text).find((entry) =>
+      entry.includes(fresh),
+    );
+    expect(oldRow).toMatch(MARK);
+    expect(freshRow).toBeDefined();
+    expect(freshRow).not.toContain("Déjà signalé");
+  });
+
+  describe("reminders switched off", () => {
+    it("starts the answer with the off line and leaves the rest as the reminders-on answer", async () => {
+      const { a, b } = await readerPair("p41-li-off");
+      await sendBrief(a, b, "off-one");
+      await acceptedMessage(a, b, sampleBrief("off-two"));
+      const on = await call(b.id, FROZEN);
+      const onText = (on.content[0] as { text: string }).text;
+      expect(onText.startsWith(OFF_LINE)).toBe(false);
+      await setReminderPref(env.DB, b.id, false, "web", FROZEN);
+      const off = await call(b.id, FROZEN);
+      expect((off.content[0] as { text: string }).text).toBe(
+        `${OFF_LINE}\n${onText}`,
+      );
+      expect(off.content).toHaveLength(1);
+      assertAllowListed((off.content[0] as { text: string }).text);
+      // Through the real endpoint too, and an explicit « lis mes messages » still lists all.
+      const real = await callTool(b.token, "list_inbox", {});
+      expect(real.isError).toBe(false);
+      expect(real.text.split("\n")[0]).toBe(OFF_LINE);
+      expect(rowLines(real.text)).toHaveLength(2);
+      expect(real.blocks).toHaveLength(1);
+    });
+
+    it("puts the off line before « Aucun message reçu. » on an empty inbox", async () => {
+      const lonely = await accountWithClaude(
+        "p41-li-off-empty",
+        "Sans Message",
+      );
+      await setReminderPref(env.DB, lonely.id, false, "claude", FROZEN);
+      const answer = await call(lonely.id, FROZEN);
+      expect((answer.content[0] as { text: string }).text).toBe(
+        `${OFF_LINE}\nAucun message reçu.`,
+      );
+    });
+
+    it("serves the listing without the off line when the preference cannot be read", async () => {
+      const { a, b } = await readerPair("p41-li-off-fail");
+      await sendBrief(a, b, "off-fail");
+      const healthy = (await call(b.id, FROZEN)).content[0] as { text: string };
+      await setReminderPref(env.DB, b.id, false, "web", FROZEN);
+      const failing = await listInboxForModel({
+        db: dbFailingOn(/reminder_pref/),
+        userId: b.id,
+        now: FROZEN,
+        base: BASE_URL,
+      });
+      expect(failing.isError).not.toBe(true);
+      expect((failing.content[0] as { text: string }).text).toBe(healthy.text);
+    });
+  });
+
+  describe("the handler writes nothing", () => {
+    it("issues SELECT statements only, and returns the ids it showed in the listed order", async () => {
+      const { a, b } = await readerPair("p41-li-readonly");
+      await sendBrief(a, b, "ro-one");
+      await acceptedMessage(a, b, sampleBrief("ro-two"));
+      await sendBrief(a, b, "ro-three");
+      const statements: string[] = [];
+      const step = await listInboxStep({
+        db: recordingDb(statements),
+        userId: b.id,
+        now: FROZEN,
+        base: BASE_URL,
+      });
+      expect(statements.length).toBeGreaterThan(0);
+      for (const sql of statements) {
+        expect(sql, sql).toMatch(/^\s*SELECT\b/i);
+      }
+      const text = (step.result.content[0] as { text: string }).text;
+      const listedIds = [
+        ...text.matchAll(/Identifiant : (msg_[A-Za-z0-9_-]{22})\./g),
+      ]
+        .map((match) => match[1])
+        .filter((id): id is string => id !== undefined);
+      expect(listedIds).toHaveLength(3);
+      expect(step.signalled).toEqual(listedIds);
+      // Nothing was stamped by the handler alone.
+      for (const id of listedIds) {
+        expect(await remindedAtOf(id)).toBeNull();
+      }
+    });
+
+    it("returns no signalled id for an empty inbox", async () => {
+      const lonely = await accountWithClaude("p41-li-ro-empty", "Sans Message");
+      const step = await listInboxStep({
+        db: env.DB,
+        userId: lonely.id,
+        now: FROZEN,
+        base: BASE_URL,
+      });
+      expect(step.signalled ?? []).toEqual([]);
+    });
+  });
+
+  it("writes the off line and the mark as server-authored text", async () => {
+    const { a, b } = await readerPair("p41-li-authored");
+    await sendBrief(a, b, "authored");
+    await callTool(b.token, "list_inbox", {});
+    vi.setSystemTime(FROZEN + 60_000);
+    await setReminderPref(env.DB, b.id, false, "claude", FROZEN + 60_000);
+    const marked = await callTool(b.token, "list_inbox", {});
+    const options = { base: BASE_URL };
+    for (const entry of marked.text.split("\n")) {
+      assertServerAuthoredText(entry, options);
+    }
+    assertServerAuthoredText(OFF_LINE, options);
+    expect(marked.text.split("\n")[0]).toBe(OFF_LINE);
+    expect(rowLines(marked.text)[0]).toMatch(MARK);
   });
 });

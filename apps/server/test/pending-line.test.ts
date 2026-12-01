@@ -626,10 +626,16 @@ describe("every tool carries the line", () => {
     const messageId = await seedDelivered(a, b);
     const table: Record<
       string,
-      { args: () => Record<string, unknown>; repeatable: boolean }
+      {
+        args: () => Record<string, unknown>;
+        repeatable: boolean;
+        // The answer lists the undecided messages itself (04.1-02): they are stamped as signalled
+        // by that very answer, so nothing is due for the line.
+        listsRows?: true;
+      }
     > = {
       find_contacts: { args: () => ({ query: "Alice" }), repeatable: true },
-      list_inbox: { args: () => ({}), repeatable: true },
+      list_inbox: { args: () => ({}), repeatable: false, listsRows: true },
       open_message: { args: () => ({ id: messageId }), repeatable: true },
       ping: { args: () => ({}), repeatable: true },
       whoami: { args: () => ({}), repeatable: true },
@@ -652,6 +658,11 @@ describe("every tool carries the line", () => {
       await seedDelivered(a, b);
       const total = await awaitingCount(b.id);
       const due = await callTool(b.token, name, entry.args());
+      if (entry.listsRows) {
+        expect(due.blocks.filter(isLine), name).toHaveLength(0);
+        expect(due.blocks, name).toHaveLength(1);
+        continue;
+      }
       expect(due.blocks.at(-1), name).toBe(line(total));
       expect(due.blocks.filter(isLine), name).toHaveLength(1);
       if (entry.repeatable) {
