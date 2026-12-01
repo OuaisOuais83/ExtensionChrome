@@ -213,11 +213,11 @@ Plans:
   3. Sur ordinateur, l'utilisateur active en un clic des notifications du navigateur sur `app.hopbrief.com` ; un brief reçu déclenche une notification (expéditeur vérifié seulement, aucun contenu, aucun nom choisi) même navigateur en arrière-plan, et un clic ouvre la page de décision
   4. Les notifications se désactivent sur la même page ; un abonnement expiré ou refusé par le navigateur est supprimé ; le code navigateur est isolé des pages de lecture et la CSP de ces pages reste inchangée
   5. L'e-mail d'arrivée reste le filet de sécurité
-**Plans:** 7 plans
+**Plans:** 1/7 plans executed
 
 Plans:
 **Wave 1** *(blocked on phase 4 completion: every 04-*-SUMMARY.md)*
-- [ ] 04.1-01-PLAN.md — Vague 0 : rapprochement des interfaces de la phase 4 telle que construite, migration unique de la phase (0011 attendue : `message.reminded_at`, `reminder_pref`, `push_subscription`), journal de toute la phase ; traceur : A envoie, la réponse suivante de n'importe quel outil dans le Claude de B se termine par la ligne factuelle du nombre de messages en attente de décision, une seule fois (« Je l'ai fait ») (vague 1)
+- [x] 04.1-01-PLAN.md — Vague 0 : rapprochement des interfaces de la phase 4 telle que construite, migration unique de la phase (0011 attendue : `message.reminded_at`, `reminder_pref`, `push_subscription`), journal de toute la phase ; traceur : A envoie, la réponse suivante de n'importe quel outil dans le Claude de B se termine par la ligne factuelle du nombre de messages en attente de décision, une seule fois (« Je l'ai fait ») (vague 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 04.1-02-PLAN.md — `list_inbox` marque ce qui a déjà été signalé et dit quand les rappels sont coupés ; outil `set_reminders` (effet `self-setting`, coupure refusée après une lecture) ; instantané `tools/list` modifié par ce seul outil (vague 2)

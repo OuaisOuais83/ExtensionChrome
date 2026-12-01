@@ -1,18 +1,18 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 04
-current_phase_name: Lecture dans Claude sans danger
-status: verifying
-stopped_at: Completed 04-12-PLAN.md
-last_updated: "2026-12-01T11:39:41.735Z"
+current_phase: "04.1"
+current_phase_name: Notifications sans e-mail
+status: executing
+stopped_at: Completed 04.1-01-PLAN.md
+last_updated: "2026-12-01T11:58:38.720Z"
 last_activity: 2026-12-01
-last_activity_desc: Phase 04 execution started
-state_head: 118de6ddce0d16feff9114e33c37d3d7b6720019
+last_activity_desc: Phase 04.1 execution started
+state_head: e96c5853db65d0d19e2a9e82bdb04525e3eb5382
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 65
-  completed_plans: 37
+  completed_plans: 38
   percent: 0
 ---
 
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-27)
 
 **Core value:** Un brief envoyé par le Claude de A arrive, intact et lisible, dans le Claude de B en moins d'une minute et sans aucune manipulation technique — sans jamais devenir un vecteur d'attaque contre le Claude de B.
-**Current focus:** Phase 04 — Lecture dans Claude sans danger
+**Current focus:** Phase 04.1 — Notifications sans e-mail
 
 ## Current Position
 
-Phase: 04 (Lecture dans Claude sans danger) — EXECUTING
-Plan: 12 of 12
-Status: Phase complete — ready for verification
-Last activity: 2026-12-01 — Phase 04 execution started
+Phase: 04.1 (Notifications sans e-mail) — EXECUTING
+Plan: 2 of 7
+Status: Ready to execute
+Last activity: 2026-12-01 — Phase 04.1 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -93,6 +93,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04 P10 | 11 min | 2 tasks | 10 files |
 | Phase 4 P11 | 45 min | 2 tasks | 10 files |
 | Phase 4 P12 | 25 min | 2 tasks | 6 files |
+| Phase 04.1 P01 | 17 min | 3 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -195,6 +196,9 @@ Recent decisions affecting current work:
 - [Phase 4]: 04-11: no third-party data vendored in the injection corpus (InjecAgent licence could not be confirmed MIT); corpus is hand-written only
 - [Phase 4]: 04-12: instruction-like local part of the verified sender e-mail accepted at low risk, no stricter display rule (WINDOWS 15)
 - [Phase Deploy 2026-12-01]: Phase 4 déployée par l'orchestrateur : migrations distantes 0008–0010 appliquées, Worker version 5a04ddb9 (commit 118de6d, SPIKE_TOOLS off, 790.78 KiB gzip, démarrage 228 ms), SMOKE PUBLIC OK https://app.hopbrief.com. Outils de mesure à rallumer seulement pour la fenêtre de mesures du porteur.
+- [Phase 04.1]: 04.1-01: migration is 0011_notifications; phase 5 and 6 migrations are numbered after it
+- [Phase 04.1]: 04.1-01: the in-Claude reminder claim runs only for a call admitted by the per-grant rate, after the handler, fail-soft (a failing claim leaves the answer unchanged and logs reminderLine failed)
+- [Phase 04.1]: 04.1-01: setReminderPref writes only on change; on with no row writes nothing (default on); getReminderPref and setReminderPref are the single access to reminder_pref
 
 ### Pending Todos
 
@@ -218,6 +222,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T11:38:13.207Z
-Stopped at: Completed 04-12-PLAN.md
+Last session: 2026-12-01T11:58:38.628Z
+Stopped at: Completed 04.1-01-PLAN.md
 Resume file: None
