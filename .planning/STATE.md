@@ -1,18 +1,18 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 05
-current_phase_name: Suivi, rappel et blocage
-status: verifying
-stopped_at: Completed 05-09-PLAN.md
-last_updated: "2026-12-01T18:51:52.402Z"
+current_phase: 06
+current_phase_name: Invitation par lien magique
+status: executing
+stopped_at: Completed 06-01-PLAN.md
+last_updated: "2026-12-01T19:07:02.004Z"
 last_activity: 2026-12-01
-last_activity_desc: Phase 05 execution started
-state_head: cfc854ff4a5b0d5155e0485027e38bca06c7678c
+last_activity_desc: Phase 06 execution started
+state_head: a0a62492dab22e38ae8c5e28a4d37601229db383
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 53
+  completed_plans: 54
   percent: 0
 ---
 
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-27)
 
 **Core value:** Un brief envoyé par le Claude de A arrive, intact et lisible, dans le Claude de B en moins d'une minute et sans aucune manipulation technique — sans jamais devenir un vecteur d'attaque contre le Claude de B.
-**Current focus:** Phase 05 — Suivi, rappel et blocage
+**Current focus:** Phase 06 — Invitation par lien magique
 
 ## Current Position
 
-Phase: 05 (Suivi, rappel et blocage) — EXECUTING
-Plan: 9 of 9
-Status: Phase complete — ready for verification
-Last activity: 2026-12-01 — Phase 05 execution started
+Phase: 06 (Invitation par lien magique) — EXECUTING
+Plan: 2 of 12
+Status: Ready to execute
+Last activity: 2026-12-01 — Phase 06 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -109,6 +109,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 5 P07 | 25 min | 2 tasks | 6 files |
 | Phase 5 P08 | 13 min | 2 tasks | 10 files |
 | Phase 5 P09 | 18 min | 2 tasks | 7 files |
+| Phase 06 P01 | 12 min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -245,6 +246,8 @@ Recent decisions affecting current work:
 - [Phase 5]: 05-08: the nav connected-Claude count uses listConnectedClaudes (KV grants plus live D1 mirror) with a D1 short-circuit to 0, and the held-send and connected counts fail independently; null keeps Installer visible
 - [Phase 5]: 05-09: SEND-04 'lu' is shown as 'Transmis à Claude' (D38); inherited status pages keep one primary action; no product change was needed by the closure sweeps and review gate
 - [Phase Deploy 2026-12-01]: Phase 5 déployée : migration distante 0012 appliquée, Worker version abe2d345 (commit cfc854f), SMOKE PUBLIC OK, /envois et /securite#conservation en ligne.
+- [Phase 06]: Phase 6 migrations are 0013_invitations (06-01) and 0014 (pending_send rebuild of 06-09); the plans said 0012 and 0013 — Phase 04.1 took 0011 and phase 5 took 0012_lifecycle after the phase-6 plans were written
+- [Phase 06]: invitationsOpen(env) is the single fail-closed reader of INVITATIONS_ENABLED and the two legal values; production stays INVITATIONS_ENABLED false with empty legal vars — Owner decision 2026-11-30: closed until legal review; check-invitation-config.ts refuses true with an unresolved legal value
 
 ### Pending Todos
 
@@ -268,6 +271,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T18:50:45.341Z
-Stopped at: Completed 05-09-PLAN.md
+Last session: 2026-12-01T19:07:01.926Z
+Stopped at: Completed 06-01-PLAN.md
 Resume file: None

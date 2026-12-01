@@ -296,11 +296,11 @@ Plans:
   3. Après cette preuve, l'invité accepte : son compte et le contact mutuel sont créés, puis il est guidé jusqu'à l'installation du connecteur et lit le brief dans son Claude.
   4. Un invité qui ne peut pas installer le connecteur (emplacement Free déjà pris, membre non Owner d'une organisation) lit et copie le brief sur le web sans rien installer.
   5. Au-delà du plafond quotidien d'invitations, l'expéditeur ne peut plus en créer ce jour-là et en est informé par un message factuel.
-**Plans:** 12 plans
+**Plans:** 1/12 plans executed
 
 Plans:
 **Wave 1** *(blocked on phase 5 completion: every 03-*, 04-* and 05-*-SUMMARY.md)*
-- [ ] 06-01-PLAN.md — Vague 0, partie 1 : rapprochement des interfaces des phases 3, 4 et 5 (tableau dans 06-01-SUMMARY.md), migration 0012 (invitations, refus définitifs, signalements), drapeau `INVITATIONS_ENABLED` fermé en production avec contrôle des mentions légales et liaisons de configuration (vague 1)
+- [x] 06-01-PLAN.md — Vague 0, partie 1 : rapprochement des interfaces des phases 3, 4 et 5 (tableau dans 06-01-SUMMARY.md), migration 0012 (invitations, refus définitifs, signalements), drapeau `INVITATIONS_ENABLED` fermé en production avec contrôle des mentions légales et liaisons de configuration (vague 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 06-02-PLAN.md — Vague 0, partie 2 : dérivation du lien et du code, empreinte de l'adresse et indice, identifiant du message, liens WhatsApp et e-mail, journal de la phase 6 et liste `next` (vague 2)
@@ -351,7 +351,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 12/12 | In Progress | - |
 | 5. Suivi, rappel et blocage | 9/9 | In Progress | - |
-| 6. Invitation par lien magique | 0/12 | Planned | - |
+| 6. Invitation par lien magique | 1/12 | In Progress | - |
 
 ### Phase 7: Identité visuelle et page d'accueil
 
