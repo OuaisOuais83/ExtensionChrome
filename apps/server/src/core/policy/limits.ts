@@ -27,6 +27,11 @@ export const LIMITS = {
   callsPerMinutePerGrant: 60,
   pendingCreationsPerHour: 5,
   openPendings: 3,
+  // Browser notifications (plan 04.1-04, decision N13): subscriptions one account keeps (also the
+  // fan-out of one dispatch), and the hourly caps of the subscribe and test routes (04.1-05).
+  pushSubscriptionsPerUser: 10,
+  pushSubscribesPerHour: 10,
+  pushTestsPerHour: 5,
 } as const;
 
 // The refusal codes of a send, in the order the caps are checked, then the one decided inside the

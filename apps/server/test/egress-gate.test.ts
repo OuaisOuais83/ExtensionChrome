@@ -447,6 +447,10 @@ describe("the bucket primitive", () => {
       callsPerMinutePerGrant: 60,
       pendingCreationsPerHour: 5,
       openPendings: 3,
+      // phase 04.1 (decision N13): browser notifications
+      pushSubscriptionsPerUser: 10,
+      pushSubscribesPerHour: 10,
+      pushTestsPerHour: 5,
     });
   });
 });

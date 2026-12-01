@@ -9,12 +9,15 @@
 // push-service response.
 import { encryptNotification, vapidHeaders } from "@block65/webcrypto-web-push";
 import { logEvent } from "../log.ts";
+import { LIMITS } from "./policy/limits.ts";
 import {
   listSubscriptions,
   type OutcomeRecord,
   type PushOutcome,
+  type PushService,
   recordOutcomes,
   type SubscriptionRow,
+  serviceOf,
 } from "./push-subscriptions.ts";
 
 // RFC 8292: the VAPID key pair and the contact. The public key is the 65-byte uncompressed P-256
@@ -84,20 +87,80 @@ export function arrivalPayload(
 const TTL_SECONDS = 86400;
 const TIMEOUT_MS = 5000;
 
-// One POST to the browser's push service. The status mapping is refined by the hardening task.
+// The library signs a 12-hour JWT per call, and Apple asks not to refresh it more than once an
+// hour (research Pitfall 9): the authorization header is kept per push-service origin (the JWT
+// audience) for 11 hours, in isolate memory. A separate isolate signs its own.
+const VAPID_REUSE_MS = 11 * 3600 * 1000;
+const vapidCache = new Map<string, { authorization: string; until: number }>();
+
+// Test hook: forget every cached authorization.
+export function clearVapidCache(): void {
+  vapidCache.clear();
+}
+
+type PushSubscriptionInput = Parameters<typeof vapidHeaders>[0];
+
+async function cachedAuthorization(
+  config: PushConfig,
+  subscription: PushSubscriptionInput,
+): Promise<string> {
+  const origin = new URL(subscription.endpoint).origin;
+  // The public key is part of the key: a rotated pair never reuses the old signature.
+  const key = `${origin}|${config.publicKey}`;
+  const now = Date.now();
+  const hit = vapidCache.get(key);
+  if (hit && hit.until > now) {
+    return hit.authorization;
+  }
+  const { headers } = await vapidHeaders(subscription, config);
+  vapidCache.set(key, {
+    authorization: headers.authorization,
+    until: now + VAPID_REUSE_MS,
+  });
+  return headers.authorization;
+}
+
+// What a push service's status says about the subscription (RFC 8030, Apple's error table):
+// 404 and 410 mean it no longer exists; everything else that is not a 201 is counted as a failure.
+function outcomeOfStatus(status: number): PushOutcome {
+  if (status === 201) {
+    return "sent";
+  }
+  if (status === 404 || status === 410) {
+    return "gone";
+  }
+  if (status === 413) {
+    return "too_large";
+  }
+  if (status === 429) {
+    return "rate_limited";
+  }
+  if (status === 400 || status === 403) {
+    return "rejected";
+  }
+  return "failed";
+}
+
+// One POST to the browser's push service. The endpoint is re-checked against the allow-list right
+// before the request (a row written by any other path never reaches fetch), redirects are not
+// followed, the request is bounded to 5 seconds, and the answer's body is never read.
 export async function sendPush(
   config: PushConfig,
   row: Pick<SubscriptionRow, "endpoint" | "p256dh" | "auth">,
   payload: ArrivalPayload,
   topic: string,
 ): Promise<PushOutcome> {
+  if (serviceOf(row.endpoint) === null) {
+    return "endpoint_refused";
+  }
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
     const subscription = {
       endpoint: row.endpoint,
       expirationTime: null,
       keys: { p256dh: row.p256dh, auth: row.auth },
     };
-    const { headers } = await vapidHeaders(subscription, config);
+    const authorization = await cachedAuthorization(config, subscription);
     const body = await encryptNotification(
       subscription,
       new TextEncoder().encode(JSON.stringify(payload)),
@@ -106,9 +169,9 @@ export async function sendPush(
       method: "POST",
       body,
       redirect: "manual",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal,
       headers: {
-        authorization: headers.authorization,
+        authorization,
         ttl: String(TTL_SECONDS),
         urgency: "high",
         topic,
@@ -116,9 +179,15 @@ export async function sendPush(
         "content-type": "application/octet-stream",
       },
     });
-    return response.status === 201 ? "sent" : "failed";
+    // Release the connection without reading anything the push service wrote.
+    try {
+      await response.body?.cancel();
+    } catch {
+      // Nothing to do: the answer is already decided by its status.
+    }
+    return outcomeOfStatus(response.status);
   } catch {
-    return "failed";
+    return signal.aborted ? "timeout" : "failed";
   }
 }
 
@@ -126,9 +195,6 @@ interface ArrivalRow {
   recipient_id: string;
   sender_email: string;
 }
-
-// Subscriptions one dispatch contacts at most.
-const MAX_FANOUT = 10;
 
 export async function dispatchArrivalPush(
   env: Env,
@@ -162,7 +228,7 @@ export async function dispatchArrivalPush(
     const subscriptions = await listSubscriptions(
       env.DB,
       message.recipient_id,
-      MAX_FANOUT,
+      LIMITS.pushSubscriptionsPerUser,
     );
     if (subscriptions.length === 0) {
       return;
@@ -172,17 +238,25 @@ export async function dispatchArrivalPush(
       message.sender_email,
       messageId,
     );
+    const settled = await Promise.allSettled(
+      subscriptions.map((row) => sendPush(config, row, payload, "arrivee")),
+    );
     const outcomes: OutcomeRecord[] = [];
-    for (const row of subscriptions) {
-      const outcome = await sendPush(config, row, payload, "arrivee");
+    subscriptions.forEach((row, index) => {
+      const result = settled[index];
+      const outcome: PushOutcome =
+        result?.status === "fulfilled" ? result.value : "failed";
       outcomes.push({ id: row.id, userId: message.recipient_id, outcome });
+      // The service is the allow-listed one of the endpoint, never a stored label.
+      const service: PushService | null =
+        outcome === "endpoint_refused" ? null : serviceOf(row.endpoint);
       logEvent({
         event: "push_send",
         pushKind: "arrivee",
-        pushService: row.service,
+        ...(service === null ? {} : { pushService: service }),
         pushOutcome: outcome,
       });
-    }
+    });
     await recordOutcomes(env.DB, outcomes, Date.now());
   } catch {
     // Best effort: the e-mail is the safety net and the send already answered.

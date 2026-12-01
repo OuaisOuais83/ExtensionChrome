@@ -6,6 +6,7 @@
 // The endpoint is client-supplied and the Worker later POSTs to it: serviceOf is the allow-list
 // that keeps that request on the four browser push services (SSRF, T-04.1-01).
 import { z } from "zod";
+import { LIMITS } from "./policy/limits.ts";
 
 export type PushService = "google" | "mozilla" | "apple" | "microsoft";
 
@@ -69,11 +70,48 @@ export type ParsedSubscription =
 
 type ParsedOk = Extract<ParsedSubscription, { ok: true }>;
 
+function decodeBase64Url(text: string): Uint8Array {
+  const standard = text.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(standard + "=".repeat((4 - (standard.length % 4)) % 4));
+  const out = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    out[index] = binary.charCodeAt(index);
+  }
+  return out;
+}
+
+// What a browser holds: p256dh is a 65-byte uncompressed P-256 point that imports as one, auth a
+// 16-byte secret. A value that fails here could never be encrypted to, so it is refused at write.
+async function keysAreValid(keys: {
+  p256dh: string;
+  auth: string;
+}): Promise<boolean> {
+  try {
+    const point = decodeBase64Url(keys.p256dh);
+    if (point.length !== 65 || point[0] !== 0x04) {
+      return false;
+    }
+    if (decodeBase64Url(keys.auth).length !== 16) {
+      return false;
+    }
+    await crypto.subtle.importKey(
+      "raw",
+      point,
+      { name: "ECDH", namedCurve: "P-256" },
+      false,
+      [],
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function parseSubscription(
   json: unknown,
 ): Promise<ParsedSubscription> {
   const checked = SubscriptionSchema.safeParse(json);
-  if (!checked.success) {
+  if (!checked.success || !(await keysAreValid(checked.data.keys))) {
     return { ok: false, reason: "invalid" };
   }
   const service = serviceOf(checked.data.endpoint);
@@ -100,12 +138,18 @@ function newSubscriptionId(): string {
 
 export interface UpsertResult {
   id: string;
-  change: "created" | "updated" | "moved";
+  change: "created" | "updated" | "moved" | "replaced";
 }
 
-// One statement keyed on the UNIQUE endpoint. The change class comes from a read just before:
-// a new endpoint inserts, an endpoint of the same user replaces its keys, an endpoint of another
-// user moves to this one (research Pitfall 11).
+// One batch, two statements, in this order:
+//   1. when this user already holds the maximum and the endpoint is not one of theirs, delete
+//      their least recently successful row (never-succeeded rows first, then oldest success);
+//   2. the upsert keyed on the UNIQUE endpoint, written only when the endpoint is the user's own
+//      or the user is under the cap. D1 serialises writes, so two racing subscriptions cannot
+//      both take the last slot, and a moved endpoint cannot push a full account over the cap.
+// The change class comes from a read just before (created, updated, moved) and from the delete
+// (replaced). A new endpoint inserts, an endpoint of the same user replaces its keys, an endpoint
+// of another user moves to this one (research Pitfall 11).
 export async function upsertSubscription(
   db: D1Database,
   userId: string,
@@ -113,6 +157,7 @@ export async function upsertSubscription(
   now: number,
 ): Promise<UpsertResult> {
   const { sub, service } = parsed;
+  const limit = LIMITS.pushSubscriptionsPerUser;
   const before = await db
     .prepare("SELECT user_id FROM push_subscription WHERE endpoint = ?1")
     .bind(sub.endpoint)
@@ -121,11 +166,26 @@ export async function upsertSubscription(
     typeof sub.expirationTime === "number"
       ? Math.trunc(sub.expirationTime)
       : null;
-  const row = await db
+  const evict = db
+    .prepare(
+      `DELETE FROM push_subscription
+        WHERE id = (SELECT id FROM push_subscription
+                     WHERE user_id = ?1
+                     ORDER BY last_success_at IS NOT NULL, last_success_at, created_at
+                     LIMIT 1)
+          AND NOT EXISTS (SELECT 1 FROM push_subscription
+                           WHERE endpoint = ?2 AND user_id = ?1)
+          AND (SELECT count(*) FROM push_subscription WHERE user_id = ?1) >= ?3
+       RETURNING id`,
+    )
+    .bind(userId, sub.endpoint, limit);
+  const write = db
     .prepare(
       `INSERT INTO push_subscription
          (id, user_id, endpoint, p256dh, auth, service, created_at, expires_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+        WHERE EXISTS (SELECT 1 FROM push_subscription WHERE endpoint = ?3 AND user_id = ?2)
+           OR (SELECT count(*) FROM push_subscription WHERE user_id = ?2) < ?9
        ON CONFLICT (endpoint) DO UPDATE SET
          user_id = excluded.user_id,
          p256dh = excluded.p256dh,
@@ -145,10 +205,15 @@ export async function upsertSubscription(
       service,
       now,
       expiresAt,
-    )
-    .first<{ id: string }>();
+      limit,
+    );
+  const [evicted, written] = await db.batch<{ id: string }>([evict, write]);
+  const row = written?.results[0];
   if (!row) {
     throw new Error("subscription_not_written");
+  }
+  if ((evicted?.results.length ?? 0) > 0) {
+    return { id: row.id, change: "replaced" };
   }
   return {
     id: row.id,
