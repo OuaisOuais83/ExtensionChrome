@@ -4,14 +4,17 @@
 // with a key per message and the web reading. Phase 4 delivers the reading in Claude with its
 // guards (acceptance only on the web, untrusted presentation, held sends, caps): the two sections
 // « Quand votre Claude lit un message reçu » and « Ce que ces règles ne garantissent pas » are
-// therefore in the present tense, and the second one says what these rules do not guarantee. The
-// purge of expired content (phase 5) is not stated in the present. Phase 04.1 delivers the browser
-// notifications (opt-in, revocable on the page Notifications, encrypted payload limited to the
-// verified address of the sender): the browser-notifications section is therefore in the
-// present tense. No sentence of this page may promise that an attack is impossible (UI-SPEC D31,
-// D35).
+// therefore in the present tense, and the second one says what these rules do not guarantee.
+// Phase 04.1 delivers the browser notifications (opt-in, revocable on the page Notifications,
+// encrypted payload limited to the verified address of the sender): the browser-notifications
+// section is therefore in the present tense. Phase 5 delivers the hourly erasure of closed
+// messages, the recall by the sender, the sender's follow-up and the deletion and blocking of a
+// contact: the two sections placed after the limits are therefore in the present tense, and the
+// statement quoted above holds nothing back any more.
+// No sentence of this page may promise that an attack is impossible (UI-SPEC D31, D35).
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
+import { MESSAGE_TTL_MS } from "../core/send-message.ts";
 import { Card } from "../ui/components.tsx";
 import { fr, type NavState, Page, renderPage } from "../ui/page.tsx";
 
@@ -26,6 +29,8 @@ interface Section {
 function sections(productName: string): Section[] {
   // The window is the runtime constant, never a literal duration.
   const window = fmtDuration(TAINT_TTL_MS);
+  // The validity of a message, the same constant that sets expires_at at send time.
+  const lifetime = fmtDuration(MESSAGE_TTL_MS);
   return [
     {
       title: "Où en est le service",
@@ -70,6 +75,26 @@ function sections(productName: string): Section[] {
         `La confirmation s'applique pendant ${window} après la dernière lecture. Si une même conversation se poursuit plus longtemps, les envois suivants ne demandent plus de confirmation.`,
         "Si un agent pilote votre navigateur à votre place, il peut ouvrir la page de confirmation et la valider. Cette page est la meilleure protection que nous offrons aujourd'hui ; ce n'est pas une garantie absolue.",
         "Ces règles ne concernent que ce service. Elles ne contrôlent pas ce que votre Claude fait avec vos autres connecteurs, par exemple une messagerie, des documents ou un navigateur.",
+      ].map(fr),
+    },
+    {
+      title: "Durée de conservation et rappel",
+      id: "conservation",
+      paragraphs: [
+        `Chaque message reste lisible ${lifetime} après son envoi. Passé ce délai, il ne peut plus être ouvert, ni sur le web ni dans Claude, et son contenu chiffré est effacé dans l'heure qui suit.`,
+        "Un message refusé est effacé de la même façon dans l'heure qui suit le refus. Un message rappelé par son expéditeur est effacé immédiatement.",
+        "L'expéditeur peut rappeler un message tant que le destinataire ne l'a pas transmis à son Claude. Un message déjà transmis ne peut plus être rappelé : ce que Claude a reçu ne peut pas lui être retiré.",
+        "L'effacement ne s'étend pas aux copies : un texte déjà affiché sur le web, copié, téléchargé ou transmis à Claude reste là où il se trouve.",
+        "Ce que nous gardons : pour chaque message, les comptes de l'expéditeur et du destinataire, les dates, la taille, l'état et l'empreinte SHA-256, pour que chacun puisse suivre ses envois et ses réceptions. Ces informations ne contiennent rien du texte.",
+      ].map(fr),
+    },
+    {
+      title: "Suivi des envois et contacts",
+      paragraphs: [
+        "L'expéditeur d'un message voit s'il a été livré, accepté ou refusé, et quand il a été transmis au Claude du destinataire, avec les dates. Il ne voit pas si le texte a été lu en entier.",
+        "Vous pouvez supprimer ou bloquer un contact à tout moment depuis « Contacts ». Un contact supprimé ou bloqué ne peut plus vous envoyer de message, et vous ne pouvez pas accepter l'invitation d'un contact bloqué. Dans les deux cas, ses messages qui attendaient encore votre décision sont fermés et leur texte est effacé.",
+        "Nous ne prévenons pas la personne concernée. Juste après une suppression ou un blocage, elle voit la même chose dans les deux cas : vous ne figurez plus dans ses contacts, et ses messages que vous n'aviez pas encore acceptés apparaissent comme expirés. Ensuite, si elle vous invite à nouveau, son invitation reste sans réponse après un blocage ; après une suppression, elle peut recevoir une réponse ou rester sans réponse. Une réponse lui montre donc qu'elle n'était pas bloquée ; un silence ne lui apprend rien.",
+        "Le rappel, la suppression et le blocage se font uniquement sur les pages web de ce service : aucun outil de votre Claude ne peut les déclencher. Les messages que vous avez envoyés avant une suppression ou un blocage restent chez la personne concernée, qui peut encore les accepter ou les refuser ; pour les retirer, rappelez-les tant qu'ils ne sont pas transmis à son Claude.",
       ].map(fr),
     },
     {
