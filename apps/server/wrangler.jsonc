@@ -16,11 +16,21 @@
   // Same-origin static files (stylesheet, fonts, favicon) are bundled into the Worker as modules
   // (src/static-assets.ts) instead of the Workers Static Assets binding: the pages run under a
   // CSP that allows 'self' only, and the Worker serves them itself.
+  // The two push scripts (plan 04.1-06) are served as text too, and are listed by their exact
+  // paths on purpose (decision N17): a wildcard .js glob would turn every library module into a
+  // string and make `wrangler types` declare a text module for every .js import. They share the
+  // Text rule: wrangler drops a second rule of a type whose first rule has fallthrough false.
   "rules": [
     { "type": "Data", "globs": ["**/*.woff2"], "fallthrough": false },
     {
       "type": "Text",
-      "globs": ["**/*.css", "**/*.svg", "**/*.txt"],
+      "globs": [
+        "**/*.css",
+        "**/*.svg",
+        "**/*.txt",
+        "**/public/assets/push/sw.js",
+        "**/public/assets/push/activer.js"
+      ],
       "fallthrough": false
     }
   ],

@@ -1,14 +1,16 @@
 // The only settings page of phase 04.1 (UI-SPEC P45 to P49, D78, D79, D85 to D88; plans 04.1-03
 // and 04.1-05): where the user sees whether the in-Claude reminder is on and switches it off or on,
 // and where the browser section lists the browsers that receive a notification, sends a test and
-// switches them off, all without JavaScript. The browser scripts arrive with plan 04.1-06.
+// switches them off, all without JavaScript. Plan 04.1-06 adds the one script of the site,
+// /assets/push/activer.js, which only toggles the state blocks this page renders.
 //
 // GET never writes. Every POST checks the same origin first, then the session; the user is taken
 // from the session only, never from a form or a cookie. The browser binding cookie relay_push
 // holds a subscription id and nothing else: it is looked up scoped by the session user, so a
-// forged or stale value names no row. Until 04.1-06 the page is served under the common page
-// policy and holds no script (decision N21). Every string goes through fr(), except the interval,
-// which fmtDuration writes with plain spaces.
+// forged or stale value names no row. The page is served under CSP_NOTIFICATIONS with the one
+// script when Web Push is configured, and under the common page policy without script otherwise
+// (decision N10). Every string goes through fr(), except the interval, which fmtDuration writes
+// with plain spaces.
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { isSameOriginPost, readSession } from "../auth/internal.ts";
@@ -76,6 +78,32 @@ const COPY = {
     "Ce navigateur peut afficher une notification quand un message vous est envoyé. Elle indique seulement l'adresse vérifiée de l'expéditeur, jamais le texte, et un clic ouvre la page où vous l'acceptez ou le refusez. Elle s'affiche tant que votre navigateur est ouvert, même en arrière-plan. Comme toute notification, elle peut apparaître sur l'écran verrouillé et dans le centre de notifications, où toute personne devant l'ordinateur peut lire l'adresse de l'expéditeur. Sur iPhone et iPad, ces notifications ne sont pas encore disponibles.",
   noScript:
     "Le bouton d'activation apparaît ici quand votre navigateur le permet. S'il n'apparaît pas, JavaScript est peut-être désactivé sur cette page ; l'e-mail d'arrivée reste envoyé.",
+  unsupportedLead: (product: string) =>
+    `Ce navigateur ne peut pas recevoir les notifications de ${product}.`,
+  unsupported:
+    "C'est le cas sur iPhone et iPad pour l'instant, et dans certains navigateurs. Sur ordinateur, Chrome, Edge, Firefox et Safari les prennent en charge.",
+  safetyNet: "L'e-mail d'arrivée reste envoyé.",
+  willAsk: (host: string) =>
+    `Votre navigateur va vous demander l'autorisation d'afficher des notifications pour ${host}.`,
+  activate: "Activer les notifications",
+  asking: "Votre navigateur vous demande l'autorisation…",
+  blockedLead:
+    "Les notifications sont bloquées pour ce site dans ce navigateur.",
+  blocked: (host: string) =>
+    `Pour les débloquer, ouvrez les réglages du site depuis l'icône placée à gauche de l'adresse ${host}, autorisez les notifications, puis rechargez cette page.`,
+  failureLead: "L'activation n'a pas abouti.",
+  failures: {
+    "echec-navigateur":
+      "Votre navigateur n'a pas pu créer l'abonnement, ce qui arrive en navigation privée ou quand les notifications sont coupées dans ses réglages. Réessayez depuis une fenêtre normale.",
+    "echec-service": (product: string) =>
+      `Ce navigateur utilise un service de notification que ${product} ne prend pas en charge. Essayez avec Chrome, Edge, Firefox ou Safari.`,
+    "echec-session":
+      "Votre session a expiré. Rechargez la page et reconnectez-vous, puis réessayez.",
+    "echec-limite":
+      "Trop de tentatives en peu de temps. Réessayez un peu plus tard.",
+    "echec-autre":
+      "Le service n'a pas pu enregistrer ce navigateur. Réessayez dans un instant.",
+  },
   active: "Activées sur ce navigateur",
   sendTest: "Envoyer une notification d'essai",
   switchOffHere: "Désactiver sur ce navigateur",
@@ -197,6 +225,8 @@ export interface NotificationsPageProps {
   browsers: readonly BrowserRow[];
   // The browser row this request's cookie names, when it is one of the user's.
   boundId: string | null;
+  // Web Push is configured: the page loads its one script (decision N10).
+  script: boolean;
 }
 
 function BrowserMeta(props: { browser: BrowserRow }) {
@@ -225,37 +255,88 @@ function BrowserMeta(props: { browser: BrowserRow }) {
   );
 }
 
-// Only the block this request can show without JavaScript: the script of plan 04.1-06 renders the
-// others itself. data-abonne says whether the cookie names a row of this user.
-function ComputerState(props: { subscribed: boolean; publicKey: string }) {
+// Every state block of the region, in the order of UI-SPEC P45. The server writes all of the
+// copy; the script of plan 04.1-06 only toggles the hidden attribute (and aria-busy on the button).
+// Without script, only the block this request needs is visible: the cookie-bound « actif », or
+// the line « sans-script ». data-abonne says whether the cookie names a row of this user.
+function ComputerState(props: {
+  subscribed: boolean;
+  publicKey: string;
+  productName: string;
+  host: string;
+}) {
+  const { subscribed, productName, host } = props;
   return (
     <div
       id="notifications"
       data-cle={props.publicKey}
-      data-abonne={props.subscribed ? "oui" : "non"}
+      data-abonne={subscribed ? "oui" : "non"}
       aria-live="polite"
     >
-      {props.subscribed ? (
-        <div data-etat="actif">
-          <p>
-            <Tag variant="ok" icon="check">
-              {COPY.active}
-            </Tag>
-          </p>
-          <div class="actions actions--pair">
-            <form method="post" action="/notifications/essai">
-              <Button variant="secondary">{COPY.sendTest}</Button>
-            </form>
-            <form method="post" action="/notifications/desabonnement">
-              <Button variant="secondary">{COPY.switchOffHere}</Button>
-            </form>
-          </div>
-        </div>
-      ) : (
-        <p class="caption" data-etat="sans-script">
-          {fr(COPY.noScript)}
+      <p class="caption" data-etat="sans-script" hidden={subscribed}>
+        {fr(COPY.noScript)}
+      </p>
+      <div data-etat="actif" hidden={!subscribed}>
+        <p>
+          <Tag variant="ok" icon="check">
+            {COPY.active}
+          </Tag>
         </p>
-      )}
+        <div class="actions actions--pair">
+          <form method="post" action="/notifications/essai">
+            <Button variant="secondary">{COPY.sendTest}</Button>
+          </form>
+          <form method="post" action="/notifications/desabonnement">
+            <Button variant="secondary">{COPY.switchOffHere}</Button>
+          </form>
+        </div>
+      </div>
+      <div data-etat="non-pris-en-charge" hidden>
+        <Alert kind="warn" lead={fr(COPY.unsupportedLead(productName))}>
+          {fr(`${COPY.unsupported} ${COPY.safetyNet}`)}
+        </Alert>
+      </div>
+      <div data-etat="a-activer" hidden>
+        <p>{fr(COPY.willAsk(host))}</p>
+        <Button variant="primary" type="button" dataAction="activer">
+          {COPY.activate}
+        </Button>
+      </div>
+      <p class="caption" data-etat="en-cours" hidden>
+        {fr(COPY.asking)}
+      </p>
+      <div data-etat="bloque" hidden>
+        <Alert kind="warn" lead={fr(COPY.blockedLead)}>
+          {fr(`${COPY.blocked(host)} ${COPY.safetyNet}`)}
+        </Alert>
+      </div>
+      <div data-etat="echec-navigateur" hidden>
+        <Alert kind="error" lead={fr(COPY.failureLead)}>
+          {fr(`${COPY.failures["echec-navigateur"]} ${COPY.safetyNet}`)}
+        </Alert>
+      </div>
+      <div data-etat="echec-service" hidden>
+        <Alert kind="error" lead={fr(COPY.failureLead)}>
+          {fr(
+            `${COPY.failures["echec-service"](productName)} ${COPY.safetyNet}`,
+          )}
+        </Alert>
+      </div>
+      <div data-etat="echec-session" hidden>
+        <Alert kind="error" lead={fr(COPY.failureLead)}>
+          {fr(`${COPY.failures["echec-session"]} ${COPY.safetyNet}`)}
+        </Alert>
+      </div>
+      <div data-etat="echec-limite" hidden>
+        <Alert kind="error" lead={fr(COPY.failureLead)}>
+          {fr(`${COPY.failures["echec-limite"]} ${COPY.safetyNet}`)}
+        </Alert>
+      </div>
+      <div data-etat="echec-autre" hidden>
+        <Alert kind="error" lead={fr(COPY.failureLead)}>
+          {fr(`${COPY.failures["echec-autre"]} ${COPY.safetyNet}`)}
+        </Alert>
+      </div>
     </div>
   );
 }
@@ -263,6 +344,7 @@ function ComputerState(props: { subscribed: boolean; publicKey: string }) {
 function ComputerSection(props: {
   host: string;
   publicKey: string;
+  productName: string;
   browsers: readonly BrowserRow[];
   boundId: string | null;
 }) {
@@ -273,7 +355,12 @@ function ComputerSection(props: {
     <section class="flow-section">
       <h2>{COPY.computerHeading}</h2>
       <p>{fr(COPY.computerScope)}</p>
-      <ComputerState subscribed={subscribed} publicKey={props.publicKey} />
+      <ComputerState
+        subscribed={subscribed}
+        publicKey={props.publicKey}
+        productName={props.productName}
+        host={props.host}
+      />
       {browsers.length > 0 ? (
         <>
           <h3>{COPY.browsersHeading}</h3>
@@ -335,6 +422,7 @@ export function NotificationsPage(props: NotificationsPageProps) {
       productName={productName}
       shell="app"
       nav={{ signedIn: true }}
+      script={props.script ? "/assets/push/activer.js" : undefined}
     >
       <div class="flow-page">
         <h1>{COPY.title}</h1>
@@ -377,6 +465,7 @@ export function NotificationsPage(props: NotificationsPageProps) {
         <ComputerSection
           host={props.host}
           publicKey={props.publicKey}
+          productName={productName}
           browsers={props.browsers}
           boundId={props.boundId}
         />
@@ -393,16 +482,21 @@ export async function notificationsGet(c: Ctx): Promise<Response> {
   const pref = await getReminderPref(c.env.DB, user.id);
   const browsers = await listBrowsers(c.env.DB, user.id);
   const msg = c.req.query("msg");
+  const push = pushConfig(c.env);
+  // The script and the policy that lets it run go together, and only when Web Push is configured
+  // (decision N10): without a public key there is nothing to subscribe to.
   return renderPage(
     <NotificationsPage
       productName={c.env.PRODUCT_NAME}
       pref={pref}
       flash={isFlashKey(msg) ? msg : undefined}
       host={new URL(c.env.PUBLIC_BASE_URL).hostname}
-      publicKey={pushConfig(c.env)?.publicKey ?? ""}
+      publicKey={push?.publicKey ?? ""}
       browsers={browsers}
       boundId={boundSubscriptionId(c)}
+      script={push !== null}
     />,
+    { csp: push !== null ? "notifications" : "page" },
   );
 }
 

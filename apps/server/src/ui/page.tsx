@@ -1,7 +1,12 @@
 // One shared page implementation for every HTML page of the service: the head contract, the
 // shell (app or focus), the header set, and later the status pages. Pages run under a CSP that
 // allows same-origin stylesheet, fonts and images only, so nothing here may emit a style
-// attribute, a style element or a script element.
+// attribute, a style element or an inline script.
+//
+// One documented exception (plan 04.1-06, UI-SPEC D81, research Pattern 4): /notifications loads
+// the single same-origin file /assets/push/activer.js through the Page `script` prop, deferred,
+// under CSP_NOTIFICATIONS. The prop's type is that one literal, there is no inline code and no
+// nonce, and every other page keeps CSP_PAGE and carries no script element.
 import type { Child } from "hono/jsx";
 import { Button } from "./components.tsx";
 import { currentPendingCount } from "./nav-context.ts";
@@ -14,9 +19,23 @@ export const CSP_PAGE =
 export const CSP_AUTHORIZE =
   "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'";
 
+// The page policy plus what the opt-in script of /notifications needs and nothing else: itself
+// (script-src), the subscription POST (connect-src) and the service worker file (worker-src). No
+// Trusted Types directive: registering a worker takes a plain URL (research A6). Used by one route.
+export const CSP_NOTIFICATIONS = `${CSP_PAGE}; script-src 'self'; connect-src 'self'; worker-src 'self'`;
+
+export type CspKind = "page" | "authorize" | "notifications";
+
+function policyOf(kind: CspKind | undefined): string {
+  if (kind === "authorize") {
+    return CSP_AUTHORIZE;
+  }
+  return kind === "notifications" ? CSP_NOTIFICATIONS : CSP_PAGE;
+}
+
 export interface HeaderOptions {
   base?: Headers;
-  csp?: "page" | "authorize";
+  csp?: CspKind;
   retryAfter?: number;
 }
 
@@ -24,10 +43,7 @@ export interface HeaderOptions {
 export function pageHeaders(options: HeaderOptions = {}): Headers {
   const headers = new Headers(options.base);
   headers.set("Content-Type", "text/html; charset=utf-8");
-  headers.set(
-    "Content-Security-Policy",
-    options.csp === "authorize" ? CSP_AUTHORIZE : CSP_PAGE,
-  );
+  headers.set("Content-Security-Policy", policyOf(options.csp));
   headers.set("Referrer-Policy", "no-referrer");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Cache-Control", "no-store");
@@ -41,7 +57,7 @@ export function pageHeaders(options: HeaderOptions = {}): Headers {
 export interface RenderInit {
   status?: number;
   headers?: Headers;
-  csp?: "page" | "authorize";
+  csp?: CspKind;
   retryAfter?: number;
 }
 
@@ -165,6 +181,8 @@ export interface PageProps {
   shell: "app" | "focus";
   nav?: NavState;
   activeNav?: NavKey;
+  // The one script of the site: set by /notifications only, under CSP_NOTIFICATIONS.
+  script?: "/assets/push/activer.js";
   children?: Child;
 }
 
@@ -278,6 +296,7 @@ export function Page(props: PageProps) {
             <a href="/securite">Sécurité et confidentialité</a>
           </div>
         </footer>
+        {props.script ? <script src={props.script} defer /> : null}
       </body>
     </html>
   );

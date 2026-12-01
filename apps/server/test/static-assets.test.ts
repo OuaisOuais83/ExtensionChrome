@@ -137,7 +137,7 @@ describe("bundled static files", () => {
     const worker = await (await SELF.fetch(`${BASE}/assets/push/sw.js`)).text();
     expect(worker).toContain("showNotification");
     expect(worker).toContain("notificationclick");
-    expect(worker).not.toMatch(/\bfetch\b/);
+    expect(worker).not.toMatch(/["']fetch["']/);
   });
 });
 

@@ -1052,8 +1052,9 @@ describe("GET /notifications, the page script and its policy", () => {
       expect(text).toContain(copy.text);
       if (copy.alert) {
         expect(block).toContain(`class="alert ${copy.alert}"`);
-        expect(block).toContain(
-          copy.alert === "alert--error" ? 'role="alert"' : "alert-circle",
+        // Errors interrupt the reader when the script shows them; warnings are static text.
+        expect(block.includes('role="alert"')).toBe(
+          copy.alert === "alert--error",
         );
       }
     },

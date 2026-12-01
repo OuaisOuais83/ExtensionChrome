@@ -144,6 +144,8 @@ export interface ButtonProps {
   // A disabled button always has its reason in visible text, referenced by id here.
   disabled?: boolean;
   describedby?: string;
+  // The hook of the one page script (a data attribute, never a class): /notifications only.
+  dataAction?: "activer";
   icon?: IconName;
   children?: Child;
 }
@@ -180,6 +182,7 @@ export function Button(props: ButtonProps) {
       formnovalidate={props.formnovalidate}
       disabled={props.disabled}
       aria-describedby={props.describedby}
+      data-action={props.dataAction}
     >
       {props.children}
     </button>
