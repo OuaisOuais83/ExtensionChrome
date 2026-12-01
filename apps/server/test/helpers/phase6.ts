@@ -103,6 +103,42 @@ export function acceptInvitation(
   return post(`/i/${token}/accepter`, {}, { cookie });
 }
 
+export interface ClaimedByTool extends InvitedByTool {
+  address: string;
+  // The session of the invited person once the mailbox is proven and the name given.
+  cookie: string;
+  inviteeId: string;
+  // The phase-3 contact request born from the acceptance (the sender's confirmation page).
+  requestId: string;
+}
+
+// The whole path up to the sender's confirmation, through the real tool and the real routes: the
+// sender's Claude invites an address, the person proves the mailbox, names the account and
+// accepts. The brief is still held and no contact exists. Test-only.
+export async function claimByTool(
+  sender: ClaudeAccount,
+  options: { canary?: string; name?: string; address?: string } = {},
+): Promise<ClaimedByTool> {
+  const address = options.address ?? freshEmail("claim-invitee");
+  const invited = await inviteByTool(sender, address, options.canary ?? "");
+  const cookie = await proveMailbox(invited.token, address, options.name);
+  const accepted = await acceptInvitation(cookie, invited.token);
+  if (accepted.status !== 303) {
+    throw new Error(`the acceptance answered ${accepted.status}`);
+  }
+  const row = await invitationRow(invited.invitationId);
+  if (!row?.claimed_by || !row.request_id) {
+    throw new Error("the acceptance wrote no claim");
+  }
+  return {
+    ...invited,
+    address,
+    cookie,
+    inviteeId: row.claimed_by,
+    requestId: row.request_id,
+  };
+}
+
 export interface BriefInvitationRow {
   id: string;
   sender_id: string;
