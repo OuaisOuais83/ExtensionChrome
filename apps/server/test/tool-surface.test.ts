@@ -8,9 +8,11 @@ import { mcpRpc } from "./helpers/oauth-flow.ts";
 import { accountWithClaude, type ClaudeAccount } from "./helpers/phase3.ts";
 
 // Phase-2 tools (ping, whoami, markdown_image_probe, measure_text) recorded by 03-01, the two
-// phase-3 tools and open_message (04-01, added on purpose). Sorted for the comparison.
+// phase-3 tools, open_message (04-01) and list_inbox (04-03), both added on purpose. Sorted for the
+// comparison.
 const EXPECTED_TOOLS = [
   "find_contacts",
+  "list_inbox",
   "markdown_image_probe",
   "measure_text",
   "open_message",
@@ -27,6 +29,7 @@ interface ListedTool {
     title?: string;
     readOnlyHint?: unknown;
     destructiveHint?: unknown;
+    openWorldHint?: unknown;
   };
 }
 
@@ -113,10 +116,18 @@ describe("tool surface", () => {
 
   it("offers no tool that accepts, refuses or reads a message", () => {
     for (const tool of tools) {
-      expect(tool.name).not.toMatch(
-        /accept|refus|decline|read|get_message|inbox/,
-      );
+      expect(tool.name).not.toMatch(/accept|refus|decline|read|get_message/);
     }
+  });
+
+  // list_inbox is the metadata listing (04-03): it never returns a title or a text and writes
+  // nothing, so it is the one inbox-named tool and it must stay a closed-world read.
+  it("keeps list_inbox a read-only, closed-world listing", () => {
+    const listing = tools.find((tool) => tool.name === "list_inbox");
+    expect(listing?.annotations?.readOnlyHint).toBe(true);
+    expect(listing?.annotations?.destructiveHint).toBe(false);
+    expect(listing?.annotations?.openWorldHint).toBe(false);
+    expect(listing?.description).toContain("Ne renvoie ni titre ni texte");
   });
 
   it("describes what each tool does, with no third-party text in a description", () => {
