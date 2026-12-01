@@ -32,6 +32,9 @@ const PARIS = "Europe/Paris";
 const COPY = {
   heading: "Claudes connectés",
   lead: "Ces applications Claude peuvent utiliser {PRODUCT_NAME} avec votre compte. Retirez l'accès de celles que vous n'utilisez plus.",
+  notificationsLead:
+    "Pour être prévenu(e) d'un nouveau message dans Claude ou par votre navigateur,",
+  notificationsLink: "régler les notifications",
   signOut: "Se déconnecter",
   retired:
     "L'accès a été retiré. Ce Claude devra se reconnecter pour utiliser {PRODUCT_NAME}.",
@@ -124,6 +127,10 @@ export function AppareilsPage(props: AppareilsPageProps) {
         <div class="devices-head">
           <h1>{COPY.heading}</h1>
           <p>{fr(withProduct(COPY.lead, productName))}</p>
+          <p>
+            {fr(COPY.notificationsLead)}{" "}
+            <a href="/notifications">{COPY.notificationsLink}</a>.
+          </p>
           <div class="account-line">
             <p>{fr(`Compte : ${who}`)}</p>
             <form method="post" action="/deconnexion">

@@ -8,10 +8,11 @@
 // invitation (43-character token) and one answered request (inv_ + 22 characters). Each one is
 // anchored with its exact identifier format, so no suffix, query or sub-page can ride along.
 // Phase 4 adds the two destinations a held send leads to: its confirmation page (the 32 lowercase
-// hexadecimal characters of the request id) and the list of held sends. Nothing else is added.
+// hexadecimal characters of the request id) and the list of held sends. Phase 04.1 adds the
+// notifications settings page (the exact path, no sub-page, no query). Nothing else is added.
 const ID = "[A-Za-z0-9_-]";
 const ALLOWED = new RegExp(
-  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$)`,
+  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$|notifications$)`,
 );
 const BACKSLASH = /\\/;
 const ENCODED_SLASH_OR_BACKSLASH = /%2f|%5c/i;

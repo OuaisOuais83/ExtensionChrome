@@ -68,6 +68,7 @@ const COPY = {
   confirmationContext:
     "Votre Claude a demandé un envoi qui attend votre confirmation. Connectez-vous avec le compte relié à votre Claude pour l'examiner.",
   pendingListContext: "Connectez-vous pour consulter vos envois en attente.",
+  notificationsContext: "Connectez-vous pour régler vos notifications.",
   googleUnverified:
     "Google n'a pas confirmé cette adresse e-mail. Recevez plutôt un code par e-mail.",
 } as const;
@@ -85,7 +86,9 @@ export type Notice =
   | "continuer"
   // Phase 4: a held send awaiting its confirmation, and the list of held sends.
   | "confirmation"
-  | "envois-en-attente";
+  | "envois-en-attente"
+  // Phase 04.1: the notifications settings page.
+  | "notifications";
 
 const NOTICE_COPY: Record<Notice, string> = {
   authorize: COPY.authorizeContext,
@@ -97,6 +100,7 @@ const NOTICE_COPY: Record<Notice, string> = {
   continuer: COPY.continueContext,
   confirmation: COPY.confirmationContext,
   "envois-en-attente": COPY.pendingListContext,
+  notifications: COPY.notificationsContext,
 };
 
 // The context follows the validated destination only, never the raw query.
@@ -115,6 +119,9 @@ function contextOf(next: string): Notice | undefined {
   }
   if (next === "/envois-en-attente") {
     return "envois-en-attente";
+  }
+  if (next === "/notifications") {
+    return "notifications";
   }
   return next === "/contacts" || next === "/messages" ? "continuer" : undefined;
 }
