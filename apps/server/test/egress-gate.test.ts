@@ -9,9 +9,18 @@ import {
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runEgressMaintenance } from "../src/core/policy/egress.ts";
+import {
+  admitBucket,
+  LIMITS,
+  nextWindowStart,
+  releaseBucket,
+  windowStart,
+} from "../src/core/policy/limits.ts";
 import worker from "../src/index.ts";
+import { clockUtc } from "../src/read/model-text.ts";
 import {
   type ConnectedSession,
+  captureConsole,
   connectAndGetToken,
   refreshTokens,
 } from "./helpers/oauth-flow.ts";
@@ -357,5 +366,227 @@ describe("expiry and purge", () => {
       status: "refused",
       ciphertext: null,
     });
+  });
+});
+
+const ATTENTES_TEXT =
+  "Envoi refusé (limite_attentes) : 3 envois attendent déjà la confirmation de l'utilisateur pour ce compte. Aucun message n'est parti. Ils figurent dans la rubrique « Envois en attente » du site.";
+
+async function bucketCount(key: string, windowStartMs: number) {
+  const row = await env.DB.prepare(
+    "SELECT count FROM rate_bucket WHERE key = ?1 AND window_start = ?2",
+  )
+    .bind(key, windowStartMs)
+    .first<{ count: number }>();
+  return row?.count ?? null;
+}
+
+describe("the bucket primitive", () => {
+  it("admits up to the limit, then answers null", async () => {
+    const key = `test:seq:${crypto.randomUUID()}`;
+    const start = windowStart(Date.now(), "hour");
+    const answers: (number | null)[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      answers.push(await admitBucket(env.DB, key, start, 3));
+    }
+    expect(answers).toEqual([1, 2, 3, null, null]);
+    expect(await bucketCount(key, start)).toBe(3);
+  });
+
+  it("admits exactly the limit under concurrent calls", async () => {
+    const key = `test:conc:${crypto.randomUUID()}`;
+    const start = windowStart(Date.now(), "hour");
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, () => admitBucket(env.DB, key, start, 4)),
+    );
+    expect(answers.filter((value) => value !== null)).toHaveLength(4);
+    expect(await bucketCount(key, start)).toBe(4);
+  });
+
+  it("releases one slot and never goes below zero", async () => {
+    const key = `test:rel:${crypto.randomUUID()}`;
+    const start = windowStart(Date.now(), "hour");
+    await admitBucket(env.DB, key, start, 3);
+    await releaseBucket(env.DB, key, start);
+    expect(await bucketCount(key, start)).toBe(0);
+    await releaseBucket(env.DB, key, start);
+    await releaseBucket(env.DB, key, start);
+    expect(await bucketCount(key, start)).toBe(0);
+    // A key that never existed: no row is created, nothing throws.
+    await releaseBucket(env.DB, `test:none:${crypto.randomUUID()}`, start);
+  });
+
+  it("computes fixed UTC windows", () => {
+    const at = Date.UTC(2026, 11, 1, 9, 41, 7, 250);
+    expect(windowStart(at, "minute")).toBe(Date.UTC(2026, 11, 1, 9, 41));
+    expect(windowStart(at, "hour")).toBe(Date.UTC(2026, 11, 1, 9));
+    expect(windowStart(at, "day")).toBe(Date.UTC(2026, 11, 1));
+    expect(nextWindowStart(at, "hour")).toBe(Date.UTC(2026, 11, 1, 10));
+    expect(nextWindowStart(at, "day")).toBe(Date.UTC(2026, 11, 2));
+    expect(nextWindowStart(at, "minute")).toBe(Date.UTC(2026, 11, 1, 9, 42));
+  });
+
+  it("fixes the owner's caps in one object", () => {
+    expect(LIMITS).toEqual({
+      sendsPerHour: 10,
+      sendsPerDay: 30,
+      distinctRecipientsPerDay: 10,
+      sendsPerRecipientPerDay: 10,
+      waitingPerRecipient: 5,
+      callsPerMinutePerGrant: 60,
+      pendingCreationsPerHour: 5,
+      openPendings: 3,
+    });
+  });
+});
+
+describe("the caps on held requests", () => {
+  it("refuses a fourth open request, creates nothing, and still returns an identical open one", async () => {
+    const { a, b } = await taintedPair("p4-gate-open");
+    const held: string[] = [];
+    for (const canary of ["CAP-OPEN-1", "CAP-OPEN-2", "CAP-OPEN-3"]) {
+      const answer = await send(b, a.email, canary);
+      expect(answer.structured?.status).toBe("pending");
+      held.push(idOf(answer.text));
+    }
+    expect(await pendingRows(b.id)).toHaveLength(3);
+
+    const capture = captureConsole();
+    try {
+      const refused = await send(b, a.email, "CAP-OPEN-4-CANARY");
+      expect(refused.isError).toBe(true);
+      expect(refused.structured).toBeUndefined();
+      expect(refused.text).toBe(ATTENTES_TEXT);
+      expect(refused.text).not.toContain("CAP-OPEN-4-CANARY");
+      const events = capture.lines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter(
+          (line) =>
+            line.event === "rate_limit" || line.event === "tool_outcome",
+        );
+      expect(events).toEqual([
+        { event: "rate_limit", limitCode: "limite_attentes" },
+        { event: "tool_outcome", tool: "send_message", toolOutcome: "limited" },
+      ]);
+    } finally {
+      capture.restore();
+    }
+    expect(await pendingRows(b.id)).toHaveLength(3);
+    expect(await countRows("message", "sender_id = ?1", [b.id])).toBe(0);
+    // The refused attempt kept no slot of the hourly bucket.
+    expect(
+      await bucketCount(
+        `u:${b.id}:pending:hour`,
+        windowStart(Date.now(), "hour"),
+      ),
+    ).toBe(3);
+
+    // Dedupe comes before the caps.
+    const again = await send(b, a.email, "CAP-OPEN-2");
+    expect(again.isError).toBe(false);
+    expect(again.text.split("\n")[1]).toBe(DUPLICATE_LINE);
+    expect(idOf(again.text)).toBe(held[1]);
+    expect(await pendingRows(b.id)).toHaveLength(3);
+  });
+
+  it("refuses a sixth creation in one UTC hour, then accepts one in the next hour", async () => {
+    const { a, b, message } = await taintedPair("p4-gate-hour");
+    const claude = new Claude(await connectAndGetToken({ email: b.email }));
+    const real = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const hour = nextWindowStart(real, "hour") + 5 * MINUTE;
+    const ask = async (canary: string, at: number) =>
+      callTool(await claude.at(at), "send_message", {
+        to: a.email,
+        ...sampleBrief(canary),
+      });
+    const cancel = (id: string) =>
+      post(`/confirmer/${id}/annuler`, {}, { cookie: b.cookie });
+
+    const ids: string[] = [];
+    for (const canary of ["HOUR-1", "HOUR-2", "HOUR-3"]) {
+      ids.push(idOf((await ask(canary, hour)).text));
+    }
+    await cancel(ids[0] ?? "");
+    await cancel(ids[1] ?? "");
+    for (const canary of ["HOUR-4", "HOUR-5"]) {
+      const answer = await ask(canary, hour);
+      expect(answer.structured?.status).toBe("pending");
+      ids.push(idOf(answer.text));
+    }
+    // Five created in this hour; two cancelled, three open: free one open slot.
+    await cancel(ids[2] ?? "");
+    expect(
+      await bucketCount(`u:${b.id}:pending:hour`, windowStart(hour, "hour")),
+    ).toBe(5);
+
+    const sixth = await ask("HOUR-6-CANARY", hour);
+    expect(sixth.isError).toBe(true);
+    expect(sixth.text).toBe(
+      `Envoi refusé (limite_demandes_heure) : 5 demandes de confirmation par heure pour ce compte. Aucun message n'est parti. Nouvelle demande possible à ${clockUtc(nextWindowStart(hour, "hour"))} UTC.`,
+    );
+    expect(sixth.text).not.toContain("HOUR-6-CANARY");
+    expect(sixth.text).toMatch(/à \d\d:00 UTC\.$/);
+    expect(await pendingRows(b.id)).toHaveLength(5);
+
+    // One hour later: the read window is slid by a new read, and a new request is accepted.
+    const later = nextWindowStart(hour, "hour") + MINUTE;
+    expect(
+      (await openMessage(await claude.at(later), message.id)).isError,
+    ).toBe(false);
+    const accepted = await ask("HOUR-7", later);
+    expect(accepted.isError).toBe(false);
+    expect(accepted.structured?.status).toBe("pending");
+  });
+
+  it("holds exactly three of eight concurrent distinct sends and keeps no slot for the others", async () => {
+    const { a, b } = await taintedPair("p4-gate-conc");
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        send(b, a.email, `CONC-${index}`),
+      ),
+    );
+    const pending = answers.filter(
+      (answer) => answer.structured?.status === "pending",
+    );
+    const refused = answers.filter((answer) => answer.isError);
+    expect(pending).toHaveLength(3);
+    expect(refused).toHaveLength(5);
+    for (const answer of refused) {
+      expect(answer.text).toMatch(
+        /^Envoi refusé \(limite_(attentes|demandes_heure)\) : /,
+      );
+    }
+    expect(await pendingRows(b.id)).toHaveLength(3);
+    expect(
+      await bucketCount(
+        `u:${b.id}:pending:hour`,
+        windowStart(Date.now(), "hour"),
+      ),
+    ).toBe(3);
+    expect(await countRows("message", "sender_id = ?1", [b.id])).toBe(0);
+  });
+});
+
+describe("the maintenance of the buckets", () => {
+  it("deletes the windows that started more than two days ago", async () => {
+    const day = 24 * 3600 * 1000;
+    const stamp = crypto.randomUUID();
+    const now = Date.now();
+    const old = windowStart(now - 3 * day, "hour");
+    const recent = windowStart(now - day, "hour");
+    for (const [key, start] of [
+      [`test:old:${stamp}`, old],
+      [`test:recent:${stamp}`, recent],
+    ] as const) {
+      await env.DB.prepare(
+        "INSERT INTO rate_bucket (key, window_start, count) VALUES (?1, ?2, 1)",
+      )
+        .bind(key, start)
+        .run();
+    }
+    await runEgressMaintenance(env.DB, now);
+    expect(await bucketCount(`test:old:${stamp}`, old)).toBeNull();
+    expect(await bucketCount(`test:recent:${stamp}`, recent)).toBe(1);
   });
 });
