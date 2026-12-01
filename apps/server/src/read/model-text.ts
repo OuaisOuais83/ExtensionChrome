@@ -6,6 +6,8 @@
 // Claude, never a sentence that could read as coming from the sender, never Markdown, never a
 // tool name, at most one URL and it is always ours.
 
+import type { HoldRefused } from "../core/policy/egress.ts";
+import { LIMITS } from "../core/policy/limits.ts";
 import { safeDisplayName } from "./display-name.ts";
 import { pageCount } from "./paginate.ts";
 import type { Report } from "./sanitize.ts";
@@ -234,4 +236,14 @@ export function pendingResultText(input: PendingResultInput): string {
     `Pour que l'envoi parte, l'utilisateur doit ouvrir cette page et le confirmer : ${input.base}/confirmer/${input.pendingId}`,
     `La demande est valable ${input.pendingTtl}, jusqu'à ${input.expiresAtHHMM} UTC. Elle figure aussi dans la rubrique « Envois en attente » du site.`,
   ].join("\n");
+}
+
+// The refusal of a held request by a cap (owner decision O2): a factual error, no name, no title,
+// no text of the brief. The hour is UTC.
+export function holdRefusalText(refusal: HoldRefused): string {
+  if (refusal.code === "limite_attentes") {
+    return `Envoi refusé (limite_attentes) : ${LIMITS.openPendings} envois attendent déjà la confirmation de l'utilisateur pour ce compte. Aucun message n'est parti. Ils figurent dans la rubrique « Envois en attente » du site.`;
+  }
+  const when = refusal.retryAt === undefined ? "" : clockUtc(refusal.retryAt);
+  return `Envoi refusé (limite_demandes_heure) : ${LIMITS.pendingCreationsPerHour} demandes de confirmation par heure pour ce compte. Aucun message n'est parti. Nouvelle demande possible à ${when} UTC.`;
 }

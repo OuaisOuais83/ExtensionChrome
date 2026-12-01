@@ -14,6 +14,14 @@ import {
 import { z } from "zod";
 import { type Keyring, type KeyWrap, open, seal } from "../../vault/vault.ts";
 import type { PreparedSend } from "../send-message.ts";
+import {
+  admitBucket,
+  cleanupBuckets,
+  LIMITS,
+  nextWindowStart,
+  releaseBucket,
+  windowStart,
+} from "./limits.ts";
 
 // Owner decision O1 (2026-11-30): 2 hours, sliding, per user. The one constant of the window.
 export const TAINT_TTL_MS = 2 * 3600 * 1000;
@@ -113,6 +121,16 @@ export interface HeldRequest {
 
 export type Held = HeldRequest;
 
+// A held request refused by a cap (owner decision O2): nothing was created and no slot is kept.
+export interface HoldRefused {
+  kind: "refused";
+  code: "limite_attentes" | "limite_demandes_heure";
+  // The start of the next window, for the hourly cap.
+  retryAt?: number;
+}
+
+export type HoldResult = HeldRequest | HoldRefused;
+
 // Closes the open requests past their validity and purges their sealed payload (decision R9,
 // research Pitfall 8): status 'expired', ciphertext, wrap and wrap_ref NULL. One user's, or every
 // user's when no user is given. Decided rows (confirmed, refused) already have NULL payload columns.
@@ -139,77 +157,23 @@ export async function expirePendings(
   ).run();
 }
 
-// The egress part of the hourly maintenance (the scheduled handler of src/index.ts).
+// The egress part of the hourly maintenance (the scheduled handler of src/index.ts): held sends
+// past their validity are purged, and so are the rate windows nobody can read any more.
 export async function runEgressMaintenance(
   db: D1Database,
   now: number,
 ): Promise<void> {
   await expirePendings(db, now);
+  await cleanupBuckets(db, now);
 }
 
-// Holds a prepared send for the human decision. First the user's stale requests are closed (the
-// dedupe index would otherwise keep an expired request alive), then the request is created; an
-// identical open request (same user, recipient and text) is returned instead of a second one.
-export async function holdSend(
+// The identical open request of this user, if any (same recipient and text).
+async function findOpenIdentical(
   db: D1Database,
-  ring: Keyring,
   prepared: PreparedSend,
-  sourceSenderId: string | null,
   now: number,
-): Promise<Held> {
-  await expirePendings(db, now, prepared.senderId);
-  const sameSender =
-    sourceSenderId !== null && sourceSenderId === prepared.recipient.userId;
-
-  const pendingId = randomHex32();
-  const sealed = await seal(
-    ring,
-    pendingSubject(pendingId),
-    JSON.stringify({ v: CANON_VERSION, ...prepared.brief }),
-  );
-  const wrap = sealed.wraps[0];
-  if (!wrap) {
-    throw new Error("vault_keyring_invalid");
-  }
-  const expiresAt = now + PENDING_TTL_MS;
-  // A key chosen by the caller is kept so that the confirmed send is the same send; a key derived
-  // from the content ("auto:...") is derived again at confirmation.
-  const idemKey = prepared.idemKey.startsWith("auto:")
-    ? null
-    : prepared.idemKey;
-  const inserted = await db
-    .prepare(
-      `INSERT OR IGNORE INTO pending_send
-         (id, user_id, recipient_id, recipient_contact_id, content_sha256, size_chars, idem_key,
-          ciphertext, wrap_ref, wrap, created_at, expires_at, status, source_sender_id)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13)`,
-    )
-    .bind(
-      pendingId,
-      prepared.senderId,
-      prepared.recipient.userId,
-      prepared.recipient.contactId,
-      prepared.digest.sha256,
-      prepared.digest.sizeChars,
-      idemKey,
-      blob(sealed.ciphertext),
-      wrap.keyRef,
-      blob(wrap.wrapped),
-      now,
-      expiresAt,
-      sourceSenderId,
-    )
-    .run();
-  if ((inserted.meta.changes ?? 0) > 0) {
-    return {
-      kind: "held",
-      pendingId,
-      expiresAt,
-      existing: false,
-      sameSender,
-    };
-  }
-  const open = await db
+): Promise<{ id: string; expires_at: number } | null> {
+  return db
     .prepare(
       `SELECT id, expires_at FROM pending_send
         WHERE user_id = ?1 AND recipient_id = ?2 AND content_sha256 = ?3
@@ -222,16 +186,128 @@ export async function holdSend(
       now,
     )
     .first<{ id: string; expires_at: number }>();
-  if (!open) {
-    throw new Error("pending_not_stored");
+}
+
+// Holds a prepared send for the human decision, within the caps of owner decision O2:
+//   1. the user's stale requests are closed (the dedupe index would otherwise keep an expired
+//      request alive);
+//   2. an identical open request is returned, without taking a slot (dedupe comes before caps);
+//   3. a slot of the hourly creation bucket is taken (5 per UTC hour, one atomic statement);
+//   4. the request is inserted only while fewer than 3 are open (one conditional statement);
+//   5. a slot taken for a request that was not created is given back.
+export async function holdSend(
+  db: D1Database,
+  ring: Keyring,
+  prepared: PreparedSend,
+  sourceSenderId: string | null,
+  now: number,
+): Promise<HoldResult> {
+  await expirePendings(db, now, prepared.senderId);
+  const sameSender =
+    sourceSenderId !== null && sourceSenderId === prepared.recipient.userId;
+
+  const identical = await findOpenIdentical(db, prepared, now);
+  if (identical) {
+    return {
+      kind: "held",
+      pendingId: identical.id,
+      expiresAt: identical.expires_at,
+      existing: true,
+      sameSender,
+    };
   }
-  return {
-    kind: "held",
-    pendingId: open.id,
-    expiresAt: open.expires_at,
-    existing: true,
-    sameSender,
-  };
+
+  const bucketKey = `u:${prepared.senderId}:pending:hour`;
+  const hour = windowStart(now, "hour");
+  const slot = await admitBucket(
+    db,
+    bucketKey,
+    hour,
+    LIMITS.pendingCreationsPerHour,
+  );
+  if (slot === null) {
+    return {
+      kind: "refused",
+      code: "limite_demandes_heure",
+      retryAt: nextWindowStart(now, "hour"),
+    };
+  }
+
+  // True while the slot taken above belongs to a request that may exist: it is given back once.
+  let slotHeld = true;
+  try {
+    const pendingId = randomHex32();
+    const sealed = await seal(
+      ring,
+      pendingSubject(pendingId),
+      JSON.stringify({ v: CANON_VERSION, ...prepared.brief }),
+    );
+    const wrap = sealed.wraps[0];
+    if (!wrap) {
+      throw new Error("vault_keyring_invalid");
+    }
+    const expiresAt = now + PENDING_TTL_MS;
+    // A key chosen by the caller is kept so that the confirmed send is the same send; a key
+    // derived from the content ("auto:...") is derived again at confirmation.
+    const idemKey = prepared.idemKey.startsWith("auto:")
+      ? null
+      : prepared.idemKey;
+    const inserted = await db
+      .prepare(
+        `INSERT OR IGNORE INTO pending_send
+           (id, user_id, recipient_id, recipient_contact_id, content_sha256, size_chars, idem_key,
+            ciphertext, wrap_ref, wrap, created_at, expires_at, status, source_sender_id)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13
+          WHERE (SELECT COUNT(*) FROM pending_send
+                  WHERE user_id = ?2 AND status = 'pending' AND expires_at > ?11) < ?14`,
+      )
+      .bind(
+        pendingId,
+        prepared.senderId,
+        prepared.recipient.userId,
+        prepared.recipient.contactId,
+        prepared.digest.sha256,
+        prepared.digest.sizeChars,
+        idemKey,
+        blob(sealed.ciphertext),
+        wrap.keyRef,
+        blob(wrap.wrapped),
+        now,
+        expiresAt,
+        sourceSenderId,
+        LIMITS.openPendings,
+      )
+      .run();
+    if ((inserted.meta.changes ?? 0) > 0) {
+      return {
+        kind: "held",
+        pendingId,
+        expiresAt,
+        existing: false,
+        sameSender,
+      };
+    }
+    // Nothing was inserted: either the open cap is reached or an identical twin won the race
+    // (the dedupe index ignored this insert). The slot was not used for a new request.
+    slotHeld = false;
+    await releaseBucket(db, bucketKey, hour);
+    const twin = await findOpenIdentical(db, prepared, now);
+    if (twin) {
+      return {
+        kind: "held",
+        pendingId: twin.id,
+        expiresAt: twin.expires_at,
+        existing: true,
+        sameSender,
+      };
+    }
+    return { kind: "refused", code: "limite_attentes" };
+  } catch (error) {
+    if (slotHeld) {
+      await releaseBucket(db, bucketKey, hour);
+    }
+    throw error;
+  }
 }
 
 export interface PendingRow {

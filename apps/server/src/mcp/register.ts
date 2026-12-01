@@ -18,9 +18,14 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import type { AccountProps } from "../auth/account.ts";
-import { type Held, holdSend, readTaint } from "../core/policy/egress.ts";
+import {
+  type HeldRequest,
+  holdSend,
+  readTaint,
+} from "../core/policy/egress.ts";
 import type { PreparedSend } from "../core/send-message.ts";
 import { type LogEvent, logEvent } from "../log.ts";
+import { holdRefusalText } from "../read/model-text.ts";
 import type { Keyring } from "../vault/vault.ts";
 import type { RequestMeta } from "./server.ts";
 
@@ -103,7 +108,7 @@ export interface EgressToolDefinition<Schema extends z.ZodType | undefined>
   // The user read third-party text recently: nothing leaves, the request is held for the human.
   held: (
     ready: EgressReady,
-    hold: Held,
+    hold: HeldRequest,
     ctx: RelayToolContext,
   ) => Promise<CallToolResult>;
   // Not tainted: the send commits.
@@ -180,6 +185,12 @@ async function runEgress<Schema extends z.ZodType | undefined>(
       taint.sourceSenderId,
       now,
     );
+    if (hold.kind === "refused") {
+      // A cap, decided in D1: nothing was created and no slot is kept. The text names no
+      // recipient, title or brief text.
+      logEvent({ event: "rate_limit", limitCode: hold.code });
+      return { result: failure(holdRefusalText(hold)), outcome: "limited" };
+    }
     return {
       result: await def.held(ready, hold, ctx),
       outcome: hold.existing ? "held_existing" : "held",
