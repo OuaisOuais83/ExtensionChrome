@@ -369,6 +369,23 @@ async function callText(
   return { text, isError: result.isError === true, structured };
 }
 
+// Every text block of a tool answer, in order: the count line of phase 04.1 is a block of its own,
+// appended after the handler's text.
+async function callBlocks(
+  client: Client,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ blocks: string[]; isError: boolean }> {
+  const result = await client.callTool({ name, arguments: args });
+  const blocks = (Array.isArray(result.content) ? result.content : [])
+    .filter(
+      (block): block is { type: "text"; text: string } =>
+        block.type === "text" && typeof block.text === "string",
+    )
+    .map((block) => block.text);
+  return { blocks, isError: result.isError === true };
+}
+
 // The same consent and token exchange as steps 4 and 5, for another account that signed in: the
 // registered client of the run is reused. Returns the access token only.
 async function accessTokenFor(
@@ -1145,6 +1162,151 @@ async function main(): Promise<void> {
         fail("the reply is not shown as awaiting acceptance");
       }
     });
+  });
+
+  // 7l. Phase 04.1, reminder-line: A's Claude sends B a new brief; B's next tool answer ends with
+  // the count line, and the answer after it does not (once per message). Text is never printed.
+  const COUNT_LINE =
+    /^Messages reçus en attente de décision de l'utilisateur sur .+ : [1-9][0-9]*\.$/;
+  await step("reminder-line", async () => {
+    await withClaude(base, accessToken, async (claude) => {
+      const reply = await callText(claude, "send_message", {
+        to: recipient.address,
+        title: "Suite du lancement du site smoke",
+        objective: "Préparer la deuxième version de la page d'accueil",
+        context: "La première version a été validée par le client.",
+        decisions: "Même hébergement statique",
+        constraints: "Livraison la semaine prochaine",
+        open_questions: "Quelles pages ajouter ?",
+      });
+      if (reply.isError || reply.structured?.status !== "sent") {
+        fail("the second brief to the contact was not sent");
+      }
+    });
+    await withClaude(base, tokenB, async (claude) => {
+      const first = await callBlocks(claude, "ping", {});
+      if (first.isError) {
+        fail("ping returned an error for the recipient");
+      }
+      if (first.blocks.length < 2) {
+        fail("the answer after a new message carries no separate count block");
+      }
+      if (!COUNT_LINE.test(first.blocks.at(-1) ?? "")) {
+        fail("the last block of the answer is not the count line");
+      }
+      const second = await callBlocks(claude, "ping", {});
+      if (second.isError) {
+        fail("the second ping returned an error");
+      }
+      if (second.blocks.some((block) => COUNT_LINE.test(block))) {
+        fail("the count line came back on the next answer");
+      }
+    });
+  });
+
+  // 7m. Phase 04.1, reminder-switch: set_reminders from Claude. B read a message in the open step,
+  // so switching off is refused (the read may have been steered by a message); switching on works.
+  await step("reminder-switch", async () => {
+    await withClaude(base, tokenB, async (claude) => {
+      const refused = await callText(claude, "set_reminders", {
+        enabled: false,
+      });
+      if (!refused.isError) {
+        fail("switching the reminder off right after a read was not refused");
+      }
+      const applied = await callText(claude, "set_reminders", {
+        enabled: true,
+      });
+      if (applied.isError) {
+        fail("switching the reminder on returned an error");
+      }
+      if (!applied.text.startsWith("Rappels dans Claude : activés.")) {
+        fail("switching the reminder on did not confirm the state");
+      }
+    });
+  });
+
+  // 7n. Phase 04.1, reminder-web: B's browser session switches the reminder off and on again.
+  await step("reminder-web", async () => {
+    const off = await formPost(
+      base,
+      "/notifications/rappels",
+      { rappels: "off" },
+      recipient.cookie,
+    );
+    if (
+      off.status !== 303 ||
+      off.headers.get("location") !== "/notifications?msg=rappels-desactives"
+    ) {
+      fail(`switching off on the web answered ${off.status}`);
+    }
+    const on = await formPost(
+      base,
+      "/notifications/rappels",
+      { rappels: "on" },
+      recipient.cookie,
+    );
+    if (
+      on.status !== 303 ||
+      on.headers.get("location") !== "/notifications?msg=rappels-actives"
+    ) {
+      fail(`switching on on the web answered ${on.status}`);
+    }
+  });
+
+  // 7o. Phase 04.1, notifications-page: the page and its worker are served with their own policies,
+  // and the policy of the script stays confined to /notifications. No subscription is created.
+  await step("notifications-page", async () => {
+    const page = await fetch(`${base}/notifications`, {
+      redirect: "manual",
+      headers: { Cookie: recipient.cookie, Accept: "text/html" },
+    });
+    const html = await page.text();
+    const policy = page.headers.get("content-security-policy") ?? "";
+    if (page.status !== 200) {
+      fail(`/notifications answered ${page.status}`);
+    }
+    if (
+      !policy.includes("script-src 'self'") ||
+      !policy.includes("worker-src 'self'")
+    ) {
+      fail("/notifications does not carry the page-scoped script policy");
+    }
+    if (!html.includes('src="/assets/push/activer.js"')) {
+      fail("/notifications does not load the opt-in script");
+    }
+    const worker = await fetch(`${base}/assets/push/sw.js`, {
+      redirect: "manual",
+    });
+    await worker.text();
+    if (worker.status !== 200) {
+      fail(`/assets/push/sw.js answered ${worker.status}`);
+    }
+    if (
+      !(worker.headers.get("content-type") ?? "").startsWith("text/javascript")
+    ) {
+      fail("/assets/push/sw.js is not served as text/javascript");
+    }
+    if (
+      worker.headers.get("content-security-policy") !== "default-src 'none'"
+    ) {
+      fail("/assets/push/sw.js does not carry its own policy");
+    }
+    const messages = await fetch(`${base}/messages`, {
+      redirect: "manual",
+      headers: { Cookie: recipient.cookie, Accept: "text/html" },
+    });
+    await messages.text();
+    if (messages.status !== 200) {
+      fail(`/messages answered ${messages.status}`);
+    }
+    if (
+      (messages.headers.get("content-security-policy") ?? "").includes(
+        "script-src",
+      )
+    ) {
+      fail("/messages carries a script policy");
+    }
   });
 
   // 8. Revocation from the connected-Claudes page (AUTH-05): the account lists this connection,
