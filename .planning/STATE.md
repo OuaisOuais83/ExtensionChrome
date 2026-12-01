@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 05
 current_phase_name: Suivi, rappel et blocage
 status: executing
-stopped_at: Completed 05-05-PLAN.md
-last_updated: "2026-12-01T17:34:36.684Z"
+stopped_at: Completed 05-06-PLAN.md
+last_updated: "2026-12-01T18:01:34.720Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 05 execution started
-state_head: 869f1bc182871ed106b4678633603e59621b5ee4
+state_head: 2800a583b9ec016c851402c1b4953d2a1305d414
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 49
+  completed_plans: 50
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 05 (Suivi, rappel et blocage) — EXECUTING
-Plan: 6 of 9
+Plan: 7 of 9
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 05 execution started
 
@@ -105,6 +105,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 5 P03 | 17 min | 3 tasks | 12 files |
 | Phase 5 P04 | 13 min | 2 tasks | 11 files |
 | Phase 5 P05 | 12 min | 2 tasks | 7 files |
+| Phase 5 P06 | 40 min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -233,6 +234,9 @@ Recent decisions affecting current work:
 - [Phase 5]: 05-04: list_sent is read-only (effect none), writes no taint and signals no id; the recipient name appears only through safeDisplayName, labelled non vérifié, for active contacts only (D54); the expired phrase is the same for expiry and end of contact (D44); the connector surface is eight tools and no tool recalls, deletes, blocks or unblocks (D40)
 - [Phase 5]: 05-05: endContact is one batch of seven statements identical on the other person's data for delete and block (viewer's own row alone is blocked vs removed); status_at set on confirmation inserts; re-contact path (05-06) must flip a removed row back to active because INSERT OR IGNORE would leave it removed
 - [Phase Orchestrator 2026-12-01]: Phase 7 critère 4 : les notes Critique ≥ 7 seront confirmées par une revue indépendante lancée par l'orchestrateur dans un contexte séparé (agent distinct, captures fournies), plus la validation visuelle du porteur ; les notes de l'exécuteur de 07-10 ne suffisent pas seules.
+- [Phase 5]: 05-06: a silenced claim counts and renders as an unanswered link through one PENDING_LINK predicate; the viewer-blocked guard sits in the claim and decline UPDATEs, the page read only chooses the page
+- [Phase 5]: 05-06: the pair write is INSERT ... ON CONFLICT DO UPDATE ... WHERE contact.status = 'removed' (reactivates removed rows with a fresh id and the confirmation dates, never touches active or blocked rows); confirmRequest refuses any pair with a blocked row
+- [Phase 5]: 05-06: commitSend inserts the message only while both directed rows are active and maps an absent message to unknown_recipient before the waiting-cap mapping; every unconfirmed claim stops at expires_at on every surface (read-time)
 
 ### Pending Todos
 
@@ -256,6 +260,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T17:23:42.469Z
-Stopped at: Completed 05-05-PLAN.md
+Last session: 2026-12-01T18:01:34.648Z
+Stopped at: Completed 05-06-PLAN.md
 Resume file: None
