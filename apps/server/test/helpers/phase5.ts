@@ -118,3 +118,62 @@ export async function forceNotificationPending(
     .bind(kind, refId)
     .run();
 }
+
+// The id of the contact row that `ownerId` holds for `otherId`, whatever its status.
+export async function contactIdOf(
+  ownerId: string,
+  otherId: string,
+): Promise<string> {
+  const row = await env.DB.prepare(
+    "SELECT id FROM contact WHERE owner_id = ?1 AND contact_user_id = ?2",
+  )
+    .bind(ownerId, otherId)
+    .first<{ id: string }>();
+  if (!row) {
+    throw new Error("no contact row for this pair");
+  }
+  return row.id;
+}
+
+export type ContactAction = "supprimer" | "bloquer" | "debloquer";
+
+// POST /contacts/:id/<action> with the cookie of `user`, the same shape as recallOnWeb. Never
+// follows the redirect.
+export function endContactOnWeb(
+  user: { cookie: string },
+  ctId: string,
+  action: ContactAction,
+  init: RecallInit = {},
+): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (typeof init.origin === "string") {
+    headers.Origin = init.origin;
+  }
+  if (init.fetchSite !== undefined) {
+    headers["Sec-Fetch-Site"] = init.fetchSite;
+  }
+  return post(
+    `/contacts/${ctId}/${action}`,
+    {},
+    { cookie: user.cookie, headers, withOrigin: init.origin === undefined },
+  );
+}
+
+// Text (or the JSON of a row set) with what differs between two runs of the same scenario replaced
+// by stable tokens: the listed strings first (e-mails, ids), then any remaining prefixed id and
+// any epoch-millisecond value. Two runs compare equal only if they differ by nothing else.
+export function normaliseForCompare(
+  text: string,
+  replacements: Record<string, string> = {},
+): string {
+  let out = text;
+  const ordered = Object.entries(replacements).sort(
+    (a, b) => b[0].length - a[0].length,
+  );
+  for (const [needle, token] of ordered) {
+    out = out.replaceAll(needle, token);
+  }
+  return out
+    .replace(/\b(msg|ct|inv|psh)_[A-Za-z0-9_-]{22}\b/g, "{$1}")
+    .replace(/\b1[0-9]{12}\b/g, "{epoch}");
+}
