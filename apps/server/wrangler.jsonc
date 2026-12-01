@@ -4,7 +4,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "workers_dev": true,
+  "workers_dev": false,
+  // Production host (plan 01-07, owner decision 2026-12-01): the single definitive host, no redirect,
+  // no provisional host. The connector URL is https://app.hopbrief.com/mcp.
+  "routes": [{ "pattern": "app.hopbrief.com", "custom_domain": true }],
   // PLAT-04: Workers Logs are stored globally without a Customer Metadata Boundary,
   // so the service never persists logs. Logs are live-only through `wrangler tail`.
   "observability": {
@@ -17,30 +20,27 @@
     "binding": "ASSETS"
   },
   "vars": {
-    "PUBLIC_BASE_URL": "http://localhost:8787",
+    "PUBLIC_BASE_URL": "https://app.hopbrief.com",
     "PRODUCT_NAME": "HopBrief",
-    // Phase 2 sign-in. "dev-mailbox" keeps sign-in codes in local D1 for `wrangler dev`;
-    // production sets "resend" at deploy time (plan 01-07, patched by 02-08).
-    "EMAIL_TRANSPORT": "dev-mailbox",
-    // Placeholder on the reserved .invalid domain, replaced at naming time.
-    "EMAIL_FROM": "Relay <connexion@relay.invalid>",
+    // Phase 2 sign-in through Resend (sending domain hopbrief.com verified, EU region).
+    // Local `wrangler dev` overrides these with apps/server/.dev.vars.
+    "EMAIL_TRANSPORT": "resend",
+    "EMAIL_FROM": "HopBrief <connexion@hopbrief.com>",
     // Empty = Google sign-in hidden. The secret half lives in GOOGLE_CLIENT_SECRET.
     "GOOGLE_CLIENT_ID": ""
   },
   "kv_namespaces": [
     {
       "binding": "OAUTH_KV",
-      // Local-only identifier; plan 07 replaces it with the provisioned namespace id.
-      "id": "00000000000000000000000000000001"
+      "id": "0447ad74dcea48f68f2a7bae63724cf1"
     }
   ],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "relay-db",
-      // Local-only identifier; plan 07 creates the real database with the EU jurisdiction flag
-      // (it can only be set at creation time) and replaces this value.
-      "database_id": "00000000-0000-4000-8000-000000000001",
+      // Created with --jurisdiction=eu (fixed at creation); proof in SPIKE-LOG.md.
+      "database_id": "178b1f6a-069d-4a1f-8559-1e9278b9e640",
       "migrations_dir": "migrations"
     }
   ],

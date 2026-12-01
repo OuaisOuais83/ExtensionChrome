@@ -5,3 +5,7 @@ GOOGLE_CLIENT_SECRET=
 # Local development keyring only. Production uses a keyring generated at deploy time and
 # set with `wrangler secret put` (plan 03-09 adds the generator).
 VAULT_KEYRING='{"current":"dev1","keys":{"dev1":"HA4hiZEB7qgpXa_htXhnPSrtszrFaeGT_Qw0ZXG2U2w"}}'
+# Local development uses the dev mailbox (sign-in codes in local D1); production wrangler.jsonc
+# sets the Resend transport. Never copy these two lines to a deployed environment.
+EMAIL_TRANSPORT=dev-mailbox
+EMAIL_FROM=HopBrief <connexion@hopbrief.invalid>
