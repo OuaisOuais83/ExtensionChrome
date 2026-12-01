@@ -251,7 +251,7 @@ Plans:
   2. L'expéditeur rappelle un message pas encore lu ; le destinataire ne peut plus l'ouvrir, ni dans Claude ni sur le web.
   3. Un message expire après le délai par défaut et n'est plus lisible nulle part ; l'expéditeur voit qu'il a expiré.
   4. L'utilisateur supprime ou bloque un contact ; ce contact ne peut plus lui envoyer de message, et un contact bloqué ne peut pas non plus lui renvoyer d'invitation.
-**Plans:** 6/9 plans executed
+**Plans:** 7/9 plans executed
 
 Plans:
 **Wave 1** *(blocked on phase 4 completion: every 04-*-SUMMARY.md)*
@@ -273,7 +273,7 @@ Plans:
 - [x] 05-06-PLAN.md — Règles silencieuses du blocage (invitations refusées sans trace, réclamations silencieuses), retour d'un contact après suppression ou déblocage (lignes `removed` réactivées, lignes `blocked` jamais), garde à l'écriture des envois, preuves d'indiscernabilité et d'ordre des contrôles (vague 6)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 05-07-PLAN.md — Expiration partout dès `expires_at` et effacement horaire (alignement d'état, contenu et clés détruits, demandes de contact expirées, reprise des e-mails bloqués) (vague 7)
+- [x] 05-07-PLAN.md — Expiration partout dès `expires_at` et effacement horaire (alignement d'état, contenu et clés détruits, demandes de contact expirées, reprise des e-mails bloqués) (vague 7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 05-08-PLAN.md — « Installer » retiré de la navigation une fois un Claude relié (lien depuis « Claudes connectés »), `/securite` : sections « Durée de conservation et rappel » et « Suivi des envois et contacts », nouvelle formulation de confidentialité (vague 8)
@@ -350,7 +350,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 2. Compte et connecteur | 8/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 12/12 | In Progress | - |
-| 5. Suivi, rappel et blocage | 6/9 | In Progress | - |
+| 5. Suivi, rappel et blocage | 7/9 | In Progress | - |
 | 6. Invitation par lien magique | 0/12 | Planned | - |
 
 ### Phase 7: Identité visuelle et page d'accueil
