@@ -31,6 +31,7 @@ import {
   type HeldJourney,
 } from "./helpers/phase4-journey.ts";
 import { decode, freshEmail, freshIp, page, post } from "./helpers/signin.ts";
+import { newBrowserKeys } from "./helpers/webpush-decrypt.ts";
 
 const BROWSER = { Accept: "text/html,application/xhtml+xml" };
 
@@ -725,6 +726,115 @@ describe("page contract sweep", () => {
     count += 1;
     expect(all).toEqual([]);
     expect(count).toBe(4 + 3 + 2);
+  });
+
+  it("holds the browser section of /notifications, its list, its flashes and the refusals of its three forms, to the same contract", async () => {
+    const email = freshEmail("ui41b");
+    const cookie = await signInTestUser(email);
+    const row = await env.DB.prepare(
+      'SELECT "id" FROM "user" WHERE "email" = ?1',
+    )
+      .bind(email)
+      .first<{ id: string }>();
+    const userId = row?.id ?? "";
+    const keys = await newBrowserKeys();
+    const ids: string[] = [];
+    for (const [index, service] of (
+      ["google", "mozilla", "apple", "microsoft"] as const
+    ).entries()) {
+      const id = `psh_${crypto.randomUUID().replaceAll("-", "").slice(0, 22)}`;
+      ids.push(id);
+      await env.DB.prepare(
+        `INSERT INTO push_subscription
+           (id, user_id, endpoint, p256dh, auth, service, created_at, last_success_at, last_failure_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+      )
+        .bind(
+          id,
+          userId,
+          `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID().replaceAll("-", "")}`,
+          keys.p256dh,
+          keys.auth,
+          service,
+          1000 + index,
+          index === 0 ? null : 5000,
+          index === 2 ? 6000 : null,
+        )
+        .run();
+    }
+    const all: string[] = [];
+    const hold = (
+      name: string,
+      status: number,
+      shown: { response: Response; html: string },
+      primary = 0,
+    ) => {
+      const testCase: PageCase = {
+        name,
+        status,
+        shell: "app",
+        primary,
+        noDanger: true,
+        load: async () => shown,
+      };
+      all.push(...violations(name, testCase, shown.response, shown.html));
+    };
+    let count = 0;
+    hold(
+      "/notifications, four browsers, none bound",
+      200,
+      await fetched("/notifications", cookie),
+    );
+    count += 1;
+    hold(
+      "/notifications, four browsers, one bound",
+      200,
+      await fetched("/notifications", `${cookie}; relay_push=${ids[0]}`),
+    );
+    count += 1;
+    for (const msg of [
+      "activees",
+      "desactivees",
+      "tout-desactive",
+      "essai-envoye",
+      "essai-echec",
+      "essai-expire",
+      "essai-limite",
+    ]) {
+      hold(
+        `/notifications?msg=${msg}`,
+        200,
+        await fetched(`/notifications?msg=${msg}`, cookie),
+      );
+      count += 1;
+    }
+    for (const path of [
+      "/notifications/essai",
+      "/notifications/desabonnement",
+      "/notifications/tout-desactiver",
+    ]) {
+      const forged = await post(
+        path,
+        {},
+        { cookie, headers: { ...BROWSER, Origin: "https://evil.example" } },
+      );
+      hold(
+        `POST ${path}, foreign origin`,
+        403,
+        { response: forged, html: await forged.text() },
+        1,
+      );
+      count += 1;
+    }
+    expect(all).toEqual([]);
+    expect(count).toBe(2 + 7 + 3);
+    expect(
+      await env.DB.prepare(
+        "SELECT count(*) AS n FROM push_subscription WHERE user_id = ?1",
+      )
+        .bind(userId)
+        .first<{ n: number }>(),
+    ).toEqual({ n: 4 });
   });
 
   it("sends a visitor without a session from /notifications to the sign-in page with its context sentence", async () => {

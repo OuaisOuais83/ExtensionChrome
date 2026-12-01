@@ -250,6 +250,34 @@ export async function getSubscriptionForUser(
     .first<SubscriptionRow>();
 }
 
+// What the settings page shows of a browser: the allow-listed service, never an endpoint or a key.
+export interface BrowserRow {
+  id: string;
+  service: PushService;
+  createdAt: number;
+  lastSuccessAt: number | null;
+  lastFailureAt: number | null;
+}
+
+// The user's browsers for the page, oldest first (at most the per-user cap).
+export async function listBrowsers(
+  db: D1Database,
+  userId: string,
+): Promise<BrowserRow[]> {
+  const rows = await db
+    .prepare(
+      `SELECT id, service, created_at AS createdAt,
+              last_success_at AS lastSuccessAt, last_failure_at AS lastFailureAt
+         FROM push_subscription
+        WHERE user_id = ?1
+        ORDER BY created_at, id
+        LIMIT ?2`,
+    )
+    .bind(userId, LIMITS.pushSubscriptionsPerUser)
+    .all<BrowserRow>();
+  return rows.results;
+}
+
 // Deletes one row of this user. True when a row was removed.
 export async function deleteSubscription(
   db: D1Database,

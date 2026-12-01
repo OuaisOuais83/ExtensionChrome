@@ -607,7 +607,7 @@ describe("GET /notifications, section « Sur cet ordinateur »", () => {
     expect(shown.html).toContain('data-abonne="oui"');
     expect(shown.html).toContain('data-etat="actif"');
     expect(shown.html).not.toContain('data-etat="sans-script"');
-    const region = regionOf(shown.html);
+    const region = decode(regionOf(shown.html));
     expect(strip(region)).toContain("Activées sur ce navigateur");
     expect(region).toContain("tag tag--ok");
     expect(region).toMatch(
@@ -681,8 +681,8 @@ describe("GET /notifications, section « Sur cet ordinateur »", () => {
     );
     expect(text).toContain(GLOBAL_NOTE);
     // Order: the list comes before the troubleshooting disclosure.
-    expect(shown.html.indexOf("Vos navigateurs")).toBeLessThan(
-      shown.html.indexOf("Rien n'apparaît ?"),
+    expect(shown.text.indexOf("Vos navigateurs")).toBeLessThan(
+      shown.text.indexOf("Rien n'apparaît ?"),
     );
   });
 

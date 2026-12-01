@@ -50,7 +50,14 @@ import {
   messageRefusePost,
 } from "./pages/message.tsx";
 import { messagesGet } from "./pages/messages.tsx";
-import { notificationsGet, rappelsPost } from "./pages/notifications.tsx";
+import {
+  abonnementsPost,
+  desabonnementPost,
+  essaiPost,
+  notificationsGet,
+  rappelsPost,
+  toutDesactiverPost,
+} from "./pages/notifications.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -150,6 +157,12 @@ app.post("/appareils/:grantId/retirer", retirerPost);
 // same origin first, then the session, and takes the user from the session only.
 app.get("/notifications", notificationsGet);
 app.post("/notifications/rappels", rappelsPost);
+// Browser notifications (plan 04.1-05): the subscription route takes JSON from the page script,
+// the three others are plain forms; every one checks the same origin first.
+app.post("/notifications/abonnements", abonnementsPost);
+app.post("/notifications/desabonnement", desabonnementPost);
+app.post("/notifications/essai", essaiPost);
+app.post("/notifications/tout-desactiver", toutDesactiverPost);
 // Contact book and invitation link (plan 03-06). The link page consumes its one-time ticket on
 // the first GET (documented exception); every POST checks the same origin first.
 app.get("/contacts", contactsGet);

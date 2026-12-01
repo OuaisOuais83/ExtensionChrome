@@ -12,13 +12,16 @@ import {
   callAuth,
   forwardSetCookies,
   isSameOriginPost,
+  readSession,
 } from "../auth/internal.ts";
 import { DEFAULT_NEXT, safeNext } from "../auth/next-url.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import { deleteSubscription } from "../core/push-subscriptions.ts";
 import { trackedMailer } from "../email/sender.ts";
 import { logEvent } from "../log.ts";
 import { Alert, Button, Field } from "../ui/components.tsx";
 import { fr, Page, renderPage, renderStatus } from "../ui/page.tsx";
+import { boundSubscriptionId, clearedCookieHeader } from "./notifications.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 
@@ -755,11 +758,33 @@ export async function connexionGoogleGet(c: Ctx): Promise<Response> {
 
 // Sign-out: the library deletes the session row and clears the cookies; the old cookie is then
 // worthless even if a copy exists. The way back carries a next only when it is allow-listed.
+// A shared computer must stop notifying the account that signs out (plan 04.1-05, T-04.1-05):
+// the subscription this browser's relay_push cookie names is deleted when it belongs to the session
+// user. Best effort: nothing here may keep the person signed in.
+async function unbindBrowser(c: Ctx): Promise<void> {
+  try {
+    const id = boundSubscriptionId(c);
+    if (id === null) {
+      return;
+    }
+    const user = await readSession(c.env, c.req.raw);
+    if (user && (await deleteSubscription(c.env.DB, user.id, id))) {
+      logEvent({
+        event: "push_subscription",
+        subscriptionChange: "unbound_signout",
+      });
+    }
+  } catch {
+    // The sign-out goes on.
+  }
+}
+
 export async function deconnexionPost(c: Ctx): Promise<Response> {
   if (!isSameOriginPost(c.req.raw, c.env)) {
     return renderStatus(403, c.env.PRODUCT_NAME);
   }
   const form = await readForm(c);
+  await unbindBrowser(c);
   const response = await callAuth(
     c.env,
     createAuth(c.env, NO_MAIL),
@@ -777,5 +802,6 @@ export async function deconnexionPost(c: Ctx): Promise<Response> {
     "Cache-Control": "no-store",
   });
   forwardSetCookies(response, headers);
+  headers.append("Set-Cookie", clearedCookieHeader());
   return new Response(null, { status: 302, headers });
 }
