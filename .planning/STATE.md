@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: "04.1"
 current_phase_name: Notifications sans e-mail
 status: executing
-stopped_at: Completed 04.1-04-PLAN.md
-last_updated: "2026-12-01T12:44:20.056Z"
+stopped_at: Completed 04.1-05-PLAN.md
+last_updated: "2026-12-01T13:03:38.352Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04.1 execution started
-state_head: 1561fac583dbc2999d091ea3f41c52c61d03774a
+state_head: 91f6ba997274f62e5ee81c3c57f19373e6ead634
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 65
-  completed_plans: 41
+  completed_plans: 42
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04.1 (Notifications sans e-mail) — EXECUTING
-Plan: 5 of 7
+Plan: 6 of 7
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04.1 execution started
 
@@ -97,6 +97,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04.1 P02 | 11 min | 2 tasks | 15 files |
 | Phase 04.1 P03 | 13 min | 3 tasks | 12 files |
 | Phase 04.1 P04 | 21min | 3 tasks | 14 files |
+| Phase 04.1 P05 | 17 min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -208,6 +209,9 @@ Recent decisions affecting current work:
 - [Phase 04.1]: VAPID_SUBJECT is the URL https://app.hopbrief.com (no personal data); mailto fallback if Safari answers BadJwtToken (N9, A2)
 - [Phase 04.1]: Web Push built from encryptNotification + vapidHeaders (not buildPushPayload): TTL 86400, urgency high, topic, 11 h VAPID authorization reuse per origin and public key
 - [Phase 04.1]: parseSubscription is async (P-256 point import); upsertSubscription keeps at most 10 subscriptions per user in one batch, also on an endpoint move
+- [Phase 04.1]: Cookie lookup precedes the test-push bucket: a cookie naming no row of the user costs no slot
+- [Phase 04.1]: relay_push is never an authority: every use is a lookup scoped by the session user; /deconnexion always clears it and the unbind is best effort
+- [Phase 04.1]: Subscription route reads its body through a streaming cap of 4096 bytes and answers statuses with empty bodies
 
 ### Pending Todos
 
@@ -231,6 +235,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T12:44:19.989Z
-Stopped at: Completed 04.1-04-PLAN.md
+Last session: 2026-12-01T13:03:38.259Z
+Stopped at: Completed 04.1-05-PLAN.md
 Resume file: None
