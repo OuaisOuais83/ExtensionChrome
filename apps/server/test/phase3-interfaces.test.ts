@@ -77,6 +77,7 @@ import {
   rewrapKey,
   seal,
 } from "../src/vault/vault.ts";
+import { classSetOf, PHASE3_CSS_CLASSES } from "./helpers/css-classes.ts";
 import { BASE, mcpRpc, signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -86,115 +87,6 @@ import {
   sampleBrief,
 } from "./helpers/phase3.ts";
 import { freshEmail } from "./helpers/signin.ts";
-
-// The sorted class selectors of /assets/relay.css when plan 04-01 ran. Phase 4 adds no CSS class
-// (UI-SPEC « Component deltas »): this test fails if any later plan adds or drops one.
-const PHASE3_CSS_CLASSES = [
-  "account-email",
-  "account-line",
-  "account-name",
-  "actions",
-  "actions--pair",
-  "alert",
-  "alert--error",
-  "alert--info",
-  "alert--success",
-  "alert--warn",
-  "alert-body",
-  "alert-lead",
-  "alert-text",
-  "btn",
-  "btn--danger",
-  "btn--danger-outline",
-  "btn--link",
-  "btn--primary",
-  "btn--secondary",
-  "caption",
-  "card",
-  "cmd",
-  "cmd-block",
-  "cmd-hint",
-  "cmd-label",
-  "consent",
-  "consequences",
-  "copyfield",
-  "details",
-  "details-body",
-  "devices",
-  "devices-head",
-  "divider",
-  "empty",
-  "facts",
-  "facts--figure",
-  "facts--figures",
-  "field",
-  "field-message",
-  "field-message--error",
-  "flow-page",
-  "flow-page--narrow",
-  "flow-section",
-  "form-page",
-  "icon",
-  "input",
-  "input--code",
-  "install",
-  "install-head",
-  "jump",
-  "marker",
-  "match",
-  "nav",
-  "prose",
-  "row",
-  "row-action",
-  "row-main",
-  "row-meta",
-  "row-title",
-  "rows",
-  "scope-list",
-  "shot",
-  "site-footer",
-  "site-header",
-  "skip-link",
-  "sr-only",
-  "status",
-  "step",
-  "step--done",
-  "step-main",
-  "step-marker",
-  "steps",
-  "tabular",
-  "tag",
-  "tag--attention",
-  "tag--neutral",
-  "tag--ok",
-  "untrusted",
-  "untrusted--inline",
-  "untrusted-heading",
-  "untrusted-label",
-  "untrusted-part",
-  "untrusted-parts",
-  "untrusted-text",
-  "untrusted-who",
-  "verify",
-  "wordmark",
-  "wrap",
-];
-
-// Class selectors of a stylesheet: comments, strings and url(...) removed first (a font file
-// name is not a class), then every `.identifier`.
-function classSetOf(css: string): string[] {
-  const stripped = css
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/url\([^)]*\)/g, "")
-    .replace(/"[^"]*"|'[^']*'/g, "");
-  const classes = new Set<string>();
-  for (const match of stripped.matchAll(/\.(-?[_a-zA-Z][_a-zA-Z0-9-]*)/g)) {
-    if (match[1]) {
-      classes.add(match[1]);
-    }
-  }
-  return [...classes].sort();
-}
 
 interface User {
   id: string;

@@ -60,6 +60,8 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/confirmer/:id": `/confirmer/${PENDING_ID}`,
   "/confirmer/:id/:action": `/confirmer/${PENDING_ID}/envoyer`,
   "/envois-en-attente": "/envois-en-attente",
+  "/notifications": "/notifications",
+  "/notifications/:action": "/notifications/rappels",
 };
 
 describe("GET / on the Worker", () => {
@@ -513,5 +515,160 @@ describe("logEvent phase-4 events", () => {
       } as never);
       expect(captured).toEqual(['{"event":"log_rejected"}']);
     }
+  });
+});
+
+describe("phase 04.1 log seam", () => {
+  it("maps the notification routes to their templates", () => {
+    expect(routeTemplate("/notifications")).toBe("/notifications");
+    expect(routeTemplate("/notifications/rappels")).toBe(
+      "/notifications/:action",
+    );
+    expect(routeTemplate("/notifications/abonnements")).toBe(
+      "/notifications/:action",
+    );
+    expect(routeTemplate("/notifications/a/b")).toBe("other");
+    expect(routeTemplate("/notifications/")).toBe("other");
+  });
+
+  const accepted: Array<[string, Parameters<typeof logEvent>[0]]> = [
+    [
+      "reminder_pref",
+      {
+        event: "reminder_pref",
+        reminderChange: "off_refused_tainted",
+        reminderVia: "claude",
+      },
+    ],
+    [
+      "reminder_pref unchanged",
+      {
+        event: "reminder_pref",
+        reminderChange: "unchanged",
+        reminderVia: "web",
+      },
+    ],
+    [
+      "push_send",
+      {
+        event: "push_send",
+        pushKind: "arrivee",
+        pushService: "google",
+        pushOutcome: "sent",
+        status: 201,
+      },
+    ],
+    [
+      "push_subscription",
+      {
+        event: "push_subscription",
+        pushService: "mozilla",
+        subscriptionChange: "created",
+        route: "/notifications/:action",
+      },
+    ],
+    [
+      "push_cleanup",
+      { event: "push_cleanup", purgedSubscriptions: 3, remaining: 0 },
+    ],
+    [
+      "tool_outcome with reminderLine",
+      {
+        event: "tool_outcome",
+        tool: "ping",
+        toolOutcome: "ok",
+        reminderLine: "shown",
+      },
+    ],
+  ];
+  for (const [name, event] of accepted) {
+    it(`accepts ${name}`, () => {
+      logEvent(event);
+      expect(captured).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string)).toEqual(event);
+    });
+  }
+
+  it("accepts every value of the new enums", () => {
+    const values: Array<[string, string[]]> = [
+      ["reminderLine", ["shown", "failed"]],
+      [
+        "reminderChange",
+        [
+          "off",
+          "on",
+          "unchanged",
+          "off_refused_tainted",
+          "off_refused_unreadable",
+        ],
+      ],
+      ["reminderVia", ["claude", "web"]],
+      ["pushKind", ["arrivee", "essai"]],
+      ["pushService", ["google", "mozilla", "apple", "microsoft"]],
+      [
+        "pushOutcome",
+        [
+          "sent",
+          "gone",
+          "rejected",
+          "rate_limited",
+          "failed",
+          "timeout",
+          "too_large",
+          "endpoint_refused",
+          "not_configured",
+        ],
+      ],
+      [
+        "subscriptionChange",
+        [
+          "created",
+          "updated",
+          "moved",
+          "replaced",
+          "refused_endpoint",
+          "refused_invalid",
+          "refused_rate",
+          "deleted",
+          "deleted_all",
+          "unbound_signout",
+          "origin_refused",
+        ],
+      ],
+    ];
+    for (const [field, list] of values) {
+      for (const value of list) {
+        captured.length = 0;
+        logEvent({ event: "push_send", [field]: value } as never);
+        expect(
+          JSON.parse(captured[0] as string).event,
+          `${field}=${value}`,
+        ).toBe("push_send");
+      }
+    }
+  });
+
+  it("rejects an out-of-enum value, a string count and an unknown field", () => {
+    const bad = [
+      { event: "push_send", pushOutcome: "CANARY-041" },
+      {
+        event: "push_send",
+        pushService: "https://push.example.test/CANARY-041",
+      },
+      { event: "push_subscription", subscriptionChange: "CANARY-041" },
+      { event: "reminder_pref", reminderChange: "CANARY-041" },
+      { event: "reminder_pref", reminderVia: "CANARY-041" },
+      { event: "tool_outcome", tool: "ping", reminderLine: "CANARY-041" },
+      { event: "push_cleanup", purgedSubscriptions: "3" },
+      { event: "push_cleanup", purgedSubscriptions: -1 },
+      { event: "push_send", endpoint: "https://push.example.test/CANARY-041" },
+      { event: "push_subscription", subscriptionId: "psh_CANARY-041" },
+    ];
+    for (const event of bad) {
+      captured.length = 0;
+      logEvent(event as never);
+      expect(captured).toEqual(['{"event":"log_rejected"}']);
+    }
+    expect(captured.join("\n")).not.toContain("CANARY-041");
   });
 });

@@ -10,6 +10,11 @@ import { emitAllowed } from "./console-guard.ts";
 // segments (grant id, invitation token, display ticket, request id, message id, Better Auth
 // sub-path) are folded into the template and never reach a log line. Never log an e-mail, a
 // name, a token, a ticket, a message or invitation id, or any brief text.
+//
+// Phase 04.1 (plan 04.1-01) adds the whole seam of the notification work: two routes, four events
+// (reminder_pref, push_send, push_subscription, push_cleanup) and closed-enum fields. Never an
+// endpoint, a push key, an e-mail, a subscription or message id, or a push-service response body
+// in any phase-04.1 event: the later plans of the phase log through this seam and do not edit it.
 export const ROUTE_TEMPLATES = [
   "/",
   "/authorize",
@@ -47,6 +52,8 @@ export const ROUTE_TEMPLATES = [
   "/confirmer/:id",
   "/confirmer/:id/:action",
   "/envois-en-attente",
+  "/notifications",
+  "/notifications/:action",
   "other",
 ] as const;
 
@@ -73,6 +80,10 @@ export const LogEventSchema = z.strictObject({
     "tool_outcome",
     "rate_limit",
     "pending_decision",
+    "reminder_pref",
+    "push_send",
+    "push_subscription",
+    "push_cleanup",
   ]),
   method: z
     .enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
@@ -226,6 +237,50 @@ export const LogEventSchema = z.strictObject({
       "not_found",
     ])
     .optional(),
+  // Phase 04.1 (enums and one integer only; never an endpoint, a key, an id or an address).
+  // Carried by the tool_outcome line: whether the count line was appended to the answer.
+  reminderLine: z.enum(["shown", "failed"]).optional(),
+  reminderChange: z
+    .enum([
+      "off",
+      "on",
+      "unchanged",
+      "off_refused_tainted",
+      "off_refused_unreadable",
+    ])
+    .optional(),
+  reminderVia: z.enum(["claude", "web"]).optional(),
+  pushKind: z.enum(["arrivee", "essai"]).optional(),
+  pushService: z.enum(["google", "mozilla", "apple", "microsoft"]).optional(),
+  pushOutcome: z
+    .enum([
+      "sent",
+      "gone",
+      "rejected",
+      "rate_limited",
+      "failed",
+      "timeout",
+      "too_large",
+      "endpoint_refused",
+      "not_configured",
+    ])
+    .optional(),
+  subscriptionChange: z
+    .enum([
+      "created",
+      "updated",
+      "moved",
+      "replaced",
+      "refused_endpoint",
+      "refused_invalid",
+      "refused_rate",
+      "deleted",
+      "deleted_all",
+      "unbound_signout",
+      "origin_refused",
+    ])
+    .optional(),
+  purgedSubscriptions: z.number().int().nonnegative().optional(),
   rewrapped: z.number().int().nonnegative().optional(),
   remaining: z.number().int().nonnegative().optional(),
   orphaned: z.number().int().nonnegative().optional(),
@@ -269,6 +324,7 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/contacts/invitations",
   "/messages",
   "/envois-en-attente",
+  "/notifications",
 ]);
 
 const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
@@ -293,6 +349,8 @@ const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
     // Phase 4: every segment under /confirmer/ folds into a template, never a raw id.
     [/^\/confirmer\/[^/]+\/[^/]+$/, "/confirmer/:id/:action"],
     [/^\/confirmer\/[^/]+$/, "/confirmer/:id"],
+    // Phase 04.1: exactly one segment after /notifications/ (rappels, abonnements, ...).
+    [/^\/notifications\/[^/]+$/, "/notifications/:action"],
   ];
 
 // Receives the pathname only (never a query string) and returns a member of ROUTE_TEMPLATES.
