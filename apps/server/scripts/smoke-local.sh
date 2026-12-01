@@ -32,6 +32,10 @@ done <"$SERVER_DIR/.dev.vars.example"
 cd "$ROOT"
 pnpm --filter @relay/server exec wrangler d1 migrations apply relay-db --local >/dev/null
 
+# The production invitation configuration (plan 06-01): the flag must not be "true" while a legal
+# value of wrangler.jsonc is empty or still a {placeholder}. No fallback: a failing check fails the run.
+node "$SERVER_DIR/scripts/check-invitation-config.ts"
+
 answers() {
   curl -fsS --max-time 2 -o /dev/null "$PROBE" 2>/dev/null
 }

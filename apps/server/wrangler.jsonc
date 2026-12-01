@@ -62,7 +62,16 @@
     // VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are Worker secrets, set together once at deploy by
     // scripts/vapid-keys.ts (plan 04.1-07) and never regenerated: every browser subscription is
     // bound to the public key.
-    "VAPID_SUBJECT": "https://app.hopbrief.com"
+    "VAPID_SUBJECT": "https://app.hopbrief.com",
+    // Phase 6 (invitation by magic link): the one switch every invitation surface reads. Owner
+    // decision 2026-11-30: "false" in production until the legal review is done; it is enabled only
+    // by setting these three values at deploy time (INVITATIONS_ENABLED "true" plus the two legal
+    // values below). The two legal values stay empty here: an empty or unresolved one keeps every
+    // invitation surface closed, and scripts/check-invitation-config.ts refuses "true" with an
+    // empty legal value. INVITATION_SECRET is a Worker secret, never a var.
+    "INVITATIONS_ENABLED": "false",
+    "LEGAL_RESPONSABLE": "",
+    "LEGAL_CONTACT_RGPD": ""
   },
   "kv_namespaces": [
     {

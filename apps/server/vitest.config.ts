@@ -74,6 +74,12 @@ export default defineConfig({
           VAPID_PUBLIC_KEY: VAPID.publicKey,
           VAPID_PRIVATE_KEY: VAPID.privateKey,
           VAPID_SUBJECT: "https://relay.invalid",
+          // test-only invitation configuration (phase 6): the flag is open here, never in production
+          INVITATION_SECRET:
+            "test-invitation-secret-CANARY7F3A91-0123456789abcdef",
+          INVITATIONS_ENABLED: "true",
+          LEGAL_RESPONSABLE: "Responsable de test",
+          LEGAL_CONTACT_RGPD: "donnees@relay.invalid",
           TEST_MIGRATIONS: migrations,
           TEST_PUBLIC_SHA256: JSON.stringify(PUBLIC_SHA256),
           TEST_WRANGLER_CONFIG: WRANGLER_CONFIG,

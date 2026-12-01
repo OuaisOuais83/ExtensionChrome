@@ -14,3 +14,10 @@ EMAIL_FROM=HopBrief <connexion@hopbrief.invalid>
 # a new pair would force every user to switch notifications on again.
 VAPID_PUBLIC_KEY=BES-6gPkw8azOYiMoNg4yr1PHTCtDzYZ09sO8UePZ9k7wAro6nuqr910HMKG5s4Qmns00SH6TaU5YAvKg3ej65I
 VAPID_PRIVATE_KEY=HzpsAi3uMGde6_fbOIfp31wNf9oWeevMiFz1RCs5bno
+# Invitations by magic link (phase 6). Local development only, never deployed: production keeps
+# INVITATIONS_ENABLED="false" in wrangler.jsonc until the legal review, and INVITATION_SECRET is set
+# with `wrangler secret put` at that time. smoke-local.sh appends these keys to an existing .dev.vars.
+INVITATION_SECRET=dev-only-invitation-secret-change-me-0123456789abcdef
+INVITATIONS_ENABLED=true
+LEGAL_RESPONSABLE=Porteur du projet (développement local)
+LEGAL_CONTACT_RGPD=donnees@relay.invalid

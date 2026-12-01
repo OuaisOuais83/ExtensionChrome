@@ -561,18 +561,18 @@ describe("the sender, claim and block behaviour phase 6 builds on", () => {
 });
 
 describe("migration numbering seen from phase 6", () => {
-  it("has the phase-5 migration 0012_lifecycle and no invitation table before 0013", () => {
+  it("numbers the invitation schema 0013, after 0011_notifications and 0012_lifecycle", () => {
     const migrations = (
       env as unknown as {
         TEST_MIGRATIONS: { name: string; queries: string[] }[];
       }
     ).TEST_MIGRATIONS.map((migration) => migration.name).sort();
-    expect(migrations).toContain("0011_notifications.sql");
-    expect(migrations).toContain("0012_lifecycle.sql");
-    // Phase 6 numbers its schema after the highest existing file: 0013 here, 0014 for 06-09.
-    expect(migrations.some((name) => /^0013_invitations/.test(name))).toBe(
-      true,
-    );
+    expect(migrations).toHaveLength(13);
+    expect(migrations.at(-1)).toMatch(/^0013_invitations/);
+    expect(migrations.at(-2)).toMatch(/^0012_lifecycle/);
+    expect(migrations.at(-3)).toMatch(/^0011_notifications/);
+    // The pending_send rebuild of plan 06-09 is 0014 (the plans said 0013): the highest file will
+    // move there on purpose, and this pin with it.
   });
 });
 
