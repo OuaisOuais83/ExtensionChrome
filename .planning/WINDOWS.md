@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 20
+open_count: 21
 waived_count: 1
 fixed_count: 3
-total_count: 24
-last_updated: 2026-12-01T20:06:30.844Z
+total_count: 25
+last_updated: 2026-12-01T20:48:00.892Z
 ---
 
 # Broken Windows Ledger
@@ -39,6 +39,7 @@ last_updated: 2026-12-01T20:06:30.844Z
 | 22 | 5 | unrun-verify | .planning/phases/05-suivi-rappel-et-blocage/05-09-PLAN.md |  | 05-09 OWNER CHECK PENDING (after the orchestrator deploy, production): 'ou en sont mes envois ?' on claude.ai web, Desktop and mobile app and how each surface relays list_sent and its /envois link; the hourly run observed in production (purge event in the logs, counts only, no content); recall and block from a phone; remote migration 0012_lifecycle applied before the code | open |  | 2026-12-01T18:44:06.678Z |  |
 | 23 | 6 | stub | apps/server/src/pages/invite.tsx |  | 06-03 tracer: the acceptance redirect /premiers-pas/<id>, the own-invitation action /partager/<id> and the link /securite#invitations point to pages built by later plans (06-04, 06-08, 06-12); the landing and decision pages carry no refuse, report or Google path yet (06-05, 06-06). Resolved when those plans land | open |  | 2026-12-01T20:06:30.785Z |  |
 | 24 | 6 | deviation | apps/server/src/mcp/tools/send-message.ts |  | 06-03 interim until 06-07: the address branch covers only an address with no account (an existing account that is no contact keeps the phase-3 refusal, so an authenticated sender can tell the two apart while the flag is open; the flag is off in production); the structured result fits the phase-5 schema as status pending with the masked hint in recipient.email. 06-07 unifies D76 and widens the schema (P16) | open |  | 2026-12-01T20:06:30.844Z |  |
+| 25 | 6 | stub | apps/server/src/pages/invite.tsx |  | 06-05: the decision page (P35) and the block page link to /i/<token>/refuser and /i/<token>/signaler, which plan 06-06 builds (P37, P38, P40); until then both answer the router's 404. Resolved when 06-06 lands | open |  | 2026-12-01T20:48:00.892Z |  |
 
 ````json
 [
@@ -351,6 +352,19 @@ last_updated: 2026-12-01T20:06:30.844Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-01T20:06:30.844Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 25,
+    "kind": "stub",
+    "phase": "6",
+    "file": "apps/server/src/pages/invite.tsx",
+    "line": null,
+    "description": "06-05: the decision page (P35) and the block page link to /i/<token>/refuser and /i/<token>/signaler, which plan 06-06 builds (P37, P38, P40); until then both answer the router's 404. Resolved when 06-06 lands",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T20:48:00.892Z",
     "resolved_at": null,
     "milestone": null
   }

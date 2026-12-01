@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 06
 current_phase_name: Invitation par lien magique
 status: executing
-stopped_at: Completed 06-04-PLAN.md
-last_updated: "2026-12-01T20:29:43.815Z"
+stopped_at: Completed 06-05-PLAN.md
+last_updated: "2026-12-01T20:48:57.158Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 06 execution started
-state_head: 5e9163f6745be64c7035f7a82fe36ec8a48d7a17
+state_head: 93e9b62fc451e8db8948ec4567a2caf916cba94d
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 57
+  completed_plans: 58
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 06 (Invitation par lien magique) — EXECUTING
-Plan: 5 of 12
+Plan: 6 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 06 execution started
 
@@ -113,6 +113,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 06 P02 | 8 min | 2 tasks | 8 files |
 | Phase 6 P03 | 47 min | 2 tasks | 14 files |
 | Phase 6 P04 | 33 min | 2 tasks | 11 files |
+| Phase 6 P05 | 22 min | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -257,6 +258,7 @@ Recent decisions affecting current work:
 - [Phase 6]: 06-03: a Better Auth instance must not be built and left unused in a request (it hangs the next one); requestCode takes a factory
 - [Phase 6]: 06-03: the tracer address branch covers only addresses with no account; existing non-contact accounts and the structured output schema are unified by 06-07 (ledger entry recorded)
 - [Phase 6]: 06-04: the per-IP key is inv_ip: + 32 hex keyed digest of the client address, taken before any invitation lookup; the invitation code-page variant lives with CodePage and is selected from the validated next; the closed-page gate sits in app.ts
+- [Phase 6]: 06-05: P35-X and the forged-accept page are shown only to the proven invitee; the claim UPDATE also refuses an invitee who blocked the sender; PENDING_LINK excludes brief-born requests (request_id); PHASE6_CSS_CLASSES lives in the shared css-classes helper
 
 ### Pending Todos
 
@@ -280,6 +282,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T20:29:43.737Z
-Stopped at: Completed 06-04-PLAN.md
+Last session: 2026-12-01T20:48:57.080Z
+Stopped at: Completed 06-05-PLAN.md
 Resume file: None
