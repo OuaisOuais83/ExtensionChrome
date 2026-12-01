@@ -251,7 +251,7 @@ Plans:
   2. L'expéditeur rappelle un message pas encore lu ; le destinataire ne peut plus l'ouvrir, ni dans Claude ni sur le web.
   3. Un message expire après le délai par défaut et n'est plus lisible nulle part ; l'expéditeur voit qu'il a expiré.
   4. L'utilisateur supprime ou bloque un contact ; ce contact ne peut plus lui envoyer de message, et un contact bloqué ne peut pas non plus lui renvoyer d'invitation.
-**Plans:** 3/9 plans executed
+**Plans:** 4/9 plans executed
 
 Plans:
 **Wave 1** *(blocked on phase 4 completion: every 04-*-SUMMARY.md)*
@@ -264,7 +264,7 @@ Plans:
 - [x] 05-03-PLAN.md — Rappel jusqu'au bout : renvoi le jour même comme nouveau message (D42, idempotence conservée), rappel et première lecture par Claude mutuellement exclusifs, aucun e-mail pour un message fermé, pages « Rappelé » / « Expiré » et lignes de transparence du destinataire (vague 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 05-04-PLAN.md — Outil `list_sent` en lecture seule (états, nom filtré et étiqueté, aucun texte, aucune marque de lecture) et surface d'outils re-épinglée sans outil de rappel, suppression ou blocage (vague 4)
+- [x] 05-04-PLAN.md — Outil `list_sent` en lecture seule (états, nom filtré et étiqueté, aucun texte, aucune marque de lecture) et surface d'outils re-épinglée sans outil de rappel, suppression ou blocage (vague 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 05-05-PLAN.md — Supprimer ou bloquer un contact : un seul lot `endContact` identique pour l'autre personne, pages « Gérer un contact » et confirmations, déblocage, section « Contacts bloqués » (vague 5)
@@ -350,7 +350,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 2. Compte et connecteur | 8/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 12/12 | In Progress | - |
-| 5. Suivi, rappel et blocage | 3/9 | In Progress | - |
+| 5. Suivi, rappel et blocage | 4/9 | In Progress | - |
 | 6. Invitation par lien magique | 0/12 | Planned | - |
 
 ### Phase 7: Identité visuelle et page d'accueil
