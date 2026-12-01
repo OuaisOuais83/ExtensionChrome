@@ -4,10 +4,10 @@ current_phase: 06
 current_phase_name: Invitation par lien magique
 status: executing
 stopped_at: Completed 06-08-PLAN.md
-last_updated: "2026-12-01T21:53:20.112Z"
+last_updated: "2026-12-01T21:54:06.582Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 06 execution started
-state_head: 609f9f5fbe2f8407dbb0ce992c7610e3cae541f4
+state_head: 1e6810f19f3e8451c0899c770c3f2754f40b6f3c
 progress:
   total_phases: 8
   completed_phases: 0
@@ -268,6 +268,8 @@ Recent decisions affecting current work:
 - [Phase 6]: Invitation takes only the phase-4 hour and day send slots (admitInvitationSend), given back unless the outcome is created
 - [Phase 6]: Flag-on send_message output schema adds status invitation and an invitation object; flag-off surface stays byte-identical to the phase-5 golden
 - [Phase 06]: 06-08: a silenced claim reads as pending to the sender, so « Retirer l'invitation » retires it like a pending one (the same batch closes its phase-3 request); a report reads as a refusal on every sender surface (senderFacingState)
+- [Phase 6]: Jalon 2, ordre validé par le propriétaire : réponse en retour (REPLY-01), partage de skills, autres IA (MULTI, recherche d'abord, obligatoire), espace équipe (TEAM-01..05, l'admin ne voit jamais le contenu), confort des briefs (BRIEF-01..05). — Validé par le propriétaire le 2026-12-01 ; REQUIREMENTS.md v2 mis à jour.
+- [Phase 6]: Bouton « Ouvrir dans Claude » sur la notification push et la page des messages après le déploiement de la phase 6 : claude.ai/new?q=<phrase fixe « Ouvre mes briefs HopBrief en attente »> plus copie presse-papiers en secours ; la phrase ne contient jamais le nom de l'expéditeur ni le contenu. Guide phase 7 : « Toujours autoriser » pour les outils de lecture seulement. — Réduire la friction de lecture à un clic + Entrée ; aucune notification externe ne peut réveiller Claude ; texte fixe pour éviter l'injection dans la zone de saisie.
 
 ### Pending Todos
 

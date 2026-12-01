@@ -104,6 +104,35 @@ Jalon 2. Reconnu mais hors de la roadmap actuelle.
 - **NOTIF-B2B-03**: Option « lien de notification perso » (webhook Slack / Teams / Google Chat) pour les utilisateurs à l'aise
 - **NOTIF-03**: Notification sur iPhone via l'écran d'accueil (PWA) ; e-mails désactivables et regroupés
 
+### Réponse en retour (priorité 1 du jalon 2, validée le 2026-12-01)
+
+- **REPLY-01**: Le destinataire répond à un brief depuis son Claude ; la réponse arrive chez l'expéditeur dans le même fil, avec les mêmes protections que le brief (contenu non fiable, aperçu, taint)
+
+### Partage de skills (validé le 2026-12-01, après REPLY-01)
+
+- **SKILL-01**: Un collègue envoie un skill d'un seul fichier à un contact ; installation après aperçu explicite, chaque envoi HopBrief confirmé tant qu'un skill reçu est installé (voir `research/SKILLS-SHARING.md`, tranche A)
+
+### Autres IA (validé le 2026-12-01, obligatoire, recherche d'abord)
+
+- **MULTI-01**: Recherche des surfaces MCP des autres assistants (ChatGPT, Le Chat, Copilot, Gemini) : installation, plans, OAuth, traitement du contenu non fiable
+- **MULTI-02**: Un destinataire sur une autre IA reçoit et lit un brief envoyé depuis Claude (et inversement), sans affaiblir les protections contre l'injection
+
+### Espace équipe (validé le 2026-12-01)
+
+- **TEAM-01**: Une entreprise crée un espace ; l'admin invite par e-mail ou liste ; les membres sont contacts entre eux sans validation un à un ; retrait d'un membre immédiat ; facturation par siège
+- **TEAM-02**: Guide « installer HopBrief pour toute votre organisation Claude » (connecteur ajouté une fois par l'admin Team/Enterprise)
+- **TEAM-03**: Entrée automatique par domaine via connexion Google Workspace ou Microsoft 365 (si l'admin l'autorise), listes de diffusion internes, notifications Slack/Teams au niveau de l'entreprise
+- **TEAM-04**: Règles par entreprise (envoi externe autorisé ou non, durée de conservation), journal d'activité sans contenu, SSO, contrat de sous-traitance RGPD (art. 28)
+- **TEAM-05**: L'admin ne voit jamais le contenu des briefs ; protections existantes conservées, plafonds par membre, suspension immédiate par l'admin
+
+### Confort des briefs (validé le 2026-12-01)
+
+- **BRIEF-01**: Nouvelle version d'un brief qui remplace l'ancienne chez le destinataire, avec ce qui a changé
+- **BRIEF-02**: Listes d'envoi (« équipe marketing »)
+- **BRIEF-03**: Suivi des actions du brief, avec l'accord du destinataire
+- **BRIEF-04**: Brief à lecture unique
+- **BRIEF-05**: Modèles de brief (passation de dossier, brief freelance, intégration)
+
 ### Confidentialité renforcée
 
 - **SEAL-01**: Inbox scellée (chiffrement par grant, déchiffrement lié au jeton actif, signature de l'expéditeur)
