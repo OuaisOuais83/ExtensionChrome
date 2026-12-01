@@ -296,7 +296,7 @@ Plans:
   3. Après cette preuve, l'invité accepte : son compte et le contact mutuel sont créés, puis il est guidé jusqu'à l'installation du connecteur et lit le brief dans son Claude.
   4. Un invité qui ne peut pas installer le connecteur (emplacement Free déjà pris, membre non Owner d'une organisation) lit et copie le brief sur le web sans rien installer.
   5. Au-delà du plafond quotidien d'invitations, l'expéditeur ne peut plus en créer ce jour-là et en est informé par un message factuel.
-**Plans:** 7/12 plans executed
+**Plans:** 8/12 plans executed
 
 Plans:
 **Wave 1** *(blocked on phase 5 completion: every 03-*, 04-* and 05-*-SUMMARY.md)*
@@ -321,7 +321,7 @@ Plans:
 - [x] 06-07-PLAN.md — `send_message` : paramètre `to_email` sous le drapeau, tous les résultats dans l'ordre D75, plafonds atomiques dans l'INSERT, invitations inertes, limite de service, deux instantanés `tools/list` (vague 7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 06-08-PLAN.md — Page de partage de l'expéditeur (tous les états), retrait confirmé, section « Invitations avec un message » et compteur quotidien sur `/contacts` (vague 8)
+- [x] 06-08-PLAN.md — Page de partage de l'expéditeur (tous les états), retrait confirmé, section « Invitations avec un message » et compteur quotidien sur `/contacts` (vague 8)
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 06-09-PLAN.md — Garde de sortie d'abord : envoi retenu vers une adresse (reconstruction de `pending_send`), variante invitation de `/confirmer/:id`, lignes de `/envois-en-attente` (vague 9)
@@ -351,7 +351,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 12/12 | In Progress | - |
 | 5. Suivi, rappel et blocage | 9/9 | In Progress | - |
-| 6. Invitation par lien magique | 7/12 | In Progress | - |
+| 6. Invitation par lien magique | 8/12 | In Progress | - |
 
 ### Phase 7: Identité visuelle et page d'accueil
 

@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 06
 current_phase_name: Invitation par lien magique
 status: executing
-stopped_at: Completed 06-07-PLAN.md
-last_updated: "2026-12-01T21:30:55.718Z"
+stopped_at: Completed 06-08-PLAN.md
+last_updated: "2026-12-01T21:53:20.112Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 06 execution started
-state_head: c1e26dcb7b1cb6ad52d86d4f5b4044bcf10af408
+state_head: 609f9f5fbe2f8407dbb0ce992c7610e3cae541f4
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 60
+  completed_plans: 61
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 06 (Invitation par lien magique) — EXECUTING
-Plan: 8 of 12
+Plan: 9 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 06 execution started
 
@@ -116,6 +116,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 6 P05 | 22 min | 2 tasks | 15 files |
 | Phase 6 P06 | 16 min | 2 tasks | 11 files |
 | Phase 6 P07 | 25 min | 3 tasks | 18 files |
+| Phase 06 P08 | 40 min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -266,6 +267,7 @@ Recent decisions affecting current work:
 - [Phase 6]: Invitation caps (suspension, breaker, open, rolling 24h, young) are conditions of the creation INSERT; refusal reason read once after a refused insert (service, open, day or young)
 - [Phase 6]: Invitation takes only the phase-4 hour and day send slots (admitInvitationSend), given back unless the outcome is created
 - [Phase 6]: Flag-on send_message output schema adds status invitation and an invitation object; flag-off surface stays byte-identical to the phase-5 golden
+- [Phase 06]: 06-08: a silenced claim reads as pending to the sender, so « Retirer l'invitation » retires it like a pending one (the same batch closes its phase-3 request); a report reads as a refusal on every sender surface (senderFacingState)
 
 ### Pending Todos
 
@@ -289,6 +291,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T21:30:55.631Z
-Stopped at: Completed 06-07-PLAN.md
+Last session: 2026-12-01T21:53:20.031Z
+Stopped at: Completed 06-08-PLAN.md
 Resume file: None
