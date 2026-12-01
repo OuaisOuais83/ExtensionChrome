@@ -4,10 +4,10 @@ current_phase: 05
 current_phase_name: Suivi, rappel et blocage
 status: verifying
 stopped_at: Completed 05-09-PLAN.md
-last_updated: "2026-12-01T18:50:45.420Z"
+last_updated: "2026-12-01T18:51:52.402Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 05 execution started
-state_head: 3c4a80828c5492d561604e72fd16d9a159fa48ff
+state_head: cfc854ff4a5b0d5155e0485027e38bca06c7678c
 progress:
   total_phases: 8
   completed_phases: 0
@@ -244,6 +244,7 @@ Recent decisions affecting current work:
 - [Phase 5]: 05-07: the recovery sweep suppresses a stuck contact_request whose invitation is no longer a live claim, never retries send_pending, and leaves a sending row that tried 3 times as it is
 - [Phase 5]: 05-08: the nav connected-Claude count uses listConnectedClaudes (KV grants plus live D1 mirror) with a D1 short-circuit to 0, and the held-send and connected counts fail independently; null keeps Installer visible
 - [Phase 5]: 05-09: SEND-04 'lu' is shown as 'Transmis à Claude' (D38); inherited status pages keep one primary action; no product change was needed by the closure sweeps and review gate
+- [Phase Deploy 2026-12-01]: Phase 5 déployée : migration distante 0012 appliquée, Worker version abe2d345 (commit cfc854f), SMOKE PUBLIC OK, /envois et /securite#conservation en ligne.
 
 ### Pending Todos
 
