@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: "04.1"
 current_phase_name: Notifications sans e-mail
-status: executing
-stopped_at: Completed 04.1-06-PLAN.md
-last_updated: "2026-12-01T13:21:21.906Z"
+status: verifying
+stopped_at: Completed 04.1-07-PLAN.md
+last_updated: "2026-12-01T13:41:28.631Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04.1 execution started
-state_head: c0f5da610bfa41497b4380d3b51c6f25c02e3dfa
+state_head: cac5483e3e81a0386914b8c71491b66804c00372
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 65
-  completed_plans: 43
+  completed_plans: 44
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 
 Phase: 04.1 (Notifications sans e-mail) — EXECUTING
 Plan: 7 of 7
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-01 — Phase 04.1 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -99,6 +99,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04.1 P04 | 21min | 3 tasks | 14 files |
 | Phase 04.1 P05 | 17 min | 2 tasks | 11 files |
 | Phase 04.1 P06 | 14 min | 2 tasks | 14 files |
+| Phase 04.1 P07 | 19 min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -215,6 +216,7 @@ Recent decisions affecting current work:
 - [Phase 04.1]: Subscription route reads its body through a streaming cap of 4096 bytes and answers statuses with empty bodies
 - [Phase 04.1]: 04.1-06: /notifications keeps the page policy as well as dropping the script when Web Push is not configured; the loosened policy exists only to let the script run
 - [Phase 04.1]: 04.1-06: the push scripts share the existing Text module rule by exact path (wrangler drops a second Text rule once the first has fallthrough false); no wildcard .js glob
+- [Phase 04.1]: 04.1-07: vapid-keys.ts --put exits non-zero and names the lone secret to delete if the private put fails after the public one; a long .btn label wraps inside its button (reflow at 320 px) rather than overflow
 
 ### Pending Todos
 
@@ -238,6 +240,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T13:21:21.837Z
-Stopped at: Completed 04.1-06-PLAN.md
+Last session: 2026-12-01T13:41:28.559Z
+Stopped at: Completed 04.1-07-PLAN.md
 Resume file: None

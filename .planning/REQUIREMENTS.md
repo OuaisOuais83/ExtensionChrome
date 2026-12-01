@@ -60,8 +60,8 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 
 ### Notifications sans e-mail
 
-- [ ] **NOTIF-01**: L'utilisateur est prévenu dans Claude des messages en attente : phrase à copier dans les préférences Claude depuis la page d'installation, et ligne factuelle « N message(s) en attente » dans les réponses des outils HopBrief (métadonnées vérifiées seulement)
-- [ ] **NOTIF-02**: L'utilisateur active en un clic des notifications du navigateur sur ordinateur (Web Push) ; un brief reçu déclenche une notification sans contenu, et un clic ouvre la page de décision
+- [x] **NOTIF-01**: L'utilisateur est prévenu dans Claude des messages en attente : phrase à copier dans les préférences Claude depuis la page d'installation, et ligne factuelle « N message(s) en attente » dans les réponses des outils HopBrief (métadonnées vérifiées seulement)
+- [x] **NOTIF-02**: L'utilisateur active en un clic des notifications du navigateur sur ordinateur (Web Push) ; un brief reçu déclenche une notification sans contenu, et un clic ouvre la page de décision
 
 ### Identité visuelle
 

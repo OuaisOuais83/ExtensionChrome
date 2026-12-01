@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 11
+open_count: 15
 waived_count: 1
 fixed_count: 3
-total_count: 15
-last_updated: 2026-12-01T11:37:05.875Z
+total_count: 19
+last_updated: 2026-12-01T13:37:35.949Z
 ---
 
 # Broken Windows Ledger
@@ -30,6 +30,10 @@ last_updated: 2026-12-01T11:37:05.875Z
 | 13 | 4 | unrun-verify | .planning/phases/04-lecture-dans-claude-sans-danger/04-INJECTION-LIVE.md |  | 04-12 post-deploy owner checks: 'lis mes messages' on claude.ai web, Desktop and mobile (RECV-04), 04-INJECTION-LIVE.md protocol, confirmation link relayed by Claude opened from a phone, e-mail link opened from a phone mail app (no session -> sign-in -> list), Workers Paid plan active (sanitiser CPU budget, A11), SPIKE_TOOLS back to off | open |  | 2026-12-01T11:37:03.308Z |  |
 | 14 | 4 | todo | apps/server/src/pages/confirmer.tsx |  | 04-12 Critique style-only findings for the Linear-inspired visual pass after phase 6: 'Retour aux messages' link is centred under left-aligned content on the decided, 404, 409 and 500 pages; on the hourly-cap 409 the error alert sits above the h1 and pushes the title down; nav 'Se déconnecter' text 1 px right of the links (see 5); inbox rows differ only by time and size | open |  | 2026-12-01T11:37:03.371Z |  |
 | 15 | 4 | deviation | apps/server/src/read/model-text.ts |  | 04-11 threat flag decided in 04-12: instruction-like local part of the verified sender e-mail (<= 64 chars of [A-Za-z0-9._%+'-], no space) kept as displayed, accepted at low risk (it is a verified fact of the service, shown in a server-authored sentence before the sender-text rule, and the sender must own the mailbox); revisit if the live protocol shows a surface following it | waived | Accepted at low risk by the 04-12 decision: the verified address is a service fact, bounded to 64 characters without spaces; revisit only if the live protocol shows a surface following it | 2026-12-01T11:37:03.437Z | 2026-12-01T11:37:05.875Z |
+| 16 | 4.1 | todo | apps/server/src/pages/notifications.tsx |  | 04.1-07 Critique style-only findings for the Linear-inspired visual pass (phase 7): the activation button sits 8 px under its explanation paragraph and the tag « Activées sur ce navigateur » 4 px above the first two buttons (spacing rhythm differs from the rest of the page); on wide screens the label « Rappels dans Claude » and its state tag are far apart in the facts list; the two-button row 'Envoyer une notification d'essai' / 'Désactiver sur ce navigateur' has no label separating test from disable; long button labels now wrap to two lines at 320 px (copy locked by UI-SPEC, wrapping chosen over overflow) | open |  | 2026-12-01T13:37:35.744Z |  |
+| 17 | 4.1 | unrun-verify | .planning/phases/04.1-notifications-sans-e-mail/04.1-USER-SETUP.md |  | 04.1-07 OWNER CHECK PENDING (production, real browsers): https://app.hopbrief.com/notifications in Chrome or Edge, Firefox, Safari on macOS after the orchestrator deploy: every state, test notification, a real brief with the browser in the background, click opens the decision page, disable on one and on all browsers, iPhone shows the unsupported state, lock-screen text matches the page sentence, permission withdrawn then a brief (410 removes the row), research assumptions A3 to A5 (worker policy, openWindow, Trusted Types) and A2 (Safari BadJwtToken, fallback: VAPID_SUBJECT mailto) | open |  | 2026-12-01T13:37:35.821Z |  |
+| 18 | 4.1 | unrun-verify | apps/server/src/pages/installer.tsx |  | 04.1-07 OWNER CHECK PENDING (live Claude): preference phrase of /installer#etre-prevenu on claude.ai web, Desktop, mobile and Claude Code with tool access Auto then Always available: does Claude list at the start of a conversation, ask permission for list_inbox, relay the count line, never open a message unasked; note exact setting labels to lift the [À CONFIRMER] marks; local Claude Code check of the same phrase and the settings.json rule | open |  | 2026-12-01T13:37:35.887Z |  |
+| 19 | 4.1 | unrun-verify | apps/server/src/pages/notifications.tsx |  | 04.1-07 OWNER CHECK PENDING (devices): /notifications at 320, 375, 414, 768 px on real devices, 200 % zoom, keyboard only, VoiceOver announcing the permission sentence and each failure block through the live region, forced-colors (Windows high contrast) and grayscale by hand; aria-busy and the in-progress line in real Chrome or Edge, Firefox and Safari. Playwright forced-colors emulation did not change the render and proves nothing here | open |  | 2026-12-01T13:37:35.949Z |  |
 
 ````json
 [
@@ -226,6 +230,58 @@ last_updated: 2026-12-01T11:37:05.875Z
     "reason": "Accepted at low risk by the 04-12 decision: the verified address is a service fact, bounded to 64 characters without spaces; revisit only if the live protocol shows a surface following it",
     "recorded_at": "2026-12-01T11:37:03.437Z",
     "resolved_at": "2026-12-01T11:37:05.875Z",
+    "milestone": null
+  },
+  {
+    "id": 16,
+    "kind": "todo",
+    "phase": "4.1",
+    "file": "apps/server/src/pages/notifications.tsx",
+    "line": null,
+    "description": "04.1-07 Critique style-only findings for the Linear-inspired visual pass (phase 7): the activation button sits 8 px under its explanation paragraph and the tag « Activées sur ce navigateur » 4 px above the first two buttons (spacing rhythm differs from the rest of the page); on wide screens the label « Rappels dans Claude » and its state tag are far apart in the facts list; the two-button row 'Envoyer une notification d'essai' / 'Désactiver sur ce navigateur' has no label separating test from disable; long button labels now wrap to two lines at 320 px (copy locked by UI-SPEC, wrapping chosen over overflow)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T13:37:35.744Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 17,
+    "kind": "unrun-verify",
+    "phase": "4.1",
+    "file": ".planning/phases/04.1-notifications-sans-e-mail/04.1-USER-SETUP.md",
+    "line": null,
+    "description": "04.1-07 OWNER CHECK PENDING (production, real browsers): https://app.hopbrief.com/notifications in Chrome or Edge, Firefox, Safari on macOS after the orchestrator deploy: every state, test notification, a real brief with the browser in the background, click opens the decision page, disable on one and on all browsers, iPhone shows the unsupported state, lock-screen text matches the page sentence, permission withdrawn then a brief (410 removes the row), research assumptions A3 to A5 (worker policy, openWindow, Trusted Types) and A2 (Safari BadJwtToken, fallback: VAPID_SUBJECT mailto)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T13:37:35.821Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 18,
+    "kind": "unrun-verify",
+    "phase": "4.1",
+    "file": "apps/server/src/pages/installer.tsx",
+    "line": null,
+    "description": "04.1-07 OWNER CHECK PENDING (live Claude): preference phrase of /installer#etre-prevenu on claude.ai web, Desktop, mobile and Claude Code with tool access Auto then Always available: does Claude list at the start of a conversation, ask permission for list_inbox, relay the count line, never open a message unasked; note exact setting labels to lift the [À CONFIRMER] marks; local Claude Code check of the same phrase and the settings.json rule",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T13:37:35.887Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 19,
+    "kind": "unrun-verify",
+    "phase": "4.1",
+    "file": "apps/server/src/pages/notifications.tsx",
+    "line": null,
+    "description": "04.1-07 OWNER CHECK PENDING (devices): /notifications at 320, 375, 414, 768 px on real devices, 200 % zoom, keyboard only, VoiceOver announcing the permission sentence and each failure block through the live region, forced-colors (Windows high contrast) and grayscale by hand; aria-busy and the in-progress line in real Chrome or Edge, Firefox and Safari. Playwright forced-colors emulation did not change the render and proves nothing here",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T13:37:35.949Z",
+    "resolved_at": null,
     "milestone": null
   }
 ]
