@@ -7,6 +7,11 @@ import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { decideMessage, getRecipientView } from "../src/core/messages.ts";
 import { fmtDuration, TAINT_TTL_MS } from "../src/core/policy/egress.ts";
+import { recallMessage } from "../src/core/sent.ts";
+import { openMessageStep } from "../src/mcp/tools/open-message.ts";
+import { NOT_FOUND_TEXT } from "../src/read/model-text.ts";
+import { fmtDay, fr } from "../src/ui/page.tsx";
+import { keyringFromEnv } from "../src/vault/vault.ts";
 import { BASE, captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -384,32 +389,26 @@ describe("the decision page and the decisions", () => {
     expect((await messageRow(sent.id))?.state).toBe("delivered");
   });
 
-  it("answers « n'est plus disponible » past the validity, recalled, expired or purged", async () => {
-    const cases: Array<[string, string]> = [
-      ["past expires_at", "UPDATE message SET expires_at = 1000 WHERE id = ?1"],
-      ["recalled", "UPDATE message SET state = 'recalled' WHERE id = ?1"],
-      ["expired", "UPDATE message SET state = 'expired' WHERE id = ?1"],
-      ["purged", "UPDATE message SET ciphertext = NULL WHERE id = ?1"],
-    ];
-    for (const [label, sql] of cases) {
-      const sent = await sendTo(alice, bruno);
-      await env.DB.prepare(sql).bind(sent.id).run();
-      const before = await messageRow(sent.id);
-      const { response, html, text } = await page(sent.path, bruno.cookie);
-      expect(response.status, label).toBe(404);
-      expect(h1Of(html), label).toBe("Ce message n'est plus disponible");
-      expect(text, label).toContain("Retour aux messages");
-      expect(html, label).toContain('href="/messages"');
-      expect(html, label).not.toContain(CANARY);
-      // A decision on such a message changes nothing and lands on that page, with no flash.
-      const decision = await post(
-        `${sent.path}/accepter`,
-        {},
-        { cookie: bruno.cookie },
-      );
-      expect(decision.headers.get("Location"), label).toBe(sent.path);
-      expect(await messageRow(sent.id), label).toEqual(before);
-    }
+  it("answers « n'est plus disponible » for a purged message that carries no closed state", async () => {
+    const sent = await sendTo(alice, bruno);
+    await env.DB.prepare("UPDATE message SET ciphertext = NULL WHERE id = ?1")
+      .bind(sent.id)
+      .run();
+    const before = await messageRow(sent.id);
+    const { response, html, text } = await page(sent.path, bruno.cookie);
+    expect(response.status).toBe(404);
+    expect(h1Of(html)).toBe("Ce message n'est plus disponible");
+    expect(text).toContain("Retour aux messages");
+    expect(html).toContain('href="/messages"');
+    expect(html).not.toContain(CANARY);
+    // A decision on such a message changes nothing and lands on that page, with no flash.
+    const decision = await post(
+      `${sent.path}/accepter`,
+      {},
+      { cookie: bruno.cookie },
+    );
+    expect(decision.headers.get("Location")).toBe(sent.path);
+    expect(await messageRow(sent.id)).toEqual(before);
   });
 
   it("shows nothing from a message whose hash no longer matches", async () => {
@@ -803,7 +802,8 @@ describe("the reading page after the acceptance", () => {
       .run();
     const shown = await page(sent.path, bruno.cookie);
     expect(shown.response.status).toBe(404);
-    expect(h1Of(shown.html)).toBe("Ce message n'est plus disponible");
+    // The expired variant of 05-03 (UI-SPEC D49) replaces the phase-3 generic wording.
+    expect(h1Of(shown.html)).toBe("Ce message a expiré");
     expect(shown.html).not.toContain("<textarea");
     const file = await SELF.fetch(`${BASE}${sent.path}/original.md`, {
       headers: { Cookie: bruno.cookie },
@@ -948,5 +948,294 @@ describe("the reading page of a message handed to Claude", () => {
     expect(claudeSection).not.toContain("Corps lu");
     expect(claudeSection).not.toContain("Titre lu");
     expect(text).not.toMatch(/\bLu dans Claude\b|\ba été lu\b|\best lu\b/i);
+  });
+});
+
+// The recipient's side of a closed message and the transparency lines (plan 05-03, UI-SPEC D48,
+// D49, P15-A to P15-D). Seeded messages: the page reads rows, not the send tool.
+describe("the recipient's closed-message pages and lines", () => {
+  const SENDER_NAME = "Nom-Sensible CANARY-05-NAME";
+  const SECRET = "CANARY-05-CLOSED-BODY";
+  let sender: Person;
+  let reader: Person;
+  let stranger: Person;
+
+  beforeAll(async () => {
+    sender = await person("p5-cl-s", SENDER_NAME);
+    reader = await person("p5-cl-r", "Destinataire Fermé");
+    stranger = await person("p5-cl-x");
+    await insertContactPair(sender.id, reader.id);
+  });
+
+  const seed = (
+    state: "delivered" | "accepted" | "read" | "refused" = "accepted",
+    extra: { createdAt?: number; expiresAt?: number } = {},
+  ) =>
+    seedAcceptedMessage(sender.id, reader.id, {
+      title: `Titre ${SECRET}`,
+      body: SECRET,
+      state,
+      ...extra,
+    });
+
+  const closedBody = (copy: string) => decode(fr(copy));
+
+  function factTerms(html: string): string[] {
+    return [...html.matchAll(/<dt>(.*?)<\/dt>/g)].map((m) =>
+      decode(m[1] ?? ""),
+    );
+  }
+
+  it("shows « Ce message a été rappelé » with the three facts, in the app shell, for a message recalled before or after its acceptance", async () => {
+    for (const state of ["delivered", "accepted"] as const) {
+      const id = await seed(state);
+      const at = Date.now();
+      expect((await recallMessage(env.DB, id, sender.id, at)).changed).toBe(
+        true,
+      );
+      const { response, html, text } = await page(
+        `/messages/${id}`,
+        reader.cookie,
+      );
+      expect(response.status, state).toBe(404);
+      expect(h1Of(html), state).toBe("Ce message a été rappelé");
+      expect(hasNav(html), state).toBe(true);
+      expect(html, state).toContain('aria-current="page"');
+      expect(text, state).toContain(
+        closedBody(
+          `Son expéditeur l'a rappelé le ${fmtDay(at)}. Il ne peut plus être ouvert, ni sur le web ni dans Claude, et son texte a été effacé de ${PRODUCT}.`,
+        ),
+      );
+      expect(factTerms(html), state).toEqual(["De", "Reçu le", "Rappelé le"]);
+      expect(text, state).toContain(sender.email);
+      expect(text, state).toContain("Retour aux messages");
+      expect(html, state).toContain('href="/messages"');
+      // No text, no title, no chosen name, no field.
+      for (const forbidden of [SECRET, SENDER_NAME, "<textarea", "Accepter"]) {
+        expect(html, `${state} ${forbidden}`).not.toContain(forbidden);
+      }
+      expect(text, state).not.toContain("n'est plus disponible");
+    }
+  });
+
+  it("shows « Ce message a expiré » for a stored expired message, an accepted one past its validity and a delivered one past its validity", async () => {
+    const past = Date.now() - 40 * 24 * 3600 * 1000;
+    const ended = Date.now() - 2 * 24 * 3600 * 1000;
+    const stored = await seed("accepted");
+    await env.DB.prepare(
+      "UPDATE message SET state = 'expired', expires_at = ?2, ciphertext = NULL WHERE id = ?1",
+    )
+      .bind(stored, ended)
+      .run();
+    const cases: Array<[string, string, number]> = [
+      ["stored expired", stored, ended],
+      [
+        "accepted past validity",
+        await seed("accepted", { createdAt: past }),
+        past + 30 * 24 * 3600 * 1000,
+      ],
+      [
+        "delivered past validity",
+        await seed("delivered", { createdAt: past }),
+        past + 30 * 24 * 3600 * 1000,
+      ],
+    ];
+    for (const [label, id, expiresAt] of cases) {
+      const { response, html, text } = await page(
+        `/messages/${id}`,
+        reader.cookie,
+      );
+      expect(response.status, label).toBe(404);
+      expect(h1Of(html), label).toBe("Ce message a expiré");
+      expect(hasNav(html), label).toBe(true);
+      expect(text, label).toContain(
+        closedBody(
+          `Il n'est plus lisible depuis le ${fmtDay(expiresAt)}. Il ne peut plus être ouvert, ni sur le web ni dans Claude, et son texte est effacé de ${PRODUCT}. Demandez à l'expéditeur de vous le renvoyer si besoin.`,
+        ),
+      );
+      expect(factTerms(html), label).toEqual(["De", "Reçu le", "Expiré le"]);
+      expect(text, label).toContain("Retour aux messages");
+      for (const forbidden of [SECRET, SENDER_NAME, "<textarea"]) {
+        expect(html, `${label} ${forbidden}`).not.toContain(forbidden);
+      }
+    }
+  });
+
+  it("keeps a refused message on the refusal page whatever its ciphertext, and a purged open one on the generic copy", async () => {
+    const refused = await seed("refused");
+    await env.DB.prepare("UPDATE message SET ciphertext = NULL WHERE id = ?1")
+      .bind(refused)
+      .run();
+    const shown = await page(`/messages/${refused}`, reader.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(h1Of(shown.html)).toBe("Message refusé");
+
+    const purged = await seed("delivered");
+    await env.DB.prepare("UPDATE message SET ciphertext = NULL WHERE id = ?1")
+      .bind(purged)
+      .run();
+    const generic = await page(`/messages/${purged}`, reader.cookie);
+    expect(generic.response.status).toBe(404);
+    expect(h1Of(generic.html)).toBe("Ce message n'est plus disponible");
+  });
+
+  it("gives the sender and a stranger the uniform not-found page, never the closed variant", async () => {
+    const id = await seed("accepted");
+    await recallMessage(env.DB, id, sender.id, Date.now());
+    const asSender = await page(
+      `/messages/${id}`,
+      await signInTestUser(sender.email, sender.name),
+    );
+    const asStranger = await page(`/messages/${id}`, stranger.cookie);
+    for (const answer of [asSender, asStranger]) {
+      expect(answer.response.status).toBe(404);
+      expect(h1Of(answer.html)).toBe("Ce message est introuvable");
+      expect(answer.html).not.toContain("rappelé");
+      expect(factTerms(answer.html)).toEqual([]);
+    }
+  });
+
+  it("answers nothing of a closed message to open_message and the download route", async () => {
+    const recalled = await seed("accepted");
+    await recallMessage(env.DB, recalled, sender.id, Date.now());
+    const expired = await seed("accepted", {
+      createdAt: Date.now() - 40 * 24 * 3600 * 1000,
+    });
+    for (const id of [recalled, expired]) {
+      const step = await openMessageStep(
+        {
+          db: env.DB,
+          ring: () => keyringFromEnv(env),
+          userId: reader.id,
+          now: Date.now(),
+          base: env.PUBLIC_BASE_URL,
+          productName: PRODUCT,
+        },
+        { id },
+      );
+      expect(step.result.isError).toBe(true);
+      expect(JSON.stringify(step.result)).toContain(NOT_FOUND_TEXT);
+      expect(JSON.stringify(step.result)).not.toContain(SECRET);
+      const file = await SELF.fetch(`${BASE}/messages/${id}/original.md`, {
+        headers: { Cookie: reader.cookie },
+      });
+      expect(file.status).toBe(404);
+      expect(file.headers.get("Content-Disposition")).toBeNull();
+      expect(await file.text()).not.toContain(SECRET);
+    }
+  });
+
+  it("changes nothing for an accept or a refuse on a closed message and lands on the variant page without a flash", async () => {
+    const recalled = await seed("delivered");
+    await recallMessage(env.DB, recalled, sender.id, Date.now());
+    const expired = await seed("delivered", {
+      createdAt: Date.now() - 40 * 24 * 3600 * 1000,
+    });
+    for (const id of [recalled, expired]) {
+      const before = await messageRow(id);
+      for (const action of ["accepter", "refuser"]) {
+        const answer = await post(
+          `/messages/${id}/${action}`,
+          {},
+          { cookie: reader.cookie },
+        );
+        expect(answer.status).toBe(303);
+        expect(answer.headers.get("Location")).toBe(`/messages/${id}`);
+      }
+      expect(await messageRow(id)).toEqual(before);
+    }
+  });
+
+  it("ends the consequence list of the decision page with the transparency item, whatever else it lists", async () => {
+    const id = await seed("delivered");
+    const { html } = await page(`/messages/${id}`, reader.cookie);
+    const items = listItems(html);
+    const item = items.indexOf(
+      "L'expéditeur voit si vous acceptez ou refusez ce message, et quand il est transmis à votre Claude.",
+    );
+    expect(item).toBeGreaterThan(0);
+    expect(items[item - 1]).toMatch(/^Si vous refusez : /);
+    expect(
+      items.slice(item + 1).filter((i) => /^(Si vous|Une fois)/.test(i)),
+    ).toEqual([]);
+  });
+
+  it("replaces the contact-since fact by « Contact » once the sender is no longer an active contact", async () => {
+    const id = await seed("delivered");
+    const active = await page(`/messages/${id}`, reader.cookie);
+    expect(factTerms(active.html)).toContain("Dans vos contacts depuis le");
+    expect(factTerms(active.html)).not.toContain("Contact");
+    const view = await getRecipientView(env.DB, id, reader.id, Date.now());
+    expect(view.kind === "delivered" && view.meta.senderActive).toBe(true);
+
+    await env.DB.prepare(
+      "UPDATE contact SET status = 'removed' WHERE owner_id = ?1 AND contact_user_id = ?2",
+    )
+      .bind(reader.id, sender.id)
+      .run();
+    try {
+      const gone = await page(`/messages/${id}`, reader.cookie);
+      expect(factTerms(gone.html)).not.toContain("Dans vos contacts depuis le");
+      expect(factTerms(gone.html)).toContain("Contact");
+      expect(gone.html).toMatch(
+        /<dt>Contact<\/dt><dd>Ne fait plus partie de vos contacts<\/dd>/,
+      );
+      expect(gone.text).toContain(
+        "L'expéditeur voit si vous acceptez ou refusez ce message",
+      );
+      const goneView = await getRecipientView(
+        env.DB,
+        id,
+        reader.id,
+        Date.now(),
+      );
+      expect(goneView.kind === "delivered" && goneView.meta.senderActive).toBe(
+        false,
+      );
+    } finally {
+      await env.DB.prepare(
+        "UPDATE contact SET status = 'active' WHERE owner_id = ?1 AND contact_user_id = ?2",
+      )
+        .bind(reader.id, sender.id)
+        .run();
+    }
+  });
+
+  it("tells the reader when the text will be erased and, until Claude has it, that the sender can recall", async () => {
+    const accepted = await seed("accepted");
+    const read = await seed("read");
+    const stored = await env.DB.prepare(
+      "SELECT expires_at FROM message WHERE id = ?1",
+    )
+      .bind(accepted)
+      .first<{ expires_at: number }>();
+    const erased = decode(
+      fr(
+        `Ce message sera effacé de ${PRODUCT} le ${fmtDay(Number(stored?.expires_at))}. Copiez-le ou téléchargez-le si vous souhaitez le garder.`,
+      ),
+    );
+    const recall = decode(
+      fr(
+        "Tant que vous ne l'avez pas transmis à votre Claude, l'expéditeur peut le rappeler.",
+      ),
+    );
+
+    const first = await page(`/messages/${accepted}`, reader.cookie);
+    expect(factTerms(first.html)).toContain("Lisible jusqu'au");
+    // Under « Copier ou télécharger », before the copy field: the expiry line, then the recall line.
+    const heading = first.html.indexOf('<h2 id="copier">');
+    const field = first.html.indexOf('id="copie"');
+    expect(heading).toBeGreaterThan(-1);
+    expect(field).toBeGreaterThan(heading);
+    const between = decode(first.html.slice(heading, field));
+    expect(between).toContain(erased);
+    expect(between).toContain(recall);
+    expect(between.indexOf(erased)).toBeLessThan(between.indexOf(recall));
+
+    // Once handed to Claude: the expiry line stays, the recall line is gone.
+    const handed = await page(`/messages/${read}`, reader.cookie);
+    expect(factTerms(handed.html)).toContain("Lisible jusqu'au");
+    expect(decode(handed.html)).toContain("Ce message sera effacé de");
+    expect(decode(handed.html)).not.toContain("l'expéditeur peut le rappeler");
   });
 });

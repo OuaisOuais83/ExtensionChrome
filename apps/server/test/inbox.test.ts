@@ -3,6 +3,7 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { listInbox } from "../src/core/messages.ts";
+import { fmtDay } from "../src/ui/page.tsx";
 import { signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -15,6 +16,8 @@ import { seedAcceptedMessage } from "./helpers/phase4.ts";
 import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
 
 const CANARY = "CANARY-03-08-INBOX";
+// A fixed recall time, so that the meta line « Rappelé le {date} » can be computed by the test.
+const RECALLED_AT = Date.UTC(2026, 10, 20, 9, 30, 0);
 
 interface Person {
   id: string;
@@ -115,8 +118,11 @@ describe("the inbox page", () => {
     await env.DB.prepare("UPDATE message SET expires_at = 1000 WHERE id = ?1")
       .bind(ids.expired)
       .run();
-    await env.DB.prepare("UPDATE message SET state = 'recalled' WHERE id = ?1")
-      .bind(ids.recalled)
+    // What the recall batch writes: the state, its time and no readable bytes (05-01).
+    await env.DB.prepare(
+      "UPDATE message SET state = 'recalled', recalled_at = ?2, ciphertext = NULL WHERE id = ?1",
+    )
+      .bind(ids.recalled, RECALLED_AT)
       .run();
     // Distinct, known times: newest is « pending ».
     const base = Date.now() - 60_000;
@@ -170,10 +176,10 @@ describe("the inbox page", () => {
     expect(pending).not.toBe("");
     expect(done).not.toBe("");
     expect(tagsOf(rowsOf(pending))).toEqual(["À décider"]);
-    // Newest first: recalled, expired, refused, accepted.
+    // Newest first: recalled, expired, refused, accepted (UI-SPEC D49: « Indisponible » is split).
     expect(tagsOf(rowsOf(done))).toEqual([
-      "Indisponible",
-      "Indisponible",
+      "Rappelé",
+      "Expiré",
       "Refusé",
       "Accepté",
     ]);
@@ -188,6 +194,72 @@ describe("the inbox page", () => {
     }
     expect(text).toContain("Heures de Paris.");
     expect(html.split("Heures de Paris.")).toHaveLength(2);
+  });
+
+  it("tags a recalled message « Rappelé » and an expired one « Expiré », neutral, with their dates and never « Indisponible »", async () => {
+    const { html } = await page("/messages", bruno.cookie);
+    const done = rowsOf(sectionOf(html, "Déjà traités (4)"));
+    const recalled = done.find((row) => row.includes(ids.recalled ?? "")) ?? "";
+    const expired = done.find((row) => row.includes(ids.expired ?? "")) ?? "";
+    const refused = done.find((row) => row.includes(ids.refused ?? "")) ?? "";
+    expect(tagsOf([recalled])).toEqual(["Rappelé"]);
+    expect(tagsOf([expired])).toEqual(["Expiré"]);
+    expect(tagsOf([refused])).toEqual(["Refusé"]);
+    for (const row of [recalled, expired]) {
+      expect(row).toContain('class="tag tag--neutral"');
+    }
+    expect(decode(recalled)).toContain(`Rappelé le ${fmtDay(RECALLED_AT)}`);
+    expect(decode(expired)).toContain(`Expiré le ${fmtDay(1000)}`);
+    expect(decode(refused)).not.toMatch(/Rappelé le|Expiré le/);
+    expect(decode(html)).not.toContain("Indisponible");
+    expect(decode(recalled)).toContain("Voir le message");
+  });
+
+  it("keeps the words of the closed states in listInbox: refused stays refused whatever its bytes, recalled stays recalled past its validity", async () => {
+    const reader = await person("closed-tags");
+    const other = await person("closed-tags-s");
+    const refused = await seedAcceptedMessage(other.id, reader.id, {
+      title: "R",
+      body: "x",
+      state: "refused",
+    });
+    await env.DB.prepare("UPDATE message SET ciphertext = NULL WHERE id = ?1")
+      .bind(refused)
+      .run();
+    const recalled = await seedAcceptedMessage(other.id, reader.id, {
+      title: "C",
+      body: "x",
+    });
+    await env.DB.prepare(
+      "UPDATE message SET state = 'recalled', recalled_at = 5, expires_at = 10, ciphertext = NULL WHERE id = ?1",
+    )
+      .bind(recalled)
+      .run();
+    const stored = await seedAcceptedMessage(other.id, reader.id, {
+      title: "E",
+      body: "x",
+    });
+    await env.DB.prepare(
+      "UPDATE message SET state = 'expired', ciphertext = NULL WHERE id = ?1",
+    )
+      .bind(stored)
+      .run();
+    const purged = await seedAcceptedMessage(other.id, reader.id, {
+      title: "P",
+      body: "x",
+    });
+    await env.DB.prepare("UPDATE message SET ciphertext = NULL WHERE id = ?1")
+      .bind(purged)
+      .run();
+    const inbox = await listInbox(env.DB, reader.id, Date.now());
+    const tags = new Map(
+      [...inbox.pending, ...inbox.done].map((row) => [row.id, row.tag]),
+    );
+    expect(tags.get(refused)).toBe("refused");
+    expect(tags.get(recalled)).toBe("recalled");
+    expect(tags.get(stored)).toBe("expired");
+    // An open message that lost its bytes with no closed state keeps the generic word.
+    expect(tags.get(purged)).toBe("unavailable");
   });
 
   it("labels each row action and names the sender for assistive technology", async () => {
@@ -234,8 +306,8 @@ describe("the inbox page", () => {
     const { html } = await page("/messages", bruno.cookie);
     const done = sectionOf(html, "Déjà traités (4)");
     expect(tagsOf(rowsOf(done))).toEqual([
-      "Indisponible",
-      "Indisponible",
+      "Rappelé",
+      "Expiré",
       "Refusé",
       "Indisponible",
     ]);

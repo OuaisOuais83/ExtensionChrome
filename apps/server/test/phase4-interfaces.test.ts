@@ -451,8 +451,9 @@ describe("phase-3, phase-4 and phase-04.1 interfaces named in the reconciliation
     expect((await getRecipientView(env.DB, delivered, b.id, now)).kind).toBe(
       "delivered",
     );
+    // 05-03 (UI-SPEC D49): the validity that ended is « expired », not the generic « unavailable ».
     expect((await getRecipientView(env.DB, expired, b.id, now)).kind).toBe(
-      "unavailable",
+      "expired",
     );
     // The sender is no oracle: the same answer as an unknown id.
     expect((await getRecipientView(env.DB, read, a.id, now)).kind).toBe(
@@ -465,13 +466,14 @@ describe("phase-3, phase-4 and phase-04.1 interfaces named in the reconciliation
     expect(tags.get(read)).toBe("read");
     expect(tags.get(refused)).toBe("refused");
     expect(tags.get(delivered)).toBe("decide");
-    expect(tags.get(expired)).toBe("unavailable");
+    expect(tags.get(expired)).toBe("expired");
   });
 
-  it("marks the read of open_message after the envelope and never before the text exists", async () => {
-    // The conditional UPDATE that moves accepted to read is the last statement of openMessageStep
-    // (05-03 puts it first and gates the answer on it: UI-SPEC D52). Pinned here so that the change
-    // is deliberate.
+  it("marks the read of open_message through the conditional mark that gates the content", async () => {
+    // Until 05-03 the UPDATE that moves accepted to read was the last statement of openMessageStep
+    // and its result was ignored; since then markTransmitted runs before any page is built and the
+    // answer carries content only when it changed a row (UI-SPEC D52). The behaviour pinned here is
+    // the end state of a reading; the race itself is proven in recall-semantics.test.ts.
     const { a, b } = await readerPair("p5-read-order");
     const { id } = await acceptedMessage(a, b, sampleBrief("CANARY-05-ORDER"));
     const opened = await openMessage(b.token, id);
