@@ -36,10 +36,16 @@ export const PENDING_TTL_MS = 30 * 60 * 1000;
 
 const HOUR_MS = 3600 * 1000;
 const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
-// « 1 heure », « 2 heures », « 1 minute », « 30 minutes »: singular at 1, ASCII space. Used by
-// the model-facing texts and by the pages, so no duration is written twice.
+// « 1 heure », « 2 heures », « 1 minute », « 30 minutes », « 30 jours »: singular at 1, ASCII
+// space. Used by the model-facing texts and by the pages, so no duration is written twice. Whole
+// days start at two: exactly one day stays « 24 heures », the words of the reminder interval of
+// phase 04.1 (« une fois toutes les 24 heures »), which « 1 jour » would turn into bad French.
 export function fmtDuration(ms: number): string {
+  if (ms >= 2 * DAY_MS && ms % DAY_MS === 0) {
+    return `${ms / DAY_MS} jours`;
+  }
   if (ms >= HOUR_MS && ms % HOUR_MS === 0) {
     const hours = ms / HOUR_MS;
     return `${hours} ${hours === 1 ? "heure" : "heures"}`;

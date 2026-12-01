@@ -1,16 +1,20 @@
-// The sender's pages (UI-SPEC P22 to P24b, D37 to D39, D50; plan 05-01, minimal: 05-02 completes
-// the copy and every variant). Sender only: the recipient, a stranger, an unknown and a malformed
-// id are the same 404 page, so no page is an oracle. A row carries the recipient's verified e-mail
-// and the state of the message, never a title, an excerpt or any text of the brief (D13). GET never
-// writes: link scanners and previews fetch it. The recall is a same-origin POST, then a redirect
-// back to the message (the page shows what the server committed).
+// The sender's pages (UI-SPEC P22 to P24b, D37 to D39, D43, D50; plans 05-01 and 05-02). Sender
+// only: the recipient, a stranger, an unknown and a malformed id are the same 404 page, so no page
+// is an oracle. A row carries the recipient's verified e-mail and the state of the message, never a
+// title, an excerpt or any text of the brief (D13). The page of one message shows the text that was
+// sent, written by the sender's own Claude, only inside the untrusted box and only after its
+// SHA-256, recomputed here, equals the one of the receipt. GET never writes: link scanners and
+// previews fetch it. The recall is a same-origin POST, then a redirect back to the message (the
+// page shows what the server committed).
 //
 // Vocabulary (D50): « rappeler » for a message, never « supprimer ».
 import type { Context } from "hono";
 import { isSameOriginPost } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import { MESSAGE_ID_PATTERN, type SentState } from "../core/message-state.ts";
-import { countActiveContacts } from "../core/messages.ts";
+import { type OpenedMessage, readAccepted } from "../core/messages.ts";
+import { fmtDuration } from "../core/policy/egress.ts";
+import { MESSAGE_TTL_MS } from "../core/send-message.ts";
 import {
   getSentView,
   listSent,
@@ -22,12 +26,19 @@ import {
   Alert,
   Button,
   Card,
+  CommandBlock,
+  countInvisible,
   DefinitionList,
+  Details,
   type IconName,
+  JumpLinks,
   ListRow,
   Tag,
   type TagVariant,
+  UntrustedBlock,
+  UntrustedInline,
 } from "../ui/components.tsx";
+import { currentPendingCount } from "../ui/nav-context.ts";
 import {
   fmtDay,
   fmtInt,
@@ -39,6 +50,7 @@ import {
   renderPage,
   renderStatus,
 } from "../ui/page.tsx";
+import { keyringFromEnv } from "../vault/vault.ts";
 import { Moment, redirect, requireUser } from "./contacts.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
@@ -47,7 +59,21 @@ const SIGNED_IN: NavState = { signedIn: true };
 
 const COPY = {
   title: "Messages envoyés",
-  lead: "Les briefs envoyés depuis votre Claude, avec leur état. Vous pouvez rappeler un message tant que votre contact ne l'a pas transmis à son Claude.",
+  // The validity comes from the constant through fmtDuration, never from a literal.
+  lead: (ttl: string) =>
+    `Les briefs envoyés depuis votre Claude, avec leur état. Vous pouvez rappeler un message tant que votre contact ne l'a pas transmis à son Claude. Chaque message reste lisible ${ttl}, puis il est effacé.`,
+  heldBefore: "Les envois qui attendent votre confirmation sont dans « ",
+  heldLink: "Envois en attente",
+  heldAfter: " ».",
+  legendSummary: "Que signifient ces états ?",
+  legend: (product: string, ttl: string) => [
+    `Livré : le message est arrivé dans la boîte de réception de votre contact sur ${product}. Il ne l'a pas encore accepté ni refusé.`,
+    "Accepté : votre contact l'a accepté ; le texte s'affiche sur sa page web.",
+    `Transmis à Claude : le texte a été remis au Claude de votre contact. C'est ce que ${product} peut savoir de la lecture : pas si le texte a été lu en entier.`,
+    "Refusé : votre contact l'a refusé sans voir le texte, qui est ensuite effacé.",
+    "Rappelé : vous l'avez rappelé ; personne ne peut plus l'ouvrir et le texte est effacé.",
+    `Expiré : sa durée de ${ttl} est passée, ou le contact a pris fin avant que le destinataire l'accepte ; personne ne peut plus l'ouvrir et le texte est effacé.`,
+  ],
   sentOn: "Envoyé le",
   action: "Voir l'envoi",
   limit: "Les 50 messages les plus récents sont affichés.",
@@ -62,6 +88,7 @@ const COPY = {
     title: "Message envoyé",
     sentTo: "Message envoyé à",
     verifiedBy: (product: string) => `Adresse vérifiée par ${product}`,
+    nameLabel: "Nom choisi par ce contact, non vérifié",
     size: "Taille",
     state: "État",
     text: "Texte",
@@ -82,6 +109,42 @@ const COPY = {
     impossibleHeading: "Rappel impossible",
     impossible: (when: string, until: string) =>
       `Ce message a été transmis au Claude de votre contact le ${when}. Il ne peut plus être rappelé : ce que son Claude a reçu ne peut pas lui être retiré. Votre contact peut encore le lire sur le web jusqu'au ${until}.`,
+    jumpRecall: "Rappeler ce message",
+    jumpText: "Texte envoyé",
+    jumpHash: "Empreinte",
+    textHeading: "Texte envoyé",
+    textLine:
+      "Voici le texte exact que votre contact reçoit. Les liens ne sont pas cliquables et les images ne sont pas chargées.",
+    // Phase-4 wording of the invisible-character warning, in the present tense of a text that has
+    // already left (the held-send page says « sera »).
+    invisibleLead: (count: number) =>
+      `Ce texte contient ${fmtInt(count)} ${plural(count, "caractère invisible", "caractères invisibles")}.`,
+    invisibleBody:
+      "Certains peuvent changer le sens de lecture du texte. Ils sont signalés par des repères comme [U+202E] dans le texte ci-dessous. Le texte envoyé est identique à l'original, sans ces repères.",
+    partLabels: {
+      title: "Titre",
+      objective: "Objectif",
+      context: "Contexte",
+      decisions: "Décisions",
+      constraints: "Contraintes",
+      openQuestions: "Questions ouvertes",
+    },
+    unavailableRefused:
+      "Votre contact a refusé ce message sans voir le texte. Le texte n'est plus disponible ici.",
+    unavailableRecalled: (product: string) =>
+      `Vous avez rappelé ce message. Le texte a été effacé de ${product}.`,
+    unavailableExpired: (product: string) =>
+      `Ce message n'est plus disponible : sa durée de validité est passée, ou le contact a pris fin avant que le destinataire l'accepte. Le texte est effacé de ${product}.`,
+    hashHeading: "Empreinte",
+    hashLabel: "Empreinte SHA-256 du reçu",
+    hashHint:
+      "Touchez ou cliquez l'empreinte pour la sélectionner, puis copiez-la.",
+    hashSentence:
+      "C'est l'empreinte de votre reçu d'envoi. Votre contact voit la même : si une seule lettre avait changé, elle serait différente.",
+    corrupted: {
+      heading: "Ce texte ne peut pas être affiché",
+      body: "Il ne correspond pas à l'empreinte enregistrée, donc rien n'est affiché. Le rappel reste possible si l'état le permet.",
+    },
   },
   flash: {
     rappele: {
@@ -125,8 +188,7 @@ const COPY = {
   },
 } as const;
 
-// D38: one word per state, icon + word + colour. undo-2 and ban arrive with 05-02; until then the
-// recalled state borrows the clock, already a neutral « no longer open » mark.
+// D38: one word per state, icon + word + colour.
 const TAGS: Record<
   SentState,
   { variant: TagVariant; icon: IconName; label: string }
@@ -135,7 +197,7 @@ const TAGS: Record<
   accepted: { variant: "ok", icon: "check", label: "Accepté" },
   read: { variant: "ok", icon: "check", label: "Transmis à Claude" },
   refused: { variant: "neutral", icon: "x", label: "Refusé" },
-  recalled: { variant: "neutral", icon: "clock", label: "Rappelé" },
+  recalled: { variant: "neutral", icon: "undo-2", label: "Rappelé" },
   expired: { variant: "neutral", icon: "clock", label: "Expiré" },
 };
 
@@ -240,18 +302,34 @@ function ListPage(props: {
   rows: SentRow[];
   more: boolean;
   hasContact: boolean;
+  held: boolean;
 }) {
-  const { rows } = props;
+  const { rows, productName } = props;
+  const ttl = fmtDuration(MESSAGE_TTL_MS);
   return (
     <Page
       title={COPY.title}
-      productName={props.productName}
+      productName={productName}
       shell="app"
       nav={SIGNED_IN}
     >
       <div class="flow-page">
         <h1>{COPY.title}</h1>
-        <p>{fr(COPY.lead)}</p>
+        <p>{fr(COPY.lead(ttl))}</p>
+        {props.held ? (
+          <p>
+            {fr(COPY.heldBefore)}
+            <a href="/envois-en-attente">{COPY.heldLink}</a>
+            {fr(COPY.heldAfter)}
+          </p>
+        ) : null}
+        <Details summary={COPY.legendSummary}>
+          <ul class="scope-list">
+            {COPY.legend(productName, ttl).map((item) => (
+              <li>{fr(item)}</li>
+            ))}
+          </ul>
+        </Details>
         {rows.length === 0 ? (
           <section class="empty">
             <h2>{fr(COPY.emptyHeading)}</h2>
@@ -311,15 +389,20 @@ export async function envoisGet(c: Ctx): Promise<Response> {
   if (user instanceof Response) {
     return user;
   }
-  const { rows, more } = await listSent(c.env.DB, user.id, Date.now());
-  const hasContact =
-    rows.length === 0 && (await countActiveContacts(c.env.DB, user.id)) > 0;
+  const { rows, more, hasContact } = await listSent(
+    c.env.DB,
+    user.id,
+    Date.now(),
+  );
+  // The same count as the nav item of phase 4: a lookup that failed is null and shows nothing.
+  const held = (currentPendingCount() ?? 0) >= 1;
   return renderPage(
     <ListPage
       productName={c.env.PRODUCT_NAME}
       rows={rows}
       more={more}
       hasContact={hasContact}
+      held={held}
     />,
   );
 }
@@ -364,19 +447,168 @@ function RecallSection(props: { row: SentRow }) {
   return null;
 }
 
+type Opened = Extract<OpenedMessage, { ok: true }>;
+
+// The facts of the identity card, in the order of the UI-SPEC: the name the recipient chose (only
+// while they are an active contact), when, how big, the state and its dated facts, and « Texte »
+// = « Effacé » for every closed message, whatever purged_at says.
+function IdentityFacts(props: { row: SentRow }) {
+  const { row } = props;
+  const copy = COPY.detail;
+  const name = row.recipientName?.trim() ?? "";
+  const open =
+    row.state === "delivered" ||
+    row.state === "accepted" ||
+    row.state === "read";
+  const items = [
+    ...(row.recipientActive && name !== ""
+      ? [
+          {
+            term: copy.nameLabel,
+            detail: <UntrustedInline text={row.recipientName ?? ""} />,
+          },
+        ]
+      : []),
+    {
+      term: COPY.sentOn,
+      detail: <Moment at={row.createdAt} withTime />,
+    },
+    { term: copy.size, detail: characters(row.sizeChars) },
+    { term: copy.state, detail: <StateTag state={row.state} /> },
+    ...(row.state === "accepted" || row.state === "read"
+      ? [
+          {
+            term: copy.acceptedOn,
+            detail: <Moment at={row.acceptedAt ?? row.createdAt} withTime />,
+          },
+        ]
+      : []),
+    ...(row.state === "read"
+      ? [
+          {
+            term: copy.handedOn,
+            detail: <Moment at={row.readAt ?? row.createdAt} withTime />,
+          },
+        ]
+      : []),
+    ...(row.state === "refused"
+      ? [
+          {
+            term: copy.refusedOn,
+            detail: <Moment at={row.refusedAt ?? row.createdAt} withTime />,
+          },
+        ]
+      : []),
+    ...(row.state === "recalled"
+      ? [
+          {
+            term: copy.recalledOn,
+            detail: <Moment at={row.recalledAt ?? row.createdAt} withTime />,
+          },
+        ]
+      : []),
+    ...(row.state === "expired"
+      ? [{ term: copy.expiredOn, detail: <Moment at={row.expiresAt} /> }]
+      : []),
+    ...(open
+      ? [{ term: copy.readableUntil, detail: <Moment at={row.expiresAt} /> }]
+      : [{ term: copy.text, detail: copy.erased }]),
+  ];
+  return <DefinitionList items={items} />;
+}
+
+function IdentityCard(props: { row: SentRow; productName: string }) {
+  const { row, productName } = props;
+  return (
+    <Card>
+      <p class="caption">{COPY.detail.sentTo}</p>
+      <p class="account-name">{row.recipientEmail}</p>
+      <p class="caption">{fr(COPY.detail.verifiedBy(productName))}</p>
+      <IdentityFacts row={row} />
+    </Card>
+  );
+}
+
+function TextSection(props: {
+  row: SentRow;
+  productName: string;
+  opened: Opened | null;
+}) {
+  const { row, productName, opened } = props;
+  const copy = COPY.detail;
+  if (opened === null) {
+    const sentence =
+      row.state === "refused"
+        ? copy.unavailableRefused
+        : row.state === "recalled"
+          ? copy.unavailableRecalled(productName)
+          : copy.unavailableExpired(productName);
+    return (
+      <section class="flow-section">
+        <h2 id="texte">{copy.textHeading}</h2>
+        <p>{fr(sentence)}</p>
+      </section>
+    );
+  }
+  const { brief } = opened;
+  const parts = [
+    { label: copy.partLabels.title, text: brief.title },
+    { label: copy.partLabels.objective, text: brief.objective },
+    { label: copy.partLabels.context, text: brief.context },
+    { label: copy.partLabels.decisions, text: brief.decisions },
+    { label: copy.partLabels.constraints, text: brief.constraints },
+    { label: copy.partLabels.openQuestions, text: brief.openQuestions },
+  ];
+  const invisible = parts.reduce(
+    (total, part) => total + countInvisible(part.text),
+    0,
+  );
+  return (
+    <>
+      {invisible === 0 ? null : (
+        <Alert kind="warn" lead={fr(copy.invisibleLead(invisible))}>
+          {fr(copy.invisibleBody)}
+        </Alert>
+      )}
+      <section class="flow-section">
+        <h2 id="texte">{copy.textHeading}</h2>
+        <p>{fr(copy.textLine)}</p>
+        <UntrustedBlock author="self-claude" parts={parts} />
+      </section>
+    </>
+  );
+}
+
+function HashSection(props: { row: SentRow }) {
+  const copy = COPY.detail;
+  return (
+    <section class="flow-section">
+      <h2 id="empreinte">{copy.hashHeading}</h2>
+      <CommandBlock
+        label={copy.hashLabel}
+        text={props.row.contentSha256}
+        hint={copy.hashHint}
+      />
+      <p>{fr(copy.hashSentence)}</p>
+    </section>
+  );
+}
+
 function DetailPage(props: {
   productName: string;
   row: SentRow;
   flash: string | undefined;
+  // The text that was sent, proven intact; null when the state shows none.
+  opened: Opened | null;
 }) {
-  const { row, productName } = props;
+  const { row, productName, opened } = props;
   const copy = COPY.detail;
   const flash = isFlashKey(props.flash) ? COPY.flash[props.flash] : undefined;
-  const fact = dated(row);
-  const closed =
-    row.state === "refused" ||
-    row.state === "recalled" ||
-    row.state === "expired";
+  const jumpLinks = [
+    ...(row.recallable ? [{ href: "#rappel", label: copy.jumpRecall }] : []),
+    { href: "#texte", label: copy.jumpText },
+    { href: "#empreinte", label: copy.jumpHash },
+  ];
   return (
     <Page
       title={copy.title}
@@ -389,30 +621,11 @@ function DetailPage(props: {
         {flash ? (
           <Alert kind={flash.kind}>{fr(flash.text(productName))}</Alert>
         ) : null}
-        <Card>
-          <p class="caption">{copy.sentTo}</p>
-          <p class="account-name">{row.recipientEmail}</p>
-          <p class="caption">{fr(copy.verifiedBy(productName))}</p>
-          <DefinitionList
-            items={[
-              {
-                term: copy.state,
-                detail: <StateTag state={row.state} />,
-              },
-              {
-                term: COPY.sentOn,
-                detail: <Moment at={row.createdAt} withTime />,
-              },
-              { term: copy.size, detail: characters(row.sizeChars) },
-              {
-                term: fact.term,
-                detail: <Moment at={fact.at} withTime={fact.withTime} />,
-              },
-              ...(closed ? [{ term: copy.text, detail: copy.erased }] : []),
-            ]}
-          />
-        </Card>
+        <IdentityCard row={row} productName={productName} />
         <RecallSection row={row} />
+        {opened === null ? null : <JumpLinks links={jumpLinks} />}
+        <TextSection row={row} productName={productName} opened={opened} />
+        <HashSection row={row} />
         <div class="actions">
           <Button variant="link" href="/envois">
             {copy.back}
@@ -423,6 +636,44 @@ function DetailPage(props: {
   );
 }
 
+// The text cannot be shown: the recomputed hash differs from the receipt, or the Vault cannot open
+// the content. Nothing of the message is rendered but its recipient and, while the state allows
+// it, the recall: a damaged message can still be taken back.
+function CorruptedPage(props: { productName: string; row: SentRow }) {
+  const { row, productName } = props;
+  const copy = COPY.detail;
+  return (
+    <Page
+      title={copy.title}
+      productName={productName}
+      shell="app"
+      nav={SIGNED_IN}
+    >
+      <div class="flow-page">
+        <h1>{fr(copy.corrupted.heading)}</h1>
+        <p>{fr(copy.corrupted.body)}</p>
+        <IdentityCard row={row} productName={productName} />
+        <RecallSection row={row} />
+        <HashSection row={row} />
+        <div class="actions">
+          <Button variant="link" href="/envois">
+            {copy.back}
+          </Button>
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+// Delivered, accepted and read messages show their text; every other state has none to show.
+function showsText(row: SentRow): boolean {
+  return (
+    row.state === "delivered" ||
+    row.state === "accepted" ||
+    row.state === "read"
+  );
+}
+
 export async function envoiGet(c: Ctx): Promise<Response> {
   const id = c.req.param("id") ?? "";
   const user = await requireUser(c, `/envois/${id}`);
@@ -430,15 +681,42 @@ export async function envoiGet(c: Ctx): Promise<Response> {
     // A malformed id is a 404 for anyone; a valid one sends a visitor to the sign-in page.
     return MESSAGE_ID_PATTERN.test(id) ? user : notFound(c, id, null);
   }
-  const row = await getSentView(c.env.DB, id, user.id, Date.now());
+  const now = Date.now();
+  let row = await getSentView(c.env.DB, id, user.id, now);
   if (row === null) {
     return notFound(c, id, user.email);
   }
+  const productName = c.env.PRODUCT_NAME;
+  let opened: Opened | null = null;
+  if (showsText(row)) {
+    const ring = await keyringFromEnv(c.env).catch(() => null);
+    const read = ring === null ? null : await readAccepted(c.env.DB, ring, id);
+    if (read?.ok && read.recomputedSha256 === row.contentSha256) {
+      opened = read;
+    } else {
+      // A recall or an expiry may have landed between the two reads: look once more, and only an
+      // open message that still cannot be proven intact is an error.
+      const again = await getSentView(c.env.DB, id, user.id, Date.now());
+      if (again === null) {
+        return notFound(c, id, user.email);
+      }
+      row = again;
+      if (showsText(row)) {
+        return renderPage(
+          <CorruptedPage productName={productName} row={row} />,
+          {
+            status: 500,
+          },
+        );
+      }
+    }
+  }
   return renderPage(
     <DetailPage
-      productName={c.env.PRODUCT_NAME}
+      productName={productName}
       row={row}
       flash={c.req.query("msg")}
+      opened={opened}
     />,
   );
 }

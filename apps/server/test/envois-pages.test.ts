@@ -426,7 +426,7 @@ describe("the sent pages", () => {
         )
         .run();
       const held = await browse("/envois", owner.cookie);
-      expect(held.text).toContain(line);
+      expect(strip(held.html)).toContain(line);
       expect(held.html).toMatch(
         /<a href="\/envois-en-attente">Envois en attente<\/a>/,
       );

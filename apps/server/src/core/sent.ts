@@ -85,24 +85,41 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
   };
 }
 
+export interface SentList {
+  rows: SentRow[];
+  more: boolean;
+  // Whether the sender has at least one active contact: the empty list offers « Inviter un
+  // contact » only to someone who has none.
+  hasContact: boolean;
+}
+
 export async function listSent(
   db: D1Database,
   senderId: string,
   now: number,
-): Promise<{ rows: SentRow[]; more: boolean }> {
-  const result = await db
-    .prepare(
-      `${SENT_QUERY}
+): Promise<SentList> {
+  const [list, contacts] = await db.batch<SentDbRow | { n: number }>([
+    db
+      .prepare(
+        `${SENT_QUERY}
     WHERE m.sender_id = ?1
     ORDER BY m.created_at DESC, m."id"
     LIMIT ${SENT_PAGE_SIZE + 1}`,
-    )
-    .bind(senderId)
-    .all<SentDbRow>();
-  const rows = result.results.map((row) => toSentRow(row, now));
+      )
+      .bind(senderId),
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM contact WHERE owner_id = ?1 AND status = 'active'",
+      )
+      .bind(senderId),
+  ]);
+  const found = (list?.results ?? []) as SentDbRow[];
+  const rows = found.map((row) => toSentRow(row, now));
+  const count = (contacts?.results[0] as { n: number } | undefined)?.n ?? 0;
   return {
     rows: rows.slice(0, SENT_PAGE_SIZE),
     more: rows.length > SENT_PAGE_SIZE,
+    hasContact: count > 0,
   };
 }
 

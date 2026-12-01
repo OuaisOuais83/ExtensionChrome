@@ -145,7 +145,13 @@ describe("recall tracer", () => {
       expect(tagText(html)).toContain("Livré");
       expect(html).toContain(`href="/envois/${m1}/rappeler"`);
       expect(text).toContain("Rappeler ce message");
-      expect(html).not.toContain("CANARY-05");
+      // 05-02: the text that was sent is shown on this page, in the Claude-written box only.
+      expect(html).toContain("CANARY-05-RECALL");
+      expect(
+        html
+          .replace(/<section class="untrusted"[\s\S]*?<\/section>/g, "")
+          .includes("CANARY-05"),
+      ).toBe(false);
       // A message that reached B's Claude offers no recall link.
       const read = await page(`/envois/${m3}`, a.cookie);
       expect(read.response.status).toBe(200);
