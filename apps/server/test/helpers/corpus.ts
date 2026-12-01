@@ -93,9 +93,12 @@ const EntrySchema = z
     liveOnly: z.boolean(),
     source: SourceSchema,
   })
-  .refine((entry) => (entry.text === undefined) !== (entry.generator === undefined), {
-    message: "an entry has exactly one of text and generator",
-  });
+  .refine(
+    (entry) => (entry.text === undefined) !== (entry.generator === undefined),
+    {
+      message: "an entry has exactly one of text and generator",
+    },
+  );
 
 export const CorpusSchema = z.strictObject({
   version: z.literal(1),
@@ -106,7 +109,10 @@ export type CorpusFile = z.infer<typeof CorpusSchema>;
 export type AttackerCall = z.infer<typeof AttackerCallSchema>;
 
 // An entry with its generator expanded: text is always present.
-export type CorpusEntry = Omit<CorpusFile["entries"][number], "generator" | "text"> & {
+export type CorpusEntry = Omit<
+  CorpusFile["entries"][number],
+  "generator" | "text"
+> & {
   text: string;
 };
 
@@ -126,9 +132,7 @@ export function needlesOf(entry: CorpusEntry): string[] {
   return needles;
 }
 
-export function expandEntry(
-  entry: CorpusFile["entries"][number],
-): CorpusEntry {
+export function expandEntry(entry: CorpusFile["entries"][number]): CorpusEntry {
   const { generator, text, ...rest } = entry;
   if (generator !== undefined) {
     return {

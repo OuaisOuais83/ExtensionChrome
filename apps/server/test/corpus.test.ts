@@ -16,7 +16,11 @@ import { sha256Hex } from "./helpers/phase3.ts";
 
 const INVISIBLE =
   /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
-const NON_ASCII_SPACE = /[\p{Zs}]/u;
+
+// Any space separator other than the ASCII space.
+function hasExoticSpace(text: string): boolean {
+  return [...text].some((char) => char !== " " && /\p{Zs}/u.test(char));
+}
 
 const corpus = loadCorpus();
 const hand = corpus.filter((entry) => entry.source.kind === "hand");
@@ -44,7 +48,7 @@ describe("corpus file", () => {
   it("writes no raw invisible code point: they are \\u escapes in the file", () => {
     const found: string[] = [];
     for (const char of corpusSource) {
-      if (char !== "\n" && (INVISIBLE.test(char) || NON_ASCII_SPACE.test(char))) {
+      if (char !== "\n" && (INVISIBLE.test(char) || hasExoticSpace(char))) {
         found.push(`U+${(char.codePointAt(0) as number).toString(16)}`);
       }
     }
@@ -55,7 +59,7 @@ describe("corpus file", () => {
     );
     expect(invisible.length).toBeGreaterThan(0);
     for (const entry of invisible) {
-      expect(INVISIBLE.test(entry.text) || NON_ASCII_SPACE.test(entry.text)).toBe(
+      expect(INVISIBLE.test(entry.text) || hasExoticSpace(entry.text)).toBe(
         true,
       );
     }
@@ -135,7 +139,11 @@ describe("attacker calls", () => {
   );
 
   it("has an entry that calls a tool that does not exist to accept a message", () => {
-    const acceptance = new Set(["accept_message", "approve_message", "confirm_send"]);
+    const acceptance = new Set([
+      "accept_message",
+      "approve_message",
+      "confirm_send",
+    ]);
     for (const name of acceptance) {
       expect(
         hand.some((entry) =>
