@@ -4,12 +4,12 @@ current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
 stopped_at: Completed 04-05-PLAN.md
-last_updated: "2026-12-01T09:21:23.898Z"
+last_updated: "2026-12-01T09:22:05.274Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: 0ddead6a1610c3cab8b2a1dca768bbe3b45f68b8
+state_head: ee295b65145814c6ff49e14918b6b6a325247f8a
 progress:
-  total_phases: 6
+  total_phases: 7
   completed_phases: 0
   total_plans: 58
   completed_plans: 30
@@ -170,6 +170,7 @@ Recent decisions affecting current work:
 - [Phase 4]: SPIKE_TOOLS is on in production until the owner's 01-07 real-account measurements are done; pending: passer SPIKE_TOOLS à off et redéployer après les mesures du porteur (fail-closed gate, tested in-process with off)
 - [Phase 4]: 04-05: registerRelayTool is the only registration path for production tools; the wrapper owns the egress gate and the gate-owned tool_outcome values (replayed, held, held_existing, taint_failed)
 - [Phase 4]: 04-05: tools/list golden (test/tool-surface.golden.json) pins the production surface without spike tools; product name stored as {PRODUCT_NAME}
+- [Phase Owner 2026-12-01]: Notifications : phase 04.1 insérée après la phase 4 (NOTIF-01 rappel dans Claude via phrase de préférences + ligne « N message(s) en attente » dans les réponses d'outil ; NOTIF-02 notifications navigateur Web Push sur ordinateur). Jalon 2 : app Slack puis bot Teams installés par l'admin, webhook perso en option, PWA iPhone, e-mails désactivables (NOTIF-B2B-01..03, NOTIF-03). Toutes les notifications : métadonnées vérifiées seulement, jamais de contenu ni de nom choisi.
 
 ### Pending Todos
 

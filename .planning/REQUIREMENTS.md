@@ -58,6 +58,11 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 - [ ] **INV-03**: L'acceptation par l'invité crée son compte et le contact mutuel, puis le guide jusqu'à l'installation du connecteur (avec lecture web si l'installation est impossible)
 - [ ] **INV-04**: Les invitations sont soumises à un plafond quotidien par compte
 
+### Notifications sans e-mail
+
+- [ ] **NOTIF-01**: L'utilisateur est prévenu dans Claude des messages en attente : phrase à copier dans les préférences Claude depuis la page d'installation, et ligne factuelle « N message(s) en attente » dans les réponses des outils HopBrief (métadonnées vérifiées seulement)
+- [ ] **NOTIF-02**: L'utilisateur active en un clic des notifications du navigateur sur ordinateur (Web Push) ; un brief reçu déclenche une notification sans contenu, et un clic ouvre la page de décision
+
 ### Crédits
 
 - [x] **CRED-01**: Chaque envoi est inscrit dans un registre de crédits en ajout seul (sans blocage en v1) et l'utilisateur voit son compteur
@@ -86,6 +91,13 @@ Jalon 2. Reconnu mais hors de la roadmap actuelle.
 - **PAY-02**: Erreur factuelle « limite atteinte » avec un lien vers la page de compte
 - **PAY-03**: Achat de crédits via Stripe Checkout
 - **PAY-04**: Parrainage récompensé à l'activation réelle
+
+### Notifications entreprise
+
+- **NOTIF-B2B-01**: App Slack installée par l'admin de l'entreprise ; message privé du bot à chaque salarié (retrouvé par son e-mail pro), métadonnées vérifiées seulement
+- **NOTIF-B2B-02**: Bot Microsoft Teams installé par l'admin (même règles)
+- **NOTIF-B2B-03**: Option « lien de notification perso » (webhook Slack / Teams / Google Chat) pour les utilisateurs à l'aise
+- **NOTIF-03**: Notification sur iPhone via l'écran d'accueil (PWA) ; e-mails désactivables et regroupés
 
 ### Confidentialité renforcée
 
@@ -150,8 +162,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CRED-01 | Phase 3 | Complete |
 
 **Coverage:**
-- v1 requirements: 31 total
-- Mapped to phases: 31
+- v1 requirements: 33 total
+- Mapped to phases: 33
 - Unmapped: 0
 
 ---

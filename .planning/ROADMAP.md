@@ -16,6 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 2: Compte et connecteur** - Compte sans mot de passe, installation guidée, consentement nominatif, connexion durable et révocable
 - [ ] **Phase 3: Envoi de brief entre contacts** - Contacts mutuels, brief structuré envoyé depuis Claude avec reçu, e-mail, acceptation et lecture sur le web, contenu chiffré
 - [ ] **Phase 4: Lecture dans Claude sans danger** - « Lis mes messages » dans Claude, porte d'acceptation hors modèle, enveloppe non fiable, confirmation de sortie, plafonds d'envoi
+- [ ] **Phase 04.1: Notifications sans e-mail**
 - [ ] **Phase 5: Suivi, rappel et blocage** - Statuts livré / accepté / lu, rappel d'un message non lu, expiration, suppression et blocage de contact
 - [ ] **Phase 6: Invitation par lien magique** - Envoi à un non-inscrit, preuve d'adresse, création du compte et du contact, lecture web de repli, plafond quotidien
 
@@ -200,6 +201,22 @@ Plans:
 **Clôture de la phase 4 :** le code est terminé après 04-12 ; les vérifications qui demandent l'hôte déployé et de vrais Claude (« lis mes messages » sur web, Desktop et mobile, protocole `04-INJECTION-LIVE.md` avec Gmail et Drive) attendent le plan 01-07, comme pour les phases 2 et 3.
 **UI hint**: yes
 **Research flag**: ciblée : corpus d'injection en régression, règle de sortie déterministe côté serveur, limites de l'approbation par appel (« toujours autoriser », mode Research), chargement des images Markdown dans les résultats d'outil de claude.ai.
+
+### Phase 04.1: Notifications sans e-mail (INSERTED)
+
+**Goal:** En tant qu'utilisateur, je veux savoir qu'un brief m'attend sans dépendre de l'e-mail, afin de le lire dans la minute, que je sois dans Claude ou devant mon ordinateur.
+**Requirements**: NOTIF-01, NOTIF-02
+**Depends on:** Phase 4 (`list_inbox`, `registerRelayTool` et l'instantané `tools/list`, contrat des textes destinés au modèle, page `/installer`, contexte de navigation)
+**Success Criteria** (what must be TRUE):
+  1. La page d'installation propose une phrase à copier dans les préférences de Claude (« au début de chaque conversation, vérifie mes messages HopBrief ») ; avec elle, Claude liste les messages en attente au début d'une conversation, à partir des seules métadonnées vérifiées par le serveur
+  2. Toute réponse d'un outil HopBrief signale, par une ligne factuelle sans consigne ni lien, le nombre de messages en attente de décision
+  3. Sur ordinateur, l'utilisateur active en un clic des notifications du navigateur sur `app.hopbrief.com` ; un brief reçu déclenche une notification (expéditeur vérifié seulement, aucun contenu, aucun nom choisi) même navigateur en arrière-plan, et un clic ouvre la page de décision
+  4. Les notifications se désactivent sur la même page ; un abonnement expiré ou refusé par le navigateur est supprimé ; le code navigateur est isolé des pages de lecture et la CSP de ces pages reste inchangée
+  5. L'e-mail d'arrivée reste le filet de sécurité
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 04.1 to break down)
 
 ### Phase 5: Suivi, rappel et blocage
 **Goal:** En tant qu'utilisateur, je veux suivre mes envois, rappeler un message et écarter un contact, afin de garder la main sur ce que je partage et reçois.
