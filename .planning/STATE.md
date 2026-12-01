@@ -4,10 +4,10 @@ current_phase: "04.1"
 current_phase_name: Notifications sans e-mail
 status: executing
 stopped_at: Completed 04.1-03-PLAN.md
-last_updated: "2026-12-01T12:24:16.406Z"
+last_updated: "2026-12-01T12:25:50.020Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04.1 execution started
-state_head: 879eca313885401feb11b52596bb3d2ab18259ff
+state_head: cf4149880b7e41a1d32525c9f54f8659da2bde42
 progress:
   total_phases: 8
   completed_phases: 0
@@ -203,6 +203,7 @@ Recent decisions affecting current work:
 - [Phase 04.1]: 04.1-01: setReminderPref writes only on change; on with no row writes nothing (default on); getReminderPref and setReminderPref are the single access to reminder_pref
 - [Phase 04.1]: 04.1-02: a failing preference read in list_inbox counts as reminders on; the listing is still served without the off line
 - [Phase 04.1]: 04.1-02: set_reminders off is refused for TAINT_TTL after a read and fail closed when the taint is unreadable (two distinct texts); on is always allowed; the RECV-03 sweep samples true for booleans
+- [Phase Deploy 2026-12-01]: NOTIF-01 (rappels dans Claude, set_reminders, /notifications « Dans Claude », phrase /installer) déployé : migration distante 0011 appliquée, Worker version b0e48ebe (commit cf41498), SMOKE PUBLIC OK.
 
 ### Pending Todos
 
