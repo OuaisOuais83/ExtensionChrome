@@ -289,6 +289,98 @@ export function Field(props: FieldProps) {
   );
 }
 
+export interface ChoiceOption {
+  value: string;
+  label: string;
+  // A 14 px muted sentence under the label, inside the same clickable row.
+  helper?: string;
+  checked?: boolean;
+}
+
+export interface ChoiceFieldProps {
+  // "radio" is a group (fieldset and legend, no option preselected unless the caller says so);
+  // "checkbox" is one plain row with its own label, no fieldset (UI-SPEC « ChoiceField »).
+  type: "radio" | "checkbox";
+  name: string;
+  // Radio only: the visible legend of the group.
+  legend?: string;
+  options: readonly ChoiceOption[];
+  // Radio only: the group error, shown between the legend and the first row.
+  error?: string;
+}
+
+function choiceId(name: string, value: string): string {
+  return `${name}-${value}`;
+}
+
+function ChoiceRow(props: {
+  type: "radio" | "checkbox";
+  name: string;
+  option: ChoiceOption;
+  id: string;
+  invalid: boolean;
+  describedby?: string;
+}) {
+  const { option } = props;
+  return (
+    <label class="choice" for={props.id}>
+      <input
+        id={props.id}
+        type={props.type}
+        name={props.name}
+        value={option.value}
+        checked={option.checked}
+        aria-invalid={props.invalid ? "true" : undefined}
+        aria-describedby={props.invalid ? props.describedby : undefined}
+      />
+      <span class="choice-text">
+        {option.label}
+        {option.helper === undefined ? null : <span>{option.helper}</span>}
+      </span>
+    </label>
+  );
+}
+
+// Native inputs only, no script: arrows move within a radio group and Space toggles a box. The
+// whole row is the click target. The id of the first radio is `{name}-{value}`, the anchor of an
+// error summary.
+export function ChoiceField(props: ChoiceFieldProps) {
+  if (props.type === "checkbox") {
+    const [option] = props.options;
+    return option === undefined ? null : (
+      <ChoiceRow
+        type="checkbox"
+        name={props.name}
+        option={option}
+        id={props.name}
+        invalid={false}
+      />
+    );
+  }
+  const errorId = `${props.name}-err`;
+  return (
+    <fieldset class="choices">
+      <legend>{props.legend}</legend>
+      {props.error ? (
+        <p class="field-message field-message--error" id={errorId}>
+          <Icon name="alert-circle" />
+          <span>{props.error}</span>
+        </p>
+      ) : null}
+      {props.options.map((option) => (
+        <ChoiceRow
+          type="radio"
+          name={props.name}
+          option={option}
+          id={choiceId(props.name, option.value)}
+          invalid={props.error !== undefined}
+          describedby={errorId}
+        />
+      ))}
+    </fieldset>
+  );
+}
+
 export type AlertKind = "info" | "success" | "warn" | "error";
 
 const ALERT_ICON: Record<AlertKind, IconName> = {

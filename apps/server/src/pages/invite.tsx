@@ -53,7 +53,7 @@ import {
 import { CodePage, googleEnabled, readForm } from "./connexion.tsx";
 import { Moment, redirect } from "./contacts.tsx";
 
-type Ctx = Context<{ Bindings: AuthorizeBindings }>;
+export type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 
 // The one title of every /i/:token response (D70): it names the product and nothing a stranger
 // wrote. The Page component appends « — {PRODUCT_NAME} ».
@@ -157,7 +157,7 @@ export function inviteRedirect(location: string): Response {
   return withInviteHeaders(redirect(location, 303));
 }
 
-function sizeText(chars: number): string {
+export function sizeText(chars: number): string {
   return `${fmtInt(chars)} ${plural(chars, "caractère", "caractères")}`;
 }
 
@@ -178,7 +178,7 @@ function EndedPage(props: { productName: string }) {
 }
 
 // The neutral page of every cause: unknown, malformed, expired, already used, closed. One body.
-function endedResponse(c: Ctx): Promise<Response> {
+export function endedResponse(c: Ctx): Promise<Response> {
   return inviteRender(<EndedPage productName={c.env.PRODUCT_NAME} />, {
     status: 404,
   });
@@ -227,7 +227,7 @@ export function invitationsClosedResponse(
   });
 }
 
-function Facts(props: { row: InvitationByToken }) {
+export function Facts(props: { row: InvitationByToken }) {
   const { row } = props;
   const hasName = (row.sender_name ?? "").trim() !== "";
   return (
@@ -372,6 +372,42 @@ function RateLimitedPage(props: { productName: string; token: string }) {
   );
 }
 
+// What the proven invitee is shown about the message (P35 step 2, reused by P37 and P38): the
+// sender's verified address at heading size, the name only inside the untrusted box, the date,
+// the size and the validity. Never the text.
+export function DecisionFacts(props: {
+  productName: string;
+  row: InvitationByToken;
+}) {
+  const { productName, row } = props;
+  const hasName = (row.sender_name ?? "").trim() !== "";
+  return (
+    <Card>
+      <p class="caption">{COPY.sentBy}</p>
+      <p class="account-name">{row.sender_email}</p>
+      <p class="caption">{fr(COPY.verifiedBy(productName))}</p>
+      <DefinitionList
+        items={[
+          ...(hasName
+            ? [
+                {
+                  term: COPY.nameLabel,
+                  detail: <UntrustedInline text={row.sender_name ?? ""} />,
+                },
+              ]
+            : []),
+          { term: COPY.sentOn, detail: <Moment at={row.created_at} /> },
+          { term: COPY.sizeLabel, detail: sizeText(row.size_chars) },
+          {
+            term: COPY.validUntil,
+            detail: <Moment at={row.expires_at} />,
+          },
+        ]}
+      />
+    </Card>
+  );
+}
+
 // P35: shown only to a verified session whose address is the invited one, after the name step.
 // Metadata only: the text of the message stays closed until the sender has confirmed (D57).
 function DecisionPage(props: {
@@ -381,34 +417,11 @@ function DecisionPage(props: {
   viewerEmail: string;
 }) {
   const { productName, token, row } = props;
-  const hasName = (row.sender_name ?? "").trim() !== "";
   return (
     <Page title={TITLE} productName={productName} shell="focus">
       <div class="form-page">
         <h1>{COPY.decisionHeading}</h1>
-        <Card>
-          <p class="caption">{COPY.sentBy}</p>
-          <p class="account-name">{row.sender_email}</p>
-          <p class="caption">{fr(COPY.verifiedBy(productName))}</p>
-          <DefinitionList
-            items={[
-              ...(hasName
-                ? [
-                    {
-                      term: COPY.nameLabel,
-                      detail: <UntrustedInline text={row.sender_name ?? ""} />,
-                    },
-                  ]
-                : []),
-              { term: COPY.sentOn, detail: <Moment at={row.created_at} /> },
-              { term: COPY.sizeLabel, detail: sizeText(row.size_chars) },
-              {
-                term: COPY.validUntil,
-                detail: <Moment at={row.expires_at} />,
-              },
-            ]}
-          />
-        </Card>
+        <DecisionFacts productName={productName} row={row} />
         <p>{fr(COPY.noPreview)}</p>
         <section class="consequences">
           <h2>{COPY.consequences}</h2>
@@ -468,7 +481,7 @@ function BlockedPage(props: { productName: string; row: InvitationByToken }) {
 }
 
 // A session that cannot be read is no session: the page then answers as for a stranger.
-async function sessionOf(c: Ctx) {
+export async function sessionOf(c: Ctx) {
   try {
     return await readSession(c.env, c.req.raw);
   } catch {

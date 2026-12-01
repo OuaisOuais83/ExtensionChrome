@@ -69,6 +69,13 @@ import {
 } from "./pages/invite.tsx";
 import { invitationCodeGet, invitationCodePost } from "./pages/invite-code.tsx";
 import {
+  closedOutcomeGet,
+  refuseGet,
+  refusePost,
+  reportGet,
+  reportPost,
+} from "./pages/invite-decline.tsx";
+import {
   messageAcceptPost,
   messageGet,
   messageOriginalGet,
@@ -239,6 +246,13 @@ app.post("/invitations/:token/refuser", invitationRefusePost);
 app.get("/i/:token", inviteGet);
 app.post("/i/:token/code", inviteCodePost);
 app.post("/i/:token/accepter", inviteAcceptPost);
+// The way out of a link, for anyone holding it (plan 06-06, UI-SPEC P37, P38, P40): GET never
+// writes, each POST checks the same origin first, and the outcome page reads no invitation.
+app.get("/i/:token/refuser", refuseGet);
+app.post("/i/:token/refuser", refusePost);
+app.get("/i/:token/signaler", reportGet);
+app.post("/i/:token/signaler", reportPost);
+app.get("/invitation-fermee", closedOutcomeGet);
 // The backup code of a link that does not open (plan 06-05, UI-SPEC P39): GET never writes, POST is
 // same-origin and limited per client address before the lookup. Behind the closed-flag gate above.
 app.get("/invitation", invitationCodeGet);

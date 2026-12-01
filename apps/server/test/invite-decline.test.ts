@@ -22,8 +22,6 @@ import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
 const NEUTRAL_H1 = "Cette invitation a pris fin";
 const NAME_CANARY = "KANARINOMDECLINE";
 const BYTES_CANARY = "KANARIOCTETS";
-const REFUSE_TITLE = `Refuser une invitation — ${env.PRODUCT_NAME}`;
-const REPORT_TITLE = `Signaler une invitation — ${env.PRODUCT_NAME}`;
 const GENERIC_TITLE = `Un message vous attend — ${env.PRODUCT_NAME}`;
 
 function visible(html: string): string {
@@ -49,7 +47,7 @@ async function sealed(
   )
     .bind(
       seeded.id,
-      new TextEncoder().encode(BYTES_CANARY),
+      new TextEncoder().encode(`${BYTES_CANARY}${seeded.id}`),
       new Uint8Array([1, 2, 3]),
     )
     .run();
@@ -91,7 +89,7 @@ describe("refuse before proof (P37)", { timeout: 60_000 }, () => {
     const { response, html } = await page(`/i/${seeded.token}/refuser`);
     const text = visible(html);
     expect(response.status).toBe(200);
-    expect(html).toContain(`<title>${REFUSE_TITLE}</title>`);
+    expect(html).toContain(`<title>${GENERIC_TITLE}</title>`);
     expect(h1Of(html)).toBe("Refuser cette invitation ?");
     expect(text).toContain("Nom choisi par l'expéditeur, non vérifié");
     expect(text).toContain("Un brief, en texte");
@@ -149,7 +147,7 @@ describe("refuse before proof (P37)", { timeout: 60_000 }, () => {
     expect(row?.wrap).toBeNull();
     expect(row?.wrap_ref).toBeNull();
     expect(await suppressionCount(address)).toBe(0);
-    expect(await scanAllTables([BYTES_CANARY])).toEqual([]);
+    expect(await scanAllTables([`${BYTES_CANARY}${seeded.id}`])).toEqual([]);
     // No account was created for the invited address.
     expect(await countRows('"user"', '"email" = ?1', [address])).toBe(0);
     // The link is dead for everyone.
@@ -297,7 +295,7 @@ describe("report (P38)", { timeout: 60_000 }, () => {
     const { response, html } = await page(`/i/${seeded.token}/signaler`);
     const text = visible(html);
     expect(response.status).toBe(200);
-    expect(html).toContain(`<title>${REPORT_TITLE}</title>`);
+    expect(html).toContain(`<title>${GENERIC_TITLE}</title>`);
     expect(h1Of(html)).toBe("Signaler cette invitation");
     expect(text).toContain(
       "Votre signalement ferme l'invitation. Il nous aide à repérer les comptes qui abusent des invitations.",
@@ -413,7 +411,7 @@ describe("report (P38)", { timeout: 60_000 }, () => {
       .first<{ sender_id: string; reason: string }>();
     expect(report).toEqual({ sender_id: alice.id, reason: "phishing" });
     expect(await suppressionCount(address)).toBe(0);
-    expect(await scanAllTables([BYTES_CANARY])).toEqual([]);
+    expect(await scanAllTables([`${BYTES_CANARY}${seeded.id}`])).toEqual([]);
     const before = await tableSnapshot(tables);
     const second = await post(`/i/${seeded.token}/signaler`, {
       reason: "spam",
@@ -490,7 +488,12 @@ describe("invitations that cannot be closed from here", {
   }
 
   it("renders the neutral page for a claimed, revoked, sender-declined and inert invitation", async () => {
-    for (const state of ["claimed", "revoked", "sender_declined", "declined"]) {
+    for (const state of [
+      "claimed",
+      "revoked",
+      "sender_declined",
+      "confirmed",
+    ]) {
       const seeded = await sealed(alice, freshEmail("end-state"), { state });
       await expectNeutral(seeded.token);
     }
@@ -667,7 +670,10 @@ describe("the ChoiceField rules in the stylesheet", () => {
       ".choice-text",
     ]) {
       const rule = ruleOf(css, selector);
-      expect(/\d\s*px\b/.test(rule), selector).toBe(false);
+      // The 1 px border is the phase-2 exception; no other pixel literal.
+      expect(/\d\s*px\b/.test(rule.replaceAll("1px solid", "")), selector).toBe(
+        false,
+      );
       expect(rule.includes("calc("), selector).toBe(false);
     }
     // No margin of any kind on the native control.

@@ -595,7 +595,7 @@ describe("the phase-6 schema of migration 0013_invitations", () => {
 });
 
 describe("the stylesheet", () => {
-  it("has exactly the phase-3 class set plus the phase-6 classes declared so far (.input--invite-code)", async () => {
+  it("has exactly the phase-3 class set plus the phase-6 classes (.input--invite-code, .choices, .choice, .choice-text)", async () => {
     const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
     expect(classSetOf(await response.text())).toEqual(PHASE6_CSS_CLASSES);

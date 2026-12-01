@@ -264,3 +264,126 @@ export async function claimInvitation(
     notificationId: null,
   };
 }
+
+// The invited person (or anyone holding the link) closes the invitation (plan 06-06, decision P9,
+// UI-SPEC D61, D74). One batch each, so a refusal never leaves the sealed brief behind: the state,
+// the date and the erasure of the bytes move together, and only while the invitation is still
+// pending, not inert and not past its end (D77). « already » is the repeat of the same action
+// (it writes nothing and answers the same page); « closed » is any other state, which the page
+// shows as the neutral ended page.
+export type CloseOutcome = "declined" | "reported" | "already" | "closed";
+
+export const REPORT_REASONS = ["inconnu", "spam", "phishing", "autre"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export function parseReportReason(
+  value: string | undefined,
+): ReportReason | null {
+  return REPORT_REASONS.find((reason) => reason === value) ?? null;
+}
+
+// The global opt-out row, written only for a proven visitor who ticked the box: the HMAC of the
+// invited address of this very invitation, read from the row inside the batch, never typed.
+function suppressionStatement(
+  db: D1Database,
+  id: string,
+  state: "declined" | "reported",
+  now: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO invitation_suppression (invitee_hmac, created_at)
+       SELECT invitee_hmac, ?3 FROM brief_invitation
+        WHERE id = ?1 AND state = ?2 AND resolved_at = ?3 AND invitee_hmac IS NOT NULL`,
+    )
+    .bind(id, state, now);
+}
+
+async function stateOf(db: D1Database, id: string): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT state FROM brief_invitation WHERE id = ?1")
+    .bind(id)
+    .first<{ state: string }>();
+  return row?.state ?? null;
+}
+
+export async function declineInvitation(
+  db: D1Database,
+  row: Pick<InvitationByToken, "id">,
+  opts: { suppress: boolean; now: number },
+): Promise<{
+  outcome: Extract<CloseOutcome, "declined" | "already" | "closed">;
+}> {
+  const statements = [
+    db
+      .prepare(
+        `UPDATE brief_invitation
+            SET state = 'declined', resolved_at = ?2, ciphertext = NULL, wrap = NULL,
+                wrap_ref = NULL, erased_at = ?2
+          WHERE id = ?1 AND state = 'pending' AND inert = 0 AND expires_at > ?2`,
+      )
+      .bind(row.id, opts.now),
+  ];
+  if (opts.suppress) {
+    statements.push(suppressionStatement(db, row.id, "declined", opts.now));
+  }
+  const results = await db.batch(statements);
+  if (results[0]?.meta.changes === 1) {
+    return { outcome: "declined" };
+  }
+  return {
+    outcome: (await stateOf(db, row.id)) === "declined" ? "already" : "closed",
+  };
+}
+
+export async function reportInvitation(
+  db: D1Database,
+  row: Pick<InvitationByToken, "id">,
+  opts: { reason: ReportReason; suppress: boolean; now: number },
+): Promise<{
+  outcome: Extract<CloseOutcome, "reported" | "already" | "closed">;
+}> {
+  // The report row first, while the invitation is still pending; one per invitation (primary key).
+  const statements = [
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO invitation_report (invitation_id, sender_id, reason, created_at)
+         SELECT id, sender_id, ?2, ?3 FROM brief_invitation
+          WHERE id = ?1 AND state = 'pending' AND inert = 0 AND expires_at > ?3`,
+      )
+      .bind(row.id, opts.reason, opts.now),
+    db
+      .prepare(
+        `UPDATE brief_invitation
+            SET state = 'reported', resolved_at = ?2, ciphertext = NULL, wrap = NULL,
+                wrap_ref = NULL, erased_at = ?2
+          WHERE id = ?1 AND state = 'pending' AND inert = 0 AND expires_at > ?2`,
+      )
+      .bind(row.id, opts.now),
+  ];
+  if (opts.suppress) {
+    statements.push(suppressionStatement(db, row.id, "reported", opts.now));
+  }
+  const results = await db.batch(statements);
+  if (results[1]?.meta.changes === 1) {
+    return { outcome: "reported" };
+  }
+  return {
+    outcome: (await stateOf(db, row.id)) === "reported" ? "already" : "closed",
+  };
+}
+
+// Whether the address behind this HMAC opted out of every invitation (read for the page that
+// confirms it, never for a decision about another sender).
+export async function hasSuppression(
+  db: D1Database,
+  inviteeHmac: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      "SELECT 1 AS found FROM invitation_suppression WHERE invitee_hmac = ?1",
+    )
+    .bind(inviteeHmac)
+    .first<{ found: number }>();
+  return row !== null;
+}
