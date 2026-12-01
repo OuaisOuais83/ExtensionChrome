@@ -14,6 +14,7 @@ export const INVITATION_DISPLAY_TTL_MINUTES = 10;
 
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const INVITATION_ID_PATTERN = /^inv_[A-Za-z0-9_-]{22}$/;
+export const CONTACT_ID_PATTERN = /^ct_[A-Za-z0-9_-]{22}$/;
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -360,27 +361,35 @@ export interface RequestRow {
   claimedAt: number;
 }
 
+// A blocked person: the verified e-mail and the time of the block, never a name (UI-SPEC D51).
+export interface BlockedRow {
+  id: string;
+  email: string;
+  blockedAt: number;
+}
+
 export interface ContactsPageData {
   requests: Section<RequestRow>;
   contacts: Section<ContactRow>;
   pendingLinks: Section<PendingLinkRow>;
   acceptedByMe: Section<AcceptedRow>;
+  blocked: Section<BlockedRow>;
 }
 
 function capped<T>(rows: readonly T[]): Section<T> {
   return { rows: rows.slice(0, LIST_LIMIT), more: rows.length > LIST_LIMIT };
 }
 
-// Four lists, newest first, one more row than shown so the page can say there are more. The
+// Five lists, newest first, one more row than shown so the page can say there are more. The
 // requests are the invitations other people accepted and the user, as inviter, still has to
-// confirm.
+// confirm; the blocked list is the user's own blocked rows by time of the block.
 export async function listContactsPage(
   db: D1Database,
   userId: string,
   now: number,
 ): Promise<ContactsPageData> {
   const take = LIST_LIMIT + 1;
-  const [requests, contacts, pending, accepted] = await db.batch<
+  const [requests, contacts, pending, accepted, blocked] = await db.batch<
     Record<string, unknown>
   >([
     db
@@ -414,6 +423,15 @@ export async function listContactsPage(
           ORDER BY ci.claimed_at DESC, ci.id LIMIT ?2`,
       )
       .bind(userId, take),
+    // No name is selected: a blocked person is shown by the verified address alone.
+    db
+      .prepare(
+        `SELECT c.id, COALESCE(c.status_at, c.created_at) AS blocked_at, u."email" AS email
+           FROM contact c JOIN "user" u ON u."id" = c.contact_user_id
+          WHERE c.owner_id = ?1 AND c.status = 'blocked'
+          ORDER BY blocked_at DESC, c.id LIMIT ?2`,
+      )
+      .bind(userId, take),
   ]);
   return {
     requests: capped(
@@ -444,6 +462,13 @@ export async function listContactsPage(
         id: String(row.id),
         inviterEmail: String(row.email),
         claimedAt: Number(row.claimed_at),
+      })),
+    ),
+    blocked: capped(
+      (blocked?.results ?? []).map((row) => ({
+        id: String(row.id),
+        email: String(row.email),
+        blockedAt: Number(row.blocked_at),
       })),
     ),
   };
@@ -505,8 +530,8 @@ function contactFromInvitation(
   return db
     .prepare(
       `INSERT OR IGNORE INTO contact
-         (id, owner_id, contact_user_id, status, invitation_id, created_at)
-       SELECT ?1, ${owner}, ${other}, 'active', id, ?4
+         (id, owner_id, contact_user_id, status, invitation_id, created_at, status_at)
+       SELECT ?1, ${owner}, ${other}, 'active', id, ?4, ?4
          FROM contact_invitation
         WHERE id = ?2 AND inviter_id = ?3 AND state = 'confirmed' AND resolved_at = ?4
           AND invitee_id IS NOT NULL`,
@@ -590,6 +615,186 @@ export async function rejectRequest(
         WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'`,
     )
     .bind(id, inviterId, now)
+    .run();
+  return { changed: result.meta.changes === 1 };
+}
+
+export interface ContactView {
+  id: string;
+  otherUserId: string;
+  email: string;
+  // The name the other person chose, only for an active contact: a blocked person is shown by the
+  // verified address alone (UI-SPEC P25).
+  name: string;
+  status: "active" | "blocked";
+  since: number;
+  statusAt: number;
+}
+
+// One contact row of the viewer, active or blocked. Reads only. The id format is checked first and
+// the owner sits in the WHERE: a removed, unknown, malformed or foreign id is one answer (null).
+export async function getContactForOwner(
+  db: D1Database,
+  id: string,
+  ownerId: string,
+): Promise<ContactView | null> {
+  if (!CONTACT_ID_PATTERN.test(id)) {
+    return null;
+  }
+  const row = await db
+    .prepare(
+      `SELECT c.id, c.contact_user_id, c.status, c.created_at,
+              COALESCE(c.status_at, c.created_at) AS status_at,
+              u."email" AS email, u."name" AS name
+         FROM contact c JOIN "user" u ON u."id" = c.contact_user_id
+        WHERE c.id = ?1 AND c.owner_id = ?2 AND c.status IN ('active', 'blocked')`,
+    )
+    .bind(id, ownerId)
+    .first<{
+      id: string;
+      contact_user_id: string;
+      status: "active" | "blocked";
+      created_at: number;
+      status_at: number;
+      email: string;
+      name: string | null;
+    }>();
+  return row
+    ? {
+        id: row.id,
+        otherUserId: row.contact_user_id,
+        email: row.email,
+        name: row.status === "active" ? (row.name ?? "") : "",
+        status: row.status,
+        since: Number(row.created_at),
+        statusAt: Number(row.status_at),
+      }
+    : null;
+}
+
+// The viewer's row, read as it stands once the first statement of the batch has taken effect:
+// every other statement is conditioned on it, so none of them can run for an end that did not
+// happen (a second tab, a double submit, a row changed in between).
+const VIEWER_ENDED = `EXISTS (SELECT 1 FROM contact
+                       WHERE owner_id = ?1 AND contact_user_id = ?2 AND status = ?3
+                         AND status_at = ?4)`;
+
+const PAIR = `((inviter_id = ?1 AND invitee_id = ?2) OR (inviter_id = ?2 AND invitee_id = ?1))`;
+
+// The other person's undecided messages to the viewer, as the batch has just closed them.
+const CLOSED_HERE = `SELECT id FROM message
+                      WHERE sender_id = ?2 AND recipient_id = ?1 AND state = 'expired'
+                        AND purged_at = ?4 AND expires_at = ?4`;
+
+// Delete and block (UI-SPEC D44, P26, P27): ONE batch, and the same statements on the other
+// person's data whichever mode is asked. The only thing that depends on the mode is the status
+// written on the viewer's own row, which nobody else can read. Nothing here names the read-window
+// or held-send tables (D52), the viewer's sent messages or accepted messages, or any e-mail:
+// nobody is told (D53). The pending arrival e-mail and push of an erased message die with it:
+// the notification row is suppressed, and the mailer and the push dispatch re-read the message
+// (state, validity, ciphertext) before sending.
+export async function endContact(
+  db: D1Database,
+  viewerId: string,
+  contactId: string,
+  mode: "removed" | "blocked",
+  now: number,
+): Promise<{ changed: boolean }> {
+  if (!CONTACT_ID_PATTERN.test(contactId)) {
+    return { changed: false };
+  }
+  const row = await db
+    .prepare(
+      `SELECT contact_user_id FROM contact
+        WHERE id = ?1 AND owner_id = ?2 AND status = 'active'`,
+    )
+    .bind(contactId, viewerId)
+    .first<{ contact_user_id: string }>();
+  if (!row) {
+    return { changed: false };
+  }
+  const otherId = row.contact_user_id;
+  const [ended] = await db.batch([
+    // (1) The viewer's row leaves « active »: the decision every other statement hangs on.
+    db
+      .prepare(
+        `UPDATE contact SET status = ?3, status_at = ?4
+          WHERE id = ?5 AND owner_id = ?1 AND contact_user_id = ?2 AND status = 'active'`,
+      )
+      .bind(viewerId, otherId, mode, now, contactId),
+    // (2) The other person's row: removed, whichever mode was asked.
+    db
+      .prepare(
+        `UPDATE contact SET status = 'removed', status_at = ?4
+          WHERE owner_id = ?2 AND contact_user_id = ?1 AND status = 'active'
+            AND ${VIEWER_ENDED}`,
+      )
+      .bind(viewerId, otherId, mode, now),
+    // (3) Their messages to the viewer that wait for a decision: closed and erased, the outcome a
+    // message that ran out already shows.
+    db
+      .prepare(
+        `UPDATE message
+            SET state = 'expired', expires_at = ?4, ciphertext = NULL, purged_at = ?4
+          WHERE sender_id = ?2 AND recipient_id = ?1 AND state = 'delivered' AND expires_at > ?4
+            AND ${VIEWER_ENDED}`,
+      )
+      .bind(viewerId, otherId, mode, now),
+    // (4) Their key wraps, with the text.
+    db
+      .prepare(
+        `DELETE FROM message_key WHERE message_id IN (${CLOSED_HERE})
+            AND ${VIEWER_ENDED}`,
+      )
+      .bind(viewerId, otherId, mode, now),
+    // (5) Their arrival notice, not yet sent (e-mail and push alike).
+    db
+      .prepare(
+        `UPDATE notification SET state = 'suppressed'
+          WHERE kind = 'message_received' AND state = 'pending'
+            AND ref_id IN (${CLOSED_HERE})
+            AND ${VIEWER_ENDED}`,
+      )
+      .bind(viewerId, otherId, mode, now),
+    // (6) A request waiting for confirmation between the two, either direction.
+    db
+      .prepare(
+        `UPDATE contact_invitation SET state = 'expired', resolved_at = ?4
+          WHERE state = 'claimed' AND ${PAIR}
+            AND ${VIEWER_ENDED}`,
+      )
+      .bind(viewerId, otherId, mode, now),
+    // (7) The notice of those requests, not yet sent.
+    db
+      .prepare(
+        `UPDATE notification SET state = 'suppressed'
+          WHERE kind = 'contact_request' AND state = 'pending'
+            AND ref_id IN (SELECT id FROM contact_invitation
+                            WHERE state = 'expired' AND resolved_at = ?4 AND ${PAIR})
+            AND ${VIEWER_ENDED}`,
+      )
+      .bind(viewerId, otherId, mode, now),
+  ]);
+  return { changed: ended?.meta.changes === 1 };
+}
+
+// Unblocking (UI-SPEC D45): the blocked row becomes « removed ». It restores no contact: a new
+// invitation accepted on both sides is the only way back.
+export async function unblockContact(
+  db: D1Database,
+  viewerId: string,
+  contactId: string,
+  now: number,
+): Promise<{ changed: boolean }> {
+  if (!CONTACT_ID_PATTERN.test(contactId)) {
+    return { changed: false };
+  }
+  const result = await db
+    .prepare(
+      `UPDATE contact SET status = 'removed', status_at = ?3
+        WHERE id = ?1 AND owner_id = ?2 AND status = 'blocked'`,
+    )
+    .bind(contactId, viewerId, now)
     .run();
   return { changed: result.meta.changes === 1 };
 }

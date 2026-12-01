@@ -306,7 +306,7 @@ describe("endContact", () => {
         expect(await keyCount(id)).toBeGreaterThan(0);
       }
       expect((await messageRow(s.m3))?.state).toBe("delivered");
-      expect((await messageRow(s.m0))?.state).toBe("accepted");
+      expect((await messageRow(s.m0))?.state).toBe("read");
     }
   });
 
@@ -398,7 +398,8 @@ describe("endContact", () => {
             ...sampleBrief(`p5-end-refused-${from.id.slice(-6)}`),
           });
           expect(refused.isError).toBe(true);
-          expect(refused.text).toBe(nobody.text);
+          // The first block is the refusal; the last line is the caller's own pending count.
+          expect(refused.blocks[0]).toBe(nobody.blocks[0]);
         }
       }
     }
