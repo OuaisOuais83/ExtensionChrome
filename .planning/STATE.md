@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 06
 current_phase_name: Invitation par lien magique
 status: executing
-stopped_at: Completed 06-02-PLAN.md
-last_updated: "2026-12-01T19:16:13.783Z"
+stopped_at: Completed 06-03-PLAN.md
+last_updated: "2026-12-01T20:07:49.156Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 06 execution started
-state_head: 8b27eeca5f5d9fd73d1e299744266638efe3149e
+state_head: 464df33339fbd52999481cae7e4e22cdb595854d
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 55
+  completed_plans: 56
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 06 (Invitation par lien magique) — EXECUTING
-Plan: 3 of 12
+Plan: 4 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 06 execution started
 
@@ -111,6 +111,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 5 P09 | 18 min | 2 tasks | 7 files |
 | Phase 06 P01 | 12 min | 2 tasks | 11 files |
 | Phase 06 P02 | 8 min | 2 tasks | 8 files |
+| Phase 6 P03 | 47 min | 2 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -251,6 +252,9 @@ Recent decisions affecting current work:
 - [Phase 06]: invitationsOpen(env) is the single fail-closed reader of INVITATIONS_ENABLED and the two legal values; production stays INVITATIONS_ENABLED false with empty legal vars — Owner decision 2026-11-30: closed until legal review; check-invitation-config.ts refuses true with an unresolved legal value
 - [Phase 06]: 06-02: invitationMessageId reproduces the phase-3 formula (relay/msg/v1| + sender + |invite: + id) because the helper is private; pinned by an independent recomputation
 - [Phase 06]: 06-02: /i/:token/:action log template limited to code, accepter, refuser, signaler; tokens anchored on 40 lowercase hex, ids on 32
+- [Phase 6]: 06-03: the claim batch defers its foreign key (PRAGMA defer_foreign_keys) because the invitation row points at the request row the same batch inserts; outcome read from results[1]
+- [Phase 6]: 06-03: a Better Auth instance must not be built and left unused in a request (it hangs the next one); requestCode takes a factory
+- [Phase 6]: 06-03: the tracer address branch covers only addresses with no account; existing non-contact accounts and the structured output schema are unified by 06-07 (ledger entry recorded)
 
 ### Pending Todos
 
@@ -274,6 +278,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T19:16:13.704Z
-Stopped at: Completed 06-02-PLAN.md
+Last session: 2026-12-01T20:07:49.076Z
+Stopped at: Completed 06-03-PLAN.md
 Resume file: None
