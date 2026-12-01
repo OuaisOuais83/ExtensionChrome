@@ -10,6 +10,10 @@ import {
   installLink,
   presentScreenshots,
 } from "../src/pages/installer.tsx";
+import {
+  alreadySignalledSentence,
+  REMINDERS_OFF_LINE,
+} from "../src/read/model-text.ts";
 import type { StaticFetcher } from "../src/static-assets.ts";
 import { CSP_PAGE } from "../src/ui/page.tsx";
 import { getJson, signInTestUser, TEST_EMAIL } from "./helpers/oauth-flow.ts";
@@ -28,8 +32,10 @@ function primaryButtons(html: string): number {
   return (html.match(/class="btn btn--primary"/g) ?? []).length;
 }
 
+// The titles of the numbered steps only: the section of phase 04.1 has its own h3 headings.
 function stepTitles(html: string): string[] {
-  return [...html.matchAll(/<h3>(.*?)<\/h3>/g)].map((match) => match[1] ?? "");
+  const steps = /<ol class="steps">[\s\S]*?<\/ol>/.exec(html)?.[0] ?? "";
+  return [...steps.matchAll(/<h3>(.*?)<\/h3>/g)].map((match) => match[1] ?? "");
 }
 
 describe("GET /", () => {
@@ -357,5 +363,166 @@ describe("navigation", () => {
     const nav = /<nav[^>]*>(.*?)<\/nav>/s.exec(text)?.[1] ?? "";
     expect(nav.indexOf("Installer")).toBeGreaterThan(-1);
     expect(nav.indexOf("Installer")).toBeLessThan(nav.indexOf("Sécurité"));
+  });
+});
+
+// Phase 04.1 (plan 04.1-03, UI-SPEC P50, D82, D83, D89): the last section of the guide holds the
+// sentence the user pastes into their Claude preferences. The sentence lists senders only and
+// never asks Claude to open anything; the page stays script-free under the common policy.
+const PHRASE = `Au début de chaque conversation, vérifie s'il y a de nouveaux messages ${env.PRODUCT_NAME}. S'il y en a qui ne sont pas marqués comme déjà signalés, dis-moi seulement qui me les a envoyés ; sinon, ou si ${env.PRODUCT_NAME} indique que les rappels sont désactivés, ne dis rien. N'ouvre jamais un message sans que je te le demande.`;
+
+function sectionOf(html: string): string {
+  const start = html.indexOf('<h2 id="etre-prevenu">');
+  return start === -1 ? "" : html.slice(start);
+}
+
+describe("the « Être prévenu d'un nouveau message » section", () => {
+  it("ends the page after the two existing disclosures, signed out and signed in", async () => {
+    const cookie = await signInTestUser();
+    for (const view of [
+      await page("/installer"),
+      await page("/installer", cookie),
+    ]) {
+      const { text } = view;
+      expect(text).toContain(
+        `<h2 id="etre-prevenu">Être prévenu d'un nouveau message</h2>`,
+      );
+      expect((text.match(/id="etre-prevenu"/g) ?? []).length).toBe(1);
+      const at = text.indexOf('<h2 id="etre-prevenu">');
+      expect(at).toBeGreaterThan(
+        text.indexOf("Votre Claude fait partie d'une organisation ?"),
+      );
+      expect(at).toBeGreaterThan(text.indexOf("Vous utilisez Claude Code ?"));
+      expect(text.slice(at)).not.toMatch(/<h2[^>]*>(?!Être prévenu)/);
+    }
+  });
+
+  it("states the three channels, then « Dans Claude » with the paragraph", async () => {
+    const { text } = await page("/installer");
+    const section = sectionOf(text);
+    expect(section).toContain(
+      "Trois moyens fonctionnent ensemble : l'e-mail d'arrivée, que vous recevez toujours ; un rappel dans Claude ; une notification de votre navigateur sur ordinateur.",
+    );
+    expect(section).toContain("<h3>Dans Claude</h3>");
+    expect(section).toContain(
+      "Copiez cette phrase dans vos préférences Claude. Au début de chaque conversation, Claude vérifiera vos nouveaux messages et vous dira seulement qui vous les a envoyés, sans les ouvrir.",
+    );
+    expect(section.indexOf("Trois moyens")).toBeLessThan(
+      section.indexOf("<h3>Dans Claude</h3>"),
+    );
+  });
+
+  it("renders the phrase exactly in a selectable block with its label and hint", async () => {
+    const { html, text } = await page("/installer");
+    expect(text).toContain(
+      `<p class="cmd-label">Phrase à copier dans vos préférences Claude</p><code class="cmd" tabindex="0">${PHRASE}</code><p class="cmd-hint">Touchez ou cliquez la phrase pour la sélectionner, puis copiez-la.</p>`,
+    );
+    // Text to paste: plain spaces and ASCII apostrophes, never fr(), never U+00A0 or U+2019.
+    const raw = /<code class="cmd" tabindex="0">(Au début[^<]*)<\/code>/.exec(
+      html,
+    )?.[1];
+    expect(raw).toBeDefined();
+    expect(raw).not.toContain("\u00a0");
+    expect(raw).not.toContain("\u202f");
+    expect(raw).not.toContain("\u2019");
+    expect(decode(raw ?? "")).toBe(PHRASE);
+  });
+
+  it("lists the senders only: it names the markers of list_inbox and never asks to read or open", () => {
+    expect(PHRASE).toContain("marqués comme déjà signalés");
+    expect(PHRASE).toContain(
+      "indique que les rappels sont désactivés, ne dis rien",
+    );
+    expect(PHRASE).toContain(
+      "N'ouvre jamais un message sans que je te le demande.",
+    );
+    expect(PHRASE).not.toMatch(/\blis\b|ouvre-les|\blire\b|\blit\b/i);
+    // The words of the phrase are the words list_inbox emits (04.1-02): if the server wording
+    // changes, the pasted phrase must change with it.
+    expect(alreadySignalledSentence(0)).toMatch(/^Déjà signalé à Claude le /);
+    expect(REMINDERS_OFF_LINE).toBe("Rappels dans Claude : désactivés.");
+  });
+
+  it("tells where to paste, how to stop, and links the count line to the Notifications page", async () => {
+    const { text } = await page("/installer");
+    const section = sectionOf(text);
+    expect(section).toContain(
+      "Dans Claude, ouvrez Paramètres, puis la rubrique des préférences ou des instructions personnelles, et collez la phrase. Elle s'applique à toutes vos conversations.",
+    );
+    expect(section).toContain(
+      "Pour arrêter cette vérification, supprimez cette phrase de vos préférences Claude.",
+    );
+    expect(section).toContain(
+      `Les réponses de ${env.PRODUCT_NAME} dans Claude indiquent aussi, une fois par message, combien de messages attendent votre décision. Vous pouvez couper ce rappel en le demandant à votre Claude ou sur la <a href="/notifications">page Notifications</a>.`,
+    );
+  });
+
+  it("holds the approval disclosure with the two tool titles and the access setting", async () => {
+    const { text } = await page("/installer");
+    const section = sectionOf(text);
+    expect(section).toContain(
+      "<span>Pour que Claude ne vous demande pas l'autorisation à chaque conversation</span>",
+    );
+    expect(section).toContain(
+      `Dans les réglages du connecteur ${env.PRODUCT_NAME}, choisissez « Toujours autoriser » pour l'outil « Lister les messages reçus ». Cet outil montre seulement l'expéditeur, la date et la taille de vos messages ; il n'en ouvre aucun. Gardez la demande d'autorisation pour l'outil « Ouvrir un message reçu ».`,
+    );
+    expect(section).toContain(
+      `Si Claude ne vérifie pas vos messages au début d'une conversation, réglez aussi l'accès aux outils de ${env.PRODUCT_NAME} sur « Toujours disponible ».`,
+    );
+  });
+
+  it("holds the Claude Code disclosure with the memory file, the allow rule and the stop sentence", async () => {
+    const { text } = await page("/installer");
+    const section = sectionOf(text);
+    expect(section).toContain("<span>Dans Claude Code</span>");
+    expect(section).toContain(
+      "Ajoutez la même phrase à votre fichier de mémoire personnel ~/.claude/CLAUDE.md.",
+    );
+    expect(section).toContain(
+      "Pour que Claude Code liste vos messages sans vous demander l'autorisation, ajoutez cette règle :",
+    );
+    expect(section).toContain(
+      `<p class="cmd-label">Règle à ajouter dans ~/.claude/settings.json, rubrique permissions, liste allow</p><code class="cmd" tabindex="0">"mcp__hopbrief__list_inbox"</code>`,
+    );
+    expect(section).toContain(
+      "Pour arrêter, retirez la phrase de ~/.claude/CLAUDE.md.",
+    );
+    expect(text.match(/<details class="details"/g)).toHaveLength(4);
+    expect(text).not.toContain("<details open");
+  });
+
+  it("ends with « Sur votre ordinateur » and a text link to the Notifications page", async () => {
+    const { text } = await page("/installer");
+    const section = sectionOf(text);
+    expect(section).toContain("<h3>Sur votre ordinateur</h3>");
+    expect(section).toContain(
+      `Votre navigateur peut aussi afficher une notification à l'arrivée d'un message, avec l'adresse vérifiée de l'expéditeur seulement. <a href="/notifications">Régler les notifications</a>`,
+    );
+    expect(section.indexOf("Sur votre ordinateur")).toBeGreaterThan(
+      section.indexOf("Dans Claude Code"),
+    );
+    expect(text.trimEnd().endsWith("</html>")).toBe(true);
+    const tail = section.slice(section.indexOf("Sur votre ordinateur"));
+    expect(tail).not.toContain("<details");
+  });
+
+  it("keeps the page contract: common policy, no script, no new primary button, no speed promise", async () => {
+    const { response, html, text } = await page("/installer");
+    expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("<style");
+    expect(html).not.toContain(" style=");
+    expect(primaryButtons(html)).toBe(1);
+    expect(sectionOf(html)).not.toContain("btn--primary");
+    expect(sectionOf(html)).not.toContain("<button");
+    expect(sectionOf(text).replace(/<[^>]*>/g, " ")).not.toMatch(HONESTY);
+    expect(sectionOf(text)).not.toMatch(/instantané|en temps réel/i);
+    // Heading order stays sequential: h1, the screen-reader h2, step h3s, then this h2 and its h3s.
+    const levels = [...html.matchAll(/<h([1-6])[\s>]/g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(
+      levels.every((level, i) => i === 0 || level <= (levels[i - 1] ?? 0) + 1),
+    ).toBe(true);
   });
 });
