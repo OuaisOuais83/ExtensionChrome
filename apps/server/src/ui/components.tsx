@@ -383,21 +383,39 @@ export function markInvisible(text: string): Child[] {
 // The text of a message written by another person, shown after its acceptance (D13, D17): a
 // labelled group, our fixed headings, the escaped text in body size and weight 400. It never
 // holds a link, an image, a button or a form: text is escaped, never HTML, never Markdown.
-export function UntrustedBlock(props: {
-  who: string;
-  parts: readonly { label: string; text: string }[];
-}) {
+//
+// `author` (phase 4, D28): "sender" (default, the phase-3 block) names the person who wrote the
+// text and sits in `.untrusted-who`. "self-claude" is the text the user's own Claude wrote after a
+// read, shown for confirmation: the label is one run of our fixed wording and no third-party label
+// element exists in that variant.
+const SELF_CLAUDE_LABEL = "Écrit par votre Claude, contenu non vérifié";
+
+export function UntrustedBlock(
+  props: {
+    parts: readonly { label: string; text: string }[];
+  } & (
+    | { author?: "sender"; who: string }
+    | { author: "self-claude"; who?: undefined }
+  ),
+) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: UI-SPEC "Untrusted": a labelled group around text, not a form control set
     <section class="untrusted" role="group" aria-labelledby="untrusted-label">
-      <p id="untrusted-label" class="untrusted-label">
-        <Icon name="user" />
-        Écrit par{" "}
-        <span class="untrusted-who" dir="auto">
-          {markInvisible(props.who)}
-        </span>
-        , contenu non vérifié
-      </p>
+      {props.author === "self-claude" ? (
+        <p id="untrusted-label" class="untrusted-label">
+          <Icon name="user" />
+          {SELF_CLAUDE_LABEL}
+        </p>
+      ) : (
+        <p id="untrusted-label" class="untrusted-label">
+          <Icon name="user" />
+          Écrit par{" "}
+          <span class="untrusted-who" dir="auto">
+            {markInvisible(props.who)}
+          </span>
+          , contenu non vérifié
+        </p>
+      )}
       <div class="untrusted-parts">
         {props.parts.map((part) => (
           <div class="untrusted-part">

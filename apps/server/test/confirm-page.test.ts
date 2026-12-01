@@ -235,8 +235,11 @@ function splitUntrusted(html: string): { outside: string; inside: string[] } {
   return { outside, inside };
 }
 
+// The text of a fragment, tags replaced by a space and white space collapsed.
 function strip(html: string): string {
-  return decode(html.replace(/<[^>]*>/g, ""));
+  return decode(html.replace(/<[^>]*>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function getWith(path: string, headers: Record<string, string>) {
@@ -464,13 +467,10 @@ describe("confirmation page", () => {
       expect(cancelForm).toBeGreaterThan(-1);
       expect(sendForm).toBeGreaterThan(cancelForm);
       const cancelClass =
-        /<button class="([^"]*)"[^>]*>\s*(?:<svg.*?<\/svg>)?\s*Annuler l'envoi/s.exec(
-          html,
-        )?.[1] ?? "";
+        /<button class="([^"]*)"/.exec(html.slice(cancelForm, sendForm))?.[1] ??
+        "";
       const sendClass =
-        /<button class="([^"]*)"[^>]*>\s*(?:<svg.*?<\/svg>)?\s*Confirmer l'envoi/s.exec(
-          html,
-        )?.[1] ?? "";
+        /<button class="([^"]*)"/.exec(html.slice(sendForm))?.[1] ?? "";
       expect(cancelClass).toContain("btn--secondary");
       expect(sendClass).toContain("btn--primary");
       const sizeOf = (value: string) =>
@@ -554,7 +554,7 @@ describe("confirmation page", () => {
       expect(withWarning.html).toContain("alert alert--warn");
       const another = await page(`/confirmer/${other.id}`, b.cookie);
       expect(another.text).not.toContain(warning);
-      expect(another.text).toContain(
+      expect(strip(another.html)).toContain(
         `Après la lecture d'un message de ${stranger.email}`,
       );
       const absent = await page(`/confirmer/${none.id}`, b.cookie);
@@ -608,7 +608,6 @@ describe("confirmation page", () => {
       const zero = await seedFor(briefOf("zero"));
       const shownZero = await page(`/confirmer/${zero.id}`, b.cookie);
       expect(shownZero.text).not.toContain("Ce texte contient");
-      expect(shownZero.html).not.toContain("alert--warn");
     });
   });
 
@@ -721,9 +720,9 @@ describe("confirmation page", () => {
       const two = await seedFor(briefOf("size-two"), { sizeChars: 2 });
       const shownOne = await page(`/confirmer/${one.id}`, b.cookie);
       const shownTwo = await page(`/confirmer/${two.id}`, b.cookie);
-      expect(shownOne.text).toContain("Taille 1 caractère");
+      expect(strip(shownOne.html)).toContain("Taille 1 caractère");
       expect(shownOne.text).toContain(`(1 caractère) à ${a.email}`);
-      expect(shownTwo.text).toContain("Taille 2 caractères");
+      expect(strip(shownTwo.html)).toContain("Taille 2 caractères");
     });
   });
 
@@ -762,7 +761,9 @@ describe("confirmation page", () => {
       );
       expect(shown.text).toContain("Destinataire");
       expect(shown.text).toContain(a.email);
-      expect(shown.text).toContain(`Taille ${characters(seeded.sizeChars)}`);
+      expect(strip(shown.html)).toContain(
+        `Taille ${characters(seeded.sizeChars)}`,
+      );
       expect(shown.html).toContain('href="/messages"');
       expect(shown.text).toContain("Retour aux messages");
     });
@@ -886,7 +887,9 @@ describe("confirmation page", () => {
       expect(shown.html).not.toContain("untrusted");
       expect(shown.html).not.toContain("btn--primary");
       // The sentence is in an error alert directly under the title.
-      const afterTitle = shown.html.slice(shown.html.indexOf("</h1>"));
+      const afterTitle = shown.html.slice(
+        shown.html.indexOf("</h1>") + "</h1>".length,
+      );
       expect(
         afterTitle.trimStart().startsWith('<div class="alert alert--error"'),
       ).toBe(true);

@@ -464,3 +464,185 @@ export async function openPending(
     return { ok: false };
   }
 }
+
+// What the confirmation page needs, read once (plan 04-07). The page shows nothing from this view
+// until its variant is known; the sealed text is opened here and its hash proven before the view
+// carries it, so a page built on it cannot show a text that does not match the stored hash.
+export type PendingView =
+  // Unknown id, malformed id, or another user's request: one answer, no oracle.
+  | { kind: "not_found" }
+  // The request is open but its text cannot be opened or does not match its hash.
+  | { kind: "unreadable" }
+  // Decided or expired: only facts, never the text (it is purged).
+  | {
+      kind: "decided";
+      status: "confirmed" | "refused" | "expired";
+      recipientEmail: string;
+      sizeChars: number;
+      expiresAt: number;
+      decidedAt: number | null;
+      // When the confirmed message left (its creation time), otherwise null.
+      sentAt: number | null;
+    }
+  | {
+      kind: "pending";
+      id: string;
+      recipientContactId: string;
+      idemKey: string | null;
+      recipient: {
+        email: string;
+        // The name the contact chose for themself: unverified, third-party text.
+        name: string;
+        contactSince: number | null;
+      };
+      // The verified e-mail of the sender of the message read last, when the request records one.
+      sourceSenderEmail: string | null;
+      // The recipient is that sender: the reply shape.
+      sameSender: boolean;
+      createdAt: number;
+      expiresAt: number;
+      sizeChars: number;
+      sha256: string;
+      brief: Brief;
+    };
+
+interface PendingViewRow {
+  id: string;
+  recipient_id: string;
+  recipient_contact_id: string;
+  content_sha256: string;
+  size_chars: number;
+  idem_key: string | null;
+  ciphertext: unknown;
+  wrap_ref: string | null;
+  wrap: unknown;
+  created_at: number;
+  expires_at: number;
+  status: PendingRow["status"];
+  decided_at: number | null;
+  source_sender_id: string | null;
+  recipient_email: string;
+  recipient_name: string | null;
+  contact_since: number | null;
+  source_email: string | null;
+  sent_at: number | null;
+}
+
+// One prepared statement, the owner in the WHERE. An open request past its validity is reported
+// (and written) as expired. For an open request, the payload is opened under its own subject and
+// the canonical text hashed again: any Vault error or difference from the stored hash is
+// "unreadable". `ring` is null when the keyring cannot be built, which is unreadable too.
+export async function getPendingView(
+  db: D1Database,
+  ring: Keyring | null,
+  id: string,
+  userId: string,
+  now: number,
+): Promise<PendingView> {
+  if (!PENDING_ID.test(id)) {
+    return { kind: "not_found" };
+  }
+  const row = await db
+    .prepare(
+      `SELECT p.id, p.recipient_id, p.recipient_contact_id, p.content_sha256, p.size_chars,
+              p.idem_key, p.ciphertext, p.wrap_ref, p.wrap, p.created_at, p.expires_at, p.status,
+              p.decided_at, p.source_sender_id, r."email" AS recipient_email,
+              r."name" AS recipient_name, ct.created_at AS contact_since,
+              s."email" AS source_email, m.created_at AS sent_at
+         FROM pending_send p
+         JOIN "user" r ON r."id" = p.recipient_id
+         LEFT JOIN contact ct ON ct.id = p.recipient_contact_id AND ct.owner_id = p.user_id
+         LEFT JOIN "user" s ON s."id" = p.source_sender_id
+         LEFT JOIN message m ON m.id = p.message_id
+        WHERE p.id = ?1 AND p.user_id = ?2`,
+    )
+    .bind(id, userId)
+    .first<PendingViewRow>();
+  if (!row) {
+    return { kind: "not_found" };
+  }
+  const decided = (
+    status: "confirmed" | "refused" | "expired",
+    decidedAt: number | null,
+  ): PendingView => ({
+    kind: "decided",
+    status,
+    recipientEmail: row.recipient_email,
+    sizeChars: row.size_chars,
+    expiresAt: row.expires_at,
+    decidedAt,
+    sentAt: status === "confirmed" ? row.sent_at : null,
+  });
+  if (row.status === "confirmed" || row.status === "refused") {
+    return decided(row.status, row.decided_at);
+  }
+  if (row.status === "expired") {
+    return decided("expired", row.decided_at);
+  }
+  if (row.expires_at <= now) {
+    // Only this request is closed here (the sweep and the next hold close the others).
+    await db
+      .prepare(
+        `UPDATE pending_send
+            SET status = 'expired', decided_at = ?1, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+          WHERE id = ?2 AND user_id = ?3 AND status = 'pending' AND expires_at <= ?1`,
+      )
+      .bind(now, id, userId)
+      .run();
+    return decided("expired", now);
+  }
+  if (ring === null) {
+    return { kind: "unreadable" };
+  }
+  const opened = await openPending(ring, {
+    id: row.id,
+    ciphertext: row.ciphertext,
+    wrapRef: row.wrap_ref,
+    wrap: row.wrap,
+  });
+  if (!opened.ok || opened.sha256 !== row.content_sha256) {
+    return { kind: "unreadable" };
+  }
+  return {
+    kind: "pending",
+    id: row.id,
+    recipientContactId: row.recipient_contact_id,
+    idemKey: row.idem_key,
+    recipient: {
+      email: row.recipient_email,
+      name: row.recipient_name ?? "",
+      contactSince: row.contact_since,
+    },
+    sourceSenderEmail: row.source_email,
+    sameSender:
+      row.source_sender_id !== null &&
+      row.source_sender_id === row.recipient_id,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    sizeChars: row.size_chars,
+    sha256: row.content_sha256,
+    brief: opened.brief,
+  };
+}
+
+// The recipient is no longer one of the user's contacts at the moment of the confirmation: the
+// request is closed (status refused, payload purged) and nothing leaves. Only from "pending".
+export async function markRecipientInvalid(
+  db: D1Database,
+  id: string,
+  userId: string,
+  now: number,
+): Promise<{ changed: boolean }> {
+  if (!PENDING_ID.test(id)) {
+    return { changed: false };
+  }
+  const result = await db
+    .prepare(
+      `UPDATE pending_send
+          SET status = 'refused', decided_at = ?1, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+        WHERE id = ?2 AND user_id = ?3 AND status = 'pending'`,
+    )
+    .bind(now, id, userId)
+    .run();
+  return { changed: (result.meta.changes ?? 0) > 0 };
+}

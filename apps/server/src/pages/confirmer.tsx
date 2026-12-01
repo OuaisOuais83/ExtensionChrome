@@ -1,26 +1,37 @@
-// The outbound confirmation page (UI-SPEC P18, plan 04-01 essentials; plan 04-07 completes every
-// state). After a read of third-party content, the user's Claude asked to send something and the
-// server held it: nothing leaves until a human, signed in on the web, sees to whom and exactly
-// what, and decides. The owner of the held request only: another account, an unknown id and a
-// malformed id are the same 404 (T-04-08). GET never writes (link scanners and previews fetch it);
-// both decisions are same-origin POSTs and the stored payload is the only thing ever sent.
+// The outbound confirmation page (UI-SPEC P18, plans 04-01 and 04-07). After a read of third-party
+// content, the user's Claude asked to send something and the server held it: nothing leaves until a
+// human, signed in on the web, sees to whom and exactly what, and decides. The owner of the held
+// request only: another account, an unknown id and a malformed id are the same 404 (T-04-08).
+// GET never writes (link scanners and previews fetch it) except to close a request past its
+// validity; both decisions are same-origin POSTs and the stored payload is the only thing ever
+// sent. The page proves the hash of the text before showing any byte of it (T-04-34), puts the
+// safe choice first and adds no shortcut around the confirmation (D27, D34, D35).
 import type { Context } from "hono";
+import type { Child } from "hono/jsx";
 import { isSameOriginPost } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import { dispatchNotification } from "../core/notify.ts";
 import {
   cancelPending,
-  getPendingForOwner,
+  fmtDuration,
+  getPendingView,
   isPendingId,
-  openPending,
-  type PendingRow,
+  markRecipientInvalid,
+  type PendingView,
+  TAINT_TTL_MS,
 } from "../core/policy/egress.ts";
 import { commitSend, prepareSend } from "../core/send-message.ts";
+import { type LogEvent, logEvent } from "../log.ts";
 import {
+  Alert,
   Button,
   Card,
+  CommandBlock,
   countInvisible,
+  DefinitionList,
+  Details,
   UntrustedBlock,
+  UntrustedInline,
 } from "../ui/components.tsx";
 import {
   fmtDay,
@@ -33,10 +44,13 @@ import {
   renderPage,
   renderStatus,
 } from "../ui/page.tsx";
-import { keyringFromEnv } from "../vault/vault.ts";
-import { redirect, requireUser } from "./contacts.tsx";
+import { type Keyring, keyringFromEnv } from "../vault/vault.ts";
+import { Moment, redirect, requireUser } from "./contacts.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
+type PendingDecision = NonNullable<LogEvent["pendingDecision"]>;
+type OpenView = Extract<PendingView, { kind: "pending" }>;
+type DecidedView = Extract<PendingView, { kind: "decided" }>;
 
 // One static title for every variant: neither the recipient nor any text reaches <title>.
 const PAGE_TITLE = "Confirmer un envoi";
@@ -48,11 +62,24 @@ const COPY = {
     `Votre Claude a lu un message reçu, puis a demandé cet envoi. Après chaque lecture, ${product} attend votre accord : rien ne part tant que vous n'avez pas confirmé.`,
   destinedTo: "Cet envoi est destiné à",
   verifiedBy: (product: string) => `Adresse vérifiée par ${product}`,
+  nameLabel: "Nom choisi par ce contact, non vérifié",
+  contactSince: "Dans vos contacts depuis le",
+  sourceSender: "Après la lecture d'un message de",
+  preparedOn: "Préparé le",
+  validUntil: "Valable jusqu'au",
+  size: "Taille",
+  sameSender: {
+    lead: "Ce contact est l'expéditeur du message que votre Claude a lu.",
+    body: "Votre Claude propose de lui renvoyer ce texte. Vérifiez qu'il ne contient rien que vous ne souhaitiez lui transmettre.",
+  },
+  invisible: {
+    lead: (count: number) =>
+      `Ce texte contient ${fmtInt(count)} ${plural(count, "caractère invisible", "caractères invisibles")}.`,
+    body: "Certains peuvent changer le sens de lecture du texte. Ils sont signalés par des repères comme [U+202E] dans le texte ci-dessous. Le texte envoyé sera identique à l'original, sans ces repères.",
+  },
   textHeading: "Texte qui serait envoyé",
   textLine:
     "Voici le texte exact, tel qu'il partirait. Votre Claude l'a rédigé après une lecture : il peut reprendre des éléments d'un message reçu. Les liens ne sont pas cliquables et les images ne sont pas chargées.",
-  // Stop-gap label of the phase-3 block: plan 04-07 replaces it by the self-written one.
-  author: "votre Claude",
   partLabels: {
     title: "Titre",
     objective: "Objectif",
@@ -61,8 +88,13 @@ const COPY = {
     constraints: "Contraintes",
     openQuestions: "Questions ouvertes",
   },
-  invisible: (count: number) =>
-    `Ce texte contient ${fmtInt(count)} ${plural(count, "caractère invisible", "caractères invisibles")}. Certains peuvent changer le sens de lecture du texte. Ils sont signalés par des repères dans le texte ci-dessous. Le texte envoyé sera identique à l'original, sans ces repères.`,
+  technical: {
+    summary: "Détails techniques",
+    label: "Empreinte SHA-256 du texte",
+    hint: "Touchez ou cliquez l'empreinte pour la sélectionner, puis copiez-la.",
+    sentence:
+      "Cette empreinte figurera dans le reçu de l'envoi et sera la même chez votre contact : si une seule lettre change, elle change aussi.",
+  },
   consequencesHeading: "Ce qui se passe ensuite",
   ifConfirm: (email: string) =>
     `Si vous confirmez : le message part vers ${email}, exactement comme il est affiché. Il ne peut plus être modifié, et votre contact doit l'accepter avant de pouvoir le lire.`,
@@ -73,6 +105,16 @@ const COPY = {
     `Vous confirmez l'envoi de ce texte (${size}) à ${email}.`,
   cancel: "Annuler l'envoi",
   confirm: "Confirmer l'envoi",
+  account: (email: string) => `Vous êtes connecté(e) avec ${email}.`,
+  switchAccount: "Ce n'est pas vous ? Changer de compte",
+  why: {
+    summary: "Pourquoi cette confirmation ?",
+    body: (window: string) =>
+      `Le texte d'un message reçu peut contenir des consignes écrites pour votre Claude. Nous ne pouvons pas savoir si c'est le cas ici. C'est pourquoi, pendant ${window} après chaque lecture, vos envois attendent votre confirmation sur cette page. Aucun outil du service ne peut la donner à votre place. Un agent qui pilote votre navigateur reste toutefois une limite connue de ce contrôle.`,
+    link: "Lire les limites de ce contrôle",
+  },
+  timezone: "Heures de Paris.",
+  recipient: "Destinataire",
   notFound: {
     heading: "Cet envoi est introuvable",
     body: (email: string) =>
@@ -87,6 +129,7 @@ const COPY = {
       heading: "Cet envoi a déjà été confirmé",
       body: (when: string) =>
         `Il est parti le ${when}. Il n'y a plus rien à faire.`,
+      bodyNoDate: "Il est parti. Il n'y a plus rien à faire.",
     },
     refused: {
       heading: "Cet envoi a été annulé",
@@ -115,117 +158,271 @@ function when(ms: number): string {
   return `${fmtDay(ms)} à ${fmtTime(ms)}`;
 }
 
-// The same page for an unknown id, a malformed id and another account's id: no oracle.
-function notFound(c: Ctx, email: string | null): Promise<Response> {
-  const heading = COPY.notFound.heading;
+function characters(count: number): string {
+  return `${fmtInt(count)} ${plural(count, "caractère", "caractères")}`;
+}
+
+// One pending_decision line per POST outcome: closed enum, method, route template and status only.
+// Never the id, the recipient, a size or any text (UI-SPEC « Route and page inventory »).
+function logged(
+  pendingDecision: PendingDecision,
+  response: Response,
+): Response {
+  logEvent({
+    event: "pending_decision",
+    pendingDecision,
+    method: "POST",
+    route: "/confirmer/:id/:action",
+    status: response.status,
+  });
+  return response;
+}
+
+// The shell of every page that is not the decision itself: app shell at the page width, the
+// outcome as the heading, one sentence, the facts where they help (never the text), and one
+// link-styled action. No primary button, nothing red, no third-party text (UI-SPEC P18).
+function PlainPage(props: {
+  productName: string;
+  nav: NavState;
+  heading: string;
+  children?: Child;
+  action: {
+    label: string;
+    href?: string;
+    post?: { path: string; next?: string };
+  };
+}) {
+  const { action } = props;
+  return (
+    <Page
+      title={PAGE_TITLE}
+      productName={props.productName}
+      shell="app"
+      nav={props.nav}
+    >
+      <div class="flow-page">
+        <div class="flow-section">
+          <h1>{fr(props.heading)}</h1>
+          {props.children}
+        </div>
+        <div class="actions">
+          {action.post ? (
+            <form method="post" action={action.post.path}>
+              {action.post.next ? (
+                <input type="hidden" name="next" value={action.post.next} />
+              ) : null}
+              <Button variant="link">{fr(action.label)}</Button>
+            </form>
+          ) : (
+            <Button variant="link" href={action.href ?? "/messages"}>
+              {fr(action.label)}
+            </Button>
+          )}
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+// The same page for an unknown id, a malformed id and another account's id: no oracle. It names
+// the signed-in address so that someone who opened the link with the wrong account sees why.
+function notFound(c: Ctx, id: string, email: string | null): Promise<Response> {
+  const productName = c.env.PRODUCT_NAME;
   if (email === null) {
-    return renderStatus(404, c.env.PRODUCT_NAME, {
-      shell: "app",
-      nav: { signedIn: false },
-      copy: {
-        heading,
-        body: COPY.notFound.bodySignedOut,
-        action: COPY.notFound.signIn,
-        actionHref: "/connexion",
-      },
-    });
+    return renderPage(
+      <PlainPage
+        productName={productName}
+        nav={{ signedIn: false }}
+        heading={COPY.notFound.heading}
+        action={{ label: COPY.notFound.signIn, href: "/connexion" }}
+      >
+        <p>{fr(COPY.notFound.bodySignedOut)}</p>
+      </PlainPage>,
+      { status: 404 },
+    );
   }
-  return renderStatus(404, c.env.PRODUCT_NAME, {
-    shell: "app",
-    nav: SIGNED_IN,
-    copy: {
-      heading,
-      body: COPY.notFound.body(email),
-      action: COPY.notFound.switchAccount,
-      actionPost: { path: "/deconnexion" },
-    },
-  });
+  return renderPage(
+    <PlainPage
+      productName={productName}
+      nav={SIGNED_IN}
+      heading={COPY.notFound.heading}
+      action={{
+        label: COPY.notFound.switchAccount,
+        post: {
+          path: "/deconnexion",
+          next: isPendingId(id) ? `/confirmer/${id}` : undefined,
+        },
+      }}
+    >
+      <p>{fr(COPY.notFound.body(email))}</p>
+    </PlainPage>,
+    { status: 404 },
+  );
 }
 
-// A decided or expired request: a normal page carrying no text of the request.
-function decidedPage(
-  c: Ctx,
-  pending: PendingRow,
-  now: number,
-): Promise<Response> {
-  const state =
-    pending.status === "pending" || pending.status === "expired"
-      ? "expired"
-      : pending.status;
-  const copy =
-    state === "confirmed"
-      ? {
-          heading: COPY.decided.confirmed.heading,
-          body: COPY.decided.confirmed.body(when(pending.decidedAt ?? now)),
-        }
-      : state === "refused"
-        ? COPY.decided.refused
-        : {
-            heading: COPY.decided.expired.heading,
-            body: COPY.decided.expired.body(when(pending.expiresAt)),
-          };
-  return renderStatus(404, c.env.PRODUCT_NAME, {
-    shell: "app",
-    nav: SIGNED_IN,
-    httpStatus: 200,
-    copy: { ...copy, action: COPY.decided.back, actionHref: "/messages" },
-  });
+// A decided or expired request: facts only, the text is never shown again.
+function decidedPage(c: Ctx, view: DecidedView): Promise<Response> {
+  const copy = COPY.decided;
+  const sentAt = view.sentAt ?? view.decidedAt;
+  const heading =
+    view.status === "confirmed"
+      ? copy.confirmed.heading
+      : view.status === "refused"
+        ? copy.refused.heading
+        : copy.expired.heading;
+  const body =
+    view.status === "confirmed"
+      ? sentAt === null
+        ? copy.confirmed.bodyNoDate
+        : copy.confirmed.body(when(sentAt))
+      : view.status === "refused"
+        ? copy.refused.body
+        : copy.expired.body(when(view.expiresAt));
+  return renderPage(
+    <PlainPage
+      productName={c.env.PRODUCT_NAME}
+      nav={SIGNED_IN}
+      heading={heading}
+      action={{ label: copy.back, href: "/messages" }}
+    >
+      <p>{fr(body)}</p>
+      <DefinitionList
+        items={[
+          { term: COPY.recipient, detail: view.recipientEmail },
+          { term: COPY.size, detail: characters(view.sizeChars) },
+        ]}
+      />
+    </PlainPage>,
+  );
 }
 
+// 500: the stored text does not prove its hash, or cannot be opened. Nothing of it is shown.
 function unreadable(c: Ctx): Promise<Response> {
-  return renderStatus(500, c.env.PRODUCT_NAME, {
-    shell: "app",
-    nav: SIGNED_IN,
-    copy: { ...COPY.unreadable, actionHref: "/messages" },
-  });
+  return renderPage(
+    <PlainPage
+      productName={c.env.PRODUCT_NAME}
+      nav={SIGNED_IN}
+      heading={COPY.unreadable.heading}
+      action={{ label: COPY.unreadable.action, href: "/messages" }}
+    >
+      <Alert kind="error">{fr(COPY.unreadable.body)}</Alert>
+    </PlainPage>,
+    { status: 500 },
+  );
 }
 
+// 409: the recipient is no longer one of the user's contacts. The request has been closed.
 function cannotLeave(c: Ctx): Promise<Response> {
-  return renderStatus(404, c.env.PRODUCT_NAME, {
-    shell: "app",
-    nav: SIGNED_IN,
-    httpStatus: 409,
-    copy: { ...COPY.cannotLeave, actionHref: "/contacts" },
-  });
+  return renderPage(
+    <PlainPage
+      productName={c.env.PRODUCT_NAME}
+      nav={SIGNED_IN}
+      heading={COPY.cannotLeave.heading}
+      action={{ label: COPY.cannotLeave.action, href: "/contacts" }}
+    >
+      <p>{fr(COPY.cannotLeave.body)}</p>
+    </PlainPage>,
+    { status: 409 },
+  );
 }
 
 function PendingPage(props: {
   productName: string;
-  pending: PendingRow;
-  parts: readonly { label: string; text: string }[];
+  view: OpenView;
+  viewerEmail: string;
   action: string;
 }) {
-  const { productName, pending, parts, action } = props;
+  const { productName, view, viewerEmail, action } = props;
+  const { brief, recipient } = view;
+  const parts = [
+    { label: COPY.partLabels.title, text: brief.title },
+    { label: COPY.partLabels.objective, text: brief.objective },
+    { label: COPY.partLabels.context, text: brief.context },
+    { label: COPY.partLabels.decisions, text: brief.decisions },
+    { label: COPY.partLabels.constraints, text: brief.constraints },
+    { label: COPY.partLabels.openQuestions, text: brief.openQuestions },
+  ];
   const invisible = parts.reduce(
     (total, part) => total + countInvisible(part.text),
     0,
   );
-  const size = `${fmtInt(pending.sizeChars)} ${plural(pending.sizeChars, "caractère", "caractères")}`;
+  const size = characters(view.sizeChars);
   return (
     <Page title={PAGE_TITLE} productName={productName} shell="focus">
       <div class="flow-page">
-        <h1>{COPY.heading}</h1>
+        <h1>{fr(COPY.heading)}</h1>
         <p>{fr(COPY.lead(productName))}</p>
         <Card>
           <p class="caption">{COPY.destinedTo}</p>
-          <p class="account-name">{pending.recipientEmail}</p>
+          <p class="account-name">{recipient.email}</p>
           <p class="caption">{fr(COPY.verifiedBy(productName))}</p>
+          <DefinitionList
+            items={[
+              ...(recipient.name.trim() === ""
+                ? []
+                : [
+                    {
+                      term: COPY.nameLabel,
+                      detail: <UntrustedInline text={recipient.name} />,
+                    },
+                  ]),
+              ...(recipient.contactSince === null
+                ? []
+                : [
+                    {
+                      term: COPY.contactSince,
+                      detail: <Moment at={recipient.contactSince} />,
+                    },
+                  ]),
+              ...(view.sourceSenderEmail === null
+                ? []
+                : [
+                    { term: COPY.sourceSender, detail: view.sourceSenderEmail },
+                  ]),
+              {
+                term: COPY.preparedOn,
+                detail: <Moment at={view.createdAt} withTime />,
+              },
+              {
+                term: COPY.validUntil,
+                detail: <Moment at={view.expiresAt} withTime />,
+              },
+              { term: COPY.size, detail: size },
+            ]}
+          />
         </Card>
+        {view.sameSender ? (
+          <Alert kind="warn" lead={fr(COPY.sameSender.lead)}>
+            {fr(COPY.sameSender.body)}
+          </Alert>
+        ) : null}
+        {invisible === 0 ? null : (
+          <Alert kind="warn" lead={fr(COPY.invisible.lead(invisible))}>
+            {fr(COPY.invisible.body)}
+          </Alert>
+        )}
         <section class="flow-section">
           <h2>{COPY.textHeading}</h2>
           <p>{fr(COPY.textLine)}</p>
-          {invisible === 0 ? null : <p>{fr(COPY.invisible(invisible))}</p>}
-          <UntrustedBlock who={COPY.author} parts={parts} />
+          <UntrustedBlock author="self-claude" parts={parts} />
         </section>
+        <Details summary={COPY.technical.summary}>
+          <CommandBlock
+            label={COPY.technical.label}
+            text={view.sha256}
+            hint={COPY.technical.hint}
+          />
+          <p>{fr(COPY.technical.sentence)}</p>
+        </Details>
         <section class="consequences">
           <h2>{COPY.consequencesHeading}</h2>
           <ul class="scope-list">
-            <li>{fr(COPY.ifConfirm(pending.recipientEmail))}</li>
+            <li>{fr(COPY.ifConfirm(recipient.email))}</li>
             <li>{fr(COPY.ifCancel)}</li>
-            <li>{fr(COPY.ifNothing(when(pending.expiresAt)))}</li>
+            <li>{fr(COPY.ifNothing(when(view.expiresAt)))}</li>
           </ul>
         </section>
-        <p class="verify">{fr(COPY.decision(size, pending.recipientEmail))}</p>
+        <p class="verify">{fr(COPY.decision(size, recipient.email))}</p>
         <div class="actions actions--pair">
           <form method="post" action={`${action}/annuler`}>
             <Button variant="secondary">{COPY.cancel}</Button>
@@ -234,9 +431,27 @@ function PendingPage(props: {
             <Button variant="primary">{COPY.confirm}</Button>
           </form>
         </div>
+        <div class="account-line">
+          <p class="caption">{fr(COPY.account(viewerEmail))}</p>
+          <form method="post" action="/deconnexion">
+            <input type="hidden" name="next" value={action} />
+            <Button variant="link">{fr(COPY.switchAccount)}</Button>
+          </form>
+        </div>
+        <Details summary={COPY.why.summary}>
+          <p>{fr(COPY.why.body(fmtDuration(TAINT_TTL_MS)))}</p>
+          <p>
+            <a href="/securite#limites">{COPY.why.link}</a>
+          </p>
+        </Details>
+        <p class="caption">{COPY.timezone}</p>
       </div>
     </Page>
   );
+}
+
+async function keyring(c: Ctx): Promise<Keyring | null> {
+  return keyringFromEnv(c.env).catch(() => null);
 }
 
 export async function confirmerGet(c: Ctx): Promise<Response> {
@@ -245,128 +460,144 @@ export async function confirmerGet(c: Ctx): Promise<Response> {
   const user = await requireUser(c, path);
   if (user instanceof Response) {
     // A malformed id is a 404 for anyone; a valid one sends a visitor to the sign-in page.
-    return isPendingId(id) ? user : notFound(c, null);
+    return isPendingId(id) ? user : notFound(c, id, null);
   }
-  const pending = isPendingId(id)
-    ? await getPendingForOwner(c.env.DB, id, user.id)
-    : null;
-  if (!pending) {
-    return notFound(c, user.email);
-  }
-  const now = Date.now();
-  if (pending.status !== "pending" || pending.expiresAt <= now) {
-    return decidedPage(c, pending, now);
-  }
-  // Nothing is shown unless the stored payload opens and proves its hash.
-  const ring = await keyringFromEnv(c.env).catch(() => null);
-  const opened = ring === null ? null : await openPending(ring, pending);
-  if (
-    opened === null ||
-    !opened.ok ||
-    opened.sha256 !== pending.contentSha256
-  ) {
-    return unreadable(c);
-  }
-  const { brief } = opened;
-  return renderPage(
-    <PendingPage
-      productName={c.env.PRODUCT_NAME}
-      pending={pending}
-      action={path}
-      parts={[
-        { label: COPY.partLabels.title, text: brief.title },
-        { label: COPY.partLabels.objective, text: brief.objective },
-        { label: COPY.partLabels.context, text: brief.context },
-        { label: COPY.partLabels.decisions, text: brief.decisions },
-        { label: COPY.partLabels.constraints, text: brief.constraints },
-        { label: COPY.partLabels.openQuestions, text: brief.openQuestions },
-      ]}
-    />,
+  const view = await getPendingView(
+    c.env.DB,
+    await keyring(c),
+    id,
+    user.id,
+    Date.now(),
   );
+  switch (view.kind) {
+    case "not_found":
+      return notFound(c, id, user.email);
+    case "unreadable":
+      return unreadable(c);
+    case "decided":
+      return decidedPage(c, view);
+    case "pending":
+      return renderPage(
+        <PendingPage
+          productName={c.env.PRODUCT_NAME}
+          view={view}
+          viewerEmail={user.email}
+          action={path}
+        />,
+      );
+  }
 }
 
+type Gate =
+  | { response: Response }
+  | {
+      id: string;
+      view: Exclude<PendingView, { kind: "not_found" }>;
+      userId: string;
+      ring: Keyring | null;
+    };
+
 // The same gate for both decisions: same origin first (nothing else is read before it), then the
-// session, then the owner.
-async function ownedPending(
-  c: Ctx,
-): Promise<{ response: Response } | { pending: PendingRow; userId: string }> {
+// session, then the owner. A bearer token is never read here: only the cookie session counts.
+async function gate(c: Ctx): Promise<Gate> {
   if (!isSameOriginPost(c.req.raw, c.env)) {
-    return { response: await renderStatus(403, c.env.PRODUCT_NAME) };
+    return {
+      response: logged(
+        "origin_refused",
+        await renderStatus(403, c.env.PRODUCT_NAME),
+      ),
+    };
   }
   const id = c.req.param("id") ?? "";
   const user = await requireUser(c, `/confirmer/${id}`);
   if (user instanceof Response) {
-    return { response: isPendingId(id) ? user : await notFound(c, null) };
+    return {
+      response: isPendingId(id)
+        ? user
+        : logged("not_found", await notFound(c, id, null)),
+    };
   }
-  const pending = isPendingId(id)
-    ? await getPendingForOwner(c.env.DB, id, user.id)
-    : null;
-  if (!pending) {
-    return { response: await notFound(c, user.email) };
+  const ring = await keyring(c);
+  const view = await getPendingView(c.env.DB, ring, id, user.id, Date.now());
+  if (view.kind === "not_found") {
+    return {
+      response: logged("not_found", await notFound(c, id, user.email)),
+    };
   }
-  return { pending, userId: user.id };
+  return { id, view, userId: user.id, ring };
+}
+
+// A request decided or expired in the meantime: the page shows it, nothing is sent.
+function alreadyDecided(id: string, view: DecidedView): Response {
+  return logged(
+    view.status === "expired" ? "expired" : "already_decided",
+    redirect(`/confirmer/${id}`, 303),
+  );
 }
 
 export async function confirmerCancelPost(c: Ctx): Promise<Response> {
-  const owned = await ownedPending(c);
-  if ("response" in owned) {
-    return owned.response;
+  const gated = await gate(c);
+  if ("response" in gated) {
+    return gated.response;
   }
-  await cancelPending(c.env.DB, owned.pending.id, owned.userId, Date.now());
-  return redirect(`/confirmer/${owned.pending.id}`, 303);
+  const { id, view, userId } = gated;
+  if (view.kind === "decided") {
+    return alreadyDecided(id, view);
+  }
+  // Open, even when its text is unreadable: the person can always close it.
+  const result = await cancelPending(c.env.DB, id, userId, Date.now());
+  return logged(
+    result.changed ? "cancelled" : "already_decided",
+    redirect(`/confirmer/${id}`, 303),
+  );
 }
 
 export async function confirmerSendPost(c: Ctx): Promise<Response> {
-  const owned = await ownedPending(c);
-  if ("response" in owned) {
-    return owned.response;
+  const gated = await gate(c);
+  if ("response" in gated) {
+    return gated.response;
   }
-  const { pending, userId } = owned;
-  const target = `/confirmer/${pending.id}`;
-  const now = Date.now();
-  // Decided or expired in the meantime: the page shows it, nothing is sent.
-  if (pending.status !== "pending" || pending.expiresAt <= now) {
-    return redirect(target, 303);
+  const { id, view, userId, ring } = gated;
+  if (view.kind === "decided") {
+    return alreadyDecided(id, view);
   }
-  const ring = await keyringFromEnv(c.env).catch(() => null);
-  const opened = ring === null ? null : await openPending(ring, pending);
-  if (
-    ring === null ||
-    opened === null ||
-    !opened.ok ||
-    opened.sha256 !== pending.contentSha256
-  ) {
-    return unreadable(c);
+  // The text must prove its hash before anything is sent.
+  if (view.kind === "unreadable" || ring === null) {
+    return logged("content_mismatch", await unreadable(c));
   }
+  const target = `/confirmer/${id}`;
   const deps = { db: c.env.DB, ring, senderId: userId };
   const prepared = await prepareSend(deps, {
-    to: pending.recipientContactId,
-    brief: opened.brief,
-    idempotencyKey: pending.idemKey ?? undefined,
+    to: view.recipientContactId,
+    brief: view.brief,
+    idempotencyKey: view.idemKey ?? undefined,
   });
   if (!prepared.ok) {
     // The recipient is no longer one of the user's contacts, or the send can no longer be made:
     // the request is closed and nothing leaves.
-    await cancelPending(c.env.DB, pending.id, userId, now);
-    return cannotLeave(c);
+    await markRecipientInvalid(c.env.DB, id, userId, Date.now());
+    return logged("recipient_invalid", await cannotLeave(c));
   }
   // The text that is sent is the text that was hashed and shown.
-  if (prepared.prepared.digest.sha256 !== pending.contentSha256) {
-    return unreadable(c);
+  if (prepared.prepared.digest.sha256 !== view.sha256) {
+    return logged("content_mismatch", await unreadable(c));
   }
   const result = await commitSend(deps, prepared.prepared, {
-    heldSend: { pendingId: pending.id },
+    heldSend: { pendingId: id },
   });
   if (result.ok) {
     const { notification } = result;
     if (result.status === "sent" && notification?.state === "pending") {
       c.executionCtx.waitUntil(dispatchNotification(c.env, notification.id));
     }
-    return redirect(target, 303);
+    return logged(
+      result.status === "sent" ? "confirmed" : "duplicate",
+      redirect(target, 303),
+    );
   }
   if (result.reason === "held_send_closed") {
-    return redirect(target, 303);
+    return logged("already_decided", redirect(target, 303));
   }
-  await cancelPending(c.env.DB, pending.id, userId, now);
-  return cannotLeave(c);
+  await markRecipientInvalid(c.env.DB, id, userId, Date.now());
+  return logged("recipient_invalid", await cannotLeave(c));
 }

@@ -282,13 +282,18 @@ describe("expiry and purge", () => {
     vi.setSystemTime(t0);
     const one = await send(b, a.email, "GATE-EXPIRY-ONE");
     const oneId = idOf(one.text);
+    // A request nobody visits: only the maintenance run purges it.
+    const unvisited = await send(b, a.email, "GATE-EXPIRY-UNVISITED");
+    const unvisitedId = idOf(unvisited.text);
     vi.setSystemTime(t0 + 20 * MINUTE);
     const two = await send(b, a.email, "GATE-EXPIRY-TWO");
     const twoId = idOf(two.text);
     expect(twoId).not.toBe(oneId);
 
-    // 30 minutes and 1 ms after the first request.
+    // 30 minutes and 1 ms after the first request: past its validity, still stored.
     vi.setSystemTime(t0 + 30 * MINUTE + 1);
+    const stored = (await pendingRows(b.id)).find((row) => row.id === oneId);
+    expect(stored?.ciphertext).not.toBeNull();
     const late = await post(
       `/confirmer/${oneId}/envoyer`,
       {},
@@ -299,14 +304,20 @@ describe("expiry and purge", () => {
     const shown = await page(`/confirmer/${oneId}`, b.cookie);
     expect(shown.response.status).toBe(200);
     expect(h1Of(shown.html)).toBe("Cette demande a expiré");
-
-    // Still stored until the maintenance run.
-    const stored = (await pendingRows(b.id)).find((row) => row.id === oneId);
-    expect(stored?.ciphertext).not.toBeNull();
+    // The page that reports the expiry closes the request and purges its text (plan 04-07).
+    const visited = (await pendingRows(b.id)).find((row) => row.id === oneId);
+    expect(visited?.status).toBe("expired");
+    expect(visited?.ciphertext).toBeNull();
+    // The one nobody visited is still stored until the maintenance run.
+    const waiting = (await pendingRows(b.id)).find(
+      (row) => row.id === unvisitedId,
+    );
+    expect(waiting?.status).toBe("pending");
+    expect(waiting?.ciphertext).not.toBeNull();
 
     await runEgressMaintenance(env.DB, Date.now());
     const rows = await pendingRows(b.id);
-    const purged = rows.find((row) => row.id === oneId);
+    const purged = rows.find((row) => row.id === unvisitedId);
     expect(purged).toMatchObject({
       status: "expired",
       ciphertext: null,
