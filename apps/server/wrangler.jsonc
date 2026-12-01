@@ -46,7 +46,7 @@
     // measurements are pending, "off" otherwise (fail closed: any value other than "on" is off).
     // PENDING (owner): switch to "off" and redeploy once the measurements are done, then check
     // from Claude Code that tools/list holds neither spike tool (threat T-04-19, T-04-20).
-    "SPIKE_TOOLS": "on"
+    "SPIKE_TOOLS": "off"
   },
   "kv_namespaces": [
     {
