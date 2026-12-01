@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 05
 current_phase_name: Suivi, rappel et blocage
-status: executing
-stopped_at: Completed 05-08-PLAN.md
-last_updated: "2026-12-01T18:28:30.433Z"
+status: verifying
+stopped_at: Completed 05-09-PLAN.md
+last_updated: "2026-12-01T18:50:45.420Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 05 execution started
-state_head: 55eeb9eb690e6c838302d82500ca480160b73e42
+state_head: 3c4a80828c5492d561604e72fd16d9a159fa48ff
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 52
+  completed_plans: 53
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 
 Phase: 05 (Suivi, rappel et blocage) — EXECUTING
 Plan: 9 of 9
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-01 — Phase 05 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -108,6 +108,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 5 P06 | 40 min | 3 tasks | 10 files |
 | Phase 5 P07 | 25 min | 2 tasks | 6 files |
 | Phase 5 P08 | 13 min | 2 tasks | 10 files |
+| Phase 5 P09 | 18 min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -242,6 +243,7 @@ Recent decisions affecting current work:
 - [Phase 5]: 05-07: wraps are deleted by joining message_key to closed messages whose ciphertext is NULL (500 key rows per run), so an interrupted or bounded run is finished by the next; each of the four egress maintenance steps is isolated and a failure reads purgeOutcome partial
 - [Phase 5]: 05-07: the recovery sweep suppresses a stuck contact_request whose invitation is no longer a live claim, never retries send_pending, and leaves a sending row that tried 3 times as it is
 - [Phase 5]: 05-08: the nav connected-Claude count uses listConnectedClaudes (KV grants plus live D1 mirror) with a D1 short-circuit to 0, and the held-send and connected counts fail independently; null keeps Installer visible
+- [Phase 5]: 05-09: SEND-04 'lu' is shown as 'Transmis à Claude' (D38); inherited status pages keep one primary action; no product change was needed by the closure sweeps and review gate
 
 ### Pending Todos
 
@@ -265,6 +267,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T18:28:30.356Z
-Stopped at: Completed 05-08-PLAN.md
+Last session: 2026-12-01T18:50:45.341Z
+Stopped at: Completed 05-09-PLAN.md
 Resume file: None

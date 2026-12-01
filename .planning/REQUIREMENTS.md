@@ -25,7 +25,7 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 ### Contacts
 
 - [x] **CONT-01**: L'utilisateur peut inviter un utilisateur existant comme contact via un lien ; le contact n'existe qu'après acceptation des deux côtés
-- [ ] **CONT-02**: L'utilisateur peut supprimer ou bloquer un contact
+- [x] **CONT-02**: L'utilisateur peut supprimer ou bloquer un contact
 - [x] **CONT-03**: Quand le destinataire nommé est ambigu, la résolution se fait côté serveur et Claude fait choisir parmi les candidats ; aucun outil ne liste tout le carnet
 
 ### Envoi
@@ -33,7 +33,7 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 - [x] **SEND-01**: L'utilisateur peut dire à son Claude « envoie ce brief à <contact> » depuis n'importe quelle surface et le texte / Markdown est envoyé
 - [x] **SEND-02**: Le brief envoyé suit une structure de passation (objectif, contexte, décisions, contraintes, questions ouvertes)
 - [x] **SEND-03**: L'expéditeur reçoit un reçu (identifiant, taille, empreinte SHA-256) ; un renvoi du même message ne crée pas de doublon (idempotence)
-- [ ] **SEND-04**: L'expéditeur voit le statut livré / accepté / lu et peut rappeler un message pas encore lu
+- [x] **SEND-04**: L'expéditeur voit le statut livré / accepté / lu et peut rappeler un message pas encore lu
 - [x] **SEND-05**: Les envois sont soumis à des plafonds de débit et de diffusion par compte
 
 ### Réception
@@ -44,7 +44,7 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 - [x] **RECV-04**: Après acceptation, le destinataire peut dire « lis mes messages » et son Claude liste puis lit le contenu
 - [x] **RECV-05**: Le contenu lu par Claude est enveloppé comme donnée non fiable (délimiteur aléatoire) et assaini (caractères invisibles, images et liens Markdown neutralisés)
 - [x] **RECV-06**: Le destinataire peut lire et copier le message sur le web sans connecteur (repli de lecture)
-- [ ] **RECV-07**: Les messages expirent par défaut après un délai fixé
+- [x] **RECV-07**: Les messages expirent par défaut après un délai fixé
 
 ### Sécurité
 
@@ -144,12 +144,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTH-04 | Phase 2 | Complete |
 | AUTH-05 | Phase 2 | Complete |
 | CONT-01 | Phase 3 | Complete |
-| CONT-02 | Phase 5 | Pending |
+| CONT-02 | Phase 5 | Complete |
 | CONT-03 | Phase 3 | Complete |
 | SEND-01 | Phase 3 | Complete |
 | SEND-02 | Phase 3 | Complete |
 | SEND-03 | Phase 3 | Complete |
-| SEND-04 | Phase 5 | Pending |
+| SEND-04 | Phase 5 | Complete |
 | SEND-05 | Phase 4 | Complete |
 | RECV-01 | Phase 3 | Complete |
 | RECV-02 | Phase 3 | Complete |
@@ -157,7 +157,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RECV-04 | Phase 4 | Complete |
 | RECV-05 | Phase 4 | Complete |
 | RECV-06 | Phase 3 | Complete |
-| RECV-07 | Phase 5 | Pending |
+| RECV-07 | Phase 5 | Complete |
 | SEC-01 | Phase 3 | Complete |
 | SEC-02 | Phase 4 | Complete |
 | INV-01 | Phase 6 | Pending |
