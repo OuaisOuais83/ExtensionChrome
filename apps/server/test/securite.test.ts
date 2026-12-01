@@ -175,6 +175,57 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
     );
   });
 
+  it("states in the present tense what the browser notifications store and who sees them, after « Où sont vos données » and before « Qui sommes-nous »", async () => {
+    const { html, text, flat } = await getPage(path);
+    const order = [
+      "<h2>Où sont vos données</h2>",
+      '<h2 id="notifications">Notifications du navigateur</h2>',
+      "<h2>Qui sommes-nous</h2>",
+    ].map((heading) => html.indexOf(heading));
+    expect(order.every((index) => index > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html.split('id="notifications"')).toHaveLength(2);
+    for (const sentence of [
+      "Si vous activez les notifications de votre navigateur sur la page Notifications, nous enregistrons l'adresse d'abonnement que votre navigateur nous fournit et ses clés, dans la même base de données, dans l'Union européenne. Nous les effaçons quand vous désactivez les notifications, quand votre navigateur les refuse, après des échecs répétés, ou avec votre compte.",
+      "Chaque notification passe par le service de notification de l'éditeur de votre navigateur : Google pour Chrome et la plupart des navigateurs basés sur Chromium, Mozilla pour Firefox, Apple pour Safari, Microsoft pour Edge sous Windows. Ce service peut se trouver hors de l'Union européenne. Il voit qu'une notification vous est envoyée et à quel moment ; son contenu est chiffré pour votre navigateur, et ce service ne peut pas le lire.",
+      "Une notification contient seulement l'adresse e-mail vérifiée de l'expéditeur. Elle ne contient jamais le titre ni le texte du message, ni le nom choisi par l'expéditeur. Les notifications sont facultatives : l'e-mail d'arrivée reste envoyé.",
+    ]) {
+      expect(flat).toContain(sentence);
+    }
+    // fr() ran on the new paragraphs: a no-break space before the colon.
+    expect(text).toContain("votre navigateur : Google");
+    // The legal-review marker is a code comment, never rendered.
+    expect(text).not.toContain("À VALIDER PAR UN JURISTE");
+  });
+
+  it("keeps the new section free of end-to-end wording and of any promise", async () => {
+    const { html } = await getPage(path);
+    const start = html.indexOf('<h2 id="notifications">');
+    const end = html.indexOf("<h2>Qui sommes-nous</h2>");
+    const added = flatten(decodeEntities(html.slice(start, end)));
+    expect(added.length).toBeGreaterThan(500);
+    expect(added).not.toMatch(FORBIDDEN_WORDING);
+    expect(added).not.toMatch(/garanti|inviolable|sans risque|infaillible/i);
+    // The section states no delay figure.
+    expect(added).not.toMatch(/minute|seconde|instantan|temps réel|immédiat/i);
+  });
+
+  it("never says push, abonnement (outside « adresse d'abonnement ») or service worker in the new section", async () => {
+    const { html } = await getPage(path);
+    const start = html.indexOf('<h2 id="notifications">');
+    const end = html.indexOf("<h2>Qui sommes-nous</h2>");
+    const added = flatten(decodeEntities(html.slice(start, end)));
+    expect(added).not.toMatch(/\bpush\b|service worker/i);
+    expect(added.replaceAll("adresse d'abonnement", "")).not.toMatch(
+      /abonnement/i,
+    );
+  });
+
+  it("keeps the tense rule header comment up to date", () => {
+    expect(securiteSource).toContain("phase 04.1");
+    expect(securiteSource).toContain("À VALIDER PAR UN JURISTE");
+  });
+
   it("links the confirmation page to the limits section: the anchor exists once", async () => {
     const { html } = await getPage(path);
     expect(html.split('id="limites"')).toHaveLength(2);
