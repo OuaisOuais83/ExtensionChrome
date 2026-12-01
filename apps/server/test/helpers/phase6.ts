@@ -190,10 +190,20 @@ export interface ScanHit {
 }
 
 // The table and column of every cell that contains one of the needles, compared byte for byte
-// (text and BLOB alike). One query per table. Test-only: the names come from sqlite_master, never
-// from a user.
-export async function scanAllTables(needles: string[]): Promise<ScanHit[]> {
+// (text and BLOB alike). A needle is a string (its UTF-8 bytes) or raw bytes (a sealed brief or a
+// wrap). One query per table. Test-only: the names come from sqlite_master, never from a user.
+export async function scanAllTables(
+  needles: Array<string | Uint8Array>,
+): Promise<ScanHit[]> {
   const hits: ScanHit[] = [];
+  const binds = needles.map((needle) =>
+    typeof needle === "string"
+      ? needle
+      : needle.buffer.slice(
+          needle.byteOffset,
+          needle.byteOffset + needle.byteLength,
+        ),
+  );
   for (const table of await allTables()) {
     const info = await env.DB.prepare(`PRAGMA table_info("${table}")`).all<{
       name: string;
@@ -213,7 +223,7 @@ export async function scanAllTables(needles: string[]): Promise<ScanHit[]> {
       )
       .join(", ")} FROM "${table}"`;
     const found = await env.DB.prepare(sql)
-      .bind(...needles)
+      .bind(...binds)
       .first<Record<string, number | null>>();
     for (const [column, flag] of Object.entries(found ?? {})) {
       if (flag === 1) {
