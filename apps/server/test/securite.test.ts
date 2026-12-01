@@ -171,7 +171,7 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
     expect(added.length).toBeGreaterThan(500);
     expect(added).not.toMatch(FORBIDDEN_WORDING);
     expect(added).not.toMatch(
-      /inviolable|sans risque|protégé contre|garanti(?!es)|infaillible|\ba compris\b|\ba bien lu\b|empêche/i,
+      /inviolable|sans risque|protégé contre|infaillible|à l'abri|\b(?:est|sont|soit|soient)\s+garanti|\ba compris\b|\ba bien lu\b|empêche/i,
     );
   });
 

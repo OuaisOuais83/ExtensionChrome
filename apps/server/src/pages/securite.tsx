@@ -1,19 +1,28 @@
 // Public confidentiality page, served at /securite and /security (same handler, no redirect).
 // Tense rule for every sentence: either it describes a mechanism the deployment delivers, in the
 // present tense, or it is written in the future tense. Phase 3 delivers sending, encrypted storage
-// with a key per message and the web reading; Claude-side reading (phase 4) and the purge of
-// expired content (phase 5) are not stated in the present.
+// with a key per message and the web reading. Phase 4 delivers the reading in Claude with its
+// guards (acceptance only on the web, untrusted presentation, held sends, caps): the two sections
+// « Quand votre Claude lit un message reçu » and « Ce que ces règles ne garantissent pas » are
+// therefore in the present tense, and the second one says what these rules do not guarantee. The
+// purge of expired content (phase 5) is not stated in the present. No sentence of this page may
+// promise that an attack is impossible (UI-SPEC D31, D35).
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
+import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
 import { Card } from "../ui/components.tsx";
-import { type NavState, Page, renderPage } from "../ui/page.tsx";
+import { fr, type NavState, Page, renderPage } from "../ui/page.tsx";
 
 interface Section {
   title: string;
+  // Anchor of the heading, for a link from another page (the confirmation page links to limites).
+  id?: string;
   paragraphs: string[];
   quote?: true;
 }
 
 function sections(productName: string): Section[] {
+  // The window is the runtime constant, never a literal duration.
+  const window = fmtDuration(TAINT_TTL_MS);
   return [
     {
       title: "Où en est le service",
@@ -40,6 +49,25 @@ function sections(productName: string): Section[] {
         "Aucune publicité n'apparaît dans les résultats de nos outils. Aucun outil du service ne lit l'historique de vos conversations.",
         "Aucune action ne sera jamais déclenchée automatiquement à l'arrivée d'un message.",
       ],
+    },
+    {
+      title: "Quand votre Claude lit un message reçu",
+      paragraphs: [
+        "Votre Claude ne peut lire un message reçu qu'après que vous l'avez accepté vous-même, sur une page web de ce service. Aucun outil du service ne permet d'accepter un message. Avant l'acceptation, votre Claude ne voit que des informations produites par le service (l'adresse e-mail vérifiée de l'expéditeur, la date et la taille), et le nom que l'expéditeur a lui-même choisi, présenté comme non vérifié, filtré et limité en longueur.",
+        "Quand votre Claude lit un message accepté, le texte lui arrive présenté comme écrit par quelqu'un d'autre, entre des repères choisis au hasard à chaque lecture. Nous retirons d'abord les caractères invisibles et nous neutralisons les images et les liens écrits en Markdown.",
+        `Après chaque lecture d'un message, tout envoi demandé par votre Claude reste en attente pendant ${window} : il ne part que si vous le confirmez sur une page web de ce service, où vous voyez le destinataire et le texte exact. Aucun outil du service ne peut donner cette confirmation.`,
+        "Les envois sont aussi plafonnés par compte, par heure, par jour et par destinataire. Au-delà, l'envoi est refusé et rien ne part.",
+      ].map(fr),
+    },
+    {
+      title: "Ce que ces règles ne garantissent pas",
+      id: "limites",
+      paragraphs: [
+        "Ces règles réduisent le risque qu'un message cherche à diriger votre Claude ; elles ne le suppriment pas. Nous ne pouvons pas promettre qu'un texte reçu n'influencera jamais votre Claude.",
+        `La confirmation s'applique pendant ${window} après la dernière lecture. Si une même conversation se poursuit plus longtemps, les envois suivants ne demandent plus de confirmation.`,
+        "Si un agent pilote votre navigateur à votre place, il peut ouvrir la page de confirmation et la valider. Cette page est la meilleure protection que nous offrons aujourd'hui ; ce n'est pas une garantie absolue.",
+        "Ces règles ne concernent que ce service. Elles ne contrôlent pas ce que votre Claude fait avec vos autres connecteurs, par exemple une messagerie, des documents ou un navigateur.",
+      ].map(fr),
     },
     {
       title: "Où sont vos données",
@@ -77,7 +105,7 @@ function SecuritePage(props: { productName: string; nav?: NavState }) {
         </header>
         {sections(productName).map((section) => (
           <section>
-            <h2>{section.title}</h2>
+            <h2 id={section.id}>{section.title}</h2>
             {section.quote ? (
               <Card>
                 <blockquote>{section.paragraphs[0]}</blockquote>
