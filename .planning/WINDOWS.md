@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 6
+open_count: 7
 waived_count: 0
 fixed_count: 1
-total_count: 7
-last_updated: 2026-12-01T08:30:05.578Z
+total_count: 8
+last_updated: 2026-12-01T09:07:54.118Z
 ---
 
 # Broken Windows Ledger
@@ -22,6 +22,7 @@ last_updated: 2026-12-01T08:30:05.578Z
 | 5 | 3 | todo | apps/server/src/ui/page.tsx |  | 03-10 review quick-wins, not defects: long verified e-mail breaks mid-word at 320 px (consider wbr after @); nav 'Se déconnecter' button text sits 1 px right of the links; inbox rows differ only by time and size when one sender sent several messages | open |  | 2026-11-30T17:35:25.911Z |  |
 | 6 | 4 | stub | apps/server/src/pages/confirmer.tsx |  | UntrustedBlock label « Écrit par votre Claude » uses the phase-3 who slot as a stop-gap; 04-07 renders the self-written label | open |  | 2026-12-01T08:22:59.043Z |  |
 | 7 | 4 | stub | apps/server/src/read/model-text.ts |  | pendingResultText cites the « Envois en attente » rubrique that 04-09 builds; no list page exists yet | open |  | 2026-12-01T08:22:59.118Z |  |
+| 8 | 4 | deviation | apps/server/wrangler.jsonc |  | SPIKE_TOOLS is on in production until the owner has done the 01-07 real-account measurements; switch to off and redeploy, then check tools/list holds neither spike tool (T-04-19, T-04-20) | open |  | 2026-12-01T09:07:54.118Z |  |
 
 ````json
 [
@@ -113,6 +114,19 @@ last_updated: 2026-12-01T08:30:05.578Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-01T08:22:59.118Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 8,
+    "kind": "deviation",
+    "phase": "4",
+    "file": "apps/server/wrangler.jsonc",
+    "line": null,
+    "description": "SPIKE_TOOLS is on in production until the owner has done the 01-07 real-account measurements; switch to off and redeploy, then check tools/list holds neither spike tool (T-04-19, T-04-20)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T09:07:54.118Z",
     "resolved_at": null,
     "milestone": null
   }
