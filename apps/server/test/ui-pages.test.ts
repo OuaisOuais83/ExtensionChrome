@@ -12,7 +12,7 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { safeNext } from "../src/auth/next-url.ts";
-import { CSP_AUTHORIZE, CSP_PAGE } from "../src/ui/page.tsx";
+import { CSP_AUTHORIZE, CSP_NOTIFICATIONS, CSP_PAGE } from "../src/ui/page.tsx";
 import {
   authorizeAndApprove,
   BASE,
@@ -45,7 +45,9 @@ interface Fixtures {
 interface PageCase {
   name: string;
   status: number;
-  csp?: "authorize";
+  csp?: "authorize" | "notifications";
+  // /notifications only: the one page that loads a script (plan 04.1-06).
+  script?: boolean;
   // Phase-3 pages: which shell the page uses (focus has no navigation) and, when set, the exact
   // number of primary buttons (the reading, link and refused pages carry none).
   shell?: "focus" | "app";
@@ -514,7 +516,11 @@ function violations(
   );
   rule(
     headers.get("content-security-policy") ===
-      (testCase.csp === "authorize" ? CSP_AUTHORIZE : CSP_PAGE),
+      (testCase.csp === "authorize"
+        ? CSP_AUTHORIZE
+        : testCase.csp === "notifications"
+          ? CSP_NOTIFICATIONS
+          : CSP_PAGE),
     "CSP is not the exact string of the page type",
   );
   rule(
@@ -575,7 +581,19 @@ function violations(
   }
   rule(!html.includes("<style"), "inline <style>");
   rule(!html.includes(" style="), "style attribute");
-  rule(!html.includes("<script"), "script element");
+  if (testCase.script) {
+    rule(
+      (html.match(/<script[\s\S]*?<\/script>/g) ?? []).join("") ===
+        '<script src="/assets/push/activer.js" defer=""></script>',
+      "not exactly the one deferred page script",
+    );
+  } else {
+    rule(!html.includes("<script"), "script element");
+    rule(
+      !/\shidden[\s=>/]/.test(html),
+      "hidden attribute outside /notifications",
+    );
+  }
   rule(!html.includes("unsafe-inline"), "unsafe-inline in the page");
   const refs = assetReferences(html);
   rule(refs.length > 0, "no stylesheet or asset reference at all");
@@ -664,12 +682,17 @@ describe("page contract sweep", () => {
       shown: { response: Response; html: string },
       primary = 0,
     ) => {
+      // The page itself (a GET) loads the one script, under its own policy, and holds the one
+      // primary button of the activation block; the refusals of its forms are status pages.
+      const page = name.startsWith("/notifications");
       const testCase: PageCase = {
         name,
         status,
         shell: "app",
-        primary,
+        primary: page ? 1 : primary,
         noDanger: true,
+        csp: page ? "notifications" : undefined,
+        script: page,
         load: async () => shown,
       };
       all.push(...violations(name, testCase, shown.response, shown.html));
@@ -769,12 +792,17 @@ describe("page contract sweep", () => {
       shown: { response: Response; html: string },
       primary = 0,
     ) => {
+      // The page itself (a GET) loads the one script, under its own policy, and holds the one
+      // primary button of the activation block; the refusals of its forms are status pages.
+      const page = name.startsWith("/notifications");
       const testCase: PageCase = {
         name,
         status,
         shell: "app",
-        primary,
+        primary: page ? 1 : primary,
         noDanger: true,
+        csp: page ? "notifications" : undefined,
+        script: page,
         load: async () => shown,
       };
       all.push(...violations(name, testCase, shown.response, shown.html));

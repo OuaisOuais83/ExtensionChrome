@@ -9,7 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/app.ts";
 import { fmtDuration } from "../src/core/policy/egress.ts";
 import { REMIND_INTERVAL_MS } from "../src/core/reminders.ts";
-import { CSP_PAGE, fmtDay, fmtTime } from "../src/ui/page.tsx";
+import {
+  CSP_NOTIFICATIONS,
+  CSP_PAGE,
+  fmtDay,
+  fmtTime,
+} from "../src/ui/page.tsx";
 import {
   BASE,
   type ConsoleCapture,
@@ -132,7 +137,7 @@ describe("GET /notifications", () => {
     const shown = await show("/notifications", me.cookie);
     expect(shown.response.status).toBe(200);
     expect(shown.response.headers.get("Content-Security-Policy")).toBe(
-      CSP_PAGE,
+      CSP_NOTIFICATIONS,
     );
     expect(shown.response.headers.get("Cache-Control")).toBe("no-store");
     expect(shown.response.headers.get("Referrer-Policy")).toBe("no-referrer");
@@ -161,8 +166,8 @@ describe("GET /notifications", () => {
       `${PHRASE_LEAD} voir la phrase à copier`,
     );
     expect(shown.html).toContain('href="/installer#etre-prevenu"');
-    expect(shown.html).not.toContain("<script");
-    expect(shown.html).not.toContain("btn--primary");
+    expect((shown.html.match(/<script/g) ?? []).length).toBe(1);
+    expect((shown.html.match(/btn--primary/g) ?? []).length).toBe(1);
     expect(shown.html).not.toContain("btn--danger");
     expect(shown.html).not.toContain("<style");
     expect(shown.html).not.toContain("style=");
@@ -201,7 +206,7 @@ describe("GET /notifications", () => {
       /<button class="btn btn--secondary" type="submit" name="rappels" value="on">Réactiver les rappels dans Claude<\/button>/,
     );
     expect(shown.html).not.toContain('value="off"');
-    expect(shown.html).not.toContain("btn--primary");
+    expect((shown.html.match(/btn--primary/g) ?? []).length).toBe(1);
   });
 
   it("says « depuis ce site » without the warning when the switch was made on the web", async () => {
@@ -243,7 +248,7 @@ describe("GET /notifications", () => {
     for (const msg of ["unknown", "__proto__", "constructor", "x%3Cb%3E"]) {
       const none = await show(`/notifications?msg=${msg}`, me.cookie);
       expect(none.response.status, msg).toBe(200);
-      expect(none.html, msg).not.toContain('class="alert');
+      expect(outsideRegion(none.html), msg).not.toContain('class="alert');
       expect(none.html, msg).not.toContain(msg);
     }
   });
@@ -512,6 +517,20 @@ async function seedSub(
   return { id, endpoint };
 }
 
+// The data-etat names of the region whose element has no hidden attribute, sorted.
+function visibleEtats(html: string): string[] {
+  return [...html.matchAll(/<[a-z0-9]+\s[^>]*data-etat="([^"]+)"[^>]*>/g)]
+    .filter((match) => !/\shidden(?:=""|[\s>/])/.test(match[0]))
+    .map((match) => match[1] ?? "")
+    .sort();
+}
+
+// The page without the state region, whose hidden blocks hold alerts of their own.
+function outsideRegion(html: string): string {
+  const region = regionOf(html);
+  return region === "" ? html : html.replace(region, "");
+}
+
 function regionOf(html: string): string {
   return (
     /<div id="notifications"[\s\S]*?<\/div>\s*(?=<h3|<details|<\/section>)/.exec(
@@ -546,9 +565,8 @@ describe("GET /notifications, section « Sur cet ordinateur »", () => {
       expect(section, String(forbidden)).not.toMatch(forbidden);
     }
     expect(shown.response.headers.get("Content-Security-Policy")).toBe(
-      CSP_PAGE,
+      CSP_NOTIFICATIONS,
     );
-    expect(shown.html).not.toContain("<script");
   });
 
   it("renders the state region with the VAPID key and data-abonne non, showing only the no-script line", async () => {
@@ -559,16 +577,12 @@ describe("GET /notifications, section « Sur cet ordinateur »", () => {
         `<div id="notifications" data-cle="${env.VAPID_PUBLIC_KEY}" data-abonne="non" aria-live="polite">`,
       ),
     );
-    expect(shown.html).toContain('data-etat="sans-script"');
-    expect(shown.html).not.toContain('data-etat="actif"');
+    expect(visibleEtats(shown.html)).toEqual(["sans-script"]);
     expect(strip(regionOf(shown.html))).toContain(SANS_SCRIPT);
-    expect(shown.html).not.toContain("Envoyer une notification d'essai");
-    expect(shown.html).not.toContain("Désactiver sur ce navigateur");
     // No list, no global switch, no caption with no subscription.
     expect(shown.html).not.toContain("Vos navigateurs");
     expect(shown.html).not.toContain("tout-desactiver");
     expect(shown.html).not.toContain("Heures de Paris.");
-    expect(shown.html).not.toContain("btn--primary");
     expect(strip(shown.html)).toContain("Rien n'apparaît ?");
     const details =
       /<details class="details">[\s\S]*?Rien n'apparaît \?[\s\S]*?<\/details>/.exec(
@@ -605,8 +619,7 @@ describe("GET /notifications, section « Sur cet ordinateur »", () => {
       `${me.cookie}; relay_push=${mine.id}`,
     );
     expect(shown.html).toContain('data-abonne="oui"');
-    expect(shown.html).toContain('data-etat="actif"');
-    expect(shown.html).not.toContain('data-etat="sans-script"');
+    expect(visibleEtats(shown.html)).toEqual(["actif"]);
     const region = decode(regionOf(shown.html));
     expect(strip(region)).toContain("Activées sur ce navigateur");
     expect(region).toContain("tag tag--ok");
@@ -616,8 +629,6 @@ describe("GET /notifications, section « Sur cet ordinateur »", () => {
     expect(region).toMatch(
       /<form method="post" action="\/notifications\/desabonnement">\s*<button class="btn btn--secondary" type="submit">Désactiver sur ce navigateur<\/button>/,
     );
-    expect(shown.html).not.toContain("btn--primary");
-    expect(shown.html).not.toContain("<script");
   });
 
   it("treats a cookie naming another user's row, or garbage, as not subscribed", async () => {
@@ -630,7 +641,7 @@ describe("GET /notifications, section « Sur cet ordinateur »", () => {
         `${me.cookie}; relay_push=${value}`,
       );
       expect(shown.html, value).toContain('data-abonne="non"');
-      expect(shown.html, value).not.toContain('data-etat="actif"');
+      expect(visibleEtats(shown.html), value).toEqual(["sans-script"]);
     }
   });
 
@@ -667,7 +678,7 @@ describe("GET /notifications, section « Sur cet ordinateur »", () => {
     expect(chrome).toContain("tag tag--ok");
     expect(strip(chrome ?? "")).toContain("Ce navigateur");
     expect(strip(firefox ?? "")).not.toContain("Ce navigateur");
-    expect((text.match(/Ce navigateur(?! peut)/g) ?? []).length).toBe(1);
+    expect((shown.html.match(/Ce navigateur<\/span>/g) ?? []).length).toBe(1);
     expect(strip(chrome ?? "")).toContain(`Activées le ${fmtDay(created)}`);
     expect(strip(chrome ?? "")).toContain(
       `Dernière notification reçue par le service le ${fmtDay(Date.parse("2026-11-25T10:30:00Z"))} à ${fmtTime(Date.parse("2026-11-25T10:30:00Z"))}`,
@@ -722,7 +733,7 @@ describe("GET /notifications, section « Sur cet ordinateur »", () => {
     const other = await user("p41-pc-theirs");
     await seedSub(other.id, { service: "apple" });
     const shown = await show("/notifications", me.cookie);
-    expect(shown.html).not.toContain("Safari");
+    expect(shown.html).not.toContain('<h3 class="row-title">Safari');
     expect(shown.html).not.toContain("Vos navigateurs");
   });
 
@@ -824,7 +835,9 @@ describe("flashes of the browser channel", () => {
         expect(text).toContain(flash.lead);
       }
       expect(text).toContain(flash.text);
-      expect((shown.html.match(/class="alert alert--/g) ?? []).length).toBe(1);
+      expect(
+        (outsideRegion(shown.html).match(/class="alert alert--/g) ?? []).length,
+      ).toBe(1);
     },
   );
 
@@ -837,7 +850,7 @@ describe("flashes of the browser channel", () => {
     );
     expect(shown.html).toContain('data-abonne="non"');
     expect(shown.html).toContain("Firefox");
-    expect(strip(shown.html)).not.toContain("Activées sur ce navigateur");
+    expect(visibleEtats(shown.html)).toEqual(["sans-script"]);
     expect(shown.html).not.toContain(kept.endpoint);
     const rows = shown.html.match(/<li class="row card">[\s\S]*?<\/li>/g) ?? [];
     for (const row of rows) {
@@ -849,7 +862,294 @@ describe("flashes of the browser channel", () => {
     const me = await user("p41-fl-unknown");
     for (const msg of ["essai", "essai-envoye2", "ACTIVEES"]) {
       const shown = await show(`/notifications?msg=${msg}`, me.cookie);
-      expect(shown.html, msg).not.toContain('class="alert');
+      expect(outsideRegion(shown.html), msg).not.toContain('class="alert');
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Plan 04.1-06: the one page script, its policy and every state block (UI-SPEC P45, D80 to D82)
+// ---------------------------------------------------------------------------------------------
+
+// Copied from HEAD before this plan: the policies of every other page are pinned by value.
+const CSP_PAGE_HEAD =
+  "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const CSP_AUTHORIZE_HEAD =
+  "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'";
+const CSP_NOTIFICATIONS_HEAD = `${CSP_PAGE_HEAD}; script-src 'self'; connect-src 'self'; worker-src 'self'`;
+
+const ETATS = [
+  "sans-script",
+  "actif",
+  "non-pris-en-charge",
+  "a-activer",
+  "en-cours",
+  "bloque",
+  "echec-navigateur",
+  "echec-service",
+  "echec-session",
+  "echec-limite",
+  "echec-autre",
+] as const;
+
+const HOST = new URL(env.PUBLIC_BASE_URL).hostname;
+const CLOSING = "L'e-mail d'arrivée reste envoyé.";
+
+// The markup of one state block: from its opening tag to the opening tag of the next block (or the
+// end of the region).
+function blockOf(html: string, etat: string): string {
+  const region = regionOf(html);
+  const starts = [...region.matchAll(/<[a-z0-9]+\s[^>]*data-etat="([^"]+)"/g)];
+  const at = starts.findIndex((match) => match[1] === etat);
+  if (at < 0) {
+    return "";
+  }
+  const from = starts[at]?.index ?? 0;
+  const to = starts[at + 1]?.index ?? region.length;
+  return region.slice(from, to);
+}
+
+const BLOCK_COPY: Array<{
+  etat: (typeof ETATS)[number];
+  lead?: string;
+  text: string;
+  alert?: "alert--warn" | "alert--error";
+}> = [
+  {
+    etat: "non-pris-en-charge",
+    alert: "alert--warn",
+    lead: `Ce navigateur ne peut pas recevoir les notifications de ${PRODUCT}.`,
+    text: "C'est le cas sur iPhone et iPad pour l'instant, et dans certains navigateurs. Sur ordinateur, Chrome, Edge, Firefox et Safari les prennent en charge. L'e-mail d'arrivée reste envoyé.",
+  },
+  {
+    etat: "a-activer",
+    text: `Votre navigateur va vous demander l'autorisation d'afficher des notifications pour ${HOST}.`,
+  },
+  {
+    etat: "en-cours",
+    text: "Votre navigateur vous demande l'autorisation…",
+  },
+  {
+    etat: "bloque",
+    alert: "alert--warn",
+    lead: "Les notifications sont bloquées pour ce site dans ce navigateur.",
+    text: `Pour les débloquer, ouvrez les réglages du site depuis l'icône placée à gauche de l'adresse ${HOST}, autorisez les notifications, puis rechargez cette page. ${CLOSING}`,
+  },
+  {
+    etat: "echec-navigateur",
+    alert: "alert--error",
+    lead: "L'activation n'a pas abouti.",
+    text: `Votre navigateur n'a pas pu créer l'abonnement, ce qui arrive en navigation privée ou quand les notifications sont coupées dans ses réglages. Réessayez depuis une fenêtre normale. ${CLOSING}`,
+  },
+  {
+    etat: "echec-service",
+    alert: "alert--error",
+    lead: "L'activation n'a pas abouti.",
+    text: `Ce navigateur utilise un service de notification que ${PRODUCT} ne prend pas en charge. Essayez avec Chrome, Edge, Firefox ou Safari. ${CLOSING}`,
+  },
+  {
+    etat: "echec-session",
+    alert: "alert--error",
+    lead: "L'activation n'a pas abouti.",
+    text: `Votre session a expiré. Rechargez la page et reconnectez-vous, puis réessayez. ${CLOSING}`,
+  },
+  {
+    etat: "echec-limite",
+    alert: "alert--error",
+    lead: "L'activation n'a pas abouti.",
+    text: `Trop de tentatives en peu de temps. Réessayez un peu plus tard. ${CLOSING}`,
+  },
+  {
+    etat: "echec-autre",
+    alert: "alert--error",
+    lead: "L'activation n'a pas abouti.",
+    text: `Le service n'a pas pu enregistrer ce navigateur. Réessayez dans un instant. ${CLOSING}`,
+  },
+];
+
+describe("GET /notifications, the page script and its policy", () => {
+  it("pins the three policies by value", () => {
+    expect(CSP_PAGE).toBe(CSP_PAGE_HEAD);
+    expect(CSP_NOTIFICATIONS).toBe(CSP_NOTIFICATIONS_HEAD);
+  });
+
+  it("sends the page policy plus script, connect and worker for itself only", async () => {
+    const me = await user("p41-sc-csp");
+    const shown = await show("/notifications", me.cookie);
+    expect(shown.response.headers.get("Content-Security-Policy")).toBe(
+      CSP_NOTIFICATIONS_HEAD,
+    );
+    expect(shown.response.headers.get("Cache-Control")).toBe("no-store");
+    const other = await SELF.fetch(`${BASE}/securite`);
+    await other.text();
+    expect(other.headers.get("Content-Security-Policy")).toBe(CSP_PAGE_HEAD);
+    expect(other.headers.get("Content-Security-Policy")).not.toBe(
+      CSP_AUTHORIZE_HEAD,
+    );
+  });
+
+  it("holds exactly one script element: the file, deferred, no inline code, no nonce", async () => {
+    const me = await user("p41-sc-tag");
+    const shown = await show("/notifications", me.cookie);
+    const scripts = shown.html.match(/<script[\s\S]*?<\/script>/g) ?? [];
+    expect(scripts).toEqual([
+      '<script src="/assets/push/activer.js" defer=""></script>',
+    ]);
+    expect(shown.html).not.toMatch(
+      /nonce|integrity|onclick|onsubmit|javascript:/i,
+    );
+    expect(shown.html.indexOf("<script")).toBeGreaterThan(
+      shown.html.indexOf("</footer>"),
+    );
+  });
+
+  it("carries no script and keeps the page policy when Web Push is not configured", async () => {
+    const me = await user("p41-sc-nokey");
+    const response = await app.fetch(
+      new Request(`${BASE}/notifications`, {
+        headers: { ...BROWSER, Cookie: me.cookie },
+      }),
+      { ...env, VAPID_PUBLIC_KEY: undefined } as unknown as Env,
+      createExecutionContext(),
+    );
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(html).not.toContain("<script");
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_PAGE_HEAD);
+  });
+
+  it("renders the eleven blocks in order, hidden except the one this request shows without script", async () => {
+    const me = await user("p41-sc-blocks");
+    const mine = await seedSub(me.id);
+    const anonymousBrowser = await show("/notifications", me.cookie);
+    const knownBrowser = await show(
+      "/notifications",
+      `${me.cookie}; relay_push=${mine.id}`,
+    );
+    for (const [shown, visible] of [
+      [anonymousBrowser, "sans-script"],
+      [knownBrowser, "actif"],
+    ] as const) {
+      const names = [
+        ...regionOf(shown.html).matchAll(/data-etat="([^"]+)"/g),
+      ].map((match) => match[1]);
+      expect(names).toEqual([...ETATS]);
+      expect(visibleEtats(shown.html)).toEqual([visible]);
+    }
+  });
+
+  it.each(BLOCK_COPY)(
+    "renders the block $etat with its exact copy",
+    async (copy) => {
+      const me = await user(`p41-sc-${copy.etat}`);
+      const shown = await show("/notifications", me.cookie);
+      const block = blockOf(shown.html, copy.etat);
+      expect(block, copy.etat).not.toBe("");
+      const text = strip(block);
+      if (copy.lead) {
+        expect(text).toContain(copy.lead);
+      }
+      expect(text).toContain(copy.text);
+      if (copy.alert) {
+        expect(block).toContain(`class="alert ${copy.alert}"`);
+        expect(block).toContain(
+          copy.alert === "alert--error" ? 'role="alert"' : "alert-circle",
+        );
+      }
+    },
+  );
+
+  it("puts the one primary button in a-activer: a real button, no submit, no colour of danger", async () => {
+    const me = await user("p41-sc-primary");
+    const shown = await show("/notifications", me.cookie);
+    expect((shown.html.match(/btn--primary/g) ?? []).length).toBe(1);
+    expect(blockOf(shown.html, "a-activer")).toContain(
+      '<button class="btn btn--primary" type="button" data-action="activer">Activer les notifications</button>',
+    );
+    expect(shown.html).not.toContain("btn--danger");
+    expect(blockOf(shown.html, "en-cours")).not.toContain("<button");
+    for (const copy of BLOCK_COPY.filter((item) => item.alert)) {
+      expect(blockOf(shown.html, copy.etat)).not.toContain("<button");
+    }
+  });
+
+  it("leaves nothing for the script to write: every sentence it can show is already in the page", async () => {
+    const me = await user("p41-sc-nowrite");
+    const shown = await show("/notifications", me.cookie);
+    const text = strip(regionOf(shown.html));
+    for (const copy of BLOCK_COPY) {
+      if (copy.lead) {
+        expect(text).toContain(copy.lead);
+      }
+      expect(text).toContain(copy.text);
+    }
+    expect(text).toContain("Activer les notifications");
+  });
+
+  it("renders the same state names as the script uses", async () => {
+    const me = await user("p41-sc-names");
+    const shown = await show("/notifications", me.cookie);
+    const rendered = [
+      ...new Set(
+        [...shown.html.matchAll(/data-etat="([^"]+)"/g)].map((m) => m[1] ?? ""),
+      ),
+    ].sort();
+    const script = await SELF.fetch(`${BASE}/assets/push/activer.js`);
+    const source = await script.text();
+    const table = /ETAT\s*=\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
+    const used = [...table.matchAll(/"([^"]+)"/g)]
+      .map((match) => match[1] ?? "")
+      .sort();
+    expect(used).toEqual(rendered);
+    expect(rendered).toEqual([...ETATS].sort());
+  });
+
+  it("shows a flash and every block together, with the script still loaded", async () => {
+    const me = await user("p41-sc-flash");
+    const shown = await show("/notifications?msg=activees", me.cookie);
+    expect(shown.response.headers.get("Content-Security-Policy")).toBe(
+      CSP_NOTIFICATIONS_HEAD,
+    );
+    expect((shown.html.match(/<script/g) ?? []).length).toBe(1);
+    expect(visibleEtats(shown.html)).toEqual(["sans-script"]);
+  });
+});
+
+describe("every other page", () => {
+  it("keeps the page policy, no script and no hidden attribute", async () => {
+    const me = await user("p41-sc-other");
+    for (const path of [
+      "/messages",
+      "/installer",
+      "/securite",
+      "/appareils",
+      "/contacts",
+    ]) {
+      const shown = await show(path, me.cookie);
+      expect(shown.response.status, path).toBe(200);
+      expect(shown.response.headers.get("Content-Security-Policy"), path).toBe(
+        CSP_PAGE_HEAD,
+      );
+      expect(shown.html, path).not.toContain("<script");
+      expect(shown.html, path).not.toMatch(/\shidden[\s=>/]/);
+    }
+    const signIn = await show("/connexion");
+    expect(signIn.response.headers.get("Content-Security-Policy")).toBe(
+      CSP_PAGE_HEAD,
+    );
+    expect(signIn.html).not.toContain("<script");
+  });
+});
+
+describe("the stylesheet of the page script", () => {
+  it("gains the hidden attribute rule and the phase stamp, nothing else", async () => {
+    const response = await SELF.fetch(`${BASE}/assets/relay.css`);
+    const css = await response.text();
+    expect(css).toMatch(
+      /^\[hidden\]\s*\{\s*display:\s*none\s*!important;?\s*\}/m,
+    );
+    expect(css).toContain(
+      "/* phase 04.1: no new token · no new class · one attribute rule [hidden] · one page script (/notifications only) · pre-emit critique: P4 H4 E4 S4 R5 V4 */",
+    );
   });
 });

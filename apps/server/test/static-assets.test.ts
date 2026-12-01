@@ -26,7 +26,7 @@ const IMMUTABLE = "public, max-age=31536000, immutable";
 
 const EXPECTED: Record<
   string,
-  { type: string; cache: string; nosniff: boolean }
+  { type: string; cache: string; nosniff: boolean; csp?: string }
 > = {
   "/assets/relay.css": {
     type: "text/css; charset=utf-8",
@@ -53,6 +53,19 @@ const EXPECTED: Record<
     cache: IMMUTABLE,
     nosniff: false,
   },
+  // Plan 04.1-06: the service worker takes its own policy from its response (a worker does not
+  // inherit the page's); the opt-in script is loaded by one page and needs none of its own.
+  "/assets/push/sw.js": {
+    type: "text/javascript; charset=utf-8",
+    cache: "no-cache",
+    nosniff: true,
+    csp: "default-src 'none'",
+  },
+  "/assets/push/activer.js": {
+    type: "text/javascript; charset=utf-8",
+    cache: "no-cache",
+    nosniff: true,
+  },
 };
 
 describe("bundled static files", () => {
@@ -68,6 +81,9 @@ describe("bundled static files", () => {
       expect(response.headers.get("cache-control")).toBe(expected.cache);
       expect(response.headers.get("x-content-type-options")).toBe(
         expected.nosniff ? "nosniff" : null,
+      );
+      expect(response.headers.get("content-security-policy")).toBe(
+        expected.csp ?? null,
       );
       expect(PUBLIC_SHA256[urlPath]).toMatch(/^[0-9a-f]{64}$/);
       expect(await sha256(await response.arrayBuffer())).toBe(
@@ -93,9 +109,46 @@ describe("bundled static files", () => {
         .status,
     ).toBe(405);
   });
+
+  it("serves the two push scripts for GET and HEAD only, and nothing else under /assets/push/", async () => {
+    for (const urlPath of ["/assets/push/sw.js", "/assets/push/activer.js"]) {
+      const response = await staticAssets.fetch(`${BASE}${urlPath}`, {
+        method: "POST",
+      });
+      expect(response.status, urlPath).toBe(405);
+      expect(response.headers.get("allow"), urlPath).toBe("GET, HEAD");
+    }
+    for (const urlPath of [
+      "/assets/push/",
+      "/assets/push",
+      "/assets/push/x.js",
+      "/assets/push/sw.js/",
+      "/assets/push/../relay.css/x",
+      "/assets/push/SW.JS",
+    ]) {
+      expect(
+        (await staticAssets.fetch(`${BASE}${urlPath}`)).status,
+        urlPath,
+      ).toBe(404);
+    }
+  });
+
+  it("serves the worker as text, so that a library module is never swallowed by the rule", async () => {
+    const worker = await (await SELF.fetch(`${BASE}/assets/push/sw.js`)).text();
+    expect(worker).toContain("showNotification");
+    expect(worker).toContain("notificationclick");
+    expect(worker).not.toMatch(/\bfetch\b/);
+  });
 });
 
 describe("wrangler.jsonc", () => {
+  it("types two exact paths as text and no wildcard script", () => {
+    const config = bindings.TEST_WRANGLER_CONFIG ?? "";
+    expect(config).toContain('"**/public/assets/push/sw.js"');
+    expect(config).toContain('"**/public/assets/push/activer.js"');
+    expect(config).not.toMatch(/"\*\*\/\*\.m?js"|"\*\.m?js"|\/push\/\*/);
+  });
+
   it("has no assets binding", () => {
     const config = bindings.TEST_WRANGLER_CONFIG ?? "";
     expect(config).toContain('"main"');
