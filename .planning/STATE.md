@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 05
 current_phase_name: Suivi, rappel et blocage
 status: executing
-stopped_at: Completed 05-04-PLAN.md
-last_updated: "2026-12-01T17:08:23.858Z"
+stopped_at: Completed 05-05-PLAN.md
+last_updated: "2026-12-01T17:23:42.548Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 05 execution started
-state_head: d542688f083608cc79a8054488d667be22d0b4b2
+state_head: 7f8213e7f0998f161b0302ac5e4a0c2234737da1
 progress:
   total_phases: 8
   completed_phases: 0
-  total_plans: 65
-  completed_plans: 48
+  total_plans: 71
+  completed_plans: 49
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 05 (Suivi, rappel et blocage) — EXECUTING
-Plan: 5 of 9
+Plan: 6 of 9
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 05 execution started
 
@@ -104,6 +104,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 5 P02 | 24 min | 3 tasks | 15 files |
 | Phase 5 P03 | 17 min | 3 tasks | 12 files |
 | Phase 5 P04 | 13 min | 2 tasks | 11 files |
+| Phase 5 P05 | 12 min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -230,6 +231,7 @@ Recent decisions affecting current work:
 - [Phase 5]: 05-02: next allow-list gains /envois, /envois/msg_*, /envois/msg_*/rappeler and the three /contacts/ct_* pages; /connexion context sentence only for /envois pages
 - [Phase 5]: 05-03: resend after a recall is a new message keyed by a UTC-day generation (:g<n>, generation 0 unchanged); recall and first read decided by markTransmitted (conditional read mark gates content); arrival e-mail re-checked right before the provider call (beforeProviderCall seam, residual T-05-13 accepted)
 - [Phase 5]: 05-04: list_sent is read-only (effect none), writes no taint and signals no id; the recipient name appears only through safeDisplayName, labelled non vérifié, for active contacts only (D54); the expired phrase is the same for expiry and end of contact (D44); the connector surface is eight tools and no tool recalls, deletes, blocks or unblocks (D40)
+- [Phase 5]: 05-05: endContact is one batch of seven statements identical on the other person's data for delete and block (viewer's own row alone is blocked vs removed); status_at set on confirmation inserts; re-contact path (05-06) must flip a removed row back to active because INSERT OR IGNORE would leave it removed
 
 ### Pending Todos
 
@@ -253,6 +255,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T17:08:23.773Z
-Stopped at: Completed 05-04-PLAN.md
+Last session: 2026-12-01T17:23:42.469Z
+Stopped at: Completed 05-05-PLAN.md
 Resume file: None
