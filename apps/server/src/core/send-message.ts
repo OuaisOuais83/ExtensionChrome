@@ -390,6 +390,23 @@ export async function prepareSend(
   return { ok: true, prepared };
 }
 
+async function bothActive(
+  db: D1Database,
+  senderId: string,
+  recipientId: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT count(*) AS n FROM contact
+        WHERE status = 'active'
+          AND ((owner_id = ?1 AND contact_user_id = ?2)
+            OR (owner_id = ?2 AND contact_user_id = ?1))`,
+    )
+    .bind(senderId, recipientId)
+    .first<{ n: number }>();
+  return row?.n === 2;
+}
+
 export async function commitSend(
   deps: SendDeps,
   prepared: PreparedSend,
@@ -421,6 +438,13 @@ export async function commitSend(
   // user, recipient and text: the confirmation and the insert cannot disagree (T-04-06, T-04-07).
   const messageColumns = `id, sender_id, recipient_id, idem_key, state, content_sha256, size_chars,
             size_bytes, canon_v, ciphertext, created_at, expires_at`;
+  // Decision P6: both directed rows are active at the commit, in the same transaction as the
+  // insert. A contact that ended between the resolution and here (a delete, a block, either side)
+  // leaves no message: the batch writes nothing and the refusal below is the unknown-name one.
+  const activePair = `EXISTS (SELECT 1 FROM contact
+                       WHERE owner_id = ?2 AND contact_user_id = ?3 AND status = 'active')
+              AND EXISTS (SELECT 1 FROM contact
+                           WHERE owner_id = ?3 AND contact_user_id = ?2 AND status = 'active')`;
   const messageStatement = heldSend
     ? deps.db
         .prepare(
@@ -430,6 +454,7 @@ export async function commitSend(
                            WHERE id = ?12 AND user_id = ?2 AND recipient_id = ?3
                              AND content_sha256 = ?5 AND status = 'pending'
                              AND expires_at > ?10)
+              AND ${activePair}
               AND ${waitingBelowCap("?13")}`,
         )
         .bind(
@@ -451,7 +476,8 @@ export async function commitSend(
         .prepare(
           `INSERT OR IGNORE INTO message (${messageColumns})
            SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11
-            WHERE ${waitingBelowCap("?12")}`,
+            WHERE ${activePair}
+              AND ${waitingBelowCap("?12")}`,
         )
         .bind(
           messageId,
@@ -571,9 +597,14 @@ export async function commitSend(
   if (byKey) {
     return sameSend(byKey, target) ? receiptOf(byKey) : CONFLICT;
   }
-  // Nothing stored and nobody holds the key: the insert was refused, either by the waiting cap
-  // (nothing was written, a held request stays open) or by a constraint. Never report a send
-  // that did not happen.
+  // Nothing stored and nobody holds the key: the insert was refused. First explanation: the
+  // contact ended before the commit (decision P6); the answer is the unknown-name one, never the
+  // cap's, so that a refusal reveals nothing about the relation.
+  if (!(await bothActive(deps.db, senderId, recipient.userId))) {
+    return { ok: false, reason: "unknown_recipient" };
+  }
+  // Otherwise the waiting cap (nothing was written, a held request stays open) or a constraint.
+  // Never report a send that did not happen.
   if (
     (await countWaiting(deps.db, senderId, recipient.userId, now)) >=
     LIMITS.waitingPerRecipient

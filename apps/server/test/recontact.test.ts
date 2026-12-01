@@ -15,6 +15,7 @@ import { prepareSend } from "../src/core/send-message.ts";
 import { keyringFromEnv } from "../src/vault/vault.ts";
 import {
   accountWithClaude,
+  type ClaudeAccount,
   callTool,
   countRows,
   sampleBrief,
@@ -72,8 +73,8 @@ async function expectActiveBoth(
 }
 
 async function canTalk(
-  a: { token: string; email: string },
-  b: { token: string; email: string },
+  a: ClaudeAccount,
+  b: ClaudeAccount,
   tag: string,
 ): Promise<void> {
   for (const [from, to, label] of [
@@ -381,7 +382,13 @@ describe("no message between people who are no longer active contacts", () => {
         o.id,
       ]),
     ).toBe(0);
-    expect(await countRows("notification", "actor_id = ?1", [o.id])).toBe(0);
+    expect(
+      await countRows(
+        "notification",
+        "actor_id = ?1 AND kind = 'message_received'",
+        [o.id],
+      ),
+    ).toBe(0);
     expect(await countRows("send_fanout", "sender = ?1", [o.id])).toBe(0);
     expect(
       await countRows("message_key", "message_id = ?1", [

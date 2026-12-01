@@ -559,9 +559,12 @@ function newContactId(): string {
 
 // One contact row of the pair, read from the invitation itself. It exists only if THIS batch
 // already moved the invitation to 'confirmed' (same resolved_at), so no row can appear for a
-// request that was refused, repeated later or never claimed. OR IGNORE: a repeat inside the
-// same millisecond meets the primary key and adds nothing.
-function contactFromInvitation(
+// request that was refused, repeated later or never claimed. The key is (owner, contact) and the
+// row stays after a delete or an unblock, so a new confirmation meets it (owner decision O2): a
+// 'removed' row is reactivated with a fresh id and the dates and invitation of this confirmation;
+// an 'active' row is left as it is (a repeat adds nothing); a 'blocked' row is never touched, by
+// any confirmation. The WHERE of the DO UPDATE is what makes that last rule.
+export function contactFromInvitation(
   db: D1Database,
   direction: "inviter_to_invitee" | "invitee_to_inviter",
   contactId: string,
@@ -575,12 +578,16 @@ function contactFromInvitation(
       : ["invitee_id", "inviter_id"];
   return db
     .prepare(
-      `INSERT OR IGNORE INTO contact
+      `INSERT INTO contact
          (id, owner_id, contact_user_id, status, invitation_id, created_at, status_at)
        SELECT ?1, ${owner}, ${other}, 'active', id, ?4, ?4
          FROM contact_invitation
         WHERE id = ?2 AND inviter_id = ?3 AND state = 'confirmed' AND resolved_at = ?4
-          AND invitee_id IS NOT NULL`,
+          AND invitee_id IS NOT NULL
+       ON CONFLICT (owner_id, contact_user_id) DO UPDATE
+          SET id = excluded.id, status = 'active', invitation_id = excluded.invitation_id,
+              created_at = excluded.created_at, status_at = excluded.status_at
+        WHERE contact.status = 'removed'`,
     )
     .bind(contactId, invitationId, inviterId, now);
 }
@@ -602,7 +609,9 @@ export async function confirmRequest(
     .prepare(
       `SELECT invitee_id FROM contact_invitation
         WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'
-          AND silenced_at IS NULL AND expires_at > ?3`,
+          AND silenced_at IS NULL AND expires_at > ?3
+          AND NOT ${BLOCKED_ROW("contact_invitation.inviter_id", "contact_invitation.invitee_id")}
+          AND NOT ${BLOCKED_ROW("contact_invitation.invitee_id", "contact_invitation.inviter_id")}`,
     )
     .bind(id, inviterId, now)
     .first<{ invitee_id: string }>();
@@ -615,7 +624,9 @@ export async function confirmRequest(
       .prepare(
         `UPDATE contact_invitation SET state = 'confirmed', resolved_at = ?3
           WHERE id = ?1 AND inviter_id = ?2 AND state = 'claimed'
-            AND silenced_at IS NULL AND expires_at > ?3`,
+            AND silenced_at IS NULL AND expires_at > ?3
+            AND NOT ${BLOCKED_ROW("contact_invitation.inviter_id", "contact_invitation.invitee_id")}
+            AND NOT ${BLOCKED_ROW("contact_invitation.invitee_id", "contact_invitation.inviter_id")}`,
       )
       .bind(id, inviterId, now),
     contactFromInvitation(
