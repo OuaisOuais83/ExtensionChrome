@@ -1,0 +1,242 @@
+// The one registration path of the connector's production tools (plan 04-05, research Pattern 1,
+// decision R12). Every production tool is registered through registerRelayTool and declares what
+// it does to the world:
+//
+//   none              reads or answers with server-authored facts only
+//   read-third-party  hands third-party text to Claude (and so records the read)
+//   egress            sends something out under the user's name
+//
+// The egress gate lives here and nowhere else: a tool declared egress supplies the four steps
+// prepare, replay, held and commit, and the wrapper decides which one runs (a repeat replays, a
+// tainted user is held, otherwise the send commits). An egress definition without those steps does
+// not compile, so a future write tool cannot skip the gate. Every call, whatever its path or its
+// failure, ends with one tool_outcome log line (tool name and outcome enum only).
+import type {
+  CallToolResult,
+  McpServer,
+  ToolAnnotations,
+} from "@modelcontextprotocol/server";
+import type { z } from "zod";
+import type { AccountProps } from "../auth/account.ts";
+import { holdSend, readTaint } from "../core/policy/egress.ts";
+import type { PreparedSend } from "../core/send-message.ts";
+import { type LogEvent, logEvent } from "../log.ts";
+import type { Keyring } from "../vault/vault.ts";
+import type { RequestMeta } from "./server.ts";
+
+export type ToolEffect = "none" | "read-third-party" | "egress";
+
+export type ToolOutcome = NonNullable<LogEvent["toolOutcome"]>;
+
+// What a tool call or an egress step produces: the answer and the closed outcome that is logged.
+export interface ToolStep {
+  result: CallToolResult;
+  outcome: ToolOutcome;
+}
+
+// The deps buildMcpServer has for one request.
+export interface RelayToolContext {
+  props: AccountProps;
+  env: Env;
+  meta: RequestMeta;
+  // The Worker's ctx.waitUntil, bound: background work that may outlive the answer.
+  waitUntil: (promise: Promise<unknown>) => void;
+}
+
+// A send that is ready to leave: validated, resolved, nothing written yet.
+export interface EgressReady {
+  prepared: PreparedSend;
+  ring: Keyring;
+}
+
+export type EgressPrepare = { refusal: ToolStep } | { ready: EgressReady };
+
+type ToolArgs<Schema extends z.ZodType | undefined> = Schema extends z.ZodType
+  ? z.output<Schema>
+  : undefined;
+
+type RelayAnnotations = Required<
+  Pick<
+    ToolAnnotations,
+    | "title"
+    | "readOnlyHint"
+    | "destructiveHint"
+    | "idempotentHint"
+    | "openWorldHint"
+  >
+>;
+
+interface BaseToolDefinition<Schema extends z.ZodType | undefined> {
+  name: string;
+  title: string;
+  // A static string: never derived from a user, a contact or a message.
+  description: string;
+  inputSchema?: Schema;
+  outputSchema?: z.ZodType;
+  annotations: RelayAnnotations;
+  // The fixed answer to an unexpected throw. The error itself is never echoed: it can carry
+  // request data.
+  failureText: string;
+  // Runs (and may log) when the call ended in an unexpected throw.
+  onFailure?: () => void;
+}
+
+export interface PlainToolDefinition<Schema extends z.ZodType | undefined>
+  extends BaseToolDefinition<Schema> {
+  effect: "none" | "read-third-party";
+  handler: (args: ToolArgs<Schema>, ctx: RelayToolContext) => Promise<ToolStep>;
+}
+
+export interface EgressToolDefinition<Schema extends z.ZodType | undefined>
+  extends BaseToolDefinition<Schema> {
+  effect: "egress";
+  // Validates and resolves; writes nothing. A refusal is returned as is.
+  prepare: (
+    args: ToolArgs<Schema>,
+    ctx: RelayToolContext,
+  ) => Promise<EgressPrepare>;
+  // The send already exists (same key or same text): no new egress, answered from the receipt.
+  replay: (
+    ready: EgressReady,
+    ctx: RelayToolContext,
+  ) => Promise<CallToolResult>;
+  // The user read third-party text recently: nothing leaves, the request is held for the human.
+  held: (
+    ready: EgressReady,
+    hold: { pendingId: string; expiresAt: number },
+    ctx: RelayToolContext,
+  ) => Promise<CallToolResult>;
+  // Not tainted: the send commits.
+  commit: (ready: EgressReady, ctx: RelayToolContext) => Promise<ToolStep>;
+}
+
+export type RelayToolDefinition<Schema extends z.ZodType | undefined> =
+  | PlainToolDefinition<Schema>
+  | EgressToolDefinition<Schema>;
+
+const TOOL_NAME = /^[a-z0-9_]{1,64}$/;
+
+// Declared effects of the tools registered on a server, for the tests.
+const EFFECTS = new WeakMap<McpServer, Map<string, ToolEffect>>();
+
+export function relayToolEffects(
+  server: McpServer,
+): ReadonlyMap<string, ToolEffect> {
+  return EFFECTS.get(server) ?? new Map();
+}
+
+// Throws at server build time: a mis-declared tool never reaches a client.
+function assertDeclaration(
+  def: RelayToolDefinition<z.ZodType | undefined>,
+): void {
+  if (!TOOL_NAME.test(def.name)) {
+    throw new Error(`tool_name_invalid:${def.name}`);
+  }
+  const { readOnlyHint, destructiveHint } = def.annotations;
+  if (def.effect === "none" && readOnlyHint !== true) {
+    throw new Error(`tool_effect_none_needs_readonly:${def.name}`);
+  }
+  if (def.effect === "read-third-party" && readOnlyHint !== false) {
+    throw new Error(`tool_effect_read_needs_write_hint:${def.name}`);
+  }
+  if (def.effect === "egress" && destructiveHint !== true) {
+    throw new Error(`tool_effect_egress_needs_destructive:${def.name}`);
+  }
+}
+
+function failure(text: string): CallToolResult {
+  return { isError: true, content: [{ type: "text" as const, text }] };
+}
+
+// The egress gate (T-04-24). A repeat is no new egress and works while tainted. A tainted user's
+// send is held server-side and only the human, on the web, can release it. A taint that cannot be
+// read fails closed: nothing is committed.
+async function runEgress<Schema extends z.ZodType | undefined>(
+  def: EgressToolDefinition<Schema>,
+  args: ToolArgs<Schema>,
+  ctx: RelayToolContext,
+): Promise<ToolStep> {
+  const step = await def.prepare(args, ctx);
+  if ("refusal" in step) {
+    return step.refusal;
+  }
+  const { ready } = step;
+  if (ready.prepared.existing) {
+    return { result: await def.replay(ready, ctx), outcome: "replayed" };
+  }
+  const now = Date.now();
+  let taint: Awaited<ReturnType<typeof readTaint>>;
+  try {
+    taint = await readTaint(ctx.env.DB, ready.prepared.senderId, now);
+  } catch {
+    def.onFailure?.();
+    return { result: failure(def.failureText), outcome: "taint_failed" };
+  }
+  if (taint.tainted) {
+    const hold = await holdSend(
+      ctx.env.DB,
+      ready.ring,
+      ready.prepared,
+      taint.sourceSenderId,
+      now,
+    );
+    return {
+      result: await def.held(ready, hold, ctx),
+      outcome: hold.existing ? "held_existing" : "held",
+    };
+  }
+  return def.commit(ready, ctx);
+}
+
+export function registerRelayTool<
+  Schema extends z.ZodType | undefined = undefined,
+>(
+  server: McpServer,
+  ctx: RelayToolContext,
+  def: RelayToolDefinition<Schema>,
+): void {
+  assertDeclaration(def as RelayToolDefinition<z.ZodType | undefined>);
+
+  const run = async (args: unknown): Promise<CallToolResult> => {
+    let step: ToolStep;
+    try {
+      step =
+        def.effect === "egress"
+          ? await runEgress(def, args as ToolArgs<Schema>, ctx)
+          : await def.handler(args as ToolArgs<Schema>, ctx);
+    } catch {
+      try {
+        def.onFailure?.();
+      } catch {
+        // A failing hook never changes the answer.
+      }
+      step = { result: failure(def.failureText), outcome: "failed" };
+    }
+    logEvent({
+      event: "tool_outcome",
+      tool: def.name,
+      toolOutcome: step.outcome,
+    });
+    return step.result;
+  };
+
+  const config = {
+    title: def.title,
+    description: def.description,
+    annotations: def.annotations,
+    ...(def.inputSchema ? { inputSchema: def.inputSchema } : {}),
+    ...(def.outputSchema ? { outputSchema: def.outputSchema } : {}),
+  };
+  // The SDK calls (args, extra) when an input schema is registered and (extra) otherwise.
+  const callback = def.inputSchema
+    ? (args: unknown) => run(args)
+    : () => run(undefined);
+  server.registerTool(def.name, config as never, callback as never);
+
+  let effects = EFFECTS.get(server);
+  if (!effects) {
+    effects = new Map();
+    EFFECTS.set(server, effects);
+  }
+  effects.set(def.name, def.effect);
+}

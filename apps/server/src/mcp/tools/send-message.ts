@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import {
   BRIEF_FIELD_LABELS,
   BRIEF_LIMITS,
@@ -6,33 +6,28 @@ import {
   validateBrief,
 } from "@relay/shared";
 import { z } from "zod";
-import { type AccountProps, resolveAccount } from "../../auth/account.ts";
+import { resolveAccount } from "../../auth/account.ts";
 import { dispatchNotification, readNotification } from "../../core/notify.ts";
 import {
   fmtDuration,
-  type Held,
-  holdSend,
   PENDING_TTL_MS,
-  readTaint,
   TAINT_TTL_MS,
 } from "../../core/policy/egress.ts";
 import { candidateLine, MAX_CANDIDATES } from "../../core/resolve-contact.ts";
 import {
   commitSend,
-  type PreparedSend,
   prepareSend,
   type SendResult,
 } from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
 import { clockUtc, pendingResultText } from "../../read/model-text.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
-
-export interface SendMessageDeps {
-  props: AccountProps;
-  env: Env;
-  // Runs the arrival e-mail after the answer has gone out.
-  waitUntil: (promise: Promise<unknown>) => void;
-}
+import {
+  type EgressReady,
+  type RelayToolContext,
+  registerRelayTool,
+  type ToolStep,
+} from "../register.ts";
 
 // The exact rule of a brief is validateBrief (code points, control characters, single-line
 // title). The bounds below are coarse guards only: twice the code-point bound in UTF-16 units,
@@ -74,10 +69,16 @@ const SendMessageOutputSchema = z.object({
 // Every refusal is an isError result with one text item and no structuredContent: the SDK
 // rewrites a structuredContent that fails the output schema, but lets an error pass untouched
 // (research Pitfall 6). No refusal text carries a contact name or any text of the brief.
-function refusal(text: string) {
+function refusal(
+  text: string,
+  outcome: ToolStep["outcome"] = "refused",
+): ToolStep {
   return {
-    isError: true as const,
-    content: [{ type: "text" as const, text }],
+    outcome,
+    result: {
+      isError: true as const,
+      content: [{ type: "text" as const, text }],
+    },
   };
 }
 
@@ -104,33 +105,110 @@ function briefRefusalText(refusal: BriefRefusal): string {
   return `Brief refusé : le champ ${label} ${reasons[refusal.reason]}. Rien n'a été envoyé.`;
 }
 
-// Write tool. A thin adapter over the sendMessage use case: it resolves the account, the
-// keyring and the arguments, and words the answer.
+// The answer to a send use case result, with its log lines. Shared by the refusals of the prepare
+// step and by the commit and replay steps, so a wording or a log line exists once.
+function renderSendResult(result: SendResult, ctx: RelayToolContext): ToolStep {
+  if (!result.ok) {
+    if (result.reason === "invalid") {
+      logEvent({ event: "message_send", sendOutcome: "refused_invalid" });
+      return refusal(briefRefusalText(result.refusal));
+    }
+    if (result.reason === "unknown_recipient") {
+      logEvent({ event: "message_send", sendOutcome: "refused_unknown" });
+      return refusal(
+        "Aucun contact confirmé ne correspond à ce destinataire : rien n'a été envoyé.",
+      );
+    }
+    if (result.reason === "ambiguous") {
+      logEvent({ event: "message_send", sendOutcome: "refused_ambiguous" });
+      // Candidate names already passed safeLabel; at most MAX_CANDIDATES lines.
+      return refusal(
+        [
+          "Plusieurs contacts correspondent à ce destinataire : rien n'a été envoyé. Candidats :",
+          ...result.candidates.map(candidateLine),
+        ].join("\n"),
+      );
+    }
+    if (result.reason === "too_many") {
+      logEvent({ event: "message_send", sendOutcome: "refused_ambiguous" });
+      return refusal(
+        `Plus de ${MAX_CANDIDATES} contacts correspondent à ce destinataire : rien n'a été envoyé. Précisez le nom ou l'adresse e-mail.`,
+      );
+    }
+    logEvent({ event: "message_send", sendOutcome: "refused_conflict" });
+    return refusal(
+      "Cette clé d'idempotence a déjà servi pour un autre brief : rien n'a été envoyé.",
+    );
+  }
+  logEvent({ event: "message_send", sendOutcome: result.status });
+  // The e-mail is a courtesy: dispatched after the answer, never awaited, never able to
+  // change it. A row already sent or suppressed (a repeat) is left alone.
+  const { notification } = result;
+  if (notification?.state === "pending") {
+    logEvent({
+      event: "notification",
+      notifyKind: "message_received",
+      notifyOutcome: "queued",
+    });
+    ctx.waitUntil(dispatchNotification(ctx.env, notification.id));
+  } else if (notification?.state === "suppressed" && result.status === "sent") {
+    logEvent({
+      event: "notification",
+      notifyKind: "message_received",
+      notifyOutcome: "suppressed",
+    });
+  }
+  const { receipt } = result;
+  const count = `Envois effectués : ${fmt(receipt.sendsTotal)}.`;
+  const sentence =
+    result.status === "duplicate"
+      ? `Brief déjà envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}`
+      : `Brief envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}`;
+  return {
+    outcome: result.status === "duplicate" ? "replayed" : "ok",
+    result: {
+      content: [{ type: "text" as const, text: sentence }],
+      structuredContent: { status: result.status, ...receipt },
+    },
+  };
+}
+
+const SEND_FAILED_TEXT =
+  "L'envoi a échoué de notre côté : rien n'a été envoyé.";
+
+// Write tool, effect egress. A thin adapter over the sendMessage use case: the four steps below
+// word the answer, and the wrapper (register.ts) alone decides which one runs. The send is never
+// committed from here without the wrapper having read the taint (SEC-02, T-04-24).
 export function registerSendMessageTool(
   server: McpServer,
-  deps: SendMessageDeps,
+  ctx: RelayToolContext,
 ): void {
-  server.registerTool(
-    "send_message",
-    {
+  registerRelayTool(server, ctx, {
+    name: "send_message",
+    title: "Envoyer un brief",
+    description:
+      "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
+    inputSchema: SendMessageInputSchema,
+    outputSchema: SendMessageOutputSchema,
+    annotations: {
       title: "Envoyer un brief",
-      description:
-        "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
-      inputSchema: SendMessageInputSchema,
-      outputSchema: SendMessageOutputSchema,
-      annotations: {
-        title: "Envoyer un brief",
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
     },
-    async (args) => {
-      const account = await resolveAccount(deps.env.DB, deps.props.userId);
+    effect: "egress",
+    // Never echoed: an internal error can carry request data.
+    failureText: SEND_FAILED_TEXT,
+    onFailure: () => {
+      logEvent({ event: "message_send", sendOutcome: "failed" });
+    },
+
+    prepare: async (args, { props, env }) => {
+      const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
         logEvent({ event: "message_send", sendOutcome: "refused_account" });
-        return refusal("Compte inconnu : reconnectez ce Claude.");
+        return { refusal: refusal("Compte inconnu : reconnectez ce Claude.") };
       }
       const brief = {
         title: args.title,
@@ -143,170 +221,106 @@ export function registerSendMessageTool(
       const checked = validateBrief(brief);
       if (!checked.ok) {
         logEvent({ event: "message_send", sendOutcome: "refused_invalid" });
-        return refusal(briefRefusalText(checked.refusal));
+        return {
+          refusal: refusal(briefRefusalText(checked.refusal)),
+        };
       }
       let ring: Awaited<ReturnType<typeof keyringFromEnv>>;
       try {
-        ring = await keyringFromEnv(deps.env);
+        ring = await keyringFromEnv(env);
       } catch {
         logEvent({ event: "message_send", sendOutcome: "failed" });
-        return refusal(
-          "L'envoi est indisponible pour le moment : rien n'a été envoyé.",
-        );
-      }
-      let result: SendResult | undefined;
-      let held: { held: Held; prepared: PreparedSend } | undefined;
-      try {
-        const sendDeps = {
-          db: deps.env.DB,
-          ring,
-          senderId: account.userId,
+        return {
+          refusal: refusal(
+            "L'envoi est indisponible pour le moment : rien n'a été envoyé.",
+            "failed",
+          ),
         };
-        const checked = await prepareSend(sendDeps, {
-          to: args.to,
-          brief,
-          idempotencyKey: args.idempotency_key,
-        });
-        if (!checked.ok) {
-          result = checked;
-        } else if (checked.prepared.existing) {
-          // A repeat is no new egress: it works while tainted and consumes nothing.
-          result = {
-            ok: true,
-            status: "duplicate",
-            receipt: checked.prepared.existing,
-            notification: await readNotification(
-              deps.env.DB,
-              "message_received",
-              checked.prepared.existing.messageId,
-            ),
-          };
-        } else {
-          const now = Date.now();
-          const taint = await readTaint(deps.env.DB, account.userId, now);
-          if (taint.tainted) {
-            // After a read the send is held for the human, never committed (T-04-03).
-            held = {
-              held: await holdSend(
-                deps.env.DB,
-                ring,
-                checked.prepared,
-                taint.sourceSenderId,
-                now,
-              ),
-              prepared: checked.prepared,
-            };
-          } else {
-            result = await commitSend(sendDeps, checked.prepared);
-          }
-        }
+      }
+      let prepared: Awaited<ReturnType<typeof prepareSend>>;
+      try {
+        prepared = await prepareSend(
+          { db: env.DB, ring, senderId: account.userId },
+          { to: args.to, brief, idempotencyKey: args.idempotency_key },
+        );
       } catch {
         // Never echoed: an internal error can carry request data.
         logEvent({ event: "message_send", sendOutcome: "failed" });
-        return refusal("L'envoi a échoué de notre côté : rien n'a été envoyé.");
+        return { refusal: refusal(SEND_FAILED_TEXT, "failed") };
       }
-      if (held) {
-        const { prepared } = held;
-        const base = deps.env.PUBLIC_BASE_URL.replace(/\/+$/, "");
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: pendingResultText({
-                taintWindow: fmtDuration(TAINT_TTL_MS),
-                pendingTtl: fmtDuration(PENDING_TTL_MS),
-                recipientEmail: prepared.recipient.email,
-                sizeChars: prepared.digest.sizeChars,
-                base,
-                pendingId: held.held.pendingId,
-                expiresAtHHMM: clockUtc(held.held.expiresAt),
-              }),
-            },
-          ],
-          structuredContent: {
-            status: "pending" as const,
-            recipient: {
-              contactId: prepared.recipient.contactId,
-              email: prepared.recipient.email,
-              ...(prepared.recipient.name === undefined
-                ? {}
-                : { name: prepared.recipient.name }),
-            },
-            sizeChars: prepared.digest.sizeChars,
-            sizeBytes: prepared.digest.sizeBytes,
-            sha256: prepared.digest.sha256,
-            confirmationUrl: `${base}/confirmer/${held.held.pendingId}`,
-            expiresAt: new Date(held.held.expiresAt).toISOString(),
-          },
-        };
+      if (!prepared.ok) {
+        return { refusal: renderSendResult(prepared, ctx) };
       }
-      if (!result) {
-        logEvent({ event: "message_send", sendOutcome: "failed" });
-        return refusal("L'envoi a échoué de notre côté : rien n'a été envoyé.");
+      return { ready: { prepared: prepared.prepared, ring } };
+    },
+
+    // A repeat is no new egress: it works while tainted and consumes nothing.
+    replay: async (ready, { env }) => {
+      const existing = ready.prepared.existing;
+      if (!existing) {
+        throw new Error("replay_without_receipt");
       }
-      if (!result.ok) {
-        if (result.reason === "invalid") {
-          logEvent({ event: "message_send", sendOutcome: "refused_invalid" });
-          return refusal(briefRefusalText(result.refusal));
-        }
-        if (result.reason === "unknown_recipient") {
-          logEvent({ event: "message_send", sendOutcome: "refused_unknown" });
-          return refusal(
-            "Aucun contact confirmé ne correspond à ce destinataire : rien n'a été envoyé.",
-          );
-        }
-        if (result.reason === "ambiguous") {
-          logEvent({ event: "message_send", sendOutcome: "refused_ambiguous" });
-          // Candidate names already passed safeLabel; at most MAX_CANDIDATES lines.
-          return refusal(
-            [
-              "Plusieurs contacts correspondent à ce destinataire : rien n'a été envoyé. Candidats :",
-              ...result.candidates.map(candidateLine),
-            ].join("\n"),
-          );
-        }
-        if (result.reason === "too_many") {
-          logEvent({ event: "message_send", sendOutcome: "refused_ambiguous" });
-          return refusal(
-            `Plus de ${MAX_CANDIDATES} contacts correspondent à ce destinataire : rien n'a été envoyé. Précisez le nom ou l'adresse e-mail.`,
-          );
-        }
-        logEvent({ event: "message_send", sendOutcome: "refused_conflict" });
-        return refusal(
-          "Cette clé d'idempotence a déjà servi pour un autre brief : rien n'a été envoyé.",
-        );
-      }
-      logEvent({ event: "message_send", sendOutcome: result.status });
-      // The e-mail is a courtesy: dispatched after the answer, never awaited, never able to
-      // change it. A row already sent or suppressed (a repeat) is left alone.
-      const { notification } = result;
-      if (notification?.state === "pending") {
-        logEvent({
-          event: "notification",
-          notifyKind: "message_received",
-          notifyOutcome: "queued",
-        });
-        deps.waitUntil(dispatchNotification(deps.env, notification.id));
-      } else if (
-        notification?.state === "suppressed" &&
-        result.status === "sent"
-      ) {
-        logEvent({
-          event: "notification",
-          notifyKind: "message_received",
-          notifyOutcome: "suppressed",
-        });
-      }
-      const { receipt } = result;
-      const count = `Envois effectués : ${fmt(receipt.sendsTotal)}.`;
-      const sentence =
-        result.status === "duplicate"
-          ? `Brief déjà envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}`
-          : `Brief envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}`;
+      const notification = await readNotification(
+        env.DB,
+        "message_received",
+        existing.messageId,
+      );
+      return renderSendResult(
+        { ok: true, status: "duplicate", receipt: existing, notification },
+        ctx,
+      ).result;
+    },
+
+    // After a read the send is held for the human, never committed (T-04-03).
+    held: async (ready, hold, { env }): Promise<CallToolResult> => {
+      const { prepared } = ready;
+      const base = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
       return {
-        content: [{ type: "text" as const, text: sentence }],
-        structuredContent: { status: result.status, ...receipt },
+        content: [
+          {
+            type: "text" as const,
+            text: pendingResultText({
+              taintWindow: fmtDuration(TAINT_TTL_MS),
+              pendingTtl: fmtDuration(PENDING_TTL_MS),
+              recipientEmail: prepared.recipient.email,
+              sizeChars: prepared.digest.sizeChars,
+              base,
+              pendingId: hold.pendingId,
+              expiresAtHHMM: clockUtc(hold.expiresAt),
+            }),
+          },
+        ],
+        structuredContent: {
+          status: "pending" as const,
+          recipient: {
+            contactId: prepared.recipient.contactId,
+            email: prepared.recipient.email,
+            ...(prepared.recipient.name === undefined
+              ? {}
+              : { name: prepared.recipient.name }),
+          },
+          sizeChars: prepared.digest.sizeChars,
+          sizeBytes: prepared.digest.sizeBytes,
+          sha256: prepared.digest.sha256,
+          confirmationUrl: `${base}/confirmer/${hold.pendingId}`,
+          expiresAt: new Date(hold.expiresAt).toISOString(),
+        },
       };
     },
-  );
+
+    commit: async (ready: EgressReady, { env }) => {
+      let result: SendResult;
+      try {
+        result = await commitSend(
+          { db: env.DB, ring: ready.ring, senderId: ready.prepared.senderId },
+          ready.prepared,
+        );
+      } catch {
+        // Never echoed: an internal error can carry request data.
+        logEvent({ event: "message_send", sendOutcome: "failed" });
+        return refusal(SEND_FAILED_TEXT, "failed");
+      }
+      return renderSendResult(result, ctx);
+    },
+  });
 }

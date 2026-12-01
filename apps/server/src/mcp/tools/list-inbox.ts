@@ -5,7 +5,7 @@
 // sentence. The tool writes nothing (decision R8).
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { type AccountProps, resolveAccount } from "../../auth/account.ts";
+import { resolveAccount } from "../../auth/account.ts";
 import { markTainted } from "../../core/policy/egress.ts";
 import {
   EMPTY_INBOX_TEXT,
@@ -16,6 +16,11 @@ import {
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../../read/model-text.ts";
+import {
+  type RelayToolContext,
+  registerRelayTool,
+  type ToolStep,
+} from "../register.ts";
 
 // Decision R8 (research assumption A8): listing records no taint. A validated 40-character name is
 // an accepted residual surface because the sender is already a mutual contact. One constant to
@@ -44,23 +49,34 @@ const RowSchema = z.strictObject({
   total: z.number().int().nonnegative(),
 });
 
-function plain(text: string): CallToolResult {
-  return { content: [{ type: "text" as const, text }] };
+function plain(text: string): ToolStep {
+  return {
+    outcome: "ok",
+    result: { content: [{ type: "text" as const, text }] },
+  };
 }
 
-function failure(text: string): CallToolResult {
-  return { isError: true, content: [{ type: "text" as const, text }] };
+function failure(text: string, outcome: ToolStep["outcome"]): ToolStep {
+  return {
+    outcome,
+    result: { isError: true, content: [{ type: "text" as const, text }] },
+  };
 }
 
 export async function listInboxForModel(
   deps: ListInboxDeps,
 ): Promise<CallToolResult> {
+  return (await listInboxStep(deps)).result;
+}
+
+// The same answer with the outcome that the wrapper logs.
+export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
   const { db, userId, now } = deps;
   if (deps.taints ?? LIST_INBOX_TAINTS) {
     try {
       await markTainted(db, userId, null, now);
     } catch {
-      return failure(TAINT_FAILED_TEXT);
+      return failure(TAINT_FAILED_TEXT, "taint_failed");
     }
   }
   // The recipient is in the WHERE. Only messages that can still be read or accepted are listed:
@@ -104,46 +120,37 @@ export async function listInboxForModel(
   return plain(listInboxText({ total, rows, base: deps.base }));
 }
 
-export interface RegisterListInboxDeps {
-  props: AccountProps;
-  env: Env;
-}
-
 // Read-only: it records nothing and returns no third-party text beyond the filtered name.
 export function registerListInboxTool(
   server: McpServer,
-  deps: RegisterListInboxDeps,
+  ctx: RelayToolContext,
 ): void {
-  server.registerTool(
-    "list_inbox",
-    {
+  registerRelayTool(server, ctx, {
+    name: "list_inbox",
+    title: "Lister les messages reçus",
+    description:
+      "Liste les messages reçus par l'utilisateur : identifiant, expéditeur vérifié, date, taille et état. Ne renvoie ni titre ni texte de message.",
+    annotations: {
       title: "Lister les messages reçus",
-      description:
-        "Liste les messages reçus par l'utilisateur : identifiant, expéditeur vérifié, date, taille et état. Ne renvoie ni titre ni texte de message.",
-      annotations: {
-        title: "Lister les messages reçus",
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
     },
-    async () => {
-      try {
-        const account = await resolveAccount(deps.env.DB, deps.props.userId);
-        if (!account) {
-          return failure(UNKNOWN_ACCOUNT_TEXT);
-        }
-        return await listInboxForModel({
-          db: deps.env.DB,
-          userId: account.userId,
-          now: Date.now(),
-          base: deps.env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
-        });
-      } catch {
-        // Never the error: it can carry request data.
-        return failure(LIST_FAILED_TEXT);
+    effect: "none",
+    // Never the error: it can carry request data.
+    failureText: LIST_FAILED_TEXT,
+    handler: async (_args, { props, env }) => {
+      const account = await resolveAccount(env.DB, props.userId);
+      if (!account) {
+        return failure(UNKNOWN_ACCOUNT_TEXT, "refused");
       }
+      return listInboxStep({
+        db: env.DB,
+        userId: account.userId,
+        now: Date.now(),
+        base: env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
+      });
     },
-  );
+  });
 }

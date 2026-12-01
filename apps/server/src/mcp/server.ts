@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import type { AccountProps } from "../auth/account.ts";
+import type { RelayToolContext } from "./register.ts";
 import { registerFindContactsTool } from "./tools/find-contacts.ts";
 import { registerImageProbeTool } from "./tools/image-probe.ts";
 import { registerListInboxTool } from "./tools/list-inbox.ts";
@@ -45,12 +46,17 @@ export function buildMcpServer({
     version: "0.1.0",
     title: env.PRODUCT_NAME,
   });
-  registerPingTool(server, { props, env, meta });
-  registerWhoamiTool(server, { props, env });
-  registerFindContactsTool(server, { props, env });
-  registerSendMessageTool(server, { props, env, waitUntil });
-  registerListInboxTool(server, { props, env });
-  registerOpenMessageTool(server, { props, env });
+  // The production tools all go through registerRelayTool (src/mcp/register.ts): each declares
+  // its effect and the egress gate is applied by the wrapper.
+  const ctx: RelayToolContext = { props, env, meta, waitUntil };
+  registerPingTool(server, ctx);
+  registerWhoamiTool(server, ctx);
+  registerFindContactsTool(server, ctx);
+  registerSendMessageTool(server, ctx);
+  registerListInboxTool(server, ctx);
+  registerOpenMessageTool(server, ctx);
+  // The spike tools are not production tools: they stay outside the wrapper and exist only
+  // while SPIKE_TOOLS is exactly "on".
   if (spikeToolsEnabled(env)) {
     registerImageProbeTool(server, { env });
     registerMeasureTextTool(server);

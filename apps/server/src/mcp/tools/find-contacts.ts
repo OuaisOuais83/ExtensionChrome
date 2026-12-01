@@ -1,16 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { type AccountProps, resolveAccount } from "../../auth/account.ts";
+import { resolveAccount } from "../../auth/account.ts";
 import {
   candidateLine,
   MAX_CANDIDATES,
   resolveContacts,
 } from "../../core/resolve-contact.ts";
-
-export interface FindContactsDeps {
-  props: AccountProps;
-  env: Pick<Env, "DB">;
-}
+import { type RelayToolContext, registerRelayTool } from "../register.ts";
 
 const FindContactsInputSchema = z.object({
   query: z.string().trim().min(2).max(80),
@@ -32,38 +28,41 @@ const FindContactsOutputSchema = z.object({
 // candidate lines, and only when they pass safeLabel (the resolver already applied it).
 export function registerFindContactsTool(
   server: McpServer,
-  deps: FindContactsDeps,
+  ctx: RelayToolContext,
 ): void {
-  server.registerTool(
-    "find_contacts",
-    {
+  registerRelayTool(server, ctx, {
+    name: "find_contacts",
+    title: "Chercher un contact",
+    description: `Cherche parmi les contacts confirmés de l'utilisateur ceux qui correspondent à un nom ou à une adresse e-mail. Renvoie au plus ${MAX_CANDIDATES} contacts, jamais la liste complète.`,
+    inputSchema: FindContactsInputSchema,
+    outputSchema: FindContactsOutputSchema,
+    annotations: {
       title: "Chercher un contact",
-      description: `Cherche parmi les contacts confirmés de l'utilisateur ceux qui correspondent à un nom ou à une adresse e-mail. Renvoie au plus ${MAX_CANDIDATES} contacts, jamais la liste complète.`,
-      inputSchema: FindContactsInputSchema,
-      outputSchema: FindContactsOutputSchema,
-      annotations: {
-        title: "Chercher un contact",
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
     },
-    async (args) => {
-      const account = await resolveAccount(deps.env.DB, deps.props.userId);
+    effect: "none",
+    failureText: "L'appel a échoué de notre côté.",
+    handler: async (args, { props, env }) => {
+      const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
         return {
-          isError: true,
-          content: [
-            {
-              type: "text" as const,
-              text: "Compte inconnu : reconnectez ce Claude.",
-            },
-          ],
+          outcome: "refused",
+          result: {
+            isError: true,
+            content: [
+              {
+                type: "text" as const,
+                text: "Compte inconnu : reconnectez ce Claude.",
+              },
+            ],
+          },
         };
       }
       const { candidates, moreMatches } = await resolveContacts(
-        deps.env.DB,
+        env.DB,
         account.userId,
         args.query,
       );
@@ -73,17 +72,20 @@ export function registerFindContactsTool(
           ? "Aucun contact confirmé ne correspond."
           : candidates.map(candidateLine).join("\n");
       return {
-        content: [{ type: "text" as const, text }],
-        structuredContent: {
-          // The internal user id stays on the server.
-          candidates: candidates.map((candidate) => ({
-            contactId: candidate.contactId,
-            email: candidate.email,
-            ...(candidate.name === undefined ? {} : { name: candidate.name }),
-          })),
-          moreMatches,
+        outcome: "ok",
+        result: {
+          content: [{ type: "text" as const, text }],
+          structuredContent: {
+            // The internal user id stays on the server.
+            candidates: candidates.map((candidate) => ({
+              contactId: candidate.contactId,
+              email: candidate.email,
+              ...(candidate.name === undefined ? {} : { name: candidate.name }),
+            })),
+            moreMatches,
+          },
         },
       };
     },
-  );
+  });
 }

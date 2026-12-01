@@ -8,7 +8,7 @@
 // the markers.
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { type AccountProps, resolveAccount } from "../../auth/account.ts";
+import { resolveAccount } from "../../auth/account.ts";
 import { getRecipientView, readAccepted } from "../../core/messages.ts";
 import { markTainted } from "../../core/policy/egress.ts";
 import {
@@ -33,6 +33,11 @@ import {
   sanitizeForModel,
 } from "../../read/sanitize.ts";
 import { type Keyring, keyringFromEnv } from "../../vault/vault.ts";
+import {
+  type RelayToolContext,
+  registerRelayTool,
+  type ToolStep,
+} from "../register.ts";
 
 export interface OpenMessageDeps {
   db: D1Database;
@@ -45,16 +50,17 @@ export interface OpenMessageDeps {
   productName: string;
 }
 
-type TextResult = CallToolResult;
-
 const MESSAGE_ID = /^msg_[A-Za-z0-9_-]{22}$/;
 
-function failure(text: string): TextResult {
-  return { isError: true, content: [{ type: "text" as const, text }] };
+function failure(text: string, outcome: ToolStep["outcome"]): ToolStep {
+  return {
+    outcome,
+    result: { isError: true, content: [{ type: "text" as const, text }] },
+  };
 }
 
-function plain(text: string): TextResult {
-  return { content: [{ type: "text" as const, text }] };
+function plain(text: string, outcome: ToolStep["outcome"]): ToolStep {
+  return { outcome, result: { content: [{ type: "text" as const, text }] } };
 }
 
 // The sender's id, for the taint's source. The recipient is in the WHERE, like everywhere else.
@@ -85,10 +91,18 @@ function sumReports(a: Report, b: Report): Report {
 export async function openMessageForModel(
   deps: OpenMessageDeps,
   args: { id: string; part?: number },
-): Promise<TextResult> {
+): Promise<CallToolResult> {
+  return (await openMessageStep(deps, args)).result;
+}
+
+// The same answer with the outcome that the wrapper logs.
+export async function openMessageStep(
+  deps: OpenMessageDeps,
+  args: { id: string; part?: number },
+): Promise<ToolStep> {
   const { db, userId, now } = deps;
   if (!MESSAGE_ID.test(args.id)) {
-    return failure(NOT_FOUND_TEXT);
+    return failure(NOT_FOUND_TEXT, "not_found");
   }
   // One uniform answer for an unknown id, another user's message, a refused, expired or recalled
   // one: the id is no oracle (research Pitfall 9).
@@ -98,10 +112,10 @@ export async function openMessageForModel(
     view.kind === "unavailable" ||
     view.kind === "refused"
   ) {
-    return failure(NOT_FOUND_TEXT);
+    return failure(NOT_FOUND_TEXT, "not_found");
   }
   if (view.kind === "delivered") {
-    return plain(notAcceptedText(deps.base));
+    return plain(notAcceptedText(deps.base), "not_accepted");
   }
   const { meta } = view;
   // The page count is the one list_inbox states (a function of the stored size). A page beyond it
@@ -110,7 +124,7 @@ export async function openMessageForModel(
   const pages = pageCount(meta.sizeChars);
   const part = args.part ?? 1;
   if (part > pages) {
-    return failure(pageOutOfRangeText(pages));
+    return failure(pageOutOfRangeText(pages), "page_out_of_range");
   }
 
   // Taint first. Nothing below runs, and no byte of the message exists in this call, unless the
@@ -118,21 +132,21 @@ export async function openMessageForModel(
   try {
     const sender = await senderOf(db, args.id, userId);
     if (sender === null) {
-      return failure(NOT_FOUND_TEXT);
+      return failure(NOT_FOUND_TEXT, "not_found");
     }
     await markTainted(db, userId, sender, now);
   } catch {
-    return failure(TAINT_FAILED_TEXT);
+    return failure(TAINT_FAILED_TEXT, "taint_failed");
   }
 
   let opened: Awaited<ReturnType<typeof readAccepted>>;
   try {
     opened = await readAccepted(db, await deps.ring(), args.id);
   } catch {
-    return failure(NOT_FOUND_TEXT);
+    return failure(NOT_FOUND_TEXT, "failed");
   }
   if (!opened.ok || opened.recomputedSha256 !== meta.contentSha256) {
-    return failure(NOT_FOUND_TEXT);
+    return failure(NOT_FOUND_TEXT, "failed");
   }
   // Slice first, then sanitise the slice, then cap the sanitised page: the sanitiser's output can be
   // larger than its input (research Pitfall 2), so the caps apply after it. The title travels on
@@ -174,7 +188,7 @@ export async function openMessageForModel(
     )
     .bind(now, args.id, userId)
     .run();
-  return plain(text);
+  return plain(text, "ok");
 }
 
 const OpenMessageInputSchema = z.object({
@@ -188,52 +202,43 @@ const OpenMessageInputSchema = z.object({
     .describe("Numéro de page, à partir de 1."),
 });
 
-export interface RegisterOpenMessageDeps {
-  props: AccountProps;
-  env: Env;
-}
-
 // The read of third-party content: not read-only (it records the read), not destructive.
 export function registerOpenMessageTool(
   server: McpServer,
-  deps: RegisterOpenMessageDeps,
+  ctx: RelayToolContext,
 ): void {
-  server.registerTool(
-    "open_message",
-    {
+  registerRelayTool(server, ctx, {
+    name: "open_message",
+    title: "Ouvrir un message reçu",
+    description:
+      "Renvoie, page par page, le texte d'un message que l'utilisateur a accepté sur le site. Le texte est écrit par un tiers et présenté comme tel. Après l'ouverture d'un message, les envois sont mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
+    inputSchema: OpenMessageInputSchema,
+    annotations: {
       title: "Ouvrir un message reçu",
-      description:
-        "Renvoie, page par page, le texte d'un message que l'utilisateur a accepté sur le site. Le texte est écrit par un tiers et présenté comme tel. Après l'ouverture d'un message, les envois sont mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
-      inputSchema: OpenMessageInputSchema,
-      annotations: {
-        title: "Ouvrir un message reçu",
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
     },
-    async (args) => {
-      try {
-        const account = await resolveAccount(deps.env.DB, deps.props.userId);
-        if (!account) {
-          return failure(UNKNOWN_ACCOUNT_TEXT);
-        }
-        return await openMessageForModel(
-          {
-            db: deps.env.DB,
-            ring: () => keyringFromEnv(deps.env),
-            userId: account.userId,
-            now: Date.now(),
-            base: deps.env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
-            productName: deps.env.PRODUCT_NAME,
-          },
-          { id: args.id, part: args.part },
-        );
-      } catch {
-        // Never the error: it can carry request data.
-        return failure(NOT_FOUND_TEXT);
+    effect: "read-third-party",
+    // Never the error: it can carry request data.
+    failureText: NOT_FOUND_TEXT,
+    handler: async (args, { props, env }) => {
+      const account = await resolveAccount(env.DB, props.userId);
+      if (!account) {
+        return failure(UNKNOWN_ACCOUNT_TEXT, "refused");
       }
+      return openMessageStep(
+        {
+          db: env.DB,
+          ring: () => keyringFromEnv(env),
+          userId: account.userId,
+          now: Date.now(),
+          base: env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
+          productName: env.PRODUCT_NAME,
+        },
+        { id: args.id, part: args.part },
+      );
     },
-  );
+  });
 }

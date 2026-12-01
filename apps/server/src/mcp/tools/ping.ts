@@ -1,13 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { type AccountProps, resolveAccount } from "../../auth/account.ts";
-import type { RequestMeta } from "../server.ts";
-
-export interface PingDeps {
-  props: AccountProps;
-  env: Pick<Env, "DB">;
-  meta: RequestMeta;
-}
+import { resolveAccount } from "../../auth/account.ts";
+import { type RelayToolContext, registerRelayTool } from "../register.ts";
 
 const PingOutputSchema = z.object({
   pong: z.literal(true),
@@ -18,54 +12,63 @@ const PingOutputSchema = z.object({
 });
 
 // Read-only: reports that the connector answers and which account this Claude is linked to.
-export function registerPingTool(server: McpServer, deps: PingDeps): void {
-  server.registerTool(
-    "ping",
-    {
+export function registerPingTool(
+  server: McpServer,
+  ctx: RelayToolContext,
+): void {
+  registerRelayTool(server, ctx, {
+    name: "ping",
+    title: "Ping",
+    description:
+      "Vérifie que le connecteur répond et indique le compte auquel ce Claude est relié.",
+    outputSchema: PingOutputSchema,
+    annotations: {
       title: "Ping",
-      description:
-        "Vérifie que le connecteur répond et indique le compte auquel ce Claude est relié.",
-      outputSchema: PingOutputSchema,
-      annotations: {
-        title: "Ping",
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
     },
-    async () => {
+    effect: "none",
+    failureText: "L'appel a échoué de notre côté.",
+    handler: async (_args, { props, env, meta }) => {
       // Resolved at request time: the grant only stores an opaque identifier.
-      const account = await resolveAccount(deps.env.DB, deps.props.userId);
+      const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
         return {
-          isError: true,
-          content: [
-            {
-              type: "text" as const,
-              text: "Compte inconnu : reconnectez ce Claude.",
-            },
-          ],
+          outcome: "refused",
+          result: {
+            isError: true,
+            content: [
+              {
+                type: "text" as const,
+                text: "Compte inconnu : reconnectez ce Claude.",
+              },
+            ],
+          },
         };
       }
       const serverTime = new Date().toISOString();
-      const era = deps.meta.era ?? "inconnu";
-      const clientCaps = deps.meta.clientCaps ?? "";
+      const era = meta.era ?? "inconnu";
+      const clientCaps = meta.clientCaps ?? "";
       return {
-        content: [
-          {
-            type: "text" as const,
-            text: `pong — compte relié : ${account.email} — heure du serveur : ${serverTime} — protocole : ${era} — capacités déclarées : ${clientCaps || "inconnues"}`,
+        outcome: "ok",
+        result: {
+          content: [
+            {
+              type: "text" as const,
+              text: `pong — compte relié : ${account.email} — heure du serveur : ${serverTime} — protocole : ${era} — capacités déclarées : ${clientCaps || "inconnues"}`,
+            },
+          ],
+          structuredContent: {
+            pong: true as const,
+            account: account.email,
+            serverTime,
+            era,
+            clientCaps,
           },
-        ],
-        structuredContent: {
-          pong: true as const,
-          account: account.email,
-          serverTime,
-          era,
-          clientCaps,
         },
       };
     },
-  );
+  });
 }
