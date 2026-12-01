@@ -73,6 +73,22 @@
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Lister les messages envoyés"
+    },
+    "description": "Liste les messages envoyés par l'utilisateur : identifiant, destinataire vérifié, date, taille et état (livré, accepté, transmis, refusé, rappelé, expiré). Ne renvoie ni titre ni texte de message.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_sent",
+    "title": "Lister les messages envoyés"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
       "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Ouvrir un message reçu"
