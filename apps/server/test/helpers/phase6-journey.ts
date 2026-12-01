@@ -87,47 +87,64 @@ async function confirmed(
   }
 }
 
-export async function buildPhase6World(prefix: string): Promise<Phase6World> {
-  const sender = await accountWithClaude(`${prefix}-s`, SENDER_NAME);
+export interface WorldOptions {
+  // The sender's display name and the invitees' chosen names (the suites use canaries; the review
+  // of the rendered pages uses plain names). The brief canary is the empty string for a plain brief.
+  senderName?: string;
+  inviteeName?: (first: string) => string;
+  briefCanary?: string;
+}
+
+export async function buildPhase6World(
+  prefix: string,
+  options: WorldOptions = {},
+): Promise<Phase6World> {
+  const briefCanary = options.briefCanary ?? BRIEF_CANARY;
+  const named =
+    options.inviteeName ?? ((first: string) => `${first} ${INVITEE_CANARY}`);
+  const sender = await accountWithClaude(
+    `${prefix}-s`,
+    options.senderName ?? SENDER_NAME,
+  );
   await ageAccount(sender.id);
   const stranger = await plainAccount(`${prefix}-x`, "Xavier Étranger");
 
   const pendingAddress = freshEmail(`${prefix}-pend`);
   const pending = {
-    ...(await inviteByTool(sender, pendingAddress, BRIEF_CANARY)),
+    ...(await inviteByTool(sender, pendingAddress, briefCanary)),
     address: pendingAddress,
   };
 
   const provenAddress = freshEmail(`${prefix}-prov`);
-  const provenInvite = await inviteByTool(sender, provenAddress, BRIEF_CANARY);
+  const provenInvite = await inviteByTool(sender, provenAddress, briefCanary);
   const proven = {
     ...provenInvite,
     address: provenAddress,
     cookie: await proveMailbox(
       provenInvite.token,
       provenAddress,
-      `Pauline ${INVITEE_CANARY}`,
+      named("Pauline"),
     ),
   };
 
   const claimed = await claimByTool(sender, {
-    canary: BRIEF_CANARY,
-    name: `Inès ${INVITEE_CANARY}`,
+    canary: briefCanary,
+    name: named("Inès"),
   });
   const claimedWithClaude = await claimByTool(sender, {
-    canary: BRIEF_CANARY,
-    name: `Jules ${INVITEE_CANARY}`,
+    canary: briefCanary,
+    name: named("Jules"),
   });
   await connectAndGetToken({ email: claimedWithClaude.address });
 
   const confirmedClaim = await claimByTool(sender, {
-    canary: BRIEF_CANARY,
-    name: `Karim ${INVITEE_CANARY}`,
+    canary: briefCanary,
+    name: named("Karim"),
   });
   await confirmed(sender, confirmedClaim);
   const confirmedWithClaude = await claimByTool(sender, {
-    canary: BRIEF_CANARY,
-    name: `Lou ${INVITEE_CANARY}`,
+    canary: briefCanary,
+    name: named("Lou"),
   });
   await connectAndGetToken({ email: confirmedWithClaude.address });
   await confirmed(sender, confirmedWithClaude);
