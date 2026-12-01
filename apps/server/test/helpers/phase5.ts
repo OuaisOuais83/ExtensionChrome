@@ -3,8 +3,10 @@
 // The phase-3 and phase-4 helpers are reused, not duplicated (callTool, sampleBrief, the account
 // and journey helpers). Test-only: nothing here is imported by src/.
 import { env } from "cloudflare:workers";
+import { hashToken } from "../../src/core/contacts.ts";
 import { type ClaudeAccount, callTool, sampleBrief } from "./phase3.ts";
-import { post } from "./signin.ts";
+import { invitationOf, type Person } from "./phase3-journey.ts";
+import { page, post } from "./signin.ts";
 
 export interface SentBrief {
   id: string;
@@ -175,5 +177,138 @@ export function normaliseForCompare(
   }
   return out
     .replace(/\b(msg|ct|inv|psh)_[A-Za-z0-9_-]{22}\b/g, "{$1}")
+    .replace(/\b20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:.]{12}Z\b/g, "{iso}")
     .replace(/\b1[0-9]{12}\b/g, "{epoch}");
+}
+
+// The rows (<li class="row card">) of the section of a /contacts page that carries `heading`, as
+// text with every <time> element reduced to its tag: two rows of two runs compare equal when only
+// their moments differ. Empty when the page has no such section.
+export function sectionRows(html: string, heading: string): string[] {
+  const start = html.indexOf(`>${heading}</h2>`);
+  if (start === -1) {
+    return [];
+  }
+  const rest = html.slice(start);
+  const end = rest.indexOf("</section>");
+  const section = end === -1 ? rest : rest.slice(0, end);
+  return (section.match(/<li class="row card">[\s\S]*?<\/li>/g) ?? []).map(
+    (row) => row.replace(/<time[^>]*>[^<]*<\/time>/g, "<time/>"),
+  );
+}
+
+export interface Invite {
+  id: string;
+  path: string;
+}
+
+// A link of `inviter`, created and read through the real pages; its invitation id is read back.
+export async function invitationFor(inviter: Person): Promise<Invite> {
+  const { invitationPath } = await invitationOf(inviter);
+  const token = invitationPath.slice("/invitations/".length);
+  const row = await env.DB.prepare(
+    "SELECT id FROM contact_invitation WHERE token_hash = ?1",
+  )
+    .bind(await hashToken(token))
+    .first<{ id: string }>();
+  if (!row) {
+    throw new Error("no invitation row for the created link");
+  }
+  return { id: row.id, path: invitationPath };
+}
+
+// POST /invitations/:token/accepter with the cookie of `invitee`. Never follows the redirect.
+export function claim(
+  invitee: { cookie: string },
+  path: string,
+): Promise<Response> {
+  return post(`${path}/accepter`, {}, { cookie: invitee.cookie });
+}
+
+// POST /contacts/demandes/:id/confirmer with the cookie of `inviter`.
+export function confirmOnWeb(
+  inviter: { cookie: string },
+  invitationId: string,
+): Promise<Response> {
+  return post(
+    `/contacts/demandes/${invitationId}/confirmer`,
+    {},
+    { cookie: inviter.cookie },
+  );
+}
+
+// Two people become contacts through the real flow: a creates a link, b accepts it, a confirms.
+// Throws when a step does not end where it should, so a test never goes on without the contact.
+export async function becomeContacts(a: Person, b: Person): Promise<Invite> {
+  const link = await invitationFor(a);
+  const claimed = await claim(b, link.path);
+  if (claimed.headers.get("Location") !== "/contacts?msg=invitation-acceptee") {
+    throw new Error("the invitation was not accepted");
+  }
+  const confirmed = await confirmOnWeb(a, link.id);
+  if (confirmed.headers.get("Location") !== "/contacts?msg=contact-confirme") {
+    throw new Error("the request was not confirmed");
+  }
+  return link;
+}
+
+export interface InvitationDbRow {
+  id: string;
+  inviter_id: string;
+  invitee_id: string | null;
+  state: string;
+  created_at: number;
+  expires_at: number;
+  claimed_at: number | null;
+  resolved_at: number | null;
+  silenced_at: number | null;
+}
+
+export function invitationRow(id: string): Promise<InvitationDbRow | null> {
+  return env.DB.prepare(
+    `SELECT id, inviter_id, invitee_id, state, created_at, expires_at, claimed_at, resolved_at,
+            silenced_at
+       FROM contact_invitation WHERE id = ?1`,
+  )
+    .bind(id)
+    .first<InvitationDbRow>();
+}
+
+export interface ContactDbRow {
+  id: string;
+  status: string;
+  status_at: number | null;
+  created_at: number;
+  invitation_id: string | null;
+}
+
+export function contactRowOf(
+  ownerId: string,
+  otherId: string,
+): Promise<ContactDbRow | null> {
+  return env.DB.prepare(
+    `SELECT id, status, status_at, created_at, invitation_id FROM contact
+      WHERE owner_id = ?1 AND contact_user_id = ?2`,
+  )
+    .bind(ownerId, otherId)
+    .first<ContactDbRow>();
+}
+
+// The number of notification rows that refer to `refId`, whatever their kind.
+export async function notificationCount(refId: string): Promise<number> {
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM notification WHERE ref_id = ?1",
+  )
+    .bind(refId)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+// The text of GET `path` for `user`, with its status: a page reduced to what a test compares.
+export async function fetchPage(
+  path: string,
+  user: { cookie: string },
+): Promise<{ status: number; html: string; text: string }> {
+  const { response, html, text } = await page(path, user.cookie);
+  return { status: response.status, html, text };
 }
