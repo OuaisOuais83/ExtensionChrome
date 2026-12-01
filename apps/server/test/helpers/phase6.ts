@@ -394,9 +394,14 @@ export function hintOf(address: string): string {
 // replaced by a marker: the hint, the link token, the backup code and the ISO dates. Two results
 // that are equal after this are the same answer to the sender.
 export function addressShape(text: string, address: string): string {
-  return text
-    .replaceAll(hintOf(address), "{HINT}")
-    .replace(/\/i\/[0-9a-f]{40}/g, "/i/{TOKEN}")
-    .replace(CODE_SHAPE, "{CODE}")
-    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, "{ISO}");
+  return (
+    text
+      .replaceAll(hintOf(address), "{HINT}")
+      .replace(/\/i\/[0-9a-f]{40}/g, "/i/{TOKEN}")
+      .replace(CODE_SHAPE, "{CODE}")
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, "{ISO}")
+      // A held send (a tainted session, plan 06-09) names its request: a random id and a time.
+      .replace(/\/confirmer\/[0-9a-f]{32}\b/g, "/confirmer/{PENDING}")
+      .replace(/jusqu'à \d{2}:\d{2} UTC/g, "jusqu'à {HHMM} UTC")
+  );
 }

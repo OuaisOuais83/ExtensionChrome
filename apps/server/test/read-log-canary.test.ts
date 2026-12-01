@@ -3,7 +3,7 @@
 // appear in any captured log line, and every line is an enum-only event with a route template.
 // The journey: send, accept, list_inbox, open_message, held send, GET of the confirmation, POST
 // envoyer and annuler, the list page, the e-mail dispatch, plus the refused paths (cross-origin
-// POST, unknown request, a held send refused for a missing contact).
+// POST, unknown request, a held send to an address that is no contact).
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testOutbox } from "../src/email/sender.ts";
@@ -112,7 +112,10 @@ describe("logs over the read-and-reply journey", () => {
       to: "personne@inconnu.invalid",
       ...reply("inconnu"),
     });
-    expect(refused.isError).toBe(true);
+    // The session is tainted and the address is no contact: the send is held for the human (plan
+    // 06-09), with nothing of the address in the answer's logs.
+    expect(refused.isError).toBe(false);
+    expect(refused.structured?.status).toBe("pending");
     // A's Claude lists the delivered reply.
     expect((await callTool(a.token, "list_inbox", {})).isError).toBe(false);
 

@@ -272,20 +272,83 @@ describe("3. send order: a refused send costs what an unknown name costs", () =>
     ]);
   }
 
-  async function costState(): Promise<string> {
+  // Everything a send could write apart from the per-grant call bucket. `heldExcluded` leaves out
+  // what a held send writes by design (its request, its notice, its slot of the hourly bucket).
+  async function costState(heldExcluded = false): Promise<string> {
     const buckets = await env.DB.prepare(
-      "SELECT key, window_start, count FROM rate_bucket WHERE key NOT LIKE 'g:%' ORDER BY key, window_start",
+      `SELECT key, window_start, count FROM rate_bucket
+        WHERE key NOT LIKE 'g:%'${heldExcluded ? " AND key NOT LIKE '%:pending:hour'" : ""}
+        ORDER BY key, window_start`,
     ).all();
     return JSON.stringify({
       buckets: buckets.results,
       tables: await tableSnapshot([
         "send_fanout",
-        "pending_send",
         "message",
         "credit_ledger",
-        "notification",
+        ...(heldExcluded ? [] : ["pending_send", "notification"]),
       ]),
     });
+  }
+
+  // What a held send to an address costs the sender: the counts of its held requests and notices,
+  // the slots of its hourly bucket, and a snapshot of everything else a send could write.
+  async function heldCost(from: ClaudeAccount, address: string) {
+    const count = async (sql: string, ...binds: unknown[]) =>
+      Number(
+        (
+          await env.DB.prepare(sql)
+            .bind(...binds)
+            .first<{ n: number | null }>()
+        )?.n ?? 0,
+      );
+    const read = async () => ({
+      requests: await count(
+        "SELECT count(*) AS n FROM pending_send WHERE user_id = ?1",
+        from.id,
+      ),
+      notices: await count(
+        "SELECT count(*) AS n FROM notification WHERE user_id = ?1 AND kind = 'send_pending'",
+        from.id,
+      ),
+      slots: await count(
+        "SELECT coalesce(sum(count), 0) AS n FROM rate_bucket WHERE key = ?1",
+        `u:${from.id}:pending:hour`,
+      ),
+      elsewhere: await costState(true),
+    });
+    // The held requests to an address that earlier cases left (and this call leaves) are dropped, so
+    // the open cap of three answers the same to both addresses.
+    const dropHeld = () =>
+      env.DB.batch([
+        env.DB.prepare(
+          `DELETE FROM notification WHERE user_id = ?1 AND kind = 'send_pending'
+              AND ref_id IN (SELECT id FROM pending_send WHERE user_id = ?1 AND invitee_hmac IS NOT NULL)`,
+        ).bind(from.id),
+        env.DB.prepare(
+          "DELETE FROM pending_send WHERE user_id = ?1 AND invitee_hmac IS NOT NULL",
+        ).bind(from.id),
+      ]);
+    await dropHeld();
+    const before = await read();
+    const callsBefore = await callBucket();
+    const call = await callTool(from.token, "send_message", {
+      to: address,
+      ...sampleBrief("p5-or-held"),
+    });
+    const after = await read();
+    const calls = (await callBucket()) - callsBefore;
+    await dropHeld();
+    return {
+      call,
+      calls,
+      cost: {
+        requests: after.requests - before.requests,
+        notices: after.notices - before.notices,
+        slots: after.slots - before.slots,
+        elsewhere: after.elsewhere === before.elsewhere,
+      },
+    };
   }
 
   async function callBucket(): Promise<number> {
@@ -314,34 +377,37 @@ describe("3. send order: a refused send costs what an unknown name costs", () =>
         expect(nobody.isError).toBe(true);
         expect((await callBucket()) - nobodyBefore).toBe(1);
         // The address of the ex-contact is a stranger's since plan 06-07 (UI-SPEC D76): it is
-        // answered, and costs, exactly what an address nobody owns does. The name keeps the
-        // phase-5 refusal of a name that matches nobody.
+        // answered, and costs, exactly what an address nobody owns does. Both senders are tainted
+        // here, so since plan 06-09 both addresses are held for the human: one request, one notice
+        // and one slot of the hourly bucket each, and nothing else anywhere (no message, no ledger
+        // line, no unit of the send caps). The name keeps the phase-5 refusal of a name that
+        // matches nobody, which costs nothing.
         const strangerAddress = `zorglub-${pair.mode}-${Date.now().toString(36)}@relay.invalid`;
-        const stranger = await callTool(from.token, "send_message", {
-          to: strangerAddress,
+        const stranger = await heldCost(from, strangerAddress);
+        const exContact = await heldCost(from, to.email);
+        expect(exContact.call.isError).toBe(stranger.call.isError);
+        expect(stranger.call.structured?.status).toBe("pending");
+        expect(
+          addressShape(exContact.call.blocks[0] ?? "", to.email) ===
+            addressShape(stranger.call.blocks[0] ?? "", strangerAddress),
+        ).toBe(true);
+        expect(exContact.cost).toEqual(stranger.cost);
+        expect(stranger.cost.requests).toBe(1);
+        expect(stranger.cost.elsewhere).toBe(true);
+        expect(exContact.calls - stranger.calls).toBe(0);
+        expect(stranger.calls).toBe(1);
+        // The name keeps the refusal of a name that matches nobody and writes nothing.
+        const before = await costState();
+        const calls = await callBucket();
+        const refused = await callTool(from.token, "send_message", {
+          to: to.name,
           ...sampleBrief(`p5-or-refused-${pair.mode}`),
         });
-        for (const target of [to.email, to.name]) {
-          const before = await costState();
-          const calls = await callBucket();
-          const refused = await callTool(from.token, "send_message", {
-            to: target,
-            ...sampleBrief(`p5-or-refused-${pair.mode}`),
-          });
-          if (target === to.email) {
-            expect(refused.isError).toBe(stranger.isError);
-            expect(
-              addressShape(refused.blocks[0] ?? "", to.email) ===
-                addressShape(stranger.blocks[0] ?? "", strangerAddress),
-            ).toBe(true);
-          } else {
-            expect(refused.isError).toBe(true);
-            expect(refused.blocks[0]).toBe(nobody.blocks[0]);
-          }
-          expect(await costState()).toBe(before);
-          // Exactly what an unknown name costs: the one call of the grant.
-          expect((await callBucket()) - calls).toBe(1);
-        }
+        expect(refused.isError).toBe(true);
+        expect(refused.blocks[0]).toBe(nobody.blocks[0]);
+        expect(await costState()).toBe(before);
+        // Exactly what an unknown name costs: the one call of the grant.
+        expect((await callBucket()) - calls).toBe(1);
       }
     }
     // Positive control: a send that is not refused does write something the snapshot sees (a held

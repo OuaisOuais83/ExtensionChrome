@@ -14,6 +14,10 @@
 // (core/invite/crypto.ts) and only their SHA-256 reaches the row.
 import type { Brief, BriefDigest } from "@relay/shared";
 import { type Keyring, seal } from "../../vault/vault.ts";
+import {
+  admitInvitationSend,
+  releaseInvitationSend,
+} from "../policy/limits.ts";
 import { INVITE_LIMITS } from "./config.ts";
 import {
   addressHmac,
@@ -111,6 +115,46 @@ export function openForPair(
     .first<OpenRow>();
 }
 
+// The held request that asked for this invitation (plan 06-09), closed because the invitation it
+// asked for is already open: nothing new is created, the held send is decided. Conditioned on the
+// open row of the pair, so a request is never closed without an invitation to show.
+function closeHeldOnExisting(
+  db: D1Database,
+  pendingId: string,
+  senderId: string,
+  inviteeHmac: string,
+  now: number,
+): Promise<D1Result> {
+  return db
+    .prepare(
+      `UPDATE pending_send
+          SET status = 'confirmed', decided_at = ?1, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+        WHERE id = ?2 AND user_id = ?3 AND status = 'pending' AND expires_at > ?1
+          AND invitee_hmac = ?4
+          AND EXISTS (SELECT 1 FROM brief_invitation
+                       WHERE sender_id = ?3 AND invitee_hmac = ?4
+                         AND state IN ('pending', 'claimed') AND expires_at > ?1)`,
+    )
+    .bind(now, pendingId, senderId, inviteeHmac)
+    .run();
+}
+
+async function heldRequestOpen(
+  db: D1Database,
+  pendingId: string,
+  senderId: string,
+  now: number,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS open FROM pending_send
+        WHERE id = ?1 AND user_id = ?2 AND status = 'pending' AND expires_at > ?3`,
+    )
+    .bind(pendingId, senderId, now)
+    .first<{ open: number }>();
+  return row !== null;
+}
+
 async function factsOf(
   row: OpenRow,
   keys: InviteKeys,
@@ -159,16 +203,48 @@ async function answerFor(
   };
 }
 
+// The creation of an invitation after the human confirmed the held send that asked for it (plan
+// 06-09): the same rules as an untainted send, plus the held request, which the creation consumes in
+// the same batch (no invitation without its closed request, no closed request without its
+// invitation).
+export interface HeldInvitationOptions {
+  heldSend: { pendingId: string };
+}
+
+// Only with a held send: the held request is no longer open (cancelled, expired or decided
+// elsewhere), so nothing was created for it.
+export type HeldClosed = { outcome: "held_closed" };
+
+export function createInvitation(
+  deps: InvitationDeps,
+  input: InvitationInput,
+): Promise<CreateOutcome>;
+export function createInvitation(
+  deps: InvitationDeps,
+  input: InvitationInput,
+  options: HeldInvitationOptions,
+): Promise<CreateOutcome | HeldClosed>;
 export async function createInvitation(
   deps: InvitationDeps,
   input: InvitationInput,
-): Promise<CreateOutcome> {
+  options?: HeldInvitationOptions,
+): Promise<CreateOutcome | HeldClosed> {
   const { db, keys, now } = deps;
   const { senderId, digest } = input;
+  const heldSend = options?.heldSend;
   const inviteeHmac = await addressHmac(keys.piiKey, input.address);
 
   const open = await openForPair(db, senderId, inviteeHmac, now);
   if (open) {
+    if (heldSend) {
+      await closeHeldOnExisting(
+        db,
+        heldSend.pendingId,
+        senderId,
+        inviteeHmac,
+        now,
+      );
+    }
     return answerFor(open, digest, keys);
   }
 
@@ -198,6 +274,13 @@ export async function createInvitation(
   // sealed byte, when the address opted out or two other senders already invited it within 24
   // hours. (3) The ledger line of the send, only when the row exists: one line per invitation, an
   // inert one included (CRED-01).
+  // With a held request the row is inserted only while that request is still open and asks for
+  // exactly this address (the HMAC is compared, so a request cannot be turned to another address).
+  const heldGuard = heldSend
+    ? ` AND EXISTS (SELECT 1 FROM pending_send
+                     WHERE id = ?25 AND user_id = ?2 AND status = 'pending'
+                       AND expires_at > ?15 AND invitee_hmac = ?4)`
+    : "";
   let results: D1Result[];
   try {
     results = await db.batch([
@@ -238,7 +321,7 @@ export async function createInvitation(
                     WHERE sender_id = ?2 AND state IN ('pending', 'claimed')
                       AND expires_at > ?15) < ?23
               AND (SELECT COUNT(*) FROM brief_invitation
-                    WHERE sender_id = ?2 AND created_at > ?17) < ?24`,
+                    WHERE sender_id = ?2 AND created_at > ?17) < ?24${heldGuard}`,
         )
         .bind(
           id,
@@ -265,6 +348,7 @@ export async function createInvitation(
           INVITE_LIMITS.globalPerHour,
           INVITE_LIMITS.maxOpenPerSender,
           dayCap,
+          ...(heldSend ? [heldSend.pendingId] : []),
         ),
       db
         .prepare(
@@ -273,11 +357,34 @@ export async function createInvitation(
             WHERE EXISTS (SELECT 1 FROM brief_invitation WHERE id = ?4 AND sender_id = ?1)`,
         )
         .bind(senderId, messageId, now, id),
+      // Last: the held request is decided only when its invitation exists (inserted just above).
+      ...(heldSend
+        ? [
+            db
+              .prepare(
+                `UPDATE pending_send
+                    SET status = 'confirmed', decided_at = ?1, ciphertext = NULL, wrap = NULL,
+                        wrap_ref = NULL
+                  WHERE id = ?2 AND user_id = ?3 AND status = 'pending' AND expires_at > ?1
+                    AND EXISTS (SELECT 1 FROM brief_invitation WHERE id = ?4 AND sender_id = ?3)`,
+              )
+              .bind(now, heldSend.pendingId, senderId, id),
+          ]
+        : []),
     ]);
   } catch (error) {
     // A concurrent create won the unique index: answer from the row that is there now.
     const winner = await openForPair(db, senderId, inviteeHmac, now);
     if (winner) {
+      if (heldSend) {
+        await closeHeldOnExisting(
+          db,
+          heldSend.pendingId,
+          senderId,
+          inviteeHmac,
+          now,
+        );
+      }
       return answerFor(winner, digest, keys);
     }
     throw error;
@@ -297,7 +404,25 @@ export async function createInvitation(
     };
   }
   // The insert was skipped: a cap refused it, or another call created the row of the pair between
-  // the read and the batch. One read chooses which, in a fixed order.
+  // the read and the batch. One read chooses which, in a fixed order. With a held request the row
+  // of the pair comes first (two confirmations racing both end on the same invitation), then the
+  // request itself being closed, then the caps (the request stays open for them).
+  if (heldSend) {
+    const raced = await openForPair(db, senderId, inviteeHmac, now);
+    if (raced) {
+      await closeHeldOnExisting(
+        db,
+        heldSend.pendingId,
+        senderId,
+        inviteeHmac,
+        now,
+      );
+      return answerFor(raced, digest, keys);
+    }
+    if (!(await heldRequestOpen(db, heldSend.pendingId, senderId, now))) {
+      return { outcome: "held_closed" };
+    }
+  }
   const refusal = await capRefusal(db, senderId, now, dayCap);
   if (refusal) {
     return refusal;
@@ -439,4 +564,51 @@ async function capRefusal(
     };
   }
   return null;
+}
+
+// The units the creation takes from the phase-4 send caps, then the invitation itself (plan 06-09):
+// what the tool does for an untainted send, run at the web confirmation of a held one. A pending
+// invitation of the pair takes no unit; a unit taken for a call that created nothing (a cap, a
+// race lost to a twin, a closed request, a failure) is given back.
+export type HeldCreateOutcome =
+  | CreateOutcome
+  | HeldClosed
+  | {
+      outcome: "units";
+      code: "limite_envois_heure" | "limite_envois_jour";
+      retryAt: number;
+    };
+
+export async function createHeldInvitation(
+  deps: InvitationDeps,
+  input: InvitationInput,
+  pendingId: string,
+): Promise<HeldCreateOutcome> {
+  const { db, keys, now } = deps;
+  const inviteeHmac = await addressHmac(keys.piiKey, input.address);
+  const open = await openForPair(db, input.senderId, inviteeHmac, now);
+  let admitted: Awaited<ReturnType<typeof admitInvitationSend>> | null = null;
+  if (!open) {
+    admitted = await admitInvitationSend(db, input.senderId, now);
+    if (!admitted.ok) {
+      return {
+        outcome: "units",
+        code: admitted.code,
+        retryAt: admitted.retryAt,
+      };
+    }
+  }
+  let created: CreateOutcome | HeldClosed;
+  try {
+    created = await createInvitation(deps, input, { heldSend: { pendingId } });
+  } catch (error) {
+    if (admitted?.ok) {
+      await releaseInvitationSend(db, admitted.admitted);
+    }
+    throw error;
+  }
+  if (admitted?.ok && created.outcome !== "created") {
+    await releaseInvitationSend(db, admitted.admitted);
+  }
+  return created;
 }

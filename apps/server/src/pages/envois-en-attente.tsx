@@ -7,6 +7,7 @@ import type { AuthorizeBindings } from "../authorize.tsx";
 import { listOpenPendings } from "../core/policy/egress.ts";
 import { Alert, Button, ListRow, Tag } from "../ui/components.tsx";
 import { fmtInt, fr, Page, plural, renderPage } from "../ui/page.tsx";
+import { keyringFromEnv } from "../vault/vault.ts";
 import { Moment, requireUser } from "./contacts.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
@@ -18,6 +19,9 @@ const COPY = {
   preparedOn: "Préparé le",
   validUntil: "Valable jusqu'au",
   action: "Examiner l'envoi",
+  // A held invitation (plan 06-09): the title is the address typed by the person's Claude.
+  invitationMeta: "Invitation : cette adresse n'est pas dans vos contacts.",
+  invitationUnreadable: "Adresse non affichable",
   timezone: "Heures de Paris.",
   emptyHeading: "Aucun envoi en attente.",
   emptyBody:
@@ -56,7 +60,12 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
   if (user instanceof Response) {
     return user;
   }
-  const rows = await listOpenPendings(c.env.DB, user.id, Date.now());
+  const rows = await listOpenPendings(
+    c.env.DB,
+    user.id,
+    Date.now(),
+    await keyringFromEnv(c.env).catch(() => null),
+  );
   const msg = c.req.query("msg");
   const flash = isFlashKey(msg) ? COPY.flash[msg] : undefined;
   return renderPage(
@@ -85,7 +94,7 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
               {rows.map((row) => (
                 <ListRow
                   headingLevel={2}
-                  title={row.recipientEmail}
+                  title={row.recipientEmail ?? COPY.invitationUnreadable}
                   tag={
                     <Tag variant="attention" icon="mail">
                       {COPY.tag}
@@ -97,6 +106,9 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
                         {COPY.preparedOn} <Moment at={row.createdAt} withTime />
                         {` · ${characters(row.sizeChars)}`}
                       </p>
+                      {row.kind === "invitation" ? (
+                        <p>{fr(COPY.invitationMeta)}</p>
+                      ) : null}
                       <p>
                         {fr(COPY.validUntil)}{" "}
                         <Moment at={row.expiresAt} withTime />
@@ -106,7 +118,10 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
                   action={
                     <Button variant="secondary" href={`/confirmer/${row.id}`}>
                       {COPY.action}
-                      <span class="sr-only"> vers {row.recipientEmail}</span>
+                      <span class="sr-only">
+                        {" "}
+                        vers {row.recipientEmail ?? COPY.invitationUnreadable}
+                      </span>
                     </Button>
                   }
                 />

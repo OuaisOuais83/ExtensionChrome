@@ -6,10 +6,23 @@
 // validity; both decisions are same-origin POSTs and the stored payload is the only thing ever
 // sent. The page proves the hash of the text before showing any byte of it (T-04-34), puts the
 // safe choice first and adds no shortcut around the confirmation (D27, D34, D35).
+
+import {
+  briefDigest,
+  CANON_VERSION,
+  canonicalBriefMarkdown,
+} from "@relay/shared";
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import { isSameOriginPost } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import { INVITE_LIMITS, invitationsOpen } from "../core/invite/config.ts";
+import { createHeldInvitation } from "../core/invite/create.ts";
+import {
+  addressHmac,
+  inviteKeys,
+  isAcceptableAddress,
+} from "../core/invite/crypto.ts";
 import { dispatchNotification } from "../core/notify.ts";
 import {
   cancelPending,
@@ -56,6 +69,7 @@ import { Moment, redirect, requireUser } from "./contacts.tsx";
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 type PendingDecision = NonNullable<LogEvent["pendingDecision"]>;
 type OpenView = Extract<PendingView, { kind: "pending" }>;
+type InvitationView = Extract<PendingView, { kind: "invitation" }>;
 type DecidedView = Extract<PendingView, { kind: "decided" }>;
 
 // One static title for every variant: neither the recipient nor any text reaches <title>.
@@ -177,6 +191,40 @@ const COPY = {
       "Rien n'est parti. Vous pourrez confirmer à nouveau quand ce contact aura traité vos messages, tant que cette demande reste valable.",
     expired:
       "Rien n'est parti. Cette demande aura expiré : demandez à votre Claude de préparer l'envoi à nouveau.",
+  },
+  // The invitation variant (plan 06-09, UI-SPEC /confirmer delta): a send to an address that is no
+  // contact. Everything not listed here is the phase-4 copy above.
+  invitation: {
+    unverified: "Adresse indiquée par votre Claude, non vérifiée",
+    warning: {
+      lead: "Cette adresse n'est pas dans vos contacts.",
+      body: "Votre Claude propose de lui envoyer ce texte sous forme d'invitation. Vérifiez que vous connaissez cette adresse : la personne qui la contrôle pourra lire le texte une fois que vous aurez aussi confirmé le contact.",
+    },
+    ifConfirm: (product: string) =>
+      `Si vous confirmez : une invitation contenant ce texte est créée pour cette adresse, et le lien à transmettre s'affiche. ${product} n'écrit pas à cette adresse : c'est vous qui transmettez le lien. La personne devra prouver qu'elle contrôle l'adresse, puis vous confirmerez le contact avant qu'elle puisse lire le texte.`,
+    decision: (size: string, address: string) =>
+      `Vous confirmez l'invitation de ${address} avec ce texte (${size}).`,
+    decided: (when: string) =>
+      `L'invitation a été créée le ${when}. Son lien figure dans la rubrique « Contacts ».`,
+    decidedNoDate:
+      "L'invitation a été créée. Son lien figure dans la rubrique « Contacts ».",
+    // The limits at confirmation (lead « L'envoi n'a pas pu partir. ») and their closing sentences.
+    cap: {
+      limite_invitations_jour: (n: string) =>
+        `Votre compte a atteint sa limite de ${n} invitations sur 24 heures.`,
+      limite_invitations_nouveau_compte: (n: string) =>
+        `Votre compte, créé il y a moins de 24 heures, a atteint sa limite de ${n} invitations.`,
+      limite_invitations_en_attente: (n: string) =>
+        `${n} de vos invitations attendent déjà une réponse.`,
+      limite_invitations_service:
+        "Les invitations ne sont pas disponibles pour votre compte pour le moment.",
+      invitations_pas_ouvertes: "Les invitations ne sont pas encore ouvertes.",
+      retryFrom: (from: string) =>
+        `Rien n'est parti. Vous pourrez confirmer à nouveau à partir du ${from}, tant que cette demande reste valable.`,
+      noneLeft: "Rien n'est parti.",
+      openClosing:
+        "Rien n'est parti. Retirez une invitation en attente depuis « Contacts », ou attendez qu'elle soit acceptée ou qu'elle expire.",
+    },
   },
   cannotLeave: {
     heading: "Cet envoi ne peut plus partir",
@@ -301,6 +349,16 @@ function notFound(c: Ctx, id: string, email: string | null): Promise<Response> {
 function decidedPage(c: Ctx, view: DecidedView): Promise<Response> {
   const copy = COPY.decided;
   const sentAt = view.sentAt ?? view.decidedAt;
+  // A held invitation: the address was sealed and is gone, and what was confirmed is an invitation
+  // (its link is on the share page), not a message that left.
+  const confirmedBody =
+    sentAt === null
+      ? copy.confirmed.bodyNoDate
+      : copy.confirmed.body(when(sentAt));
+  const invitationBody =
+    sentAt === null
+      ? COPY.invitation.decidedNoDate
+      : COPY.invitation.decided(when(sentAt));
   const heading =
     view.status === "confirmed"
       ? copy.confirmed.heading
@@ -309,9 +367,9 @@ function decidedPage(c: Ctx, view: DecidedView): Promise<Response> {
         : copy.expired.heading;
   const body =
     view.status === "confirmed"
-      ? sentAt === null
-        ? copy.confirmed.bodyNoDate
-        : copy.confirmed.body(when(sentAt))
+      ? view.invitation
+        ? invitationBody
+        : confirmedBody
       : view.status === "refused"
         ? copy.refused.body
         : copy.expired.body(when(view.expiresAt));
@@ -325,7 +383,9 @@ function decidedPage(c: Ctx, view: DecidedView): Promise<Response> {
       <p>{fr(body)}</p>
       <DefinitionList
         items={[
-          { term: COPY.recipient, detail: view.recipientEmail },
+          ...(view.recipientEmail === null
+            ? []
+            : [{ term: COPY.recipient, detail: view.recipientEmail }]),
           { term: COPY.size, detail: characters(view.sizeChars) },
         ]}
       />
@@ -373,13 +433,17 @@ const CAP_ALERT_ID = "erreur-envoi";
 
 function PendingPage(props: {
   productName: string;
-  view: OpenView;
+  view: OpenView | InvitationView;
   viewerEmail: string;
   action: string;
   refusal?: CapRefusal;
 }) {
   const { productName, view, viewerEmail, action, refusal } = props;
-  const { brief, recipient } = view;
+  const { brief } = view;
+  // The invitation variant keeps the structure and the buttons of the phase-4 page; only the
+  // identity card, the warning, the consequence and the decision line differ.
+  const invitation = view.kind === "invitation" ? view : null;
+  const contact = view.kind === "pending" ? view : null;
   const parts = [
     { label: COPY.partLabels.title, text: brief.title },
     { label: COPY.partLabels.objective, text: brief.objective },
@@ -412,24 +476,30 @@ function PendingPage(props: {
         <p>{fr(COPY.lead(productName))}</p>
         <Card>
           <p class="caption">{COPY.destinedTo}</p>
-          <p class="account-name">{recipient.email}</p>
-          <p class="caption">{fr(COPY.verifiedBy(productName))}</p>
+          <p class="account-name">
+            {invitation ? invitation.address : contact?.recipient.email}
+          </p>
+          <p class="caption">
+            {invitation
+              ? COPY.invitation.unverified
+              : fr(COPY.verifiedBy(productName))}
+          </p>
           <DefinitionList
             items={[
-              ...(recipient.name.trim() === ""
+              ...(!contact || contact.recipient.name.trim() === ""
                 ? []
                 : [
                     {
                       term: COPY.nameLabel,
-                      detail: <UntrustedInline text={recipient.name} />,
+                      detail: <UntrustedInline text={contact.recipient.name} />,
                     },
                   ]),
-              ...(recipient.contactSince === null
+              ...(!contact || contact.recipient.contactSince === null
                 ? []
                 : [
                     {
                       term: COPY.contactSince,
-                      detail: <Moment at={recipient.contactSince} />,
+                      detail: <Moment at={contact.recipient.contactSince} />,
                     },
                   ]),
               ...(view.sourceSenderEmail === null
@@ -449,7 +519,12 @@ function PendingPage(props: {
             ]}
           />
         </Card>
-        {view.sameSender ? (
+        {invitation ? (
+          <Alert kind="warn" lead={fr(COPY.invitation.warning.lead)}>
+            {fr(COPY.invitation.warning.body)}
+          </Alert>
+        ) : null}
+        {contact?.sameSender ? (
           <Alert kind="warn" lead={fr(COPY.sameSender.lead)}>
             {fr(COPY.sameSender.body)}
           </Alert>
@@ -475,12 +550,24 @@ function PendingPage(props: {
         <section class="consequences">
           <h2>{COPY.consequencesHeading}</h2>
           <ul class="scope-list">
-            <li>{fr(COPY.ifConfirm(recipient.email))}</li>
+            <li>
+              {fr(
+                invitation
+                  ? COPY.invitation.ifConfirm(productName)
+                  : COPY.ifConfirm(contact?.recipient.email ?? ""),
+              )}
+            </li>
             <li>{fr(COPY.ifCancel)}</li>
             <li>{fr(COPY.ifNothing(when(view.expiresAt)))}</li>
           </ul>
         </section>
-        <p class="verify">{fr(COPY.decision(size, recipient.email))}</p>
+        <p class="verify">
+          {fr(
+            invitation
+              ? COPY.invitation.decision(size, invitation.address)
+              : COPY.decision(size, contact?.recipient.email ?? ""),
+          )}
+        </p>
         <div class="actions actions--pair">
           <form method="post" action={`${action}/annuler`}>
             <Button variant="secondary">{COPY.cancel}</Button>
@@ -535,6 +622,7 @@ export async function confirmerGet(c: Ctx): Promise<Response> {
     case "decided":
       return decidedPage(c, view);
     case "pending":
+    case "invitation":
       return renderPage(
         <PendingPage
           productName={c.env.PRODUCT_NAME}
@@ -634,10 +722,10 @@ function capClosing(
 // 409: the same page, the request still open, an Alert error above the heading.
 function capRefused(
   c: Ctx,
-  view: OpenView,
+  view: OpenView | InvitationView,
   viewerEmail: string,
   action: string,
-  limit: { code: CapCode; retryAt?: number },
+  refusal: CapRefusal,
 ): Promise<Response> {
   return renderPage(
     <PendingPage
@@ -645,13 +733,20 @@ function capRefused(
       view={view}
       viewerEmail={viewerEmail}
       action={action}
-      refusal={{
-        sentence: COPY.cap.sentence[limit.code](fmtInt(CAP_NUMBER[limit.code])),
-        closing: capClosing(limit, Date.now(), view.expiresAt),
-      }}
+      refusal={refusal}
     />,
     { status: 409 },
   );
+}
+
+function contactCapRefusal(
+  view: OpenView,
+  limit: { code: CapCode; retryAt?: number },
+): CapRefusal {
+  return {
+    sentence: COPY.cap.sentence[limit.code](fmtInt(CAP_NUMBER[limit.code])),
+    closing: capClosing(limit, Date.now(), view.expiresAt),
+  };
 }
 
 export async function confirmerSendPost(c: Ctx): Promise<Response> {
@@ -668,6 +763,9 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
     return logged("content_mismatch", await unreadable(c));
   }
   const target = `/confirmer/${id}`;
+  if (view.kind === "invitation") {
+    return confirmInvitation(c, { id, view, userId, email, ring, target });
+  }
   const deps = { db: c.env.DB, ring, senderId: userId };
   const prepared = await prepareSend(deps, {
     to: view.recipientContactId,
@@ -691,10 +789,16 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   if (outcome.kind === "limited") {
     return logged(
       "refused_cap",
-      await capRefused(c, view, email, target, {
-        code: outcome.code,
-        retryAt: outcome.retryAt,
-      }),
+      await capRefused(
+        c,
+        view,
+        email,
+        target,
+        contactCapRefusal(view, {
+          code: outcome.code,
+          retryAt: outcome.retryAt,
+        }),
+      ),
     );
   }
   const { result } = outcome;
@@ -721,4 +825,141 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   }
   await markRecipientInvalid(c.env.DB, id, userId, Date.now());
   return logged("recipient_invalid", await cannotLeave(c));
+}
+
+// The closing sentence of a refusal by the 24-hour cap of invitations: the instant the next
+// invitation becomes possible (Paris time), or that the request will have expired by then.
+function invitationRetryClosing(nextAt: number, expiresAt: number): string {
+  return nextAt >= expiresAt
+    ? COPY.cap.expired
+    : COPY.invitation.cap.retryFrom(when(nextAt));
+}
+
+// The confirmation of a held invitation (plan 06-09, UI-SPEC D75): the untainted creation rules run
+// now, on the web. The sealed address is opened again and compared with its HMAC; the held request
+// is consumed by the same batch that creates the invitation. A created invitation lands on its
+// share page, where the link appears for the first time; an invitation already open for the
+// address is shown instead (nothing new is created); a cap, the service limit or the closed flag
+// keeps the request open and says why.
+async function confirmInvitation(
+  c: Ctx,
+  input: {
+    id: string;
+    view: InvitationView;
+    userId: string;
+    email: string;
+    ring: Keyring;
+    target: string;
+  },
+): Promise<Response> {
+  const { id, view, userId, email, ring, target } = input;
+  if (!invitationsOpen(c.env)) {
+    logEvent({ event: "invitation_create", inviteOutcome: "closed" });
+    return logged(
+      "refused_cap",
+      await capRefused(c, view, email, target, {
+        sentence: COPY.invitation.cap.invitations_pas_ouvertes,
+        closing: COPY.invitation.cap.noneLeft,
+      }),
+    );
+  }
+  const keys = await inviteKeys(c.env.INVITATION_SECRET);
+  const address = isAcceptableAddress(view.address);
+  // The sealed address must be the one the request was stored for, and the text the one that was
+  // hashed and shown.
+  if (
+    address === null ||
+    (await addressHmac(keys.piiKey, address)) !== view.inviteeHmac
+  ) {
+    return logged("content_mismatch", await unreadable(c));
+  }
+  const canonical = canonicalBriefMarkdown(view.brief);
+  const digest = await briefDigest(canonical);
+  if (digest.sha256 !== view.sha256) {
+    return logged("content_mismatch", await unreadable(c));
+  }
+  const now = Date.now();
+  const created = await createHeldInvitation(
+    { db: c.env.DB, ring, keys, now },
+    {
+      senderId: userId,
+      address,
+      brief: view.brief,
+      canonical,
+      digest,
+      canonV: CANON_VERSION,
+    },
+    id,
+  );
+  switch (created.outcome) {
+    case "created":
+      logEvent({ event: "invitation_create", inviteOutcome: "created" });
+      return logged(
+        "confirmed",
+        redirect(`/partager/${created.invitationId}?msg=cree`, 303),
+      );
+    case "replay":
+    case "exists":
+    case "accepted_awaiting":
+      logEvent({ event: "invitation_create", inviteOutcome: created.outcome });
+      return logged(
+        "duplicate",
+        redirect(`/partager/${created.invitationId}?msg=deja-en-attente`, 303),
+      );
+    case "held_closed":
+      return logged("already_decided", redirect(BACK.handled, 303));
+    case "units": {
+      // The phase-4 send caps, with their phase-4 sentences.
+      const limit = { code: created.code, retryAt: created.retryAt };
+      logEvent({ event: "rate_limit", limitCode: created.code });
+      return logged(
+        "refused_cap",
+        await capRefused(c, view, email, target, {
+          sentence: COPY.cap.sentence[limit.code](
+            fmtInt(CAP_NUMBER[limit.code]),
+          ),
+          closing: capClosing(limit, now, view.expiresAt),
+        }),
+      );
+    }
+    case "cap_day":
+    case "cap_young": {
+      logEvent({ event: "invitation_create", inviteOutcome: created.outcome });
+      const young = created.outcome === "cap_young";
+      return logged(
+        "refused_cap",
+        await capRefused(c, view, email, target, {
+          sentence: young
+            ? COPY.invitation.cap.limite_invitations_nouveau_compte(
+                fmtInt(INVITE_LIMITS.perYoungSenderPer24h),
+              )
+            : COPY.invitation.cap.limite_invitations_jour(
+                fmtInt(INVITE_LIMITS.perSenderPer24h),
+              ),
+          closing: invitationRetryClosing(created.nextAt, view.expiresAt),
+        }),
+      );
+    }
+    case "cap_open":
+      logEvent({ event: "invitation_create", inviteOutcome: "cap_open" });
+      return logged(
+        "refused_cap",
+        await capRefused(c, view, email, target, {
+          sentence: COPY.invitation.cap.limite_invitations_en_attente(
+            fmtInt(INVITE_LIMITS.maxOpenPerSender),
+          ),
+          closing: COPY.invitation.cap.openClosing,
+        }),
+      );
+    case "service":
+      // The breaker and the suspension by reports: one text, the sender cannot tell which.
+      logEvent({ event: "invitation_create", inviteOutcome: "service" });
+      return logged(
+        "refused_cap",
+        await capRefused(c, view, email, target, {
+          sentence: COPY.invitation.cap.limite_invitations_service,
+          closing: COPY.invitation.cap.noneLeft,
+        }),
+      );
+  }
 }

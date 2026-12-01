@@ -179,6 +179,9 @@ export function normaliseForCompare(
     out
       // An id may end with "-" or "_": a word boundary would miss it, so the end is a lookahead.
       .replace(/\b(msg|ct|inv|psh)_[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/g, "{$1}")
+      // A held send to an address (plan 06-09) names its request: a random id and a validity time.
+      .replace(/\/confirmer\/[0-9a-f]{32}\b/g, "/confirmer/{pending}")
+      .replace(/jusqu'à [0-9]{2}:[0-9]{2} UTC/g, "jusqu'à {hhmm} UTC")
       .replace(/\b20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z/g, "{iso}")
       .replace(/\b1[0-9]{12}\b/g, "{epoch}")
   );
