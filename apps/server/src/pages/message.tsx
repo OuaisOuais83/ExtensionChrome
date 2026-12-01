@@ -31,6 +31,7 @@ import {
   UntrustedInline,
 } from "../ui/components.tsx";
 import {
+  fmtDay,
   fmtInt,
   fr,
   type NavState,
@@ -56,6 +57,9 @@ const COPY = {
   verifiedBy: (product: string) => `Adresse vérifiée par ${product}`,
   nameLabel: "Nom choisi par l'expéditeur, non vérifié",
   contactSince: "Dans vos contacts depuis le",
+  // The sender is no longer an active contact of the reader (UI-SPEC P15-A).
+  contactLabel: "Contact",
+  contactEnded: "Ne fait plus partie de vos contacts",
   receivedOn: "Reçu le",
   size: "Taille",
   readableUntil: "Lisible jusqu'au",
@@ -66,6 +70,8 @@ const COPY = {
     // The window comes from the policy constant, never from a literal duration.
     `Une fois accepté, vous pouvez aussi demander à votre Claude de le lire. Il le reçoit comme un texte écrit par quelqu'un d'autre, et tout envoi qu'il demande ensuite attend votre confirmation, pendant ${fmtDuration(TAINT_TTL_MS)} après chaque lecture.`,
     "Si vous refusez : le message reste fermé et ne pourra plus être accepté.",
+    // Disclosed before the decision, last (UI-SPEC D48): the recipient must know what the sender sees.
+    "L'expéditeur voit si vous acceptez ou refusez ce message, et quand il est transmis à votre Claude.",
   ],
   verify: "Acceptez seulement si vous attendiez un message de cette adresse.",
   accept: "Accepter ce message",
@@ -99,6 +105,11 @@ const COPY = {
   invisibleBody:
     "Certains peuvent changer le sens de lecture du texte. Ils sont signalés par des repères comme [U+202E] dans le texte ci-dessous. Le texte à copier et le fichier téléchargé restent identiques à l'original.",
   copyHeading: "Copier ou télécharger",
+  // Under « Copier ou télécharger », before the copy field (UI-SPEC D48, P15-B).
+  erasedOn: (product: string, date: string) =>
+    `Ce message sera effacé de ${product} le ${date}. Copiez-le ou téléchargez-le si vous souhaitez le garder.`,
+  recallable:
+    "Tant que vous ne l'avez pas transmis à votre Claude, l'expéditeur peut le rappeler.",
   copyLabel: "Texte complet, au format Markdown",
   copyHint:
     "Dans le cadre, sélectionnez tout le texte (Ctrl+A ou Cmd+A), puis copiez-le (Ctrl+C ou Cmd+C). Sur mobile, appuyez longuement dans le cadre.",
@@ -147,6 +158,20 @@ const COPY = {
     heading: "Ce message n'est plus disponible",
     body: "Sa durée de validité est dépassée, ou son expéditeur l'a retiré. Demandez-lui de vous le renvoyer si besoin.",
     action: "Retour aux messages",
+  },
+  // The two closed variants (UI-SPEC D49, P15-D). The recipient check runs before them, so naming
+  // the reason leaks nothing to a stranger.
+  recalled: {
+    heading: "Ce message a été rappelé",
+    body: (product: string, date: string | null) =>
+      `${date === null ? "Son expéditeur l'a rappelé." : `Son expéditeur l'a rappelé le ${date}.`} Il ne peut plus être ouvert, ni sur le web ni dans Claude, et son texte a été effacé de ${product}.`,
+    closedOn: "Rappelé le",
+  },
+  expired: {
+    heading: "Ce message a expiré",
+    body: (product: string, date: string) =>
+      `Il n'est plus lisible depuis le ${date}. Il ne peut plus être ouvert, ni sur le web ni dans Claude, et son texte est effacé de ${product}. Demandez à l'expéditeur de vous le renvoyer si besoin.`,
+    closedOn: "Expiré le",
   },
   corrupted: {
     heading: "Ce message ne peut pas être affiché",
@@ -203,14 +228,12 @@ function DecisionPage(props: {
                       detail: <UntrustedInline text={meta.senderName} />,
                     },
                   ]),
-              ...(meta.contactSince === null
-                ? []
-                : [
-                    {
-                      term: COPY.contactSince,
-                      detail: <Moment at={meta.contactSince} />,
-                    },
-                  ]),
+              meta.senderActive && meta.contactSince !== null
+                ? {
+                    term: COPY.contactSince,
+                    detail: <Moment at={meta.contactSince} />,
+                  }
+                : { term: COPY.contactLabel, detail: COPY.contactEnded },
               {
                 term: COPY.receivedOn,
                 detail: <Moment at={meta.createdAt} withTime />,
@@ -310,6 +333,10 @@ function ReadingPage(props: {
                     detail: <Moment at={meta.readAt} withTime />,
                   },
                 ]),
+            {
+              term: COPY.readableUntil,
+              detail: <Moment at={meta.expiresAt} />,
+            },
           ]}
         />
         <JumpLinks links={COPY.jumpLinks} />
@@ -333,6 +360,8 @@ function ReadingPage(props: {
         </section>
         <section class="flow-section">
           <h2 id="copier">{COPY.copyHeading}</h2>
+          <p>{fr(COPY.erasedOn(productName, fmtDay(meta.expiresAt)))}</p>
+          {meta.readAt === null ? <p>{fr(COPY.recallable)}</p> : null}
           <CopyField
             id="copie"
             label={COPY.copyLabel}
@@ -439,6 +468,59 @@ function RefusedPage(props: {
   );
 }
 
+// The recalled and expired variants (UI-SPEC D49, P15-D): the app shell, status 404, the verified
+// address, the reception date and the date of the closure. Never a title, a text or a chosen name.
+function ClosedPage(props: {
+  productName: string;
+  meta: MessageMeta;
+  variant: "recalled" | "expired";
+}) {
+  const { productName, meta, variant } = props;
+  const copy = COPY[variant];
+  const closedAt = variant === "recalled" ? meta.recalledAt : meta.expiredAt;
+  const body =
+    variant === "recalled"
+      ? COPY.recalled.body(
+          productName,
+          closedAt === null ? null : fmtDay(closedAt),
+        )
+      : COPY.expired.body(productName, fmtDay(closedAt ?? meta.expiresAt));
+  return (
+    <Page
+      title={fr(copy.heading)}
+      productName={productName}
+      shell="app"
+      nav={SIGNED_IN}
+      activeNav="messages"
+    >
+      <div class="form-page">
+        <h1>{fr(copy.heading)}</h1>
+        <p>{fr(body)}</p>
+        <DefinitionList
+          items={[
+            { term: COPY.from, detail: meta.senderEmail },
+            {
+              term: COPY.receivedOn,
+              detail: <Moment at={meta.createdAt} withTime />,
+            },
+            ...(closedAt === null
+              ? []
+              : [
+                  {
+                    term: copy.closedOn,
+                    detail: <Moment at={closedAt} />,
+                  },
+                ]),
+          ]}
+        />
+        <Button variant="link" href="/messages">
+          {COPY.back}
+        </Button>
+      </div>
+    </Page>
+  );
+}
+
 // The same page for an unknown id, a stranger and the sender: one answer, no oracle. It names the
 // signed-in address so that someone who opened an e-mail link with the wrong account sees why.
 function notFound(c: Ctx, id: string, email: string | null): Promise<Response> {
@@ -515,6 +597,12 @@ export async function messageGet(c: Ctx): Promise<Response> {
   if (view.kind === "refused") {
     return renderPage(
       <RefusedPage productName={productName} meta={meta} flash={flashOf(c)} />,
+    );
+  }
+  if (view.kind === "recalled" || view.kind === "expired") {
+    return renderPage(
+      <ClosedPage productName={productName} meta={meta} variant={view.kind} />,
+      { status: 404 },
     );
   }
   const ring = await keyringFromEnv(c.env).catch(() => null);
@@ -604,7 +692,12 @@ export async function messageOriginalGet(c: Ctx): Promise<Response> {
     return notFound(c, id, user.email);
   }
   const view = await getRecipientView(c.env.DB, id, user.id, Date.now());
-  if (view.kind === "unavailable") {
+  // A recalled or expired message is as unavailable for the file as for Claude: 404, no text.
+  if (
+    view.kind === "unavailable" ||
+    view.kind === "recalled" ||
+    view.kind === "expired"
+  ) {
     return unavailable(c);
   }
   if (view.kind !== "accepted") {

@@ -208,9 +208,10 @@ describe("the inbox page", () => {
     for (const row of [recalled, expired]) {
       expect(row).toContain('class="tag tag--neutral"');
     }
-    expect(decode(recalled)).toContain(`Rappelé le ${fmtDay(RECALLED_AT)}`);
-    expect(decode(expired)).toContain(`Expiré le ${fmtDay(1000)}`);
-    expect(decode(refused)).not.toMatch(/Rappelé le|Expiré le/);
+    const textOf = (row: string) => decode(row.replace(/<[^>]*>/g, ""));
+    expect(textOf(recalled)).toContain(`Rappelé le ${fmtDay(RECALLED_AT)}`);
+    expect(textOf(expired)).toContain(`Expiré le ${fmtDay(1000)}`);
+    expect(textOf(refused)).not.toMatch(/Rappelé le|Expiré le/);
     expect(decode(html)).not.toContain("Indisponible");
     expect(decode(recalled)).toContain("Voir le message");
   });

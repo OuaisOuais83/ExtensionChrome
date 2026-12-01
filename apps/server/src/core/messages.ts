@@ -10,17 +10,26 @@ import {
 } from "@relay/shared";
 import { z } from "zod";
 import { type Keyring, type KeyWrap, open } from "../vault/vault.ts";
+import { effectiveState } from "./message-state.ts";
 
 export const INBOX_PAGE_SIZE = 50;
 
 export interface MessageMeta {
   id: string;
-  // delivered, accepted (a read message is still accepted; its readAt tells them apart) or refused.
-  state: "delivered" | "accepted" | "refused";
+  // delivered, accepted (a read message is still accepted; its readAt tells them apart), refused,
+  // or, since plan 05-03, recalled and expired (the pages that tell the recipient what happened).
+  state: "delivered" | "accepted" | "refused" | "recalled" | "expired";
   senderEmail: string;
   senderName: string;
   // When the recipient's contact row for the sender was written; null if it no longer exists.
   contactSince: number | null;
+  // The recipient still has an ACTIVE contact row for the sender (removed or blocked is not).
+  senderActive: boolean;
+  // When the sender recalled the message; null unless it was recalled.
+  recalledAt: number | null;
+  // When the message stopped being readable: expires_at (the end of its validity, or the time a
+  // contact ended before the recipient decided); null unless it is expired.
+  expiredAt: number | null;
   createdAt: number;
   acceptedAt: number | null;
   refusedAt: number | null;
@@ -33,10 +42,16 @@ export interface MessageMeta {
   contentSha256: string;
 }
 
+// `unavailable` is now only the open message that lost its bytes with no closed state (should not
+// happen); a refused message is `refused` whatever its ciphertext (P15-C), a recalled one
+// `recalled`, a closed or past-validity one `expired` (UI-SPEC D49).
 export type RecipientView =
   | { kind: "not_found" }
   | { kind: "unavailable" }
-  | { kind: "delivered" | "accepted" | "refused"; meta: MessageMeta };
+  | {
+      kind: "delivered" | "accepted" | "refused" | "recalled" | "expired";
+      meta: MessageMeta;
+    };
 
 interface ViewRow {
   id: string;
@@ -50,9 +65,11 @@ interface ViewRow {
   accepted_at: number | null;
   refused_at: number | null;
   read_at: number | null;
+  recalled_at: number | null;
   sender_email: string;
   sender_name: string;
   contact_since: number | null;
+  contact_status: string | null;
 }
 
 // The recipient is part of the WHERE. The payload column is only tested for presence here.
@@ -66,8 +83,8 @@ export async function getRecipientView(
     .prepare(
       `SELECT m."id", m.state, (m.ciphertext IS NOT NULL) AS has_content, m.content_sha256,
               m.size_chars, m.size_bytes, m.created_at, m.expires_at, m.accepted_at,
-              m.refused_at, m.read_at, u."email" AS sender_email, u."name" AS sender_name,
-              c.created_at AS contact_since
+              m.refused_at, m.read_at, m.recalled_at, u."email" AS sender_email,
+              u."name" AS sender_name, c.created_at AS contact_since, c.status AS contact_status
          FROM message m
          JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN contact c ON c.owner_id = m.recipient_id AND c.contact_user_id = m.sender_id
@@ -78,20 +95,26 @@ export async function getRecipientView(
   if (!row) {
     return { kind: "not_found" };
   }
+  // One read-time rule (UI-SPEC « Read-time expiry rule »): a refused or recalled message keeps its
+  // own word, an open one whose validity is over is expired, whatever the stored state says.
+  const effective = effectiveState(row, now);
   if (
-    row.expires_at <= now ||
-    row.has_content === 0 ||
-    row.state === "recalled" ||
-    row.state === "expired"
+    row.has_content === 0 &&
+    (effective === "delivered" ||
+      effective === "accepted" ||
+      effective === "read")
   ) {
     return { kind: "unavailable" };
   }
   const state =
-    row.state === "delivered"
-      ? "delivered"
-      : row.state === "refused"
-        ? "refused"
-        : "accepted";
+    effective === "read"
+      ? "accepted"
+      : (effective as
+          | "delivered"
+          | "accepted"
+          | "refused"
+          | "recalled"
+          | "expired");
   return {
     kind: state,
     meta: {
@@ -100,6 +123,9 @@ export async function getRecipientView(
       senderEmail: row.sender_email,
       senderName: row.sender_name,
       contactSince: row.contact_since,
+      senderActive: row.contact_status === "active",
+      recalledAt: state === "recalled" ? row.recalled_at : null,
+      expiredAt: state === "expired" ? row.expires_at : null,
       createdAt: row.created_at,
       acceptedAt: row.accepted_at,
       refusedAt: row.refused_at,
@@ -258,6 +284,8 @@ export type InboxTag =
   | "accepted"
   | "read"
   | "refused"
+  | "recalled"
+  | "expired"
   | "unavailable";
 
 export interface InboxRow {
@@ -266,6 +294,9 @@ export interface InboxRow {
   createdAt: number;
   sizeChars: number;
   tag: InboxTag;
+  // The date of the closure for « Rappelé le » and « Expiré le »; null for every other tag (and for
+  // a recall written without its time).
+  closedAt: number | null;
 }
 
 export interface Inbox {
@@ -282,13 +313,16 @@ interface InboxDbRow {
   created_at: number;
   size_chars: number;
   tag: InboxTag;
+  closed_at: number | null;
   total: number;
 }
 
 // « À décider » is a delivered message that is still valid; everything else is « Déjà traités »
-// (an accepted message and a read one share that section, each with its own tag),
-// and a message that can no longer be shown (past its validity, recalled, expired, purged) is
-// « Indisponible » whatever its state. The payload column is only tested for presence.
+// (an accepted message and a read one share that section, each with its own tag). A closed message
+// carries its own word (plan 05-03, UI-SPEC D49): « Refusé » whatever its bytes, « Rappelé », and
+// « Expiré » (stored, or an open message past its validity, as effectiveState says); only an open
+// message that lost its bytes with no closed state keeps « Indisponible ». The payload column is only
+// tested for presence.
 //
 // Exported once (plan 04.1-01) because the reminder in Claude counts exactly this set: « en attente
 // de décision » is the « À décider » section of /messages, never a second definition. Placeholders:
@@ -304,12 +338,17 @@ async function inboxSection(
   const result = await db
     .prepare(
       `SELECT m."id", u."email" AS sender_email, m.created_at, m.size_chars,
-              CASE WHEN m.expires_at <= ?2 OR m.ciphertext IS NULL
-                        OR m.state IN ('recalled', 'expired') THEN 'unavailable'
+              CASE WHEN m.state = 'refused' THEN 'refused'
+                   WHEN m.state = 'recalled' THEN 'recalled'
+                   WHEN m.state = 'expired' OR m.expires_at <= ?2 THEN 'expired'
+                   WHEN m.ciphertext IS NULL THEN 'unavailable'
                    WHEN m.state = 'delivered' THEN 'decide'
                    WHEN m.state = 'accepted' THEN 'accepted'
-                   WHEN m.state = 'read' THEN 'read'
-                   ELSE 'refused' END AS tag,
+                   ELSE 'read' END AS tag,
+              CASE WHEN m.state = 'recalled' THEN m.recalled_at
+                   WHEN m.state = 'refused' THEN NULL
+                   WHEN m.state = 'expired' OR m.expires_at <= ?2 THEN m.expires_at
+                   ELSE NULL END AS closed_at,
               COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
         WHERE m.recipient_id = ?1 AND ${pending ? "" : "NOT "}(${AWAITING_DECISION})
@@ -324,6 +363,7 @@ async function inboxSection(
     createdAt: row.created_at,
     sizeChars: row.size_chars,
     tag: row.tag,
+    closedAt: row.closed_at,
   }));
   return { rows, total: result.results[0]?.total ?? 0 };
 }

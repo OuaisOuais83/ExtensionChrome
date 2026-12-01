@@ -45,7 +45,14 @@ const COPY = {
 
 const TAGS: Record<
   InboxTag,
-  { variant: TagVariant; icon: IconName; label: string; action: string }
+  {
+    variant: TagVariant;
+    icon: IconName;
+    label: string;
+    action: string;
+    // The second meta line of a closed message: « Rappelé le {date} », « Expiré le {date} ».
+    closedOn?: string;
+  }
 > = {
   decide: {
     variant: "attention",
@@ -72,6 +79,23 @@ const TAGS: Record<
     label: "Refusé",
     action: "Voir le message",
   },
+  // Closed by its sender (UI-SPEC D49): neutral, never a warning.
+  recalled: {
+    variant: "neutral",
+    icon: "undo-2",
+    label: "Rappelé",
+    action: "Voir le message",
+    closedOn: "Rappelé le",
+  },
+  // Its validity ended, or a contact ended before it was decided.
+  expired: {
+    variant: "neutral",
+    icon: "clock",
+    label: "Expiré",
+    action: "Voir le message",
+    closedOn: "Expiré le",
+  },
+  // An open message that lost its bytes with no closed state: should not happen.
   unavailable: {
     variant: "neutral",
     icon: "clock",
@@ -97,10 +121,17 @@ function MessageRow(props: { row: InboxRow }) {
         </Tag>
       }
       meta={
-        <p>
-          {COPY.receivedOn} <Moment at={row.createdAt} withTime />
-          {` · ${characters(row.sizeChars)}`}
-        </p>
+        <>
+          <p>
+            {COPY.receivedOn} <Moment at={row.createdAt} withTime />
+            {` · ${characters(row.sizeChars)}`}
+          </p>
+          {tag.closedOn === undefined || row.closedAt === null ? null : (
+            <p>
+              {tag.closedOn} <Moment at={row.closedAt} />
+            </p>
+          )}
+        </>
       }
       action={
         <Button variant="secondary" href={`/messages/${row.id}`}>

@@ -111,12 +111,15 @@ export async function openMessageStep(
     return failure(NOT_FOUND_TEXT, "not_found");
   }
   // One uniform answer for an unknown id, another user's message, a refused, expired or recalled
-  // one: the id is no oracle (research Pitfall 9).
+  // one: the id is no oracle (research Pitfall 9). The web page names the closure to its recipient
+  // (plan 05-03); Claude is told nothing more than that nothing is available.
   const view = await getRecipientView(db, args.id, userId, now);
   if (
     view.kind === "not_found" ||
     view.kind === "unavailable" ||
-    view.kind === "refused"
+    view.kind === "refused" ||
+    view.kind === "recalled" ||
+    view.kind === "expired"
   ) {
     return failure(NOT_FOUND_TEXT, "not_found");
   }
