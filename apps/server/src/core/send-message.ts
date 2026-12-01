@@ -33,6 +33,8 @@ import { type ContactCandidate, resolveContacts } from "./resolve-contact.ts";
 // the purge itself arrives in phase 5.
 export const MESSAGE_TTL_MS = 30 * 24 * 3600 * 1000;
 
+const DAY_MS = 24 * 3600 * 1000;
+
 const encoder = new TextEncoder();
 
 export interface SendDeps {
@@ -139,6 +141,7 @@ function blob(bytes: Uint8Array): ArrayBuffer {
 interface StoredMessage {
   id: string;
   recipient_id: string;
+  state: string;
   content_sha256: string;
   size_chars: number;
   size_bytes: number;
@@ -174,7 +177,7 @@ function countWaiting(
 }
 
 const STORED_COLUMNS =
-  "id, recipient_id, content_sha256, size_chars, size_bytes, created_at";
+  "id, recipient_id, state, content_sha256, size_chars, size_bytes, created_at";
 
 function findById(
   db: D1Database,
@@ -200,6 +203,34 @@ function findByKey(
     )
     .bind(senderId, idemKey)
     .first<StoredMessage>();
+}
+
+// The closed messages of one send within one UTC day: the same sender, recipient and canonical
+// content, recalled or expired (UI-SPEC D42, owner O1, decision P1). It is the generation of the
+// send. Served by message_generation_idx; nothing here reads a message's content.
+export async function closedGeneration(
+  db: D1Database,
+  senderId: string,
+  recipientUserId: string,
+  sha256Hex: string,
+  now: number,
+): Promise<number> {
+  const dayStart = now - (now % DAY_MS);
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM message
+        WHERE sender_id = ?1 AND recipient_id = ?2 AND content_sha256 = ?3
+          AND created_at >= ?4 AND created_at < ?5
+          AND state IN ('recalled', 'expired')`,
+    )
+    .bind(senderId, recipientUserId, sha256Hex, dayStart, dayStart + DAY_MS)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+// A stored message that no longer answers for its send: a repeat of the send is a new message.
+function isClosed(row: StoredMessage): boolean {
+  return row.state === "recalled" || row.state === "expired";
 }
 
 // The same send: the same person and the same canonical content. A key reused for another
@@ -278,8 +309,23 @@ export async function prepareSend(
 
   // A6: the same content to the same person on the same UTC day is the same message, whatever
   // key the model sends, so a regenerated key cannot create a second send.
+  //
+  // A recall or an expiry closes a message without freeing its id (the row is never deleted), so
+  // a corrected brief sent again the same day needs another id: the generation. Generations
+  // 0..g-1 of the day are closed, generation g is absent or open, hence concurrent resends all
+  // derive the same id and the batch's INSERT OR IGNORE keeps one row. Generation 0 is the
+  // phase-3 key byte for byte (decision P1); a refused or read message is not closed here, so a
+  // repeat still answers with it.
   const day = new Date(now).toISOString().slice(0, 10);
-  const autoKey = `auto:${hex(await sha256(`${recipient.userId}|${digest.sha256}`))}:${day}`;
+  const generation = await closedGeneration(
+    deps.db,
+    deps.senderId,
+    recipient.userId,
+    digest.sha256,
+    now,
+  );
+  const dayKey = `auto:${hex(await sha256(`${recipient.userId}|${digest.sha256}`))}:${day}`;
+  const autoKey = generation === 0 ? dayKey : `${dayKey}:g${generation}`;
   const messageId = `msg_${base64Url(await sha256(`relay/msg/v1|${deps.senderId}|${autoKey}`)).slice(0, 22)}`;
   const idemKey = input.idempotencyKey ?? autoKey;
 
@@ -296,26 +342,32 @@ export async function prepareSend(
   const target = sameTarget(prepared);
 
   // A key the caller already used: the same brief to the same person is the same send (nothing
-  // is written); anything else under that key is a conflict. Without a caller key the effective
-  // key is derived from the content, so the stored row under the deterministic id is what makes
-  // a repeat idempotent.
+  // is written); anything else under that key is a conflict. A key consumed by a recalled or
+  // expired message of the same send leads to the new generation: the caller key stays with the
+  // closed message and the new one is stored under the generation's auto key. Without a caller
+  // key the effective key is derived from the content, so the stored row under the deterministic
+  // id is what makes a repeat idempotent.
   if (input.idempotencyKey !== undefined) {
     const prior = await findByKey(deps.db, deps.senderId, input.idempotencyKey);
     if (prior) {
-      return sameSend(prior, target)
-        ? {
-            ok: true,
-            prepared: {
-              ...prepared,
-              existing: await storedReceipt(
-                deps.db,
-                deps.senderId,
-                recipient,
-                prior,
-              ),
-            },
-          }
-        : CONFLICT;
+      if (!sameSend(prior, target)) {
+        return CONFLICT;
+      }
+      if (!isClosed(prior)) {
+        return {
+          ok: true,
+          prepared: {
+            ...prepared,
+            existing: await storedReceipt(
+              deps.db,
+              deps.senderId,
+              recipient,
+              prior,
+            ),
+          },
+        };
+      }
+      prepared.idemKey = autoKey;
     }
   }
   const stored = await findById(deps.db, deps.senderId, messageId);

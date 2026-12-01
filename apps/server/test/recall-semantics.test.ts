@@ -229,25 +229,9 @@ describe("a resend after a recall is a new message", () => {
       "Cette clé d'idempotence a déjà servi pour un autre brief : rien n'a été envoyé.",
     );
   });
-
-  it("counts every closure: a third send after a second recall is generation 2", async () => {
-    const first = await send(a, b, "RESEND-GEN2");
-    await recall(a, String(first.structured?.messageId));
-    const second = await send(a, b, "RESEND-GEN2");
-    const id2 = String(second.structured?.messageId);
-    await recall(a, id2);
-    const third = await send(a, b, "RESEND-GEN2");
-    expect(third.structured?.status).toBe("sent");
-    const id3 = String(third.structured?.messageId);
-    expect(new Set([first.structured?.messageId, id2, id3]).size).toBe(3);
-    expect(await idemKeyOf(id3)).toMatch(/:g2$/);
-    const repeat = await send(a, b, "RESEND-GEN2");
-    expect(repeat.structured?.status).toBe("duplicate");
-    expect(repeat.structured?.messageId).toBe(id3);
-  });
 });
 
-describe("a closure that is not a recall", () => {
+describe("other closures and further generations", () => {
   let a: ClaudeAccount;
   let b: ClaudeAccount;
 
@@ -293,6 +277,22 @@ describe("a closure that is not a recall", () => {
     const repeat = await send(a, b, "ENDED-CONTACT");
     expect(repeat.structured?.status).toBe("duplicate");
     expect(repeat.structured?.messageId).toBe(second.structured?.messageId);
+  });
+
+  it("counts every closure: a third send after a second recall is generation 2", async () => {
+    const first = await send(a, b, "RESEND-GEN2");
+    await recall(a, String(first.structured?.messageId));
+    const second = await send(a, b, "RESEND-GEN2");
+    const id2 = String(second.structured?.messageId);
+    await recall(a, id2);
+    const third = await send(a, b, "RESEND-GEN2");
+    expect(third.structured?.status).toBe("sent");
+    const id3 = String(third.structured?.messageId);
+    expect(new Set([first.structured?.messageId, id2, id3]).size).toBe(3);
+    expect(await idemKeyOf(id3)).toMatch(/:g2$/);
+    const repeat = await send(a, b, "RESEND-GEN2");
+    expect(repeat.structured?.status).toBe("duplicate");
+    expect(repeat.structured?.messageId).toBe(id3);
   });
 });
 
