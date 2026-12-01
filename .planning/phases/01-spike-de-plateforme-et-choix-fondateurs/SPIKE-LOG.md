@@ -169,7 +169,30 @@ Autres faits mesurés :
 - Journaux : `observability.enabled` false dans `wrangler.jsonc`, aucun Logpush, aucun consommateur de traces ; `workers_dev` false.
 - Outils de spike (`measure_text`, `markdown_image_probe`) laissés actifs pour la fenêtre de mesure du porteur (le plan 04-04 les protégera ensuite).
 
-Déploiement, certificat et fumée publique : en attente. `wrangler deploy` échoue au téléversement des ressources statiques (`POST /workers/assets/upload`, 401) : ce point d'API exige un jeton JWT en en-tête `Authorization`, que le proxy réseau de la session ne transmet pas (il impose la clé globale en `X-Auth-Key`). Détail dans le SUMMARY du plan quand il sera écrit.
+Déploiement (2026-12-01) :
+
+- Le téléversement des ressources statiques par `wrangler deploy` (`POST /workers/assets/upload`, 401) a été bloqué : ce point d'API exige un JWT en en-tête `Authorization`, que le proxy réseau de la session ne transmet pas (il impose la clé globale en `X-Auth-Key`). Résolution : les fichiers statiques (feuille de style, polices, favicon) sont embarqués dans le Worker comme modules Data/Text (`apps/server/src/static-assets.ts`, commit `ef41b99`), la liaison `assets` est supprimée.
+- Régression locale corrigée : la route de domaine personnalisé de production faisait réécrire Host et Origin vers `https://app.hopbrief.com` par `wrangler dev`, d'où des 403 sur chaque POST même origine en local et en CI depuis `3cf578b`. Correctif : bloc `dev` (port 8787, hôte `localhost:8787`, `upstream_protocol` http) dans `wrangler.jsonc`, commit `0a2e7c4` ; `smoke-local.sh` affiche de nouveau `SMOKE OK` puis `SMOKE PUBLIC OK`.
+- Déployé par l'orchestrateur depuis un worktree propre au commit `0a2e7c4` avec `wrangler deploy` : version courante `cc993852-d472-4fc2-8197-1287ed1aebcc`, 3708.53 KiB (gzip 776.90 KiB), démarrage du Worker 350 ms. Liaisons : `OAUTH_KV`, `DB` (relay-db, UE) ; variables `PUBLIC_BASE_URL` `https://app.hopbrief.com`, `PRODUCT_NAME` HopBrief, `EMAIL_TRANSPORT` resend, `EMAIL_FROM` « HopBrief <connexion@hopbrief.com> », `GOOGLE_CLIENT_ID` vide ; déclencheurs : domaine personnalisé `app.hopbrief.com` et cron `17 * * * *`. Aucune liaison R2, aucune liaison `assets`.
+- Aucun jumeau : l'adresse `workers.dev` du Worker répond 404 (`workers_dev` false) ; `PUBLIC_BASE_URL` n'a jamais reçu un autre hôte.
+- Secrets présents (noms seulement) : `BETTER_AUTH_SECRET`, `VAULT_KEYRING`, `RESEND_API_KEY`.
+- R2 : le porteur l'a entre-temps activé sur le compte (aucun seau, aucune liaison, aucun coût) ; le report au jalon fichiers reste la décision.
+- Fumée publique, exécutée depuis le conteneur de l'exécuteur le 2026-12-01 (`node apps/server/scripts/smoke.ts --public https://app.hopbrief.com`, équivalent de `smoke -- --from-config`, qui lit la même base ; relancée par l'exécuteur après le déploiement) :
+
+```
+mode public
+ok securite 451 ms
+ok connexion-page 226 ms
+ok installer 46 ms
+ok unauthenticated-401 12 ms
+ok discovery 40 ms
+ok registration 170 ms
+ok anonymous-authorize 30 ms
+ok budgets 0 ms
+SMOKE PUBLIC OK https://app.hopbrief.com
+```
+
+- Page sécurité : `https://app.hopbrief.com/securite` répond 200 et contient `CONFIDENTIALITY_STATEMENT_FR` mot pour mot (vérifié par comparaison avec la constante de `@relay/shared`), sans l'expression « bout en bout ».
 
 ### Phase 2 : compte et connecteur (mesures sur de vrais comptes, à remplir par le porteur)
 

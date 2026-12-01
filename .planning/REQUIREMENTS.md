@@ -10,9 +10,9 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 ### Plateforme et décisions irréversibles
 
 - [ ] **PLAT-01**: Un connecteur de test (outil `ping` + OAuth complet) fonctionne sur claude.ai web (compte Free neuf et compte payant), app mobile, Desktop et Claude Code, et les limites réelles sont mesurées et consignées (taille/fidélité d'un argument d'outil, étapes d'installation, `claude.ai/new?q=`, synchronisation mobile, rendu des images Markdown)
-- [ ] **PLAT-02**: Le nom commercial (sans « Claude » ni « Anthropic ») et le domaine de production définitif sont fixés avant le premier utilisateur externe
-- [ ] **PLAT-03**: Une formulation de confidentialité unique est rédigée et publiée sur une page sécurité, sans le terme « bout en bout »
-- [ ] **PLAT-04**: Les données (base, fichiers) sont hébergées en région Union européenne ; les journaux ne sont pas persistés par le service (Workers Logs désactivés, aucun export) — lecture validée par le porteur le 2026-12-01
+- [x] **PLAT-02**: Le nom commercial (sans « Claude » ni « Anthropic ») et le domaine de production définitif sont fixés avant le premier utilisateur externe
+- [x] **PLAT-03**: Une formulation de confidentialité unique est rédigée et publiée sur une page sécurité, sans le terme « bout en bout »
+- [x] **PLAT-04**: Les données (base, fichiers) sont hébergées en région Union européenne ; les journaux ne sont pas persistés par le service (Workers Logs désactivés, aucun export) — lecture validée par le porteur le 2026-12-01
 
 ### Compte et connecteur
 
@@ -118,9 +118,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | PLAT-01 | Phase 1 | Pending |
-| PLAT-02 | Phase 1 | Pending |
-| PLAT-03 | Phase 1 | Pending |
-| PLAT-04 | Phase 1 | Pending |
+| PLAT-02 | Phase 1 | Complete |
+| PLAT-03 | Phase 1 | Complete |
+| PLAT-04 | Phase 1 | Complete |
 | AUTH-01 | Phase 2 | Complete |
 | AUTH-02 | Phase 2 | Complete |
 | AUTH-03 | Phase 2 | Complete |

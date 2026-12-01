@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: verifying
-stopped_at: Completed 04-02-PLAN.md
-last_updated: "2026-12-01T08:38:54.861Z"
+stopped_at: Completed 01-07-PLAN.md
+last_updated: "2026-12-01T08:53:55.476Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: 54a9824a92eaecacc3525b993f69d60e95458d98
+state_head: 0a2e7c436581c7055d95bdbc95608cbcfc3ec92d
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 58
-  completed_plans: 26
+  completed_plans: 27
   percent: 0
 ---
 
@@ -82,6 +82,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 3 P10 | 65 min | 3 tasks | 10 files |
 | Phase 4 P01 | 11 min | 2 tasks | 12 files |
 | Phase 4 P02 | 11 min | 2 tasks | 9 files |
+| Phase 1 P07 | 120 min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -167,9 +168,9 @@ None yet.
 ### Blockers/Concerns
 
 - [Phase 1]: Le serveur d'autorisation (`workers-oauth-provider`) n'a été testé contre aucun vrai Claude ; le résultat du spike conditionne le plan de la phase 2 (replis : Better Auth seul, puis fournisseur hébergé avec CIMD).
-- [Phase 1]: Domaine et URL du connecteur définitifs avant tout utilisateur externe (URL non modifiable, un seul connecteur custom sur le plan Free).
+- [Phase 1] RÉSOLU 2026-12-01 : domaine et URL du connecteur définitifs figés (hopbrief.com, https://app.hopbrief.com/mcp) ; aucun utilisateur externe avant la confirmation du porteur sur l'identifiant pseudonyme et les étapes d'installation.
 - [Phase 1]: Réponse écrite d'Anthropic sur les clauses 1.G et 4.C à demander tôt ; rien dans le jalon 1 ne doit en dépendre.
-- Plan 01-07 deploy blocked: R2 is not enabled on the Cloudflare account (API error 10042, dashboard-only activation); owner must enable R2, then re-run plan 01-07 task 3 from the R2 bucket step (D1, KV, secrets, migrations already done)
+- [Phase 1]: Mesures sur vrais comptes (surfaces, 24 h, étapes d'installation, courriel Anthropic, juridiction dans le tableau de bord) en attente du porteur : voir SPIKE-LOG.md ; PLAT-01 reste ouvert. Déployé le 2026-12-01 sur https://app.hopbrief.com (R2 différé au jalon fichiers).
 
 ## Deferred Items
 
@@ -181,6 +182,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T08:38:54.801Z
-Stopped at: Completed 04-02-PLAN.md
+Last session: 2026-12-01T08:53:55.415Z
+Stopped at: Completed 01-07-PLAN.md
 Resume file: None
