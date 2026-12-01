@@ -4,6 +4,7 @@
 // attribute, a style element or a script element.
 import type { Child } from "hono/jsx";
 import { Button } from "./components.tsx";
+import { currentPendingCount } from "./nav-context.ts";
 
 export const CSP_PAGE =
   "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -67,6 +68,7 @@ export function fr(text: string): string {
 
 export type NavKey =
   | "messages"
+  | "envois"
   | "contacts"
   | "installer"
   | "appareils"
@@ -166,13 +168,36 @@ export interface PageProps {
   children?: Child;
 }
 
+// The conditional item of UI-SPEC D26: present only while at least one held send waits, so the
+// nav carries no empty-state clutter. The count comes from the request-scoped context (null when
+// the lookup failed or there is none), never from the page that renders.
+function pendingNavItem(count: number | null): NavItem | null {
+  if (count === null || count < 1) {
+    return null;
+  }
+  return {
+    key: "envois",
+    href: "/envois-en-attente",
+    label: `Envois en attente (${count})`,
+    when: "signedIn",
+  };
+}
+
 function visibleNavItems(nav: NavState | undefined): NavItem[] {
   const signedIn = nav?.signedIn ?? false;
-  return NAV_ITEMS.filter(
+  const items = NAV_ITEMS.filter(
     (item) =>
       item.when === "always" ||
       (item.when === "signedIn" ? signedIn : !signedIn),
   );
+  const pending = signedIn ? pendingNavItem(currentPendingCount()) : null;
+  if (pending === null) {
+    return items;
+  }
+  // Right after « Messages ».
+  const at = items.findIndex((item) => item.key === "messages");
+  items.splice(at + 1, 0, pending);
+  return items;
 }
 
 export function Page(props: PageProps) {

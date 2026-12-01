@@ -757,7 +757,9 @@ describe("confirmation page", () => {
         { cookie: b.cookie },
       );
       expect(sent.status).toBe(303);
-      expect(sent.headers.get("Location")).toBe(`/confirmer/${seeded.id}`);
+      expect(sent.headers.get("Location")).toBe(
+        "/envois-en-attente?msg=envoye",
+      );
       const message = await env.DB.prepare(
         "SELECT m.created_at AS at FROM pending_send p JOIN message m ON m.id = p.message_id WHERE p.id = ?1",
       )
@@ -786,7 +788,9 @@ describe("confirmation page", () => {
         { cookie: b.cookie },
       );
       expect(cancelled.status).toBe(303);
-      expect(cancelled.headers.get("Location")).toBe(`/confirmer/${seeded.id}`);
+      expect(cancelled.headers.get("Location")).toBe(
+        "/envois-en-attente?msg=annule",
+      );
       const shown = await page(`/confirmer/${seeded.id}`, b.cookie);
       expect(shown.response.status).toBe(200);
       expectPlainDecidedPage(shown, "Cet envoi a été annulé");

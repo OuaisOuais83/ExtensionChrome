@@ -417,6 +417,67 @@ export async function cancelPending(
   return { changed: (result.meta.changes ?? 0) > 0 };
 }
 
+// One open request of the pending list (UI-SPEC P19): the recipient's verified e-mail and the
+// facts of the request. The payload columns are never selected, so nothing sender-chosen or
+// model-written can reach the list.
+export interface OpenPending {
+  id: string;
+  recipientEmail: string;
+  sizeChars: number;
+  createdAt: number;
+  expiresAt: number;
+}
+
+// The user's open requests, most recent first. Stale ones are closed (and purged) first, so the
+// list never shows a request that can no longer be decided.
+export async function listOpenPendings(
+  db: D1Database,
+  userId: string,
+  now: number,
+): Promise<OpenPending[]> {
+  await expirePendings(db, now, userId);
+  const result = await db
+    .prepare(
+      `SELECT p.id AS id, u."email" AS recipient_email, p.size_chars AS size_chars,
+              p.created_at AS created_at, p.expires_at AS expires_at
+         FROM pending_send p JOIN "user" u ON u."id" = p.recipient_id
+        WHERE p.user_id = ?1 AND p.status = 'pending' AND p.expires_at > ?2
+        ORDER BY p.created_at DESC, p.id DESC`,
+    )
+    .bind(userId, now)
+    .all<{
+      id: string;
+      recipient_email: string;
+      size_chars: number;
+      created_at: number;
+      expires_at: number;
+    }>();
+  return result.results.map((row) => ({
+    id: row.id,
+    recipientEmail: row.recipient_email,
+    sizeChars: row.size_chars,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+  }));
+}
+
+// The count behind the nav item. Read-only (every signed-in page asks for it): the validity
+// filter is in the WHERE, no write happens here. Keyed by the session user.
+export async function countOpenPendings(
+  db: D1Database,
+  userId: string,
+  now: number,
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM pending_send
+        WHERE user_id = ?1 AND status = 'pending' AND expires_at > ?2`,
+    )
+    .bind(userId, now)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
 const SealedPendingSchema = z.strictObject({
   v: z.literal(CANON_VERSION),
   title: z.string(),

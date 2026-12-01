@@ -61,6 +61,14 @@ type DecidedView = Extract<PendingView, { kind: "decided" }>;
 const PAGE_TITLE = "Confirmer un envoi";
 const SIGNED_IN: NavState = { signedIn: true };
 
+// Where a decision lands: the list of held sends, with the sentence that says what happened
+// (UI-SPEC P18b). The request itself is shown again only when it has expired.
+const BACK = {
+  confirmed: "/envois-en-attente?msg=envoye",
+  cancelled: "/envois-en-attente?msg=annule",
+  handled: "/envois-en-attente?msg=deja-traite",
+} as const;
+
 const COPY = {
   heading: "Confirmer cet envoi ?",
   lead: (product: string) =>
@@ -226,6 +234,7 @@ function PlainPage(props: {
       productName={props.productName}
       shell="app"
       nav={props.nav}
+      activeNav={props.nav.signedIn ? "envois" : undefined}
     >
       <div class="flow-page">
         <div class="flow-section">
@@ -576,12 +585,13 @@ async function gate(c: Ctx): Promise<Gate> {
   return { id, view, userId: user.id, email: user.email, ring };
 }
 
-// A request decided or expired in the meantime: the page shows it, nothing is sent.
+// A request decided in the meantime lands on the list with the sentence « déjà traité ». One that
+// expired lands on its own page instead: it says that nothing left and why, which the list's
+// sentence would not (UI-SPEC P18, expired row). Nothing is sent either way.
 function alreadyDecided(id: string, view: DecidedView): Response {
-  return logged(
-    view.status === "expired" ? "expired" : "already_decided",
-    redirect(`/confirmer/${id}`, 303),
-  );
+  return view.status === "expired"
+    ? logged("expired", redirect(`/confirmer/${id}`, 303))
+    : logged("already_decided", redirect(BACK.handled, 303));
 }
 
 export async function confirmerCancelPost(c: Ctx): Promise<Response> {
@@ -595,10 +605,9 @@ export async function confirmerCancelPost(c: Ctx): Promise<Response> {
   }
   // Open, even when its text is unreadable: the person can always close it.
   const result = await cancelPending(c.env.DB, id, userId, Date.now());
-  return logged(
-    result.changed ? "cancelled" : "already_decided",
-    redirect(`/confirmer/${id}`, 303),
-  );
+  return result.changed
+    ? logged("cancelled", redirect(BACK.cancelled, 303))
+    : logged("already_decided", redirect(BACK.handled, 303));
 }
 
 // The closing sentence of a refusal by a cap: when a retry is possible (Paris time), or that the
@@ -693,13 +702,14 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
     if (result.status === "sent" && notification?.state === "pending") {
       c.executionCtx.waitUntil(dispatchNotification(c.env, notification.id));
     }
+    // A duplicate is a message that had already left: for the person it is the same outcome.
     return logged(
       result.status === "sent" ? "confirmed" : "duplicate",
-      redirect(target, 303),
+      redirect(BACK.confirmed, 303),
     );
   }
   if (result.reason === "held_send_closed") {
-    return logged("already_decided", redirect(target, 303));
+    return logged("already_decided", redirect(BACK.handled, 303));
   }
   await markRecipientInvalid(c.env.DB, id, userId, Date.now());
   return logged("recipient_invalid", await cannotLeave(c));

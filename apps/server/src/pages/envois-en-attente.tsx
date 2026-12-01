@@ -1,0 +1,121 @@
+// The list of held sends (UI-SPEC P19, D26; plan 04-09): the route that Claude did not write. A
+// row carries the recipient's verified e-mail and counts, never a name, a title or any text of the
+// payload (D13): the text is read only on the confirmation page, in its box. No primary button
+// here: the decision is made on the page of the item.
+import type { Context } from "hono";
+import type { AuthorizeBindings } from "../authorize.tsx";
+import { listOpenPendings } from "../core/policy/egress.ts";
+import { Alert, Button, ListRow, Tag } from "../ui/components.tsx";
+import { fmtInt, fr, Page, plural, renderPage } from "../ui/page.tsx";
+import { Moment, requireUser } from "./contacts.tsx";
+
+type Ctx = Context<{ Bindings: AuthorizeBindings }>;
+
+const COPY = {
+  title: "Envois en attente",
+  lead: "Votre Claude a demandé ces envois après avoir lu un message reçu. Aucun ne part sans votre confirmation.",
+  tag: "À confirmer",
+  preparedOn: "Préparé le",
+  validUntil: "Valable jusqu'au",
+  action: "Examiner l'envoi",
+  timezone: "Heures de Paris.",
+  emptyHeading: "Aucun envoi en attente.",
+  emptyBody:
+    "Quand votre Claude demande un envoi après avoir lu un message reçu, il apparaît ici, et il ne part qu'avec votre confirmation.",
+  emptyAction: "Aller aux messages",
+  flash: {
+    envoye: {
+      kind: "success",
+      text: "Envoi confirmé. Le message est parti ; votre contact doit maintenant l'accepter avant de pouvoir le lire.",
+    },
+    annule: {
+      kind: "info",
+      text: "Envoi annulé. Rien n'est parti.",
+    },
+    "deja-traite": {
+      kind: "info",
+      text: "Cet envoi avait déjà été traité depuis un autre onglet ou un autre appareil.",
+    },
+  },
+} as const;
+
+type FlashKey = keyof typeof COPY.flash;
+
+// Only the three values of the confirmation page count: anything else shows nothing, and the
+// value itself is never echoed.
+function isFlashKey(value: string | undefined): value is FlashKey {
+  return value !== undefined && Object.hasOwn(COPY.flash, value);
+}
+
+function characters(count: number): string {
+  return `${fmtInt(count)} ${plural(count, "caractère", "caractères")}`;
+}
+
+export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
+  const user = await requireUser(c, "/envois-en-attente");
+  if (user instanceof Response) {
+    return user;
+  }
+  const rows = await listOpenPendings(c.env.DB, user.id, Date.now());
+  const msg = c.req.query("msg");
+  const flash = isFlashKey(msg) ? COPY.flash[msg] : undefined;
+  return renderPage(
+    <Page
+      title={COPY.title}
+      productName={c.env.PRODUCT_NAME}
+      shell="app"
+      nav={{ signedIn: true }}
+      activeNav="envois"
+    >
+      <div class="flow-page">
+        <h1>{COPY.title}</h1>
+        <p>{fr(COPY.lead)}</p>
+        {flash ? <Alert kind={flash.kind}>{fr(flash.text)}</Alert> : null}
+        {rows.length === 0 ? (
+          <section class="empty">
+            <h2>{fr(COPY.emptyHeading)}</h2>
+            <p>{fr(COPY.emptyBody)}</p>
+            <Button variant="link" href="/messages">
+              {COPY.emptyAction}
+            </Button>
+          </section>
+        ) : (
+          <>
+            <ul class="rows">
+              {rows.map((row) => (
+                <ListRow
+                  headingLevel={2}
+                  title={row.recipientEmail}
+                  tag={
+                    <Tag variant="attention" icon="mail">
+                      {COPY.tag}
+                    </Tag>
+                  }
+                  meta={
+                    <>
+                      <p>
+                        {COPY.preparedOn} <Moment at={row.createdAt} withTime />
+                        {` · ${characters(row.sizeChars)}`}
+                      </p>
+                      <p>
+                        {fr(COPY.validUntil)}{" "}
+                        <Moment at={row.expiresAt} withTime />
+                      </p>
+                    </>
+                  }
+                  action={
+                    <Button variant="secondary" href={`/confirmer/${row.id}`}>
+                      {COPY.action}
+                      <span class="sr-only"> vers {row.recipientEmail}</span>
+                    </Button>
+                  }
+                />
+              ))}
+            </ul>
+            <p class="caption">{COPY.timezone}</p>
+          </>
+        )}
+      </div>
+    </Page>,
+  );
+}

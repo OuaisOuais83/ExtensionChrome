@@ -484,7 +484,7 @@ describe("read tracer", () => {
         );
         expect(confirmed.status).toBe(303);
         expect(confirmed.headers.get("Location")).toBe(
-          `/confirmer/${pendingId}`,
+          "/envois-en-attente?msg=envoye",
         );
         const sent = await env.DB.prepare(
           "SELECT id, content_sha256, recipient_id, state FROM message WHERE sender_id = ?1",
@@ -511,6 +511,9 @@ describe("read tracer", () => {
           { cookie: bCookie },
         );
         expect(again.status).toBe(303);
+        expect(again.headers.get("Location")).toBe(
+          "/envois-en-attente?msg=deja-traite",
+        );
         const cancelAfter = await post(
           `/confirmer/${pendingId}/annuler`,
           {},

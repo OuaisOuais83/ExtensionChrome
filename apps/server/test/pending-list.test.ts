@@ -26,7 +26,7 @@ import { decode, freshEmail, post } from "./helpers/signin.ts";
 
 const NBSP = String.fromCharCode(0xa0);
 const CANARY = "CANARY-04-LIST";
-const NAME_CANARY = "CANARY-04-LISTNAME";
+const NAME_CANARY = "CANARY-04-NAMEZ";
 const BROWSER = { Accept: "text/html,application/xhtml+xml" };
 
 function plain(text: string): string {
@@ -170,6 +170,13 @@ function h1Of(html: string): string {
   return decode(/<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1] ?? "");
 }
 
+// The text of a fragment, tags replaced by a space and white space collapsed.
+function strip(html: string): string {
+  return decode(html.replace(/<[^>]*>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 // The label of the nav item, or null when the nav has none.
 function navItem(html: string): string | null {
   const match =
@@ -283,18 +290,18 @@ describe("the list of held sends", () => {
       );
       expect(shown.text.split("À confirmer").length - 1).toBe(2);
       const size = `${fmtInt(newer.sizeChars)} ${newer.sizeChars < 2 ? "caractère" : "caractères"}`;
-      expect(plain(shown.text)).toContain(
+      expect(strip(shown.html)).toContain(
         `Préparé le ${moment(newer.createdAt)} · ${plain(size)}`,
       );
-      expect(plain(shown.text)).toContain(
+      expect(strip(shown.html)).toContain(
         `Valable jusqu'au ${moment(newer.expiresAt)}`,
       );
-      expect(plain(shown.text)).toContain(
+      expect(strip(shown.html)).toContain(
         `Valable jusqu'au ${moment(older.expiresAt)}`,
       );
       expect(shown.html).toContain(`href="/confirmer/${newer.id}"`);
       expect(shown.html).toContain(`href="/confirmer/${older.id}"`);
-      expect(shown.html).toContain(
+      expect(shown.text).toContain(
         `Examiner l'envoi<span class="sr-only"> vers ${second.email}</span>`,
       );
       expect(shown.text).toContain("Heures de Paris.");
@@ -341,10 +348,17 @@ describe("the list of held sends", () => {
         "/appareils",
       ]) {
         const shown = await htmlOf(path, owner.cookie);
+        const nav = /<nav class="nav".*?<\/nav>/s.exec(shown.html)?.[0] ?? "";
+        expect(nav, path).toContain("Envois en attente (2)");
+        // The payload is nowhere; a contact's own name may appear on the contact book, but never
+        // in the nav or on the list.
         expect(shown.text, path).not.toContain(CANARY);
-        expect(shown.text, path).not.toContain(NAME_CANARY);
-        expect(shown.html, path).not.toContain("untrusted");
+        expect(nav, path).not.toContain(NAME_CANARY);
+        expect(nav, path).not.toContain("untrusted");
       }
+      const list = await htmlOf("/envois-en-attente", owner.cookie);
+      expect(list.text).not.toContain(NAME_CANARY);
+      expect(list.html).not.toContain("untrusted");
     });
 
     it("marks the item current on the list and on the app-shell pages of a request", async () => {

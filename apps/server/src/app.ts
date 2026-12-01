@@ -36,6 +36,7 @@ import {
   invitationCreatePost,
   invitationLinkGet,
 } from "./pages/contacts.tsx";
+import { envoisEnAttenteGet } from "./pages/envois-en-attente.tsx";
 import { installerGet } from "./pages/installer.tsx";
 import {
   invitationAcceptPost,
@@ -58,6 +59,7 @@ import {
   recordHit,
 } from "./spike/image-probe.ts";
 import { staticAssets } from "./static-assets.ts";
+import { navContextMiddleware } from "./ui/nav-context.ts";
 import { type NavState, renderStatus } from "./ui/page.tsx";
 
 const TEXT_PLAIN = "text/plain; charset=utf-8";
@@ -127,6 +129,10 @@ export function handleUnexpectedError(
 }
 app.onError(handleUnexpectedError);
 
+// The request-scoped facts of the shared navigation (the held sends that wait for the person),
+// read once for every HTML page and before any page route (plan 04-09, decision R16).
+app.use("*", navContextMiddleware);
+
 // The front door is the install guide. Fixed relative target, no user input.
 app.get("/", (c) => c.redirect("/installer", 302));
 app.get("/installer", installerGet);
@@ -164,6 +170,9 @@ app.post("/messages/:id/refuser", messageRefusePost);
 // Outbound confirmation of a held send (plan 04-01, UI-SPEC D25). GET never changes state; the
 // two POSTs check the same origin first and take the user from the session only.
 app.get("/confirmer/:id", confirmerGet);
+// The list of held sends: the way to every open request that does not go through a link written
+// by Claude (plan 04-09, UI-SPEC D26).
+app.get("/envois-en-attente", envoisEnAttenteGet);
 app.post("/confirmer/:id/envoyer", confirmerSendPost);
 app.post("/confirmer/:id/annuler", confirmerCancelPost);
 // Public confidentiality page; both paths serve the same page, no redirect.
