@@ -4,10 +4,10 @@ current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
 stopped_at: Completed 04-03-PLAN.md
-last_updated: "2026-12-01T09:03:26.962Z"
+last_updated: "2026-12-01T09:05:02.858Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: 7ceaa3875548cbcf1c0953cf73a929ef698b918c
+state_head: 86ac98744d387298c610051ef374630204660ff6
 progress:
   total_phases: 6
   completed_phases: 0
@@ -164,6 +164,7 @@ Recent decisions affecting current work:
 - [Phase 4]: 04-03: list_inbox lists metadata only (no title, preview or text), names only through safeDisplayName, no write (LIST_INBOX_TAINTS false)
 - [Phase 4]: 04-03: open_message pages by part, order slice then sanitise then cap, caps bind the whole answer (40 000 characters, 48 000 bytes) with an explicit truncation marker
 - [Phase 4]: 04-03: pageOutOfRangeText now reads « {N} page(s) » as in the UI-SPEC
+- [Phase Owner 2026-12-01]: Direction visuelle : s'inspirer de Linear (linear.app) pour l'app et la future page d'accueil hopbrief.com — sombre d'abord, grande typographie serrée à fort contraste, texte secondaire gris, navigation minimale avec CTA en pastille, produit montré en situation (maquettes d'écran), illustrations isométriques au trait. Inspiration seulement : aucune reprise de logo, mise en page, textes ou assets Linear ; couleur HopBrief teal conservée ; contraintes CSP/no-JS/accessibilité maintenues. Captures de référence dans .planning/design-refs/. Mise en œuvre dans une passe visuelle dédiée après la phase 6 (owner peut la remonter).
 
 ### Pending Todos
 
