@@ -60,6 +60,16 @@ async function seedContact(
   )
     .bind(id, ownerId, userId, status, Date.now())
     .run();
+  if (status === "active") {
+    // A confirmed contact has both directed rows (the confirmation writes the pair), and a send
+    // commits only while both are active (plan 05-06, decision P6).
+    await env.DB.prepare(
+      `INSERT INTO contact (id, owner_id, contact_user_id, status, created_at)
+       VALUES (?1, ?2, ?3, 'active', ?4)`,
+    )
+      .bind(contactId(), userId, ownerId, Date.now())
+      .run();
+  }
   return { contactId: id, userId };
 }
 
