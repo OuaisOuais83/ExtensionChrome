@@ -1451,8 +1451,11 @@ async function main(): Promise<void> {
       fail(`the block answered ${blocked.status}`);
     }
     await withClaude(base, accessToken, async (claude) => {
+      // By name: the address of a person who is no contact is an invitation target since plan
+      // 06-07 (UI-SPEC D76), so the refusal of an unknown recipient is the one of a name.
       const reply = await callText(claude, "send_message", {
         ...BRIEF_TO_RECALL,
+        to: "Relay Smoke Contact",
         title: "Envoi après blocage smoke",
       });
       if (
