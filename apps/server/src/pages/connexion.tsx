@@ -72,6 +72,7 @@ const COPY = {
     "Votre Claude a demandé un envoi qui attend votre confirmation. Connectez-vous avec le compte relié à votre Claude pour l'examiner.",
   pendingListContext: "Connectez-vous pour consulter vos envois en attente.",
   notificationsContext: "Connectez-vous pour régler vos notifications.",
+  sentContext: "Connectez-vous pour consulter vos messages envoyés.",
   googleUnverified:
     "Google n'a pas confirmé cette adresse e-mail. Recevez plutôt un code par e-mail.",
 } as const;
@@ -91,7 +92,9 @@ export type Notice =
   | "confirmation"
   | "envois-en-attente"
   // Phase 04.1: the notifications settings page.
-  | "notifications";
+  | "notifications"
+  // Phase 5: the sender's pages.
+  | "envoyes";
 
 const NOTICE_COPY: Record<Notice, string> = {
   authorize: COPY.authorizeContext,
@@ -104,6 +107,7 @@ const NOTICE_COPY: Record<Notice, string> = {
   confirmation: COPY.confirmationContext,
   "envois-en-attente": COPY.pendingListContext,
   notifications: COPY.notificationsContext,
+  envoyes: COPY.sentContext,
 };
 
 // The context follows the validated destination only, never the raw query.
@@ -126,7 +130,19 @@ function contextOf(next: string): Notice | undefined {
   if (next === "/notifications") {
     return "notifications";
   }
-  return next === "/contacts" || next === "/messages" ? "continuer" : undefined;
+  // The held sends are « /envois-en-attente », handled above: only the sender's pages match here.
+  if (next === "/envois" || next.startsWith("/envois/")) {
+    return "envoyes";
+  }
+  // /contacts/ct_…: the generic sentence (phase 5 pages of one contact).
+  if (
+    next === "/contacts" ||
+    next === "/messages" ||
+    next.startsWith("/contacts/ct_")
+  ) {
+    return "continuer";
+  }
+  return undefined;
 }
 
 export type EmailError = "invalid-email" | "send-failed" | "rate-limited";

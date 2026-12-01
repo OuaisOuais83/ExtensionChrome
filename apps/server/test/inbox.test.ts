@@ -151,6 +151,7 @@ describe("the inbox page", () => {
     ].map((m) => decode(m[1] ?? ""));
     expect(labels).toEqual([
       "Messages",
+      "Messages envoyés",
       "Contacts",
       "Installer",
       "Claudes connectés",

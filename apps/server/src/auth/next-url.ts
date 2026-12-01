@@ -9,10 +9,13 @@
 // anchored with its exact identifier format, so no suffix, query or sub-page can ride along.
 // Phase 4 adds the two destinations a held send leads to: its confirmation page (the 32 lowercase
 // hexadecimal characters of the request id) and the list of held sends. Phase 04.1 adds the
-// notifications settings page (the exact path, no sub-page, no query). Nothing else is added.
+// notifications settings page (the exact path, no sub-page, no query). Phase 5 adds the sender's
+// pages and the pages of one contact: the list of sent messages, one sent message (msg_ + 22) and
+// its recall confirmation, one contact (ct_ + 22) and its delete and block confirmations; each
+// page takes only the action words it has. Nothing else is added.
 const ID = "[A-Za-z0-9_-]";
 const ALLOWED = new RegExp(
-  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$|notifications$)`,
+  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$|notifications$|envois$|envois/msg_${ID}{22}$|envois/msg_${ID}{22}/rappeler$|contacts/ct_${ID}{22}$|contacts/ct_${ID}{22}/supprimer$|contacts/ct_${ID}{22}/bloquer$)`,
 );
 const BACKSLASH = /\\/;
 const ENCODED_SLASH_OR_BACKSLASH = /%2f|%5c/i;

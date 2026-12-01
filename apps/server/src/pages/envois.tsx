@@ -285,6 +285,7 @@ function notFound(c: Ctx, id: string, email: string | null): Promise<Response> {
   return renderStatus(404, c.env.PRODUCT_NAME, {
     shell: "app",
     nav: SIGNED_IN,
+    activeNav: "envoyes",
     copy: {
       heading: COPY.notFound.heading,
       body: COPY.notFound.body(email),
@@ -312,6 +313,7 @@ function ListPage(props: {
       productName={productName}
       shell="app"
       nav={SIGNED_IN}
+      activeNav="envoyes"
     >
       <div class="flow-page">
         <h1>{COPY.title}</h1>
@@ -615,6 +617,7 @@ function DetailPage(props: {
       productName={productName}
       shell="app"
       nav={SIGNED_IN}
+      activeNav="envoyes"
     >
       <div class="flow-page">
         <h1>{copy.title}</h1>
@@ -648,6 +651,7 @@ function CorruptedPage(props: { productName: string; row: SentRow }) {
       productName={productName}
       shell="app"
       nav={SIGNED_IN}
+      activeNav="envoyes"
     >
       <div class="flow-page">
         <h1>{fr(copy.corrupted.heading)}</h1>

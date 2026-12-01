@@ -84,6 +84,7 @@ export function fr(text: string): string {
 
 export type NavKey =
   | "messages"
+  | "envoyes"
   | "envois"
   | "contacts"
   | "installer"
@@ -148,6 +149,12 @@ interface NavItem {
 // Data list in the UI-SPEC order. The sign-in link and the sign-out form come last.
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: "messages", href: "/messages", label: "Messages", when: "signedIn" },
+  {
+    key: "envoyes",
+    href: "/envois",
+    label: "Messages envoyés",
+    when: "signedIn",
+  },
   { key: "contacts", href: "/contacts", label: "Contacts", when: "signedIn" },
   { key: "installer", href: "/installer", label: "Installer", when: "always" },
   {
@@ -212,8 +219,8 @@ function visibleNavItems(nav: NavState | undefined): NavItem[] {
   if (pending === null) {
     return items;
   }
-  // Right after « Messages ».
-  const at = items.findIndex((item) => item.key === "messages");
+  // Right after « Messages envoyés » (UI-SPEC D47).
+  const at = items.findIndex((item) => item.key === "envoyes");
   items.splice(at + 1, 0, pending);
   return items;
 }
