@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 06
 current_phase_name: Invitation par lien magique
 status: executing
-stopped_at: Completed 06-09-PLAN.md
-last_updated: "2026-12-01T22:23:51.328Z"
+stopped_at: Completed 06-10-PLAN.md
+last_updated: "2026-12-01T22:44:13.101Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 06 execution started
-state_head: cae9eaad100af6b43e5b250d450a1b3978b6a8ea
+state_head: 475fd758ba1fe78f9bc8b077af3ca936b67d9ced
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 62
+  completed_plans: 63
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 06 (Invitation par lien magique) — EXECUTING
-Plan: 10 of 12
+Plan: 11 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 06 execution started
 
@@ -118,6 +118,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 6 P07 | 25 min | 3 tasks | 18 files |
 | Phase 06 P08 | 40 min | 2 tasks | 13 files |
 | Phase 06 P09 | 29 min | 2 tasks | 19 files |
+| Phase 06 P10 | 12 min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -273,6 +274,7 @@ Recent decisions affecting current work:
 - [Phase 6]: Bouton « Ouvrir dans Claude » sur la notification push et la page des messages après le déploiement de la phase 6 : claude.ai/new?q=<phrase fixe « Ouvre mes briefs HopBrief en attente »> plus copie presse-papiers en secours ; la phrase ne contient jamais le nom de l'expéditeur ni le contenu. Guide phase 7 : « Toujours autoriser » pour les outils de lecture seulement. — Réduire la friction de lecture à un clic + Entrée ; aucune notification externe ne peut réveiller Claude ; texte fixe pour éviter l'injection dans la zone de saisie.
 - [Phase 06]: 06-09: migration 0014 rebuilds pending_send (recipient columns nullable, invitee_hmac, exactly-one CHECK, invitation dedupe index); a held invitation seals { v: 1, address, brief } under pnd_<id> with the HMAC beside it
 - [Phase 06]: 06-09: a tainted session naming an address gets the held result or the link-withheld text, never a link or a code; at /confirmer the held request is consumed by the batch that creates the invitation, an open invitation lands on /partager/<id>?msg=deja-en-attente
+- [Phase 06]: 06-10: the contact_confirmed invitation variant links /premiers-pas/<invitation id>; an expired invitation-born request is a 303 to /partager/<invitation id> on GET and both POSTs; the guide ends every non-claimed, non-confirmed state with one neutral text
 
 ### Pending Todos
 
@@ -296,6 +298,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T22:23:51.249Z
-Stopped at: Completed 06-09-PLAN.md
+Last session: 2026-12-01T22:44:13.022Z
+Stopped at: Completed 06-10-PLAN.md
 Resume file: None
