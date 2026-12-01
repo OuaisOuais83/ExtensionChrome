@@ -377,5 +377,7 @@ describe("isError flags through the real endpoint", () => {
     expect(refused.text).toMatch(/^Appel refusé \(limite_appels\) : /);
     passes(refused.text);
     await env.DB.prepare("DELETE FROM rate_bucket").run();
-  });
+    // Two accounts, about twenty tool calls and, near a minute boundary, a deliberate 6 s wait: the
+    // default 5 s timed out under the load of the full suite (recorded in the 05-03 SUMMARY).
+  }, 30_000);
 });
