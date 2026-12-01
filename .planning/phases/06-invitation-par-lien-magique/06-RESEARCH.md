@@ -450,20 +450,28 @@ CREATE TABLE invitation_report (id TEXT PRIMARY KEY, invitation_id TEXT NOT NULL
 | A11 | A CNIL press report that an individual's own invitation is a "private exchange" | GDPR | Medium: secondary source only |
 | A12 | Resend/mailer capacity for sign-in codes is not a new constraint here (Phase 2 A5: 100 mails/day on free tier) | Environment | Medium at launch: invitees each cost one mail |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+All six questions were resolved at planning time (2026-12-01) by the owner's decisions of 2026-11-30, the approved 06-UI-SPEC.md and the planner decisions recorded in 06-01-PLAN.md « Decisions adopted for this phase ».
 
 1. **Legal sign-off before any external invitation.**
    - Known: the research lists a minimal-data design and the sources that drive it.
    - Unclear: basis wording, Art. 14 timing argument, retention of the suppression HMAC, role split for business senders.
    - Recommendation: keep `INVITATIONS_ENABLED=false` in production; get the lawyer's read of the GDPR table; allow the owner's own 2-3 contacts (milestone 1 criterion) only after the notice text ships. Roadmap already lets Phase 6 slip without blocking milestone 1.
+   - **RESOLVED** (owner decision 2026-11-30; 06-01 decision P13, 06-05, 06-11): flag « false » in production vars, fail-closed `invitationsOpen` that also requires `LEGAL_RESPONSABLE` and `LEGAL_CONTACT_RGPD`, a configuration check script run by the local smoke, and the owner checklist ordering legal review → legal values → flag.
 2. **"Acceptance creates the account" vs Phase 2 OTP creating the account at verification.**
    - Known: Better Auth `emailOTP` creates the user on first successful verify (Phase 2 research); the verified e-mail makes this safe (PITFALLS "No account until the address is verified by its owner" is satisfied).
    - Unclear: whether the owner wants zero account rows for someone who verifies and then clicks "Refuser".
    - Recommendation: accept the simple reading (account at proof, contact + message at acceptance) and say so in the plan; the alternative needs invitation-scoped OTP and custom user creation, which duplicates Phase 2.
+   - **RESOLVED** (UI-SPEC D58 with owner rule O5; 06-01 decision P14, carried by 06-03 and 06-09): the account is created at code verification; the contact and the brief exist only after the invitee accepts AND the sender confirms on the web (P44).
 3. **Pre-proof display of the sender (name + masked address).** UI-SPEC/owner to confirm; consider a stricter variant (name only) if forwarded links worry the owner.
+   - **RESOLVED** (owner decision 2026-11-30, UI-SPEC O3; carried by 06-03): the sender's display name only, in the untrusted inline box; no masked address of anyone on the pre-proof landing.
 4. **Sender-side surface for the link.** Tool result carries link + share links (trusted server text). A web "Mes envois" entry to re-derive/rotate the link depends on the Phase 5 sends page; confirm scope there.
+   - **RESOLVED** (UI-SPEC D60, D63, D67, D73; carried by 06-06, 06-07, 06-10): the untainted tool result carries the link, the proposed text and the backup code but no wa.me or mailto URL; the web share page /partager/:id (reached from /contacts « Invitations avec un message » and /envois/:id) holds the WhatsApp and e-mail buttons; no rotation in phase 6.
 5. **Does Phase 3's `send_message` accept an e-mail address as `to`?** If it takes only names/contact ids, Phase 6 must add the e-mail parameter without weakening CONT-03 (server-side resolution, no listing). Re-read Phase 3.
+   - **RESOLVED** (06-01 decision P5; carried by 06-02 and 06-06): phase 3 takes a name (`to`, 2-80 characters); phase 6 adds the optional `to_email` (≤ 254) only while invitations are open (flag-off schema byte-identical), and treats a `to` containing « @ » as an address; an active contact's address takes the phase-3 path; nothing lists the address book.
 6. **Real-device checks** (end of phase): link inside WhatsApp in-app browser, code from a mail app on the same phone, Team non-Owner and Free-slot-taken wording, preview card appearance in WhatsApp/iMessage.
+   - **RESOLVED** (carried by 06-11 human check and 06-VALIDATION.md « Manual-Only Verifications »): checked by the owner after deployment (plan 01-07) and before the flag is turned on.
 
 ## Environment Availability
 
