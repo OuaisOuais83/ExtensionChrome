@@ -34,9 +34,10 @@ export interface Answer {
   structured: Record<string, any> | undefined;
 }
 
-// The seven tools of the connector (set_reminders joined in phase 04.1). The spike tools of the live window are added by the caller.
+// The eight tools of the connector (set_reminders joined in phase 04.1, list_sent in phase 05). The spike tools of the live window are added by the caller.
 export const CONNECTOR_TOOL_NAMES = [
   "list_inbox",
+  "list_sent",
   "open_message",
   "send_message",
   "find_contacts",
@@ -225,14 +226,20 @@ export function assertServerAuthoredText(
   ) {
     throw new Error("server-authored text breaks rule: tool-name");
   }
+  // The URL allow-list: the two whole pages of phase 4 and, since phase 5 (UI-SPEC « The URL
+  // allow-list gains exactly one form »), the sender's page {base}/envois. Never /envois/<id>,
+  // never a query.
   const allowed = [
     `${options.base}/messages`,
     new RegExp(`^${escapeRegExp(options.base)}/confirmer/[0-9a-f]{32}$`),
+    `${options.base}/envois`,
   ] as const;
   for (const url of stripped.match(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s)»]+/g) ??
     []) {
     const bare = url.replace(/[.,;]+$/, "");
-    if (!(bare === allowed[0] || allowed[1].test(bare))) {
+    if (
+      !(bare === allowed[0] || allowed[1].test(bare) || bare === allowed[2])
+    ) {
       throw new Error("server-authored text breaks rule: url");
     }
   }

@@ -4,6 +4,7 @@ import type { RelayToolContext } from "./register.ts";
 import { registerFindContactsTool } from "./tools/find-contacts.ts";
 import { registerImageProbeTool } from "./tools/image-probe.ts";
 import { registerListInboxTool } from "./tools/list-inbox.ts";
+import { registerListSentTool } from "./tools/list-sent.ts";
 import { registerMeasureTextTool } from "./tools/measure-text.ts";
 import { registerOpenMessageTool } from "./tools/open-message.ts";
 import { registerPingTool } from "./tools/ping.ts";
@@ -58,6 +59,7 @@ export function buildMcpServer({
   registerFindContactsTool(server, ctx);
   registerSendMessageTool(server, ctx);
   registerListInboxTool(server, ctx);
+  registerListSentTool(server, ctx);
   registerOpenMessageTool(server, ctx);
   registerSetRemindersTool(server, ctx);
   // The spike tools are not production tools: they stay outside the wrapper and exist only

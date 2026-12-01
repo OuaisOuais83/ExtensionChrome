@@ -8,6 +8,7 @@
 
 import type { HoldRefused } from "../core/policy/egress.ts";
 import { CAP_NUMBER, type CapCode, LIMITS } from "../core/policy/limits.ts";
+import type { SentRow } from "../core/sent.ts";
 import { safeDisplayName } from "./display-name.ts";
 import { pageCount } from "./paginate.ts";
 import type { Report } from "./sanitize.ts";
@@ -235,6 +236,98 @@ export function listInboxText(input: {
 // The text after that line is the answer the user would get with reminders on, unchanged.
 export function listInboxWithPref(text: string, remindersOn: boolean): string {
   return remindersOn ? text : `${REMINDERS_OFF_LINE}\n${text}`;
+}
+
+// list_sent (plan 05-04, UI-SPEC P31, D38, D40, D44, D54): the user's sent messages, from server
+// metadata only. The answers below are the UI-SPEC's, word for word.
+export const EMPTY_SENT_TEXT = "Aucun message envoyé.";
+
+export const LIST_SENT_FAILED_TEXT =
+  "Liste impossible pour le moment : la lecture des messages envoyés a échoué. Nouvelle tentative possible dans un instant.";
+
+// The label of the recipient's chosen name in list_sent (capital N: it opens a sentence).
+export const SENT_NAME_LABEL = "Nom choisi par ce contact, non vérifié";
+
+// What the state phrase and the list line need of a sent message.
+export type SentListed = Pick<
+  SentRow,
+  | "id"
+  | "recipientEmail"
+  | "recipientName"
+  | "recipientActive"
+  | "state"
+  | "createdAt"
+  | "sizeChars"
+  | "acceptedAt"
+  | "refusedAt"
+  | "readAt"
+  | "recalledAt"
+  | "expiresAt"
+  | "recallable"
+>;
+
+// The six phrases of the UI-SPEC « {état} ». The expired phrase never says which cause closed the
+// message: a validity that ran out and a contact that ended read the same (D44), so the sender's
+// Claude learns nothing about a delete versus a block. The state is the effective one (a message
+// past its validity is « expired » whatever was stored).
+export function sentStatePhrase(
+  row: Pick<
+    SentListed,
+    "state" | "acceptedAt" | "refusedAt" | "readAt" | "recalledAt" | "expiresAt"
+  >,
+): string {
+  const until = `lisible jusqu'au ${isoUtc(row.expiresAt)}`;
+  switch (row.state) {
+    case "delivered":
+      return `livré, en attente de décision du destinataire, ${until}`;
+    case "accepted":
+      return `accepté par le destinataire le ${isoUtc(row.acceptedAt ?? row.expiresAt)}, pas encore transmis à son Claude, ${until}`;
+    case "read":
+      return `transmis au Claude du destinataire le ${isoUtc(row.readAt ?? row.expiresAt)}, ${until}`;
+    case "refused":
+      return `refusé par le destinataire le ${isoUtc(row.refusedAt ?? row.expiresAt)}`;
+    case "recalled":
+      return `rappelé le ${isoUtc(row.recalledAt ?? row.expiresAt)}`;
+    case "expired":
+      return `expiré le ${isoUtc(row.expiresAt)} : durée de validité passée, ou contact terminé avant l'acceptation`;
+  }
+}
+
+// The result of list_sent. Metadata produced by the server only: no title, no preview, no text of
+// any state. The recipient's name is a sentence of its own, after the verified e-mail, present only
+// when the recipient is still an active contact and the name passed safeDisplayName (D54). The
+// only URL is {base}/envois and it appears only while a listed message can still be recalled.
+export function listSentText(input: {
+  // Every message of the user, listed or not.
+  total: number;
+  rows: SentListed[];
+  more: boolean;
+  // PUBLIC_BASE_URL without a trailing slash.
+  base: string;
+}): string {
+  const lines = [`Messages envoyés : ${input.total}.`];
+  input.rows.forEach((row, index) => {
+    const name = row.recipientActive
+      ? safeDisplayName(row.recipientName)
+      : null;
+    const nameSentence =
+      name === null ? "" : ` ${SENT_NAME_LABEL} : « ${name} ».`;
+    lines.push(
+      `${index + 1}. Identifiant : ${row.id}. À : ${row.recipientEmail} (adresse vérifiée).${nameSentence} Envoyé le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${sentStatePhrase(row)}.`,
+    );
+  });
+  if (input.rows.some((row) => row.recallable)) {
+    lines.push(
+      `Le rappel d'un message livré ou accepté, pas encore transmis, se fait par l'utilisateur sur la page web ${input.base}/envois.`,
+    );
+  }
+  if (input.more) {
+    lines.push(
+      `Les ${LIST_MAX_MESSAGES} messages les plus récents sont affichés.`,
+    );
+  }
+  lines.push(LIST_NO_TITLES_TEXT);
+  return lines.join("\n");
 }
 
 export interface PendingResultInput {
