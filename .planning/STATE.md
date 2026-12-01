@@ -4,10 +4,10 @@ current_phase: "04.1"
 current_phase_name: Notifications sans e-mail
 status: verifying
 stopped_at: Completed 04.1-07-PLAN.md
-last_updated: "2026-12-01T13:41:28.631Z"
+last_updated: "2026-12-01T13:42:53.074Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04.1 execution started
-state_head: cac5483e3e81a0386914b8c71491b66804c00372
+state_head: c74ffba339f3f204fcf7d2e114a49bf82491f4df
 progress:
   total_phases: 8
   completed_phases: 0
@@ -217,6 +217,7 @@ Recent decisions affecting current work:
 - [Phase 04.1]: 04.1-06: /notifications keeps the page policy as well as dropping the script when Web Push is not configured; the loosened policy exists only to let the script run
 - [Phase 04.1]: 04.1-06: the push scripts share the existing Text module rule by exact path (wrangler drops a second Text rule once the first has fallthrough false); no wildcard .js glob
 - [Phase 04.1]: 04.1-07: vapid-keys.ts --put exits non-zero and names the lone secret to delete if the private put fails after the public one; a long .btn label wraps inside its button (reflow at 320 px) rather than overflow
+- [Phase Deploy 2026-12-01]: Phase 04.1 complète déployée : paire VAPID posée une seule fois (vapid-keys.ts --put), Worker version 8c1c97ae (commit c74ffba), SMOKE PUBLIC OK ; /assets/push/sw.js 200 avec CSP default-src 'none' ; /securite#notifications en ligne. Contrôles porteur en attente : push réel Chrome/Firefox/Safari, phrase de préférences sur les surfaces Claude.
 
 ### Pending Todos
 

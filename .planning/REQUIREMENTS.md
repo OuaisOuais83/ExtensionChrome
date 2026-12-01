@@ -165,6 +165,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | INV-03 | Phase 6 | Pending |
 | INV-04 | Phase 6 | Pending |
 | CRED-01 | Phase 3 | Complete |
+| NOTIF-01 | Phase 04.1 | Complete |
+| NOTIF-02 | Phase 04.1 | Complete |
+| BRAND-01 | Phase 7 | Pending |
+| BRAND-02 | Phase 7 | Pending |
 
 **Coverage:**
 - v1 requirements: 35 total
