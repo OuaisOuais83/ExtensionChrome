@@ -30,12 +30,12 @@ export function dbFailingOn(pattern: RegExp): D1Database {
   });
 }
 
-export async function callInProcess(
+async function rpcInProcess(
   envCopy: Env,
   userId: string,
-  tool: string,
-  args: Record<string, unknown> = {},
-): Promise<InProcessCall> {
+  method: string,
+  params: Record<string, unknown>,
+): Promise<{ result: Record<string, unknown> }> {
   const handler = createMcpHandler((rc) => {
     const relay = rc.authInfo?.extra?.relay as {
       props: { userId: string; authorizedAt: string };
@@ -60,12 +60,7 @@ export async function callInProcess(
         Accept: "application/json, text/event-stream",
         "MCP-Protocol-Version": "2025-06-18",
       },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: tool, arguments: args },
-      }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     }),
     {
       authInfo: {
@@ -95,7 +90,21 @@ export async function callInProcess(
         .filter(Boolean)
         .at(-1)
     : text;
-  const result = JSON.parse(payload as string).result as {
+  return JSON.parse(payload as string) as { result: Record<string, unknown> };
+}
+
+export async function callInProcess(
+  envCopy: Env,
+  userId: string,
+  tool: string,
+  args: Record<string, unknown> = {},
+): Promise<InProcessCall> {
+  const result = (
+    await rpcInProcess(envCopy, userId, "tools/call", {
+      name: tool,
+      arguments: args,
+    })
+  ).result as {
     isError?: boolean;
     content: { text: string }[];
   };
@@ -103,4 +112,15 @@ export async function callInProcess(
     isError: result.isError === true,
     blocks: result.content.map((item) => item.text),
   };
+}
+
+// The tools/list of the real server factory for an env copy (the flag, the spike tools): what the
+// connector would list to this account under that configuration.
+export async function listToolsInProcess(
+  envCopy: Env,
+  userId: string,
+): Promise<unknown[]> {
+  const result = (await rpcInProcess(envCopy, userId, "tools/list", {}))
+    .result as { tools: unknown[] };
+  return result.tools;
 }

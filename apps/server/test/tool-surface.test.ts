@@ -22,6 +22,7 @@ import {
   relayToolEffects,
 } from "../src/mcp/register.ts";
 import { buildMcpServer } from "../src/mcp/server.ts";
+import { listToolsInProcess } from "./helpers/in-process.ts";
 import { captureConsole, mcpRpc } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -29,6 +30,7 @@ import {
   callTool,
 } from "./helpers/phase3.ts";
 import golden from "./tool-surface.golden.json";
+import invitationsGolden from "./tool-surface.invitations.golden.json";
 
 // The phase-1 spike tools exist only while SPIKE_TOOLS is « on » (plan 04-04): they are not part
 // of the production surface and the golden does not describe them.
@@ -108,8 +110,12 @@ function envWithSpikeTools(setting: string): Env {
 describe("tool surface", () => {
   let account: ClaudeAccount;
   let other: ClaudeAccount;
+  // The list with invitations closed (production): the phase-5 golden. The vitest binding opens
+  // the flag, so this one is built in-process with the flag off.
   let tools: ListedTool[];
   let production: ListedTool[];
+  // The list over real HTTP with the binding as it is (invitations open).
+  let openTools: ListedTool[];
   const hostileName = "Zorglub Surface Canary";
   const hostileEmail = "zorglub-surface@relay.invalid";
 
@@ -130,8 +136,69 @@ describe("tool surface", () => {
     )
       .bind(`ct_${"S".repeat(22)}`, account.id, userId, Date.now())
       .run();
-    tools = await listTools(account.token);
+    tools = (await listToolsInProcess(
+      { ...env, INVITATIONS_ENABLED: "false" } as Env,
+      account.id,
+    )) as ListedTool[];
     production = tools.filter((tool) => !SPIKE_TOOLS.includes(tool.name));
+    openTools = await listTools(account.token);
+  });
+
+  // Plan 06-07 (UI-SPEC « Tool description », decision P16): two snapshots. Closed is the phase-5
+  // file untouched; open differs by exactly three items.
+  it("lists the phase-5 surface with invitations closed and the invitations golden with them open", () => {
+    const closed = normalise(tools);
+    expect(JSON.stringify(closed)).toBe(
+      JSON.stringify(golden.map((tool) => sortKeys(tool))),
+    );
+    const open = normalise(openTools);
+    expect(JSON.stringify(open)).toBe(
+      JSON.stringify(invitationsGolden.map((tool) => sortKeys(tool))),
+    );
+    const sentence =
+      " Le destinataire peut aussi être une adresse e-mail qui n'est pas encore un contact : une invitation contenant le brief est alors créée et le service renvoie un lien que l'utilisateur transmet lui-même ; le brief n'est remis qu'après confirmation du contact par l'utilisateur sur le site. Le service n'écrit pas à cette adresse.";
+    type Entry = {
+      name: string;
+      description: string;
+      inputSchema: {
+        properties: Record<string, unknown>;
+        required?: string[];
+      };
+      outputSchema?: {
+        properties: Record<string, unknown>;
+        required: string[];
+      };
+    };
+    const byName = (list: unknown[]) =>
+      new Map((list as Entry[]).map((entry) => [entry.name, entry]));
+    const before = byName(closed);
+    const after = byName(open);
+    expect([...after.keys()]).toEqual([...before.keys()]);
+    for (const [name, entry] of before) {
+      const other = after.get(name) as Entry;
+      if (name !== "send_message") {
+        expect(JSON.stringify(other) === JSON.stringify(entry)).toBe(true);
+        continue;
+      }
+      expect(other.description).toBe(`${entry.description}${sentence}`);
+      expect(Object.keys(other.inputSchema.properties)).toEqual(
+        [...Object.keys(entry.inputSchema.properties), "to_email"].sort(),
+      );
+      expect(other.inputSchema.required).toEqual(entry.inputSchema.required);
+      expect(other.inputSchema.properties.to_email).toEqual({
+        type: "string",
+        maxLength: 254,
+        description:
+          "Adresse e-mail du destinataire, s'il n'est pas encore un contact de l'utilisateur.",
+      });
+      expect(JSON.stringify(other.outputSchema?.properties.status)).toContain(
+        "invitation",
+      );
+      expect(other.outputSchema?.properties.invitation).toBeDefined();
+      // The receipt fields every other status needs are optional in this variant only.
+      expect(other.outputSchema?.required).toEqual(["status"]);
+      expect(entry.outputSchema?.required).toContain("recipient");
+    }
   });
 
   it("lists exactly the pinned production tools, byte for byte (golden file)", () => {

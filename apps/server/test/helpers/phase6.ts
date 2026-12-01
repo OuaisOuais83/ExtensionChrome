@@ -4,6 +4,7 @@
 import { env } from "cloudflare:workers";
 import { addressHmac, inviteKeys } from "../../src/core/invite/crypto.ts";
 import { testOutbox } from "../../src/email/sender.ts";
+import { signInTestUser } from "./oauth-flow.ts";
 import {
   type ClaudeAccount,
   callTool,
@@ -245,4 +246,80 @@ export async function seedInvitation(
     )
     .run();
   return { id, token, address };
+}
+
+const DAY_MS = 24 * 3600 * 1000;
+
+// An account that is older than the young-account window of the invitation caps (UI-SPEC D62):
+// the sender of a suite that creates many invitations. Better Auth stores createdAt as ISO text.
+export async function ageAccount(
+  userId: string,
+  ageMs = 3 * DAY_MS,
+): Promise<void> {
+  await env.DB.prepare('UPDATE "user" SET "createdAt" = ?2 WHERE "id" = ?1')
+    .bind(userId, new Date(Date.now() - ageMs).toISOString())
+    .run();
+}
+
+// A signed-in account without a connected Claude (no OAuth flow): an existing person who is no
+// contact of anybody.
+export async function plainAccount(
+  prefix: string,
+  name = "Personne Existante",
+): Promise<{ id: string; email: string; cookie: string }> {
+  const email = freshEmail(prefix);
+  const cookie = await signInTestUser(email, name);
+  const row = await env.DB.prepare('SELECT "id" FROM "user" WHERE "email" = ?1')
+    .bind(email)
+    .first<{ id: string }>();
+  if (!row) {
+    throw new Error("account not created");
+  }
+  return { id: row.id, email, cookie };
+}
+
+// The user has just read a received message: every send asked in the next hour is held (phase 4).
+export async function taintAccount(userId: string): Promise<void> {
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO read_taint (user_id, tainted_until, set_at, source_sender_id)
+     VALUES (?1, ?2, ?3, NULL)`,
+  )
+    .bind(userId, now + 3600 * 1000, now)
+    .run();
+}
+
+// What a sender could count from their side after a call: their invitations, their ledger lines,
+// the send units taken, and the mails and notices written anywhere.
+export async function senderCounters(userId: string): Promise<{
+  invitations: number;
+  ledger: number;
+  units: number;
+  mails: number;
+  notifications: number;
+}> {
+  const one = async (sql: string, ...binds: unknown[]): Promise<number> =>
+    Number(
+      (
+        await env.DB.prepare(sql)
+          .bind(...binds)
+          .first<{ n: number | null }>()
+      )?.n ?? 0,
+    );
+  return {
+    invitations: await one(
+      "SELECT count(*) AS n FROM brief_invitation WHERE sender_id = ?1",
+      userId,
+    ),
+    ledger: await one(
+      "SELECT count(*) AS n FROM credit_ledger WHERE user_id = ?1",
+      userId,
+    ),
+    units: await one(
+      "SELECT sum(count) AS n FROM rate_bucket WHERE key LIKE ?1",
+      `u:${userId}:send:%`,
+    ),
+    mails: testOutbox().length,
+    notifications: await one("SELECT count(*) AS n FROM notification"),
+  };
 }
