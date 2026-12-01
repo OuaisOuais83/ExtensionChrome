@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 6
+open_count: 7
 waived_count: 0
 fixed_count: 2
-total_count: 8
-last_updated: 2026-12-01T09:47:04.001Z
+total_count: 9
+last_updated: 2026-12-01T10:07:53.196Z
 ---
 
 # Broken Windows Ledger
@@ -23,6 +23,7 @@ last_updated: 2026-12-01T09:47:04.001Z
 | 6 | 4 | stub | apps/server/src/pages/confirmer.tsx |  | UntrustedBlock label « Écrit par votre Claude » uses the phase-3 who slot as a stop-gap; 04-07 renders the self-written label | fixed |  | 2026-12-01T08:22:59.043Z | 2026-12-01T09:47:04.001Z |
 | 7 | 4 | stub | apps/server/src/read/model-text.ts |  | pendingResultText cites the « Envois en attente » rubrique that 04-09 builds; no list page exists yet | open |  | 2026-12-01T08:22:59.118Z |  |
 | 8 | 4 | deviation | apps/server/wrangler.jsonc |  | SPIKE_TOOLS is on in production until the owner has done the 01-07 real-account measurements; switch to off and redeploy, then check tools/list holds neither spike tool (T-04-19, T-04-20) | open |  | 2026-12-01T09:07:54.118Z |  |
+| 9 | 4 | deviation | apps/server/src/pages/confirmer.tsx |  | UI-SPEC says a daily retry reads « à partir de demain {heure} »; the page says « demain » only when the Paris calendar day of the retry differs from today's in Paris (04-08 capClosing), otherwise « à partir de {heure} ». Owner to ratify or amend the UI-SPEC row | open |  | 2026-12-01T10:07:53.196Z |  |
 
 ````json
 [
@@ -127,6 +128,19 @@ last_updated: 2026-12-01T09:47:04.001Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-01T09:07:54.118Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 9,
+    "kind": "deviation",
+    "phase": "4",
+    "file": "apps/server/src/pages/confirmer.tsx",
+    "line": null,
+    "description": "UI-SPEC says a daily retry reads « à partir de demain {heure} »; the page says « demain » only when the Paris calendar day of the retry differs from today's in Paris (04-08 capClosing), otherwise « à partir de {heure} ». Owner to ratify or amend the UI-SPEC row",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T10:07:53.196Z",
     "resolved_at": null,
     "milestone": null
   }

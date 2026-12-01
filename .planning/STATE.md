@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
-stopped_at: Completed 04-07-PLAN.md
-last_updated: "2026-12-01T09:48:35.939Z"
+stopped_at: Completed 04-08-PLAN.md
+last_updated: "2026-12-01T10:08:00.257Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: c92cb7fe6f38631c6fca1bc846f3ecd5f7e7a021
+state_head: d8e401354a053a08591d3429784ea085de96db75
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 58
-  completed_plans: 32
+  completed_plans: 33
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04 (Lecture dans Claude sans danger) — EXECUTING
-Plan: 8 of 12
+Plan: 9 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04 execution started
 
@@ -88,6 +88,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 4 P05 | 10 min | 2 tasks | 11 files |
 | Phase 04 P06 | 10 min | 3 tasks | 11 files |
 | Phase 4 P07 | 11 min | 2 tasks | 9 files |
+| Phase 04 P08 | 14 min | 3 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -180,6 +181,7 @@ Recent decisions affecting current work:
 - [Phase 4]: 04-07: the confirmation page closes and purges the visited expired request (targeted UPDATE); the sweep and the next hold close the others
 - [Phase 4]: 04-07: decided, 404, 409 and 500 pages use a local PlainPage (no primary button) instead of a StatusPage option; shared status layout untouched
 - [Phase 4]: 04-07: a person can always cancel an open request even when its text is unreadable; POST PRG target stays /confirmer/<id> until 04-09 builds the list
+- [Phase 04]: 04-08: admitAndCommit is the single commit path for the tool and the confirmation page; the waiting cap lives inside the message INSERT; the grant id is required in the tool context so no tool runs outside the 60 calls per minute; the retry time says « demain » only on another Paris day
 
 ### Pending Todos
 
@@ -203,6 +205,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T09:48:35.852Z
-Stopped at: Completed 04-07-PLAN.md
+Last session: 2026-12-01T10:08:00.176Z
+Stopped at: Completed 04-08-PLAN.md
 Resume file: None
