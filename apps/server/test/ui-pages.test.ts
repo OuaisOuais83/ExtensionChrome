@@ -590,11 +590,12 @@ describe("page contract sweep", () => {
   it("holds every HTML page of the phase to the same contract", async () => {
     const fixtures = await buildFixtures();
     const journey = await buildJourney();
+    const held = await buildHeldJourney("ui-earlier");
     expect(fixtures.grantId).toMatch(/^[A-Za-z0-9_-]{16}$/);
     expect(fixtures.probeId).toMatch(/^[0-9a-f]{32}$/);
     const all: string[] = [];
     for (const testCase of CASES) {
-      const { response, html } = await testCase.load(fixtures, journey);
+      const { response, html } = await testCase.load(fixtures, journey, held);
       all.push(...violations(testCase.name, testCase, response, html));
     }
     expect(all).toEqual([]);
