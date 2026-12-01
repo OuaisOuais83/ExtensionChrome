@@ -19,6 +19,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 04.1: Notifications sans e-mail**
 - [ ] **Phase 5: Suivi, rappel et blocage** - Statuts livré / accepté / lu, rappel d'un message non lu, expiration, suppression et blocage de contact
 - [ ] **Phase 6: Invitation par lien magique** - Envoi à un non-inscrit, preuve d'adresse, création du compte et du contact, lecture web de repli, plafond quotidien
+- [ ] **Phase 7: Identité visuelle et page d'accueil**
 
 ## Phase Details
 
@@ -351,3 +352,18 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 4. Lecture dans Claude sans danger | 12/12 | In Progress | - |
 | 5. Suivi, rappel et blocage | 0/9 | Planned | - |
 | 6. Invitation par lien magique | 0/12 | Planned | - |
+
+### Phase 7: Identité visuelle et page d'accueil
+
+**Goal:** En tant que porteur, je veux une identité visuelle HopBrief soignée, inspirée de Linear (sombre d'abord, typographie forte, produit montré en situation, illustrations au trait), sur l'application et sur une page d'accueil `hopbrief.com`, afin que le produit inspire confiance dès le premier regard, sans affaiblir la sécurité.
+**Requirements**: BRAND-01, BRAND-02
+**Depends on:** Phase 6 (toutes les pages de l'application existent) ; références `.planning/design-refs/` et décision du porteur du 2026-12-01
+**Success Criteria** (what must be TRUE):
+  1. Un logo et une signature visuelle HopBrief (couleur teal conservée, aucune reprise d'asset, de texte ou de mise en page de Linear) sont appliqués à toutes les pages de l'application, en thème sombre par défaut et clair, contrastes AA tenus
+  2. La page d'accueil `hopbrief.com` (et `www`) présente le produit (promesse, démonstration en situation d'un brief envoyé puis reçu, trois piliers illustrés au trait, appel à l'action vers `app.hopbrief.com`), sans script tiers ni police ou image distante, avec la mention « fonctionne avec Claude, non affilié à Anthropic »
+  3. Les contraintes de sécurité restent intactes : CSP stricte, aucun script sur les pages de lecture, contenu tiers confiné dans les encadrés « non vérifié »
+  4. Une revue Critique de chaque page clé atteint au moins 7 sur chaque dimension
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 7 to break down)

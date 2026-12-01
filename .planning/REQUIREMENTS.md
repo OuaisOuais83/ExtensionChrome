@@ -63,6 +63,11 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 - [ ] **NOTIF-01**: L'utilisateur est prévenu dans Claude des messages en attente : phrase à copier dans les préférences Claude depuis la page d'installation, et ligne factuelle « N message(s) en attente » dans les réponses des outils HopBrief (métadonnées vérifiées seulement)
 - [ ] **NOTIF-02**: L'utilisateur active en un clic des notifications du navigateur sur ordinateur (Web Push) ; un brief reçu déclenche une notification sans contenu, et un clic ouvre la page de décision
 
+### Identité visuelle
+
+- [ ] **BRAND-01**: L'application porte une identité visuelle HopBrief (logo, thème sombre par défaut et clair, typographie et hiérarchie inspirées de Linear, couleur teal) sur toutes ses pages
+- [ ] **BRAND-02**: Une page d'accueil `hopbrief.com` présente le produit et mène à l'application, sans ressource distante ni script tiers
+
 ### Crédits
 
 - [x] **CRED-01**: Chaque envoi est inscrit dans un registre de crédits en ajout seul (sans blocage en v1) et l'utilisateur voit son compteur
@@ -162,8 +167,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CRED-01 | Phase 3 | Complete |
 
 **Coverage:**
-- v1 requirements: 33 total
-- Mapped to phases: 33
+- v1 requirements: 35 total
+- Mapped to phases: 35
 - Unmapped: 0
 
 ---
