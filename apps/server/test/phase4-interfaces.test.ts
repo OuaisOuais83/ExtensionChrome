@@ -163,10 +163,11 @@ import golden from "./tool-surface.golden.json";
 
 const SPIKE_TOOLS = ["markdown_image_probe", "measure_text"];
 
-// The production tools of phase 4 and 04.1, as the golden pins them. 05-04 adds list_sent (eight).
+// The production tools of phases 4, 04.1 and 5 (list_sent), as the golden pins them.
 const PRODUCTION_TOOLS = [
   "find_contacts",
   "list_inbox",
+  "list_sent",
   "open_message",
   "ping",
   "send_message",

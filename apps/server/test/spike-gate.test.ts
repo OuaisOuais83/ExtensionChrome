@@ -13,6 +13,7 @@ import { createProbe, getProbe } from "../src/spike/image-probe.ts";
 const PRODUCTION_TOOLS = [
   "find_contacts",
   "list_inbox",
+  "list_sent",
   "open_message",
   "ping",
   "send_message",

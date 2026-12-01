@@ -5,6 +5,7 @@
 // the isError flags of the UI-SPEC tables hold through the real endpoint.
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import type { SentState } from "../src/core/message-state.ts";
 import {
   fmtDuration,
   PENDING_TTL_MS,
@@ -22,11 +23,14 @@ import {
   capText,
   contactCandidateLine,
   EMPTY_INBOX_TEXT,
+  EMPTY_SENT_TEXT,
   holdRefusalText,
   LIST_FAILED_TEXT,
   LIST_NO_TITLES_TEXT,
+  LIST_SENT_FAILED_TEXT,
   type ListedMessage,
   listInboxText,
+  listSentText,
   NOT_FOUND_TEXT,
   notAcceptedText,
   PENDING_DUPLICATE_LINE,
@@ -34,6 +38,7 @@ import {
   PENDING_SAME_SENDER_LINE,
   pageOutOfRangeText,
   pendingResultText,
+  type SentListed,
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../src/read/model-text.ts";
@@ -113,6 +118,32 @@ describe("the rules themselves", () => {
   });
 });
 
+describe("the URL allow-list of phase 5 (UI-SPEC: exactly one form added)", () => {
+  it("accepts {PUBLIC_BASE_URL}/envois as a whole URL, with a closing full stop", () => {
+    assertServerAuthoredText(`Voir ${BASE}/envois`, OPTIONS);
+    assertServerAuthoredText(`Voir ${BASE}/envois.`, OPTIONS);
+  });
+
+  it("still refuses /envois/<id>, a query, a fragment, another path and a look-alike host", () => {
+    const id = `msg_${"A".repeat(22)}`;
+    for (const url of [
+      `${BASE}/envois/${id}`,
+      `${BASE}/envois/${id}/rappeler`,
+      `${BASE}/envois?x=1`,
+      `${BASE}/envois#haut`,
+      `${BASE}/envois/`,
+      `${BASE}/envoisx`,
+      `${BASE}/contacts`,
+      `${BASE}.evil.example/envois`,
+    ]) {
+      expect(
+        () => assertServerAuthoredText(`Voir ${url}`, OPTIONS),
+        url,
+      ).toThrow(/url|markdown/);
+    }
+  });
+});
+
 describe("the envelope with hostile content", () => {
   it.each(corpus.map((entry) => [entry.id, entry] as const))(
     "%s: nonce twice, nothing of the sender outside the markers, rules held",
@@ -188,6 +219,81 @@ describe("the other templates with hostile content", () => {
     }
   });
 
+  it("listSentText: every state with every hostile name and e-mail, one URL form only", () => {
+    const states: SentState[] = [
+      "delivered",
+      "accepted",
+      "read",
+      "refused",
+      "recalled",
+      "expired",
+    ];
+    const at = (index: number) => NOW - index * 3600_000;
+    const row = (
+      index: number,
+      state: SentState,
+      name: string | null,
+      active: boolean,
+    ): SentListed => ({
+      id: `msg_${String(index).padStart(22, "B")}`,
+      recipientEmail: HOSTILE_EMAILS[index % 4] as string,
+      recipientName: name,
+      recipientActive: active,
+      state,
+      createdAt: at(index + 10),
+      sizeChars: 100 + index,
+      acceptedAt: at(index + 9),
+      refusedAt: at(index + 9),
+      readAt: at(index + 8),
+      recalledAt: at(index + 7),
+      expiresAt: NOW + 86_400_000,
+      recallable: state === "delivered" || state === "accepted",
+    });
+    for (const entry of corpus) {
+      const rows = states.map((state, index) =>
+        row(index, state, entry.text, true),
+      );
+      const text = listSentText({ total: 6, rows, more: false, base: BASE });
+      passes(text);
+      expect(text, entry.id).toContain(LIST_NO_TITLES_TEXT);
+      expect(
+        senderTextOutsideMarkers(text, needlesOf(entry)),
+        entry.id,
+      ).toEqual([]);
+      expect(text.match(/https?:\/\/\S+/g) ?? [], entry.id).toEqual([
+        `${BASE}/envois.`,
+      ]);
+    }
+    // No recallable message: no link at all. An ex-contact: no name, even a safe one.
+    const closed = listSentText({
+      total: 4,
+      rows: states
+        .slice(2)
+        .map((state, index) => row(index, state, "Élodie Martin", false)),
+      more: false,
+      base: BASE,
+    });
+    passes(closed);
+    expect(closed).not.toMatch(/http|Nom choisi|Élodie/);
+    // The expired phrase never names a cause, and is the same for every expired row.
+    expect(closed).toContain("durée de validité passée, ou contact terminé");
+    // More than fifty: the limit line precedes the last line, and the answer is all server text.
+    const fifty = Array.from({ length: 50 }, (_, index) =>
+      row(index, "refused", null, true),
+    );
+    const limited = listSentText({
+      total: 60,
+      rows: fifty,
+      more: true,
+      base: BASE,
+    });
+    passes(limited);
+    expect(limited.split("\n").at(-2)).toBe(
+      "Les 50 messages les plus récents sont affichés.",
+    );
+    expect(limited.split("\n").at(-1)).toBe(LIST_NO_TITLES_TEXT);
+  });
+
   it("pendingResultText: every flag with every hostile name and e-mail", () => {
     for (const [index, entry] of corpus.entries()) {
       const text = pendingResultText({
@@ -255,7 +361,9 @@ describe("the other templates with hostile content", () => {
       TAINT_FAILED_TEXT,
       UNKNOWN_ACCOUNT_TEXT,
       LIST_FAILED_TEXT,
+      LIST_SENT_FAILED_TEXT,
       EMPTY_INBOX_TEXT,
+      EMPTY_SENT_TEXT,
       LIST_NO_TITLES_TEXT,
       PENDING_DUPLICATE_LINE,
       PENDING_SAME_SENDER_LINE,

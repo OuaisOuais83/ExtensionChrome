@@ -7,7 +7,7 @@
 // annotations, input and output schemas), without the two spike tools. A change to the golden is
 // a reviewed change of the connector's public surface: Claude may cache the list for hours, so the
 // evolution is additive (a new tool, a new optional property), and the diff is read against the
-// phase-4 UI-SPEC tables before it is committed.
+// UI-SPEC tables (phase 4, then the phase-5 list_sent table) before it is committed.
 import { env } from "cloudflare:workers";
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -143,12 +143,56 @@ describe("tool surface", () => {
     expect(production.map((tool) => tool.name).sort()).toEqual([
       "find_contacts",
       "list_inbox",
+      "list_sent",
       "open_message",
       "ping",
       "send_message",
       "set_reminders",
       "whoami",
     ]);
+  });
+
+  // The 05-UI-SPEC « Model-facing text contract (delta) » table of the one tool phase 5 adds. The
+  // golden diff against phase 4 is exactly this entry.
+  it("matches the 05-UI-SPEC title, description, input and annotations of list_sent", () => {
+    const entry = golden.find((tool) => tool.name === "list_sent");
+    expect(entry?.title).toBe("Lister les messages envoyés");
+    expect(entry?.description).toBe(
+      "Liste les messages envoyés par l'utilisateur : identifiant, destinataire vérifié, date, taille et état (livré, accepté, transmis, refusé, rappelé, expiré). Ne renvoie ni titre ni texte de message.",
+    );
+    expect(entry?.annotations).toEqual({
+      title: "Lister les messages envoyés",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    const input = entry?.inputSchema as
+      | { properties?: Record<string, unknown>; required?: string[] }
+      | undefined;
+    expect(Object.keys(input?.properties ?? {})).toEqual([]);
+    expect(input?.required ?? []).toEqual([]);
+    expect(entry).not.toHaveProperty("outputSchema");
+    const listed = production.find((tool) => tool.name === "list_sent");
+    expect(listed?.description).toBe(entry?.description);
+    expect(listed?.outputSchema).toBeUndefined();
+  });
+
+  // UI-SPEC D40: recall, delete, block and unblock stay on the web. No tool of the connector can do
+  // any of them, now or by a later addition that forgets this rule.
+  it("has no tool that recalls, deletes, blocks or unblocks (D40)", () => {
+    const actions = /recall|rappel|block|bloqu|delete|supprim|remove/i;
+    for (const tool of tools) {
+      expect(tool.name, tool.name).not.toMatch(actions);
+    }
+    for (const entry of golden) {
+      expect(entry.name, entry.name).not.toMatch(actions);
+    }
+    // The list names the tools the user's Claude has: reading and sending, nothing that acts on a
+    // sent message or a contact.
+    expect(production.map((tool) => tool.name).sort()).toEqual(
+      golden.map((tool) => tool.name).sort(),
+    );
   });
 
   // The 04-UI-SPEC « Tool titles and static descriptions » table, written out: the golden is
@@ -237,7 +281,8 @@ describe("tool surface", () => {
         .filter(([, effect]) => effect === "none")
         .map(([name]) => name)
         .sort(),
-    ).toEqual(["find_contacts", "list_inbox", "ping", "whoami"]);
+    ).toEqual(["find_contacts", "list_inbox", "list_sent", "ping", "whoami"]);
+    expect(effects.get("list_sent")).toBe("none");
   });
 
   describe("the wrapper refuses a mis-declared tool when the server is built", () => {
@@ -412,6 +457,16 @@ describe("tool surface", () => {
     }
   });
 
+  // list_sent is the sender's metadata listing (05-04): same shape of promise as list_inbox, read
+  // only, closed world, never a title or a text, and never destructive.
+  it("keeps list_sent a read-only, closed-world listing", () => {
+    const listing = production.find((tool) => tool.name === "list_sent");
+    expect(listing?.annotations?.readOnlyHint).toBe(true);
+    expect(listing?.annotations?.destructiveHint).toBe(false);
+    expect(listing?.annotations?.openWorldHint).toBe(false);
+    expect(listing?.description).toContain("Ne renvoie ni titre ni texte");
+  });
+
   // list_inbox is the metadata listing (04-03): it never returns a title or a text and writes
   // nothing, so it is the one inbox-named tool and it must stay a closed-world read.
   it("keeps list_inbox a read-only, closed-world listing", () => {
@@ -522,6 +577,7 @@ describe("tool surface", () => {
         ["whoami", {}, "ok"],
         ["find_contacts", { query: "Zorglub" }, "ok"],
         ["list_inbox", {}, "ok"],
+        ["list_sent", {}, "ok"],
         ["set_reminders", { enabled: true }, "ok"],
         ["open_message", { id: "msg_unknown-canary-id-0000" }, "not_found"],
         [
