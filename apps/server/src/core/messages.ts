@@ -266,7 +266,11 @@ interface InboxDbRow {
 // (an accepted message and a read one share that section, each with its own tag),
 // and a message that can no longer be shown (past its validity, recalled, expired, purged) is
 // « Indisponible » whatever its state. The payload column is only tested for presence.
-const PENDING = `m.state = 'delivered' AND m.expires_at > ?2 AND m.ciphertext IS NOT NULL`;
+//
+// Exported once (plan 04.1-01) because the reminder in Claude counts exactly this set: « en attente
+// de décision » is the « À décider » section of /messages, never a second definition. Placeholders:
+// ?1 recipient, ?2 now (epoch ms), table alias m.
+export const AWAITING_DECISION = `m.state = 'delivered' AND m.expires_at > ?2 AND m.ciphertext IS NOT NULL`;
 
 async function inboxSection(
   db: D1Database,
@@ -285,7 +289,7 @@ async function inboxSection(
                    ELSE 'refused' END AS tag,
               COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
-        WHERE m.recipient_id = ?1 AND ${pending ? "" : "NOT "}(${PENDING})
+        WHERE m.recipient_id = ?1 AND ${pending ? "" : "NOT "}(${AWAITING_DECISION})
         ORDER BY m.created_at DESC, m."id" DESC
         LIMIT ?3`,
     )

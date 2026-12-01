@@ -4,6 +4,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { openMessageForModel } from "../src/mcp/tools/open-message.ts";
+import { pendingCountText } from "../src/read/model-text.ts";
 import {
   bodyOf,
   capPage,
@@ -381,12 +382,19 @@ describe("open_message uniform answers", () => {
       body: "CANARY-04-DELIVERED",
       state: "delivered",
     });
+    let first = true;
     for (const part of [undefined, 1, 4]) {
       const answer = await openMessage(b.token, id, part);
       expect(answer.isError).toBe(false);
-      expect(answer.text).toBe(
+      expect(answer.blocks[0]).toBe(
         `Ce message n'a pas encore été accepté par l'utilisateur. Son contenu n'est pas disponible. L'acceptation se fait par l'utilisateur sur la page web ${BASE_URL}/messages.`,
       );
+      // Phase 04.1: B has this message awaiting a decision, so the first answer ends with the count
+      // line (a separate trailing block) and the next ones, within 24 hours, do not.
+      expect(answer.blocks.slice(1)).toEqual(
+        first ? [pendingCountText(1, env.PRODUCT_NAME)] : [],
+      );
+      first = false;
     }
     expect(await countRows("read_taint", "user_id = ?1", [b.id])).toBe(0);
     const row = await env.DB.prepare("SELECT state FROM message WHERE id = ?1")

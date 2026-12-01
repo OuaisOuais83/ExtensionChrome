@@ -234,9 +234,10 @@ describe("the count line, tracer", () => {
   });
 
   it("never changes an answer when the claim fails (fail-soft)", async () => {
-    const third = await send(a, b, "third");
+    // The answer when nothing is due, then the same call with a message due and a claim that fails.
     const baseline = await callInProcess(env as Env, b.id, "ping");
     expect(baseline.blocks).toHaveLength(1);
+    const third = await send(a, b, "third");
     capture.lines.length = 0;
     const failing = {
       ...env,

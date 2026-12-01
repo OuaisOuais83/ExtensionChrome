@@ -37,6 +37,14 @@ export const LIST_NO_TITLES_TEXT =
 // The listing shows at most this many messages, the most recent first.
 export const LIST_MAX_MESSAGES = 50;
 
+// The count line that ends a tool answer when messages await the user's decision (plan 04.1-01,
+// UI-SPEC « Model-facing text contract »). A fact, never a request: it states a number and nothing
+// else, one form for every n (digits, no plural agreement), and says « messages reçus » so that it
+// cannot be read as the held sends. No id, name, e-mail, tool name or URL.
+export function pendingCountText(n: number, productName: string): string {
+  return `Messages reçus en attente de décision de l'utilisateur sur ${productName} : ${n}.`;
+}
+
 export function notAcceptedText(base: string): string {
   return `Ce message n'a pas encore été accepté par l'utilisateur. Son contenu n'est pas disponible. L'acceptation se fait par l'utilisateur sur la page web ${base}/messages.`;
 }

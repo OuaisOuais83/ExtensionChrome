@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { briefDigest, canonicalBriefMarkdown } from "@relay/shared";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { openMessageForModel } from "../src/mcp/tools/open-message.ts";
+import { pendingCountText } from "../src/read/model-text.ts";
 import { keyringFromEnv } from "../src/vault/vault.ts";
 import { BASE, signInTestUser } from "./helpers/oauth-flow.ts";
 import {
@@ -255,9 +256,12 @@ describe("read tracer", () => {
       const id = String(sent.structured?.messageId);
       const answer = await callTool(c.token, "open_message", { id });
       expect(answer.isError).toBe(false);
-      expect(answer.text).toBe(
+      // Phase 04.1: C has this message awaiting a decision, so the answer ends with the count line
+      // (a separate trailing block); the not-accepted sentence is the first block.
+      expect(answer.blocks).toEqual([
         `Ce message n'a pas encore été accepté par l'utilisateur. Son contenu n'est pas disponible. L'acceptation se fait par l'utilisateur sur la page web ${BASE_URL}/messages.`,
-      );
+        pendingCountText(1, PRODUCT),
+      ]);
       expect(answer.text).not.toContain("CANARY-04-DELIVERED");
       expect(await countRows("read_taint", "user_id = ?1", [c.id])).toBe(0);
       expect((await messageRow(id))?.state).toBe("delivered");

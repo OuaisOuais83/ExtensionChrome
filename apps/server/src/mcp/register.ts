@@ -11,7 +11,9 @@
 // tainted user is held, otherwise the send commits). An egress definition without those steps does
 // not compile, so a future write tool cannot skip the gate. Every call starts with the call rate of
 // its grant (plan 04-08) and, whatever its path or its failure, ends with one tool_outcome log line
-// (tool name and outcome enum only).
+// (tool name and outcome enum only). An admitted call ends, after its handler, with the reminder
+// claim of plan 04.1-01: when messages await the user's decision and none was signalled lately,
+// one factual count line is appended as a trailing text block.
 import type {
   CallToolResult,
   McpServer,
@@ -26,9 +28,14 @@ import {
   readTaint,
 } from "../core/policy/egress.ts";
 import { admitCall } from "../core/policy/limits.ts";
+import { claimReminder } from "../core/reminders.ts";
 import type { PreparedSend } from "../core/send-message.ts";
 import { type LogEvent, logEvent } from "../log.ts";
-import { callRefusedText, holdRefusalText } from "../read/model-text.ts";
+import {
+  callRefusedText,
+  holdRefusalText,
+  pendingCountText,
+} from "../read/model-text.ts";
 import type { Keyring } from "../vault/vault.ts";
 import type { RequestMeta } from "./server.ts";
 
@@ -40,6 +47,10 @@ export type ToolOutcome = NonNullable<LogEvent["toolOutcome"]>;
 export interface ToolStep {
   result: CallToolResult;
   outcome: ToolOutcome;
+  // Ids of the received messages this answer showed to Claude (plan 04.1-01, decision N3): they are
+  // stamped as signalled after the handler, so the reminder does not announce them again. Only
+  // list_inbox fills it.
+  signalled?: readonly string[];
 }
 
 // The deps buildMcpServer has for one request.
@@ -234,6 +245,9 @@ export function registerRelayTool<
 
   const run = async (args: unknown): Promise<CallToolResult> => {
     let step: ToolStep;
+    // Set once the call rate accepted the call: only an admitted call may claim a reminder, so a
+    // refused or unreadable call costs no extra D1 work under abuse (decision N2).
+    let admitted = false;
     try {
       // The call rate of this connected Claude, before any handler (T-04-42). A bucket that cannot
       // be read throws: the call is answered with the tool's failure text and nothing runs.
@@ -245,6 +259,7 @@ export function registerRelayTool<
           outcome: "limited",
         };
       } else {
+        admitted = true;
         step =
           def.effect === "egress"
             ? await runEgress(def, args as ToolArgs<Schema>, ctx)
@@ -258,12 +273,42 @@ export function registerRelayTool<
       }
       step = { result: failure(def.failureText), outcome: "failed" };
     }
+    // The count line (NOTIF-01, plan 04.1-01): after the handler, never before it (list_inbox must
+    // read the stamps first), fail-soft. A failing claim leaves the answer as it is.
+    let result = step.result;
+    let reminderLine: "shown" | "failed" | undefined;
+    if (admitted) {
+      try {
+        const claim = await claimReminder(
+          ctx.env.DB,
+          ctx.props.userId,
+          Date.now(),
+          step.signalled ?? [],
+        );
+        if (claim.claimed >= 1) {
+          result = {
+            ...step.result,
+            content: [
+              ...step.result.content,
+              {
+                type: "text" as const,
+                text: pendingCountText(claim.total, ctx.env.PRODUCT_NAME),
+              },
+            ],
+          };
+          reminderLine = "shown";
+        }
+      } catch {
+        reminderLine = "failed";
+      }
+    }
     logEvent({
       event: "tool_outcome",
       tool: def.name,
       toolOutcome: step.outcome,
+      reminderLine,
     });
-    return step.result;
+    return result;
   };
 
   const config = {

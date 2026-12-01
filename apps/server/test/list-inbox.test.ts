@@ -5,6 +5,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { listInboxForModel } from "../src/mcp/tools/list-inbox.ts";
+import { pendingCountText } from "../src/read/model-text.ts";
 import {
   accountWithClaude,
   callTool,
@@ -107,7 +108,9 @@ describe("list_inbox", () => {
     const answer = await callTool(b.token, "list_inbox", {});
     expect(answer.isError).toBe(false);
     const lead = `De : ${a.email} (adresse vérifiée). Nom choisi par l'expéditeur, non vérifié : « Alice Expéditrice ».`;
-    expect(answer.text).toBe(
+    // B has a message awaiting a decision, so this first answer also ends with the count line of
+    // phase 04.1 (a separate trailing block); the list itself is the first block.
+    expect(answer.blocks[0]).toBe(
       [
         "Messages reçus : 3.",
         `1. Identifiant : ${deliveredId}. ${lead} Reçu le ${iso(t0 + 2000)}. ${size("Titre attente", "Corps attente")} caractères. État : en attente d'acceptation par l'utilisateur sur la page web.`,
@@ -117,10 +120,12 @@ describe("list_inbox", () => {
         "Les titres et les textes des messages ne figurent pas dans cette liste.",
       ].join("\n"),
     );
-    assertAllowListed(answer.text);
+    assertAllowListed(answer.blocks[0] as string);
+    expect(answer.blocks).toHaveLength(2);
+    expect(answer.blocks[1]).toBe(pendingCountText(1, env.PRODUCT_NAME));
     expect(answer.structured).toBeUndefined();
     const result = answer.raw?.result as { content: unknown[] } | undefined;
-    expect(result?.content).toHaveLength(1);
+    expect(result?.content).toHaveLength(2);
     // None of the sender-written titles or bodies is in the list.
     for (const word of ["Titre", "Corps"]) {
       expect(answer.text).not.toContain(word);
@@ -339,7 +344,7 @@ describe("list_inbox", () => {
   });
 
   describe("no write", () => {
-    it("leaves read_taint, pending_send and message rows identical", async () => {
+    it("leaves read_taint, pending_send and message_key identical, and message rows but for the reminder stamp", async () => {
       const { a, b } = await readerPair("p4-li-nowrite");
       await seedAcceptedMessage(a.id, b.id, { title: "t", body: "b" });
       await seedAcceptedMessage(a.id, b.id, {
@@ -347,13 +352,39 @@ describe("list_inbox", () => {
         body: "b",
         state: "delivered",
       });
-      const tables = ["read_taint", "pending_send", "message", "message_key"];
+      const tables = ["read_taint", "pending_send", "message_key"];
       const before = await tableSnapshot(tables);
+      const messagesBefore = await tableSnapshot(["message"]);
       for (let index = 0; index < 3; index += 1) {
         const answer = await callTool(b.token, "list_inbox", {});
         expect(answer.isError).toBe(false);
       }
       expect(await tableSnapshot(tables)).toBe(before);
+      // Phase 04.1: the only write of a tool call on a message row is the reminder stamp
+      // (reminded_at), set on the delivered message the first answer signalled. Every other column
+      // is identical.
+      const withoutStamp = (snapshot: string): string => {
+        const parsed = JSON.parse(snapshot) as {
+          message: Array<Record<string, unknown>>;
+        };
+        return JSON.stringify(
+          parsed.message.map(({ reminded_at: _stamp, ...rest }) => rest),
+        );
+      };
+      expect(withoutStamp(await tableSnapshot(["message"]))).toBe(
+        withoutStamp(messagesBefore),
+      );
+      const stamps = await env.DB.prepare(
+        "SELECT state, reminded_at FROM message WHERE recipient_id = ?1 ORDER BY state",
+      )
+        .bind(b.id)
+        .all<{ state: string; reminded_at: number | null }>();
+      expect(
+        stamps.results.map((row) => [row.state, row.reminded_at !== null]),
+      ).toEqual([
+        ["accepted", false],
+        ["delivered", true],
+      ]);
       expect(await taintOf(b.id)).toBeNull();
     });
 

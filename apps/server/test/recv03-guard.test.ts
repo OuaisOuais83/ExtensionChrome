@@ -15,7 +15,7 @@ import {
   CLIENT_INFO_META_KEY,
 } from "@modelcontextprotocol/server";
 import { beforeAll, describe, expect, it } from "vitest";
-import { notAcceptedText } from "../src/read/model-text.ts";
+import { notAcceptedText, pendingCountText } from "../src/read/model-text.ts";
 import { BASE, mcpRpc } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -53,6 +53,8 @@ interface Outcome {
   property: string;
   isError: boolean;
   text: string;
+  // The text of each content block, in order.
+  blocks: string[];
   raw: string;
 }
 
@@ -99,7 +101,12 @@ async function rpcCall(
   name: string,
   args: Record<string, unknown>,
   extraParams: Record<string, unknown>,
-): Promise<{ isError: boolean; text: string; raw: string }> {
+): Promise<{
+  isError: boolean;
+  text: string;
+  blocks: string[];
+  raw: string;
+}> {
   const response = await mcpRpc(
     token,
     {
@@ -118,6 +125,9 @@ async function rpcCall(
     text: result
       ? (result.content ?? []).map((item) => item.text).join("\n")
       : String(response.body?.error?.message ?? ""),
+    blocks: result
+      ? (result.content ?? []).map((item) => item.text)
+      : [String(response.body?.error?.message ?? "")],
     raw: JSON.stringify(response.body),
   };
 }
@@ -154,6 +164,17 @@ async function sweep(
 
 // Dates, clocks and the random identifier of a spike probe differ between two runs; nothing else
 // may.
+// Phase 04.1: B has a message awaiting a decision, so the first answer of a sweep ends with the
+// count line (a separate trailing block). The answers are compared without it, and the line itself
+// is asserted on its own: it appears once, on the first call, and never again.
+function isCountLine(block: string): boolean {
+  return block === pendingCountText(1, env.PRODUCT_NAME);
+}
+
+function withoutCountLine(entry: Outcome): string {
+  return entry.blocks.filter((block) => !isCountLine(block)).join("\n");
+}
+
 function stable(text: string): string {
   return text
     .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>")
@@ -197,6 +218,14 @@ describe("RECV-03: no tool accepts a message or shows sender text before accepta
       .bind(messageId)
       .first<Record<string, unknown>>();
   }
+
+  it("ends exactly one answer of the sweep with the count line (the first), and none of the claimed run", () => {
+    const withLine = plain.filter((entry) => entry.blocks.some(isCountLine));
+    expect(withLine).toHaveLength(1);
+    expect(withLine[0]).toBe(plain[0]);
+    expect(withLine[0]?.blocks.at(-1) ?? "").toSatisfy(isCountLine);
+    expect(claimed.some((entry) => entry.blocks.some(isCountLine))).toBe(false);
+  });
 
   it("sweeps every listed tool and every string argument", () => {
     const tools = new Set(plain.map((entry) => entry.tool));
@@ -246,7 +275,7 @@ describe("RECV-03: no tool accepts a message or shows sender text before accepta
       (entry) => entry.tool === "open_message" && entry.property === "id",
     );
     expect(opened?.isError).toBe(false);
-    expect(opened?.text).toBe(
+    expect(opened && withoutCountLine(opened)).toBe(
       notAcceptedText(env.PUBLIC_BASE_URL.replace(/\/+$/, "")),
     );
   });
@@ -305,9 +334,9 @@ describe("RECV-03: no tool accepts a message or shows sender text before accepta
       // phase 2): that echo is the one text that may differ.
       if (entry.tool !== "ping") {
         expect(
-          stable(twin?.text ?? ""),
+          stable(twin ? withoutCountLine(twin) : ""),
           `${entry.tool}.${entry.property}`,
-        ).toBe(stable(entry.text));
+        ).toBe(stable(withoutCountLine(entry)));
       }
     }
     // The state is checked after both sweeps by the tests above; the claimed run changed nothing.
