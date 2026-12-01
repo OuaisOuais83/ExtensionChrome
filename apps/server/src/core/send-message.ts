@@ -1,12 +1,17 @@
 // The send use case (plan 03-01). The MCP tool is a thin adapter over sendMessage(): everything
 // that matters (who may receive, what is stored, what the receipt says) is decided here.
 //
+// Phase 4 splits it in two without changing what it does: prepareSend resolves, validates and
+// derives (it writes nothing), commitSend seals and writes in one atomic D1 batch. sendMessage
+// is prepareSend then commitSend; the confirmation page of a held send calls the two itself.
+//
 // One send is: resolve the recipient among the sender's active contacts (exactly one match, else
 // nothing is sent), canonicalise the
 // brief, derive a deterministic message id, seal the brief with a fresh key, and write the
 // message and its wrapped key in one atomic D1 batch. Nothing readable is ever stored.
 import {
   type Brief,
+  type BriefDigest,
   type BriefRefusal,
   briefDigest,
   CANON_VERSION,
@@ -62,10 +67,37 @@ export type SendResult =
       // The arrival e-mail's outbox row, read back after the batch (null when none exists).
       notification: NotificationRef | null;
     }
+  | PrepareRefusal
+  // A held send (phase 4) whose pending request is no longer open: nothing was written.
+  | { ok: false; reason: "held_send_closed" };
+
+// What prepareSend can refuse, all before any write.
+export type PrepareRefusal =
   | { ok: false; reason: "unknown_recipient" | "conflict" | "too_many" }
   // Several contacts match: nothing was written, the caller lists the candidates (at most 5).
   | { ok: false; reason: "ambiguous"; candidates: ContactCandidate[] }
   | { ok: false; reason: "invalid"; refusal: BriefRefusal };
+
+// Everything a send decides before it writes (phase 4 split): the resolved recipient, the
+// validated brief, its canonical text and digest, the deterministic id and the effective key.
+// `existing` is the stored receipt when this very send was already made: nothing is left to
+// write, and a replay consumes nothing.
+export interface PreparedSend {
+  senderId: string;
+  recipient: ContactCandidate;
+  brief: Brief;
+  canonical: string;
+  digest: BriefDigest;
+  messageId: string;
+  idemKey: string;
+  existing: Receipt | null;
+}
+
+// A send asked while the user is tainted is held (core/policy/egress.ts) and leaves only when
+// the human confirms it: the message insert and the pending update are one D1 transaction.
+export interface CommitOptions {
+  heldSend?: { pendingId: string };
+}
 
 async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(
@@ -176,10 +208,18 @@ async function storedReceipt(
   };
 }
 
-export async function sendMessage(
+// The two facts that make a stored row the same send as this one.
+function sameTarget(prepared: Pick<PreparedSend, "recipient" | "digest">): {
+  recipient: ContactCandidate;
+  digest: { sha256: string };
+} {
+  return { recipient: prepared.recipient, digest: prepared.digest };
+}
+
+export async function prepareSend(
   deps: SendDeps,
   input: SendInput,
-): Promise<SendResult> {
+): Promise<{ ok: true; prepared: PreparedSend } | PrepareRefusal> {
   // Defence in depth: the tool validates too, but any other caller gets the same rule. The
   // validated brief is the newline-normalised one, the one that is hashed and sealed.
   const validated = validateBrief(input.brief);
@@ -213,28 +253,81 @@ export async function sendMessage(
   const messageId = `msg_${base64Url(await sha256(`relay/msg/v1|${deps.senderId}|${autoKey}`)).slice(0, 22)}`;
   const idemKey = input.idempotencyKey ?? autoKey;
 
-  const target = { messageId, recipient, digest };
-  const receiptOf = async (row: StoredMessage): Promise<SendResult> => ({
-    ok: true,
-    status: "duplicate",
-    receipt: await storedReceipt(deps.db, deps.senderId, recipient, row),
-    notification: await readNotification(deps.db, "message_received", row.id),
-  });
+  const prepared: PreparedSend = {
+    senderId: deps.senderId,
+    recipient,
+    brief,
+    canonical,
+    digest,
+    messageId,
+    idemKey,
+    existing: null,
+  };
+  const target = sameTarget(prepared);
 
   // A key the caller already used: the same brief to the same person is the same send (nothing
   // is written); anything else under that key is a conflict. Without a caller key the effective
-  // key is derived from the content, so the batch below is what makes a repeat idempotent.
+  // key is derived from the content, so the stored row under the deterministic id is what makes
+  // a repeat idempotent.
   if (input.idempotencyKey !== undefined) {
     const prior = await findByKey(deps.db, deps.senderId, input.idempotencyKey);
     if (prior) {
-      return sameSend(prior, target) ? receiptOf(prior) : CONFLICT;
+      return sameSend(prior, target)
+        ? {
+            ok: true,
+            prepared: {
+              ...prepared,
+              existing: await storedReceipt(
+                deps.db,
+                deps.senderId,
+                recipient,
+                prior,
+              ),
+            },
+          }
+        : CONFLICT;
     }
   }
+  const stored = await findById(deps.db, deps.senderId, messageId);
+  if (stored) {
+    return sameSend(stored, target)
+      ? {
+          ok: true,
+          prepared: {
+            ...prepared,
+            existing: await storedReceipt(
+              deps.db,
+              deps.senderId,
+              recipient,
+              stored,
+            ),
+          },
+        }
+      : CONFLICT;
+  }
+  return { ok: true, prepared };
+}
+
+export async function commitSend(
+  deps: SendDeps,
+  prepared: PreparedSend,
+  options: CommitOptions = {},
+): Promise<SendResult> {
+  const { senderId, recipient, digest, messageId, idemKey } = prepared;
+  const heldSend = options.heldSend;
+  const target = sameTarget(prepared);
+  const now = deps.now?.() ?? Date.now();
+  const receiptOf = async (row: StoredMessage): Promise<SendResult> => ({
+    ok: true,
+    status: "duplicate",
+    receipt: await storedReceipt(deps.db, senderId, recipient, row),
+    notification: await readNotification(deps.db, "message_received", row.id),
+  });
 
   const sealed = await seal(
     deps.ring,
     messageId,
-    JSON.stringify({ v: CANON_VERSION, ...brief }),
+    JSON.stringify({ v: CANON_VERSION, ...prepared.brief }),
   );
   const wrap = sealed.wraps[0];
   if (!wrap) {
@@ -242,30 +335,58 @@ export async function sendMessage(
   }
   const ciphertext = blob(sealed.ciphertext);
 
+  // The message row. A held send inserts it only while its pending request is open, for the same
+  // user, recipient and text: the confirmation and the insert cannot disagree (T-04-06, T-04-07).
+  const messageColumns = `id, sender_id, recipient_id, idem_key, state, content_sha256, size_chars,
+            size_bytes, canon_v, ciphertext, created_at, expires_at`;
+  const messageStatement = heldSend
+    ? deps.db
+        .prepare(
+          `INSERT OR IGNORE INTO message (${messageColumns})
+           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11
+            WHERE EXISTS (SELECT 1 FROM pending_send
+                           WHERE id = ?12 AND user_id = ?2 AND recipient_id = ?3
+                             AND content_sha256 = ?5 AND status = 'pending'
+                             AND expires_at > ?10)`,
+        )
+        .bind(
+          messageId,
+          senderId,
+          recipient.userId,
+          idemKey,
+          digest.sha256,
+          digest.sizeChars,
+          digest.sizeBytes,
+          CANON_VERSION,
+          ciphertext,
+          now,
+          now + MESSAGE_TTL_MS,
+          heldSend.pendingId,
+        )
+    : deps.db
+        .prepare(
+          `INSERT OR IGNORE INTO message (${messageColumns})
+           VALUES (?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
+        )
+        .bind(
+          messageId,
+          senderId,
+          recipient.userId,
+          idemKey,
+          digest.sha256,
+          digest.sizeChars,
+          digest.sizeBytes,
+          CANON_VERSION,
+          ciphertext,
+          now,
+          now + MESSAGE_TTL_MS,
+        );
+
   // One transaction: the message, the wrap of its key and its ledger row land together or not at
   // all. Every statement is INSERT OR IGNORE keyed by the deterministic id, so a repeat adds
   // nothing, in particular no second ledger row (UNIQUE (kind, ref_id)).
-  const [inserted] = await deps.db.batch([
-    deps.db
-      .prepare(
-        `INSERT OR IGNORE INTO message
-           (id, sender_id, recipient_id, idem_key, state, content_sha256, size_chars,
-            size_bytes, canon_v, ciphertext, created_at, expires_at)
-         VALUES (?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
-      )
-      .bind(
-        messageId,
-        deps.senderId,
-        recipient.userId,
-        idemKey,
-        digest.sha256,
-        digest.sizeChars,
-        digest.sizeBytes,
-        CANON_VERSION,
-        ciphertext,
-        now,
-        now + MESSAGE_TTL_MS,
-      ),
+  const statements = [
+    messageStatement,
     // The wrap is written only next to the ciphertext it opens: when the message already
     // existed, the stored ciphertext differs from this call's (random IV) and nothing is added,
     // so the key of one call is never mixed with the ciphertext of another.
@@ -291,7 +412,7 @@ export async function sendMessage(
          SELECT ?1, 'send', -1, ?2, ?3
           WHERE EXISTS (SELECT 1 FROM message WHERE id = ?2 AND sender_id = ?1)`,
       )
-      .bind(deps.senderId, messageId, now),
+      .bind(senderId, messageId, now),
     // The arrival e-mail: an outbox row in the same transaction, throttled inside the statement.
     // The message id is the reference, so a repeat is ignored like the rows above.
     notificationStatement(deps.db, {
@@ -299,15 +420,49 @@ export async function sendMessage(
       kind: "message_received",
       refId: messageId,
       userId: recipient.userId,
-      actorId: deps.senderId,
+      actorId: senderId,
       now,
     }),
-  ]);
+  ];
+  if (heldSend) {
+    // Last: the request is confirmed only when its message exists (inserted just above, or
+    // already stored by an identical earlier send), so a pending is never confirmed without one.
+    statements.push(
+      deps.db
+        .prepare(
+          `UPDATE pending_send
+              SET status = 'confirmed', decided_at = ?1, message_id = ?2,
+                  ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+            WHERE id = ?3 AND user_id = ?4 AND status = 'pending' AND expires_at > ?1
+              AND EXISTS (SELECT 1 FROM message WHERE id = ?2 AND sender_id = ?4)`,
+        )
+        .bind(now, messageId, heldSend.pendingId, senderId),
+    );
+  }
+  const results = await deps.db.batch(statements);
+  const inserted = results[0];
   const created = inserted?.meta.changes === 1;
+
+  if (heldSend && (results[results.length - 1]?.meta.changes ?? 0) === 0) {
+    // The confirmation did not apply. When the request is no longer open the decision was
+    // taken elsewhere (cancelled, expired, already confirmed): nothing was written for it, the
+    // message insert having been conditioned on the same row inside the same transaction.
+    const open = await deps.db
+      .prepare(
+        `SELECT 1 AS open FROM pending_send
+          WHERE id = ?1 AND user_id = ?2 AND status = 'pending' AND expires_at > ?3`,
+      )
+      .bind(heldSend.pendingId, senderId, now)
+      .first<{ open: number }>();
+    if (!open) {
+      return { ok: false, reason: "held_send_closed" };
+    }
+    // Still open: the message was refused by its own constraints; the re-read below decides.
+  }
 
   // Re-read what is stored: it covers a concurrent call that won the UNIQUE (sender_id,
   // idem_key) with another id, and it gives a duplicate the first call's receipt values.
-  const stored = await findById(deps.db, deps.senderId, messageId);
+  const stored = await findById(deps.db, senderId, messageId);
   if (stored) {
     if (!sameSend(stored, target)) {
       return CONFLICT;
@@ -316,7 +471,7 @@ export async function sendMessage(
       return {
         ok: true,
         status: "sent",
-        receipt: await storedReceipt(deps.db, deps.senderId, recipient, stored),
+        receipt: await storedReceipt(deps.db, senderId, recipient, stored),
         notification: await readNotification(
           deps.db,
           "message_received",
@@ -326,11 +481,35 @@ export async function sendMessage(
     }
     return receiptOf(stored);
   }
-  const byKey = await findByKey(deps.db, deps.senderId, idemKey);
+  const byKey = await findByKey(deps.db, senderId, idemKey);
   if (byKey) {
     return sameSend(byKey, target) ? receiptOf(byKey) : CONFLICT;
   }
   // Nothing stored and nobody holds the key: the insert was refused by a constraint. Never
   // report a send that did not happen.
   throw new Error("send_not_stored");
+}
+
+export async function sendMessage(
+  deps: SendDeps,
+  input: SendInput,
+): Promise<SendResult> {
+  const result = await prepareSend(deps, input);
+  if (!result.ok) {
+    return result;
+  }
+  const { prepared } = result;
+  if (prepared.existing) {
+    return {
+      ok: true,
+      status: "duplicate",
+      receipt: prepared.existing,
+      notification: await readNotification(
+        deps.db,
+        "message_received",
+        prepared.existing.messageId,
+      ),
+    };
+  }
+  return commitSend(deps, prepared);
 }
