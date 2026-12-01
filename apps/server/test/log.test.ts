@@ -19,6 +19,7 @@ afterEach(() => {
 const REQUEST_ID = "inv_AbCdEfGhIjKlMnOpQrStUv";
 const MESSAGE_ID = "msg_AbCdEfGhIjKlMnOpQrStUv";
 const INVITATION_TOKEN = "A".repeat(43);
+const PENDING_ID = "0123456789abcdef0123456789abcdef";
 
 const SAMPLE_PATHS: Record<string, string> = {
   "/": "/",
@@ -56,6 +57,9 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/messages/:id": `/messages/${MESSAGE_ID}`,
   "/messages/:id/:action": `/messages/${MESSAGE_ID}/accepter`,
   "/messages/:id/original.md": `/messages/${MESSAGE_ID}/original.md`,
+  "/confirmer/:id": `/confirmer/${PENDING_ID}`,
+  "/confirmer/:id/:action": `/confirmer/${PENDING_ID}/envoyer`,
+  "/envois-en-attente": "/envois-en-attente",
 };
 
 describe("GET / on the Worker", () => {
@@ -321,5 +325,193 @@ describe("logEvent phase-3 events", () => {
     expect(captured).toEqual(['{"event":"log_rejected"}']);
     logEvent({ event: "vault_rewrap", rewrapped: -1 } as never);
     expect(captured[1]).toBe('{"event":"log_rejected"}');
+  });
+});
+
+describe("phase-4 routes", () => {
+  it("folds every /confirmer segment into one of two templates", () => {
+    expect(routeTemplate(`/confirmer/${PENDING_ID}`)).toBe("/confirmer/:id");
+    expect(routeTemplate(`/confirmer/${PENDING_ID}/envoyer`)).toBe(
+      "/confirmer/:id/:action",
+    );
+    expect(routeTemplate(`/confirmer/${PENDING_ID}/annuler`)).toBe(
+      "/confirmer/:id/:action",
+    );
+    expect(routeTemplate("/confirmer/not-an-id")).toBe("/confirmer/:id");
+    expect(routeTemplate("/confirmer/not-an-id/whatever")).toBe(
+      "/confirmer/:id/:action",
+    );
+    expect(routeTemplate("/envois-en-attente")).toBe("/envois-en-attente");
+  });
+
+  it("keeps unknown shapes under the phase-4 prefixes in 'other'", () => {
+    for (const path of [
+      "/confirmer",
+      "/confirmer/",
+      "/confirmer/a/b/c",
+      "/envois-en-attente/x",
+    ]) {
+      expect(routeTemplate(path)).toBe("other");
+    }
+  });
+
+  it("never lets a pending id reach an http_request line", () => {
+    for (const sample of [
+      `/confirmer/${PENDING_ID}`,
+      `/confirmer/${PENDING_ID}/envoyer`,
+      `/confirmer/${PENDING_ID}/annuler`,
+      "/envois-en-attente",
+    ]) {
+      captured.length = 0;
+      const route = routeTemplate(sample);
+      logEvent({
+        event: "http_request",
+        method: "POST",
+        route,
+        status: 200,
+        ms: 1,
+      });
+      expect(route).not.toContain(PENDING_ID);
+      expect(captured.join("\n")).not.toContain(PENDING_ID);
+      expect(captured.join("\n")).not.toContain("log_rejected");
+    }
+  });
+});
+
+describe("logEvent phase-4 events", () => {
+  const TOOL_OUTCOMES = [
+    "ok",
+    "refused",
+    "failed",
+    "not_found",
+    "not_accepted",
+    "page_out_of_range",
+    "taint_failed",
+    "held",
+    "held_existing",
+    "replayed",
+    "limited",
+  ] as const;
+  const LIMIT_CODES = [
+    "limite_appels",
+    "limite_envois_heure",
+    "limite_envois_jour",
+    "limite_destinataires_jour",
+    "limite_destinataire",
+    "limite_en_attente_destinataire",
+    "limite_attentes",
+    "limite_demandes_heure",
+  ] as const;
+  const PENDING_DECISIONS = [
+    "confirmed",
+    "duplicate",
+    "cancelled",
+    "expired",
+    "already_decided",
+    "refused_cap",
+    "recipient_invalid",
+    "content_mismatch",
+    "origin_refused",
+    "not_found",
+  ] as const;
+
+  it("accepts the exact tool_outcome example", () => {
+    logEvent({
+      event: "tool_outcome",
+      tool: "open_message",
+      toolOutcome: "taint_failed",
+    });
+    expect(captured).toEqual([
+      '{"event":"tool_outcome","tool":"open_message","toolOutcome":"taint_failed"}',
+    ]);
+  });
+
+  for (const toolOutcome of TOOL_OUTCOMES) {
+    it(`accepts toolOutcome ${toolOutcome}`, () => {
+      logEvent({ event: "tool_outcome", tool: "list_inbox", toolOutcome });
+      expect(JSON.parse(captured[0] as string)).toEqual({
+        event: "tool_outcome",
+        tool: "list_inbox",
+        toolOutcome,
+      });
+    });
+  }
+
+  for (const limitCode of LIMIT_CODES) {
+    it(`accepts limitCode ${limitCode}`, () => {
+      logEvent({ event: "rate_limit", tool: "send_message", limitCode });
+      expect(JSON.parse(captured[0] as string)).toEqual({
+        event: "rate_limit",
+        tool: "send_message",
+        limitCode,
+      });
+    });
+  }
+
+  for (const pendingDecision of PENDING_DECISIONS) {
+    it(`accepts pendingDecision ${pendingDecision}`, () => {
+      logEvent({
+        event: "pending_decision",
+        route: "/confirmer/:id/:action",
+        pendingDecision,
+      });
+      expect(JSON.parse(captured[0] as string)).toEqual({
+        event: "pending_decision",
+        route: "/confirmer/:id/:action",
+        pendingDecision,
+      });
+    });
+  }
+
+  it("accepts the notifyKind send_pending", () => {
+    logEvent({
+      event: "notification",
+      notifyKind: "send_pending",
+      notifyOutcome: "queued",
+    });
+    expect(JSON.parse(captured[0] as string)).toEqual({
+      event: "notification",
+      notifyKind: "send_pending",
+      notifyOutcome: "queued",
+    });
+  });
+
+  it("rejects an out-of-enum value without echoing it", () => {
+    logEvent({
+      event: "tool_outcome",
+      tool: "open_message",
+      toolOutcome: "CANARY-04-LOG",
+    } as never);
+    logEvent({
+      event: "rate_limit",
+      limitCode: "CANARY-04-LOG",
+    } as never);
+    logEvent({
+      event: "pending_decision",
+      pendingDecision: "CANARY-04-LOG",
+    } as never);
+    expect(captured).toEqual([
+      '{"event":"log_rejected"}',
+      '{"event":"log_rejected"}',
+      '{"event":"log_rejected"}',
+    ]);
+    expect(captured.join("\n")).not.toContain("CANARY-04-LOG");
+  });
+
+  it("rejects an extra field (recipient, id, size)", () => {
+    for (const extra of [
+      { recipient: "paul@relay.invalid" },
+      { id: PENDING_ID },
+      { size: 1234 },
+    ]) {
+      captured.length = 0;
+      logEvent({
+        event: "tool_outcome",
+        tool: "send_message",
+        toolOutcome: "held",
+        ...extra,
+      } as never);
+      expect(captured).toEqual(['{"event":"log_rejected"}']);
+    }
   });
 });
