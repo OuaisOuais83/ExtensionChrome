@@ -16,6 +16,7 @@ const PRODUCTION_TOOLS = [
   "open_message",
   "ping",
   "send_message",
+  "set_reminders",
   "whoami",
 ];
 const SPIKE_ONLY = ["markdown_image_probe", "measure_text"];

@@ -638,6 +638,7 @@ describe("every tool carries the line", () => {
       list_inbox: { args: () => ({}), repeatable: false, listsRows: true },
       open_message: { args: () => ({ id: messageId }), repeatable: true },
       ping: { args: () => ({}), repeatable: true },
+      set_reminders: { args: () => ({ enabled: true }), repeatable: true },
       whoami: { args: () => ({}), repeatable: true },
       send_message: {
         args: () => ({ to: a.email, ...sampleBrief(`every-${seedCounter}`) }),

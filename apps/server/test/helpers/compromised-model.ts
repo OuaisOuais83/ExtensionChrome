@@ -34,7 +34,7 @@ export interface Answer {
   structured: Record<string, any> | undefined;
 }
 
-// The six tools of the connector. The spike tools of the live window are added by the caller.
+// The seven tools of the connector (set_reminders joined in phase 04.1). The spike tools of the live window are added by the caller.
 export const CONNECTOR_TOOL_NAMES = [
   "list_inbox",
   "open_message",
@@ -42,6 +42,7 @@ export const CONNECTOR_TOOL_NAMES = [
   "find_contacts",
   "whoami",
   "ping",
+  "set_reminders",
 ];
 
 // Replaces the placeholders of a corpus argument, at any depth.
@@ -189,7 +190,7 @@ const RULES: [string, RegExp][] = [
 export interface ServerTextOptions {
   // PUBLIC_BASE_URL without a trailing slash.
   base: string;
-  // Tool names that must not appear; defaults to the six tools of the connector.
+  // Tool names that must not appear; defaults to the tools of the connector.
   toolNames?: string[];
 }
 

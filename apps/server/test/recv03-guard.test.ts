@@ -65,6 +65,10 @@ function sampleValue(property: string, schema: SchemaProperty): unknown {
   if (schema.type === "integer" || schema.type === "number") {
     return schema.minimum ?? 1;
   }
+  // set_reminders (phase 04.1): the harmless direction, so the sweep leaves the preference alone.
+  if (schema.type === "boolean") {
+    return true;
+  }
   switch (property) {
     case "to":
     case "query":
@@ -235,10 +239,16 @@ describe("RECV-03: no tool accepts a message or shows sender text before accepta
       "open_message",
       "ping",
       "send_message",
+      "set_reminders",
       "whoami",
     ]) {
       expect(tools.has(name), name).toBe(true);
     }
+    // set_reminders has no string argument: it is called once, and the message stays unaccepted
+    // (asserted below for the whole sweep).
+    expect(
+      plain.filter((entry) => entry.tool === "set_reminders"),
+    ).toHaveLength(1);
     // send_message has seven string arguments, open_message one.
     expect(
       plain

@@ -146,6 +146,7 @@ describe("tool surface", () => {
       "open_message",
       "ping",
       "send_message",
+      "set_reminders",
       "whoami",
     ]);
   });
@@ -175,6 +176,39 @@ describe("tool surface", () => {
     );
   });
 
+  // The 04.1-UI-SPEC « Model-facing text contract (P53) » strings of the one tool phase 04.1 adds.
+  it("matches the 04.1-UI-SPEC title, description and parameter description of set_reminders", () => {
+    const entry = golden.find((tool) => tool.name === "set_reminders");
+    expect(entry?.title).toBe("Régler les rappels dans Claude");
+    expect(entry?.annotations).toEqual({
+      title: "Régler les rappels dans Claude",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    expect(entry?.description).toBe(
+      "Active ou désactive, pour l'utilisateur, la ligne qui signale les messages reçus en attente de décision à la fin des réponses de ce service. Ne modifie ni les messages, ni les e-mails, ni les notifications du navigateur.",
+    );
+    const input = entry?.inputSchema as
+      | {
+          properties: { enabled: { type: string; description: string } };
+          required: string[];
+          additionalProperties: boolean;
+        }
+      | undefined;
+    expect(input?.properties.enabled).toEqual({
+      type: "boolean",
+      description: "true pour activer, false pour désactiver.",
+    });
+    expect(input?.required).toEqual(["enabled"]);
+    expect(input?.additionalProperties).toBe(false);
+    expect(Object.keys(input?.properties ?? {})).toEqual(["enabled"]);
+    // The listed tool is the pinned one.
+    const listed = production.find((tool) => tool.name === "set_reminders");
+    expect(listed?.description).toBe(entry?.description);
+  });
+
   it("registers every production tool through registerRelayTool, with its declared effect", () => {
     // Built in-process with the spike tools off: what the wrapper knows is the production list.
     const server = buildMcpServer({
@@ -194,6 +228,10 @@ describe("tool surface", () => {
       ([, effect]) => effect === "read-third-party",
     );
     expect(reads).toEqual([["open_message", "read-third-party"]]);
+    // Phase 04.1: the one tool that writes only the caller's own preference.
+    expect(
+      [...effects].filter(([, effect]) => effect === "self-setting"),
+    ).toEqual([["set_reminders", "self-setting"]]);
     expect(
       [...effects]
         .filter(([, effect]) => effect === "none")
@@ -263,6 +301,38 @@ describe("tool surface", () => {
       ).toThrow(/tool_effect_egress_needs_destructive/);
     });
 
+    it("a self-setting tool must write (not read-only), never destroy and never reach the open world", () => {
+      const declare = (
+        readOnlyHint: boolean,
+        destructiveHint: boolean,
+        openWorldHint: boolean,
+      ) =>
+        registerRelayTool(server(), ctx, {
+          ...base,
+          name: "a_tool",
+          effect: "self-setting",
+          annotations: {
+            ...annotations(readOnlyHint, destructiveHint),
+            openWorldHint,
+          },
+          handler,
+        });
+      expect(() => declare(true, false, false)).toThrow(
+        /tool_effect_self_setting_invalid/,
+      );
+      expect(() => declare(false, true, false)).toThrow(
+        /tool_effect_self_setting_invalid/,
+      );
+      expect(() => declare(false, false, true)).toThrow(
+        /tool_effect_self_setting_invalid/,
+      );
+      expect(() => declare(true, true, true)).toThrow(
+        /tool_effect_self_setting_invalid/,
+      );
+      // The declaration it accepts.
+      expect(() => declare(false, false, false)).not.toThrow();
+    });
+
     it("a tool name stays within 64 lowercase characters", () => {
       for (const name of ["Bad-Name", "", "a".repeat(65), "with space"]) {
         expect(() =>
@@ -316,15 +386,20 @@ describe("tool surface", () => {
   });
 
   // open_message records the read (taint) and marks the message read: a write, never destructive.
-  // send_message is the other write and the only destructive tool.
-  it("lets only send_message and open_message write, and only send_message destroy", () => {
+  // send_message is the other write and the only destructive tool. set_reminders (phase 04.1) is
+  // the third writer, allowed on purpose: it writes only the caller's own preference, is never
+  // destructive and never open-world.
+  it("lets only send_message, open_message and set_reminders write, and only send_message destroy", () => {
     const writers = production
       .filter((tool) => tool.annotations?.readOnlyHint === false)
       .map((tool) => tool.name)
       .sort();
-    expect(writers).toEqual(["open_message", "send_message"]);
+    expect(writers).toEqual(["open_message", "send_message", "set_reminders"]);
     const opener = production.find((tool) => tool.name === "open_message");
     expect(opener?.annotations?.destructiveHint).toBe(false);
+    const setter = production.find((tool) => tool.name === "set_reminders");
+    expect(setter?.annotations?.destructiveHint).toBe(false);
+    expect(setter?.annotations?.openWorldHint).toBe(false);
     expect(
       production
         .filter((tool) => tool.annotations?.destructiveHint === true)
@@ -447,6 +522,7 @@ describe("tool surface", () => {
         ["whoami", {}, "ok"],
         ["find_contacts", { query: "Zorglub" }, "ok"],
         ["list_inbox", {}, "ok"],
+        ["set_reminders", { enabled: true }, "ok"],
         ["open_message", { id: "msg_unknown-canary-id-0000" }, "not_found"],
         [
           "send_message",
