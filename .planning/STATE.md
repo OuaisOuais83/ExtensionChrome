@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 06
 current_phase_name: Invitation par lien magique
-status: executing
-stopped_at: Completed 06-11-PLAN.md
-last_updated: "2026-12-01T23:05:57.137Z"
+status: verifying
+stopped_at: Completed 06-12-PLAN.md
+last_updated: "2026-12-01T23:27:18.053Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 06 execution started
-state_head: 36055b0035eb728a145622d17711b5db7dd5bf27
+state_head: 71bccadef755373520a564140dad762a8c32c797
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 64
+  completed_plans: 65
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 
 Phase: 06 (Invitation par lien magique) — EXECUTING
 Plan: 12 of 12
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-01 — Phase 06 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -120,6 +120,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 06 P09 | 29 min | 2 tasks | 19 files |
 | Phase 06 P10 | 12 min | 3 tasks | 12 files |
 | Phase 06 P11 | 31 min | 3 tasks | 13 files |
+| Phase 6 P12 | 16 min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -278,6 +279,7 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-10: the contact_confirmed invitation variant links /premiers-pas/<invitation id>; an expired invitation-born request is a 303 to /partager/<invitation id> on GET and both POSTs; the guide ends every non-claimed, non-confirmed state with one neutral text
 - [Phase 06]: 06-11: rewrapPending covers brief_invitation wraps (one conditional UPDATE per row, erased rows skipped, unknown keys counted never deleted); a failing invitation step reports remaining >= 1 so the old key stays blocked
 - [Phase 06]: 06-11: listSent merges messages and unreleased invitations into entries (one cap of 50); an expired invitation prints expires_at so renders are identical before and after the hourly run; invitation_maintenance adds purgeOutcome partial only on failure
+- [Phase 6]: 06-12: the stylesheet header carries the UI-SPEC phase-6 stamp once (replaces the interim line); the privacy scan excludes addresses that asked for a sign-in code
 
 ### Pending Todos
 
@@ -301,6 +303,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T23:05:57.054Z
-Stopped at: Completed 06-11-PLAN.md
+Last session: 2026-12-01T23:27:17.972Z
+Stopped at: Completed 06-12-PLAN.md
 Resume file: None

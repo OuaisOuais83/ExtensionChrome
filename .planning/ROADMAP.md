@@ -296,7 +296,7 @@ Plans:
   3. Après cette preuve, l'invité accepte : son compte et le contact mutuel sont créés, puis il est guidé jusqu'à l'installation du connecteur et lit le brief dans son Claude.
   4. Un invité qui ne peut pas installer le connecteur (emplacement Free déjà pris, membre non Owner d'une organisation) lit et copie le brief sur le web sans rien installer.
   5. Au-delà du plafond quotidien d'invitations, l'expéditeur ne peut plus en créer ce jour-là et en est informé par un message factuel.
-**Plans:** 11/12 plans executed
+**Plans:** 12/12 plans executed
 
 Plans:
 **Wave 1** *(blocked on phase 5 completion: every 03-*, 04-* and 05-*-SUMMARY.md)*
@@ -333,7 +333,7 @@ Plans:
 - [x] 06-11-PLAN.md — Invitations dans `/envois` et `list_sent`, expiration à la lecture partout, tâche horaire (effacement, purge, signalements) et ré-emballage des briefs retenus (vague 11)
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 06-12-PLAN.md — Clôture : fumée locale du parcours à deux côtés, balayage des pages, confinement, gardes, journaux sans contenu, revue après construction, vérification de fin de phase (vague 12)
+- [x] 06-12-PLAN.md — Clôture : fumée locale du parcours à deux côtés, balayage des pages, confinement, gardes, journaux sans contenu, revue après construction, vérification de fin de phase (vague 12)
 
 **Clôture de la phase 6 :** le code est terminé après 06-12 ; les invitations restent fermées en production (`INVITATIONS_ENABLED=false`) jusqu'à la relecture juridique de la notice ; les vérifications qui demandent l'hôte déployé et de vrais appareils (lien ouvert dans WhatsApp, code lu sur le même téléphone, aperçus de lien, emplacement Free pris) attendent le plan 01-07, comme pour les phases 2 à 5.
 **UI hint**: yes
@@ -351,7 +351,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 12/12 | In Progress | - |
 | 5. Suivi, rappel et blocage | 9/9 | In Progress | - |
-| 6. Invitation par lien magique | 11/12 | In Progress | - |
+| 6. Invitation par lien magique | 12/12 | In Progress | - |
 
 ### Phase 7: Identité visuelle et page d'accueil
 

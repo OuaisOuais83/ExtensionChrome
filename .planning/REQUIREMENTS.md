@@ -53,10 +53,10 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 
 ### Invitation par lien magique
 
-- [ ] **INV-01**: Envoyer à une adresse sans compte crée une invitation avec message retenu ; l'expéditeur transmet lui-même le lien (WhatsApp, e-mail)
-- [ ] **INV-02**: L'invité ne voit que des métadonnées vérifiées tant qu'il n'a pas prouvé le contrôle de l'adresse invitée
-- [ ] **INV-03**: L'acceptation par l'invité crée son compte et le contact mutuel, puis le guide jusqu'à l'installation du connecteur (avec lecture web si l'installation est impossible)
-- [ ] **INV-04**: Les invitations sont soumises à un plafond quotidien par compte
+- [x] **INV-01**: Envoyer à une adresse sans compte crée une invitation avec message retenu ; l'expéditeur transmet lui-même le lien (WhatsApp, e-mail)
+- [x] **INV-02**: L'invité ne voit que des métadonnées vérifiées tant qu'il n'a pas prouvé le contrôle de l'adresse invitée
+- [x] **INV-03**: L'acceptation par l'invité crée son compte et le contact mutuel, puis le guide jusqu'à l'installation du connecteur (avec lecture web si l'installation est impossible)
+- [x] **INV-04**: Les invitations sont soumises à un plafond quotidien par compte
 
 ### Notifications sans e-mail
 
@@ -189,10 +189,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RECV-07 | Phase 5 | Complete |
 | SEC-01 | Phase 3 | Complete |
 | SEC-02 | Phase 4 | Complete |
-| INV-01 | Phase 6 | Pending |
-| INV-02 | Phase 6 | Pending |
-| INV-03 | Phase 6 | Pending |
-| INV-04 | Phase 6 | Pending |
+| INV-01 | Phase 6 | Complete |
+| INV-02 | Phase 6 | Complete |
+| INV-03 | Phase 6 | Complete |
+| INV-04 | Phase 6 | Complete |
 | CRED-01 | Phase 3 | Complete |
 | NOTIF-01 | Phase 04.1 | Complete |
 | NOTIF-02 | Phase 04.1 | Complete |
