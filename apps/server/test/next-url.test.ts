@@ -69,6 +69,52 @@ describe("safeNext refuses what only looks like a phase-3 destination", () => {
   });
 });
 
+// Phase 4: the confirmation page of a held send (32 lowercase hexadecimal characters, the id of
+// the held request) and the list of held sends. Exact patterns, nothing else rides along.
+const HEX32 = "0123456789abcdef0123456789abcdef";
+
+describe("safeNext accepts the phase-4 destinations", () => {
+  it("has an identifier of the length the route uses", () => {
+    expect(HEX32).toHaveLength(32);
+  });
+
+  it.each([`/confirmer/${HEX32}`, "/envois-en-attente"])("%s", (value) => {
+    expect(safeNext(value)).toBe(value);
+  });
+});
+
+describe("safeNext refuses what only looks like a phase-4 destination", () => {
+  it.each([
+    `/confirmer/${HEX32.slice(0, 31)}`,
+    `/confirmer/${HEX32}0`,
+    `/confirmer/${HEX32.toUpperCase()}`,
+    `/confirmer/${HEX32.slice(0, 31)}g`,
+    `/confirmer/${HEX32}/`,
+    `/confirmer/${HEX32}/x`,
+    `/confirmer/${HEX32}/envoyer`,
+    `/confirmer/${HEX32}/annuler`,
+    `/confirmer/${HEX32}?x=1`,
+    `/confirmer/${HEX32}#x`,
+    `/confirmer/${HEX32}\\x`,
+    `/confirmer%2f${HEX32}`,
+    `/confirmer/%2f${HEX32}`,
+    `/confirmer/${HEX32.slice(0, 16)}%2f${HEX32.slice(16)}`,
+    `//evil.example/confirmer/${HEX32}`,
+    `https://evil.example/confirmer/${HEX32}`,
+    "/confirmer",
+    "/confirmer/",
+    "/envois-en-attente/",
+    "/envois-en-attente/x",
+    "/envois-en-attente?x=1",
+    "/envois-en-attente#x",
+    "/envois-en-attente%2fx",
+    "/envois",
+    "//evil.example/envois-en-attente",
+  ])("%s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});
+
 describe("safeNext falls back for everything else", () => {
   const tooLong = `/authorize?${"a".repeat(2049 - "/authorize?".length)}`;
   it.each<[string, unknown]>([

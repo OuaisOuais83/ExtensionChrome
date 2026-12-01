@@ -78,6 +78,10 @@ describe("GET /connexion context sentences of phase 3", () => {
     demande:
       "Quelqu'un a répondu à votre invitation. Connectez-vous pour la consulter.",
     continuer: "Connectez-vous pour continuer.",
+    // Phase 4
+    confirmation:
+      "Votre Claude a demandé un envoi qui attend votre confirmation. Connectez-vous avec le compte relié à votre Claude pour l'examiner.",
+    enAttente: "Connectez-vous pour consulter vos envois en attente.",
   };
 
   async function contextOf(next: string) {
@@ -100,6 +104,8 @@ describe("GET /connexion context sentences of phase 3", () => {
     [`/contacts/demandes/inv_${id22}`, "demande"],
     ["/contacts", "continuer"],
     ["/messages", "continuer"],
+    [`/confirmer/${"0123456789abcdef".repeat(2)}`, "confirmation"],
+    ["/envois-en-attente", "enAttente"],
   ] as const)(
     "%s shows the %s sentence in one info alert and keeps next",
     async (next, key) => {
@@ -121,6 +127,10 @@ describe("GET /connexion context sentences of phase 3", () => {
     "https://evil.example/messages",
     "/messages/msg_short",
     `/messages/msg_${id22}/accepter`,
+    `/confirmer/${"0123456789abcdef".repeat(2)}/envoyer`,
+    `/confirmer/${"0123456789ABCDEF".repeat(2)}`,
+    "/confirmer/0123",
+    "/envois-en-attente/x",
   ])("%s shows none of them", async (next) => {
     const { text } = await contextOf(next);
     for (const sentence of Object.values(sentences)) {
@@ -169,6 +179,47 @@ describe("sign-in returns to a phase-3 destination", () => {
     );
     expect(named.status).toBe(302);
     expect(named.headers.get("location")).toBe(next);
+  });
+});
+
+describe("sign-in returns to a phase-4 destination", () => {
+  const hex32 = "fedcba9876543210fedcba9876543210";
+
+  async function signInWith(email: string, destination: string) {
+    const ip = freshIp();
+    await post("/connexion/email", { email, next: destination }, { ip });
+    return post(
+      "/connexion/code",
+      { email, code: codeSentTo(email), next: destination },
+      { ip },
+    );
+  }
+
+  it.each([`/confirmer/${hex32}`, "/envois-en-attente"])(
+    "a named account goes straight to %s",
+    async (destination) => {
+      const { email, cookie } = await signIn();
+      await post("/bienvenue", { name: "Camille Exemple" }, { cookie });
+      const response = await signInWith(email, destination);
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(destination);
+    },
+  );
+
+  it("an unnamed new account goes through /bienvenue, then to the confirmation", async () => {
+    const destination = `/confirmer/${hex32}`;
+    const response = await signInWith(freshEmail(), destination);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      `/bienvenue?next=${encodeURIComponent(destination)}`,
+    );
+  });
+
+  it("a path that only looks like the confirmation falls back to /installer", async () => {
+    const { email, cookie } = await signIn();
+    await post("/bienvenue", { name: "Camille Exemple" }, { cookie });
+    const response = await signInWith(email, `/confirmer/${hex32}/envoyer`);
+    expect(response.headers.get("location")).toBe("/installer");
   });
 });
 
