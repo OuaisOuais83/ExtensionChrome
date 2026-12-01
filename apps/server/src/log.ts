@@ -5,7 +5,7 @@ import { z } from "zod";
 import { emitAllowed } from "./console-guard.ts";
 
 // Single source for the route enum and the matcher below. The seam is complete for phases 2 and
-// 3 (sign-in, install, devices, contacts, invitations, messages and the Better Auth endpoints):
+// 3 (sign-in, install, devices, contacts, invitations, messages, pending-send confirmation and the Better Auth endpoints):
 // a later phase adds its own routes here and in routeTemplate(), nowhere else. Parametrised
 // segments (grant id, invitation token, display ticket, request id, message id, Better Auth
 // sub-path) are folded into the template and never reach a log line. Never log an e-mail, a
@@ -44,6 +44,9 @@ export const ROUTE_TEMPLATES = [
   "/messages/:id",
   "/messages/:id/:action",
   "/messages/:id/original.md",
+  "/confirmer/:id",
+  "/confirmer/:id/:action",
+  "/envois-en-attente",
   "other",
 ] as const;
 
@@ -67,6 +70,9 @@ export const LogEventSchema = z.strictObject({
     "notification",
     "vault_rewrap",
     "console_suppressed",
+    "tool_outcome",
+    "rate_limit",
+    "pending_decision",
   ]),
   method: z
     .enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
@@ -170,9 +176,56 @@ export const LogEventSchema = z.strictObject({
     ])
     .optional(),
   notifyKind: z
-    .enum(["message_received", "contact_request", "contact_confirmed"])
+    .enum([
+      "message_received",
+      "contact_request",
+      "contact_confirmed",
+      "send_pending",
+    ])
     .optional(),
   notifyOutcome: z.enum(["queued", "suppressed", "sent", "failed"]).optional(),
+  // Phase 4 (closed enums only, never a count, an id, an address or a size).
+  toolOutcome: z
+    .enum([
+      "ok",
+      "refused",
+      "failed",
+      "not_found",
+      "not_accepted",
+      "page_out_of_range",
+      "taint_failed",
+      "held",
+      "held_existing",
+      "replayed",
+      "limited",
+    ])
+    .optional(),
+  limitCode: z
+    .enum([
+      "limite_appels",
+      "limite_envois_heure",
+      "limite_envois_jour",
+      "limite_destinataires_jour",
+      "limite_destinataire",
+      "limite_en_attente_destinataire",
+      "limite_attentes",
+      "limite_demandes_heure",
+    ])
+    .optional(),
+  pendingDecision: z
+    .enum([
+      "confirmed",
+      "duplicate",
+      "cancelled",
+      "expired",
+      "already_decided",
+      "refused_cap",
+      "recipient_invalid",
+      "content_mismatch",
+      "origin_refused",
+      "not_found",
+    ])
+    .optional(),
   rewrapped: z.number().int().nonnegative().optional(),
   remaining: z.number().int().nonnegative().optional(),
   orphaned: z.number().int().nonnegative().optional(),
@@ -215,6 +268,7 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/contacts",
   "/contacts/invitations",
   "/messages",
+  "/envois-en-attente",
 ]);
 
 const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
@@ -236,6 +290,9 @@ const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
     [/^\/messages\/[^/]+\/original\.md$/, "/messages/:id/original.md"],
     [/^\/messages\/[^/]+\/[^/]+$/, "/messages/:id/:action"],
     [/^\/messages\/[^/]+$/, "/messages/:id"],
+    // Phase 4: every segment under /confirmer/ folds into a template, never a raw id.
+    [/^\/confirmer\/[^/]+\/[^/]+$/, "/confirmer/:id/:action"],
+    [/^\/confirmer\/[^/]+$/, "/confirmer/:id"],
   ];
 
 // Receives the pathname only (never a query string) and returns a member of ROUTE_TEMPLATES.
