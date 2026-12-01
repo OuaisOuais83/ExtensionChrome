@@ -22,7 +22,11 @@ import {
 } from "../ui/components.tsx";
 import { fmtDay, fr, Page, renderPage, renderStatus } from "../ui/page.tsx";
 import { requireUser } from "./contacts.tsx";
-import { INSTALL_STEPS, installStepItems } from "./installer.tsx";
+import {
+  ApprovalDetails,
+  INSTALL_STEPS,
+  installStepItems,
+} from "./installer.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 
@@ -142,6 +146,7 @@ function InstallPath(props: GuideProps & { label: string }) {
         label={fr(props.label)}
         text={COPY.prompt(env.PRODUCT_NAME)}
       />
+      <ApprovalDetails env={env} />
     </>
   );
 }

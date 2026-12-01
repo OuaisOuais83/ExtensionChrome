@@ -162,23 +162,42 @@ const NOTIFY = {
   countLink: "page Notifications",
   approvalSummary:
     "Pour que Claude ne vous demande pas l'autorisation à chaque conversation",
+  // Owner decision 2026-12-01: « Toujours autoriser » for the two reading tools only
+  // (list_inbox, open_message), never for send_message. The titles are those of the tools.
   approvalBody:
-    "Dans les réglages du connecteur {PRODUCT_NAME}, choisissez « Toujours autoriser » pour l'outil « Lister les messages reçus ». Cet outil montre seulement l'expéditeur, la date et la taille de vos messages ; il n'en ouvre aucun. Gardez la demande d'autorisation pour l'outil « Ouvrir un message reçu ».",
+    "Dans les réglages du connecteur {PRODUCT_NAME}, choisissez « Toujours autoriser » pour les deux outils de lecture, et pour eux seuls : « Lister les messages reçus » et « Ouvrir un message reçu ». Le premier montre l'expéditeur, la date et la taille de vos messages ; le second ne lit qu'un message que vous avez déjà accepté sur le site.",
+  approvalSend:
+    "Ne choisissez jamais « Toujours autoriser » pour l'outil « Envoyer un brief » : gardez la demande d'autorisation pour valider chaque envoi vous-même.",
   approvalAccess:
     "Si Claude ne vérifie pas vos messages au début d'une conversation, réglez aussi l'accès aux outils de {PRODUCT_NAME} sur « Toujours disponible ».",
   codeSummary: "Dans Claude Code",
   codeMemory:
     "Ajoutez la même phrase à votre fichier de mémoire personnel ~/.claude/CLAUDE.md.",
   codeRuleIntro:
-    "Pour que Claude Code liste vos messages sans vous demander l'autorisation, ajoutez cette règle :",
+    "Pour que Claude Code liste et lise vos messages sans vous demander l'autorisation, ajoutez ces deux règles :",
   codeRuleLabel:
-    "Règle à ajouter dans ~/.claude/settings.json, rubrique permissions, liste allow",
+    "Règles à ajouter dans ~/.claude/settings.json, rubrique permissions, liste allow",
+  codeRuleSend:
+    "N'ajoutez jamais l'outil d'envoi « {SEND_RULE} » à cette liste : Claude Code doit continuer à vous demander avant chaque envoi.",
   codeStop: "Pour arrêter, retirez la phrase de ~/.claude/CLAUDE.md.",
   computerHeading: "Sur votre ordinateur",
   computerBody:
     "Votre navigateur peut aussi afficher une notification à l'arrivée d'un message, avec l'adresse vérifiée de l'expéditeur seulement.",
   computerLink: "Régler les notifications",
 } as const;
+
+// The « Toujours autoriser » disclosure (owner decision 2026-12-01), shared by the install guide and
+// the invitee's first steps (06-10): same words, same order, never open by default.
+export function ApprovalDetails(props: { env: Pick<Env, "PRODUCT_NAME"> }) {
+  const values = { PRODUCT_NAME: props.env.PRODUCT_NAME };
+  return (
+    <Details summary={fr(NOTIFY.approvalSummary)}>
+      <p>{fr(fill(NOTIFY.approvalBody, values))}</p>
+      <p>{fr(NOTIFY.approvalSend)}</p>
+      <p>{fr(fill(NOTIFY.approvalAccess, values))}</p>
+    </Details>
+  );
+}
 
 export function preferencePhrase(productName: string): string {
   return `Au début de chaque conversation, vérifie s'il y a de nouveaux messages ${productName}. S'il y en a qui ne sont pas marqués comme déjà signalés, dis-moi seulement qui me les a envoyés ; sinon, ou si ${productName} indique que les rappels sont désactivés, ne dis rien. N'ouvre jamais un message sans que je te le demande.`;
@@ -355,17 +374,22 @@ export function InstallerPage(props: InstallerPageProps) {
             {fr(fill(NOTIFY.countBefore, values))}{" "}
             <a href="/notifications">{NOTIFY.countLink}</a>.
           </p>
-          <Details summary={fr(NOTIFY.approvalSummary)}>
-            <p>{fr(fill(NOTIFY.approvalBody, values))}</p>
-            <p>{fr(fill(NOTIFY.approvalAccess, values))}</p>
-          </Details>
+          <ApprovalDetails env={env} />
           <Details summary={fr(NOTIFY.codeSummary)}>
             <p>{fr(NOTIFY.codeMemory)}</p>
             <p>{fr(NOTIFY.codeRuleIntro)}</p>
             <CommandBlock
               label={NOTIFY.codeRuleLabel}
-              text={`"mcp__${connectorSlug(env)}__list_inbox"`}
+              text={`"mcp__${connectorSlug(env)}__list_inbox",\n"mcp__${connectorSlug(env)}__open_message"`}
             />
+            <p>
+              {fr(
+                NOTIFY.codeRuleSend.replace(
+                  "{SEND_RULE}",
+                  `mcp__${connectorSlug(env)}__send_message`,
+                ),
+              )}
+            </p>
             <p>{fr(NOTIFY.codeStop)}</p>
           </Details>
           <h3>{NOTIFY.computerHeading}</h3>
