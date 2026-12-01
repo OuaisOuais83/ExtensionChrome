@@ -2,8 +2,10 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { describe, expect, it } from "vitest";
+import { INVITE_LIMITS } from "../src/core/invite/config.ts";
 import { fmtDuration, TAINT_TTL_MS } from "../src/core/policy/egress.ts";
 import { MESSAGE_TTL_MS } from "../src/core/send-message.ts";
+import { renderSecuritePage } from "../src/pages/securite.tsx";
 import securiteSource from "../src/pages/securite.tsx?raw";
 import {
   BASE,
@@ -96,7 +98,25 @@ const SUIVI = [
   "Le rappel, la suppression et le blocage se font uniquement sur les pages web de ce service : aucun outil de votre Claude ne peut les déclencher. Les messages que vous avez envoyés avant une suppression ou un blocage restent chez la personne concernée, qui peut encore les accepter ou les refuser ; pour les retirer, rappelez-les tant qu'ils ne sont pas transmis à son Claude.",
 ];
 
-// The h2 sequence of the page, in order (phase 5 inserts the two new sections after #limites).
+// The notice of the invited person (UI-SPEC « /securite new section », D69, plan 06-06), exact text
+// after fr(). The four values come from configuration: the test environment opens invitations.
+const INVITATIONS_TITLE = "Si quelqu'un vous a invité(e)";
+const INVITE_TTL = fmtDuration(INVITE_LIMITS.linkTtlMs);
+const INVITE_DELETE_AFTER = fmtDuration(
+  INVITE_LIMITS.linkTtlMs + INVITE_LIMITS.purgeGraceMs,
+);
+const INVITATIONS = [
+  `Un utilisateur de ${env.PRODUCT_NAME} peut vous envoyer un message avant que vous ayez un compte. Il nous donne alors votre adresse e-mail et vous transmet lui-même un lien. Nous ne vous écrivons pas pour cela.`,
+  `Responsable du traitement : ${env.LEGAL_RESPONSABLE}. Contact pour vos données : ${env.LEGAL_CONTACT_RGPD}.`,
+  "Ce que nous gardons avant que vous agissiez : une empreinte de votre adresse (pas l'adresse elle-même), une version masquée visible par l'expéditeur seul (première lettre et domaine), et le message, chiffré. Le but : vous transmettre le message de l'expéditeur, vérifier qu'il vous est destiné et empêcher les abus. Base légale : notre intérêt légitime et celui de l'expéditeur à vous transmettre ce message.",
+  `Si vous ne faites rien, l'invitation expire après ${INVITE_TTL} et ces données sont effacées au plus tard ${INVITE_DELETE_AFTER} après l'envoi.`,
+  "Quand vous indiquez votre adresse et demandez un code, nous vous envoyons ce code par notre prestataire d'e-mail. Si vous le saisissez, votre compte est créé. Si vous acceptez l'invitation, l'expéditeur voit votre adresse et le nom que vous avez choisi, puis confirme le contact.",
+  `Vous pouvez refuser une invitation depuis la page du lien sans créer de compte. Pour ne plus recevoir aucune invitation, vous pouvez le demander après avoir prouvé votre adresse, ou en écrivant à ${env.LEGAL_CONTACT_RGPD} ; nous gardons alors une empreinte de votre adresse pour respecter ce choix, jusqu'à ce que vous nous demandiez le contraire. Vous pouvez aussi exercer vos droits d'accès, d'effacement et d'opposition auprès de ${env.LEGAL_CONTACT_RGPD}, et adresser une réclamation à la CNIL.`,
+  "Ces données sont hébergées dans l'Union européenne.",
+];
+
+// The h2 sequence of the page, in order (phase 5 inserts the two new sections after #limites,
+// phase 6 the notice of the invited person after them while invitations are open).
 const H2_SEQUENCE = [
   "Où en est le service",
   "Notre promesse",
@@ -106,6 +126,7 @@ const H2_SEQUENCE = [
   "Ce que ces règles ne garantissent pas",
   CONSERVATION_TITLE,
   SUIVI_TITLE,
+  INVITATIONS_TITLE,
   "Où sont vos données",
   "Notifications du navigateur",
   "Qui sommes-nous",
@@ -219,7 +240,7 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
       decodeEntities(sectionsHtml(html, CONSERVATION_TITLE, SUIVI_TITLE)),
     );
     const suivi = flatten(
-      decodeEntities(sectionsHtml(html, SUIVI_TITLE, "Où sont vos données")),
+      decodeEntities(sectionsHtml(html, SUIVI_TITLE, INVITATIONS_TITLE)),
     );
     const paragraphs = (section: string) =>
       [...section.matchAll(/<p>(.*?)<\/p>/gs)].map((match) => match[1]);
@@ -242,8 +263,10 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
     const added = new Set<string>([
       CONSERVATION_TITLE,
       SUIVI_TITLE,
+      INVITATIONS_TITLE,
       ...CONSERVATION,
       ...SUIVI,
+      ...INVITATIONS.map(flatten),
     ]);
     const actual = nodesOf(html).filter(
       (node) =>
@@ -324,7 +347,10 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
     const start = html.indexOf(
       "<h2>Quand votre Claude lit un message reçu</h2>",
     );
-    const end = html.indexOf("<h2>Où sont vos données</h2>");
+    // The phase-4 regexes keep their phase-4 scope: the notice of the invited person has its own
+    // forbidden-wording test below (« empêcher les abus » is the legal purpose, not a promise).
+    const end = html.indexOf('<h2 id="invitations">');
+    expect(end).toBeGreaterThan(start);
     const added = flatten(decodeEntities(html.slice(start, end)));
     expect(added.length).toBeGreaterThan(500);
     expect(added).not.toMatch(FORBIDDEN_WORDING);
@@ -444,5 +470,122 @@ describe("brand safety", () => {
     const serverInfo = init.body?.result?.serverInfo;
     expect(String(serverInfo?.title)).not.toMatch(BRAND);
     expect(String(serverInfo?.name)).not.toMatch(BRAND);
+  });
+});
+
+// The notice of the invited person (plan 06-06, UI-SPEC D69): rendered only while invitations are
+// open, with the controller and the contact taken from configuration.
+describe.each(["/securite", "/security"])(
+  "the invitees' notice on %s",
+  (path) => {
+    it("is an h2 with the id invitations, after the phase-5 sections and before « Où sont vos données »", async () => {
+      const { html } = await getPage(path);
+      expect(html).toContain(
+        `<h2 id="invitations">Si quelqu&#39;un vous a invité(e)</h2>`,
+      );
+      expect(html.split('id="invitations"')).toHaveLength(2);
+      const order = [
+        `<h2>${SUIVI_TITLE}</h2>`,
+        '<h2 id="invitations">',
+        "<h2>Où sont vos données</h2>",
+      ].map((heading) => html.indexOf(heading));
+      expect(order.every((index) => index > -1)).toBe(true);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+    });
+
+    it("carries the seven paragraphs exact, with the controller, the contact and the two durations from configuration", async () => {
+      const { html, text } = await getPage(path);
+      const section = flatten(
+        decodeEntities(
+          sectionsHtml(html, INVITATIONS_TITLE, "Où sont vos données"),
+        ),
+      );
+      const paragraphs = [...section.matchAll(/<p>(.*?)<\/p>/gs)].map(
+        (match) => match[1],
+      );
+      expect(paragraphs).toEqual(INVITATIONS.map(flatten));
+      expect(paragraphs[1]).toContain(env.LEGAL_RESPONSABLE);
+      expect(paragraphs[1]).toContain(env.LEGAL_CONTACT_RGPD);
+      expect(INVITE_TTL).toBe("14 jours");
+      expect(INVITE_DELETE_AFTER).toBe("21 jours");
+      expect(paragraphs[3]).toContain("14 jours");
+      expect(paragraphs[3]).toContain("21 jours");
+      // fr() ran: a no-break space before the colon.
+      expect(text).toContain("Responsable du traitement\u00a0: ");
+      // No placeholder is left in the rendered section, and the legal marker is never rendered.
+      expect(section).not.toContain("{");
+      expect(section).not.toContain("}");
+      expect(text).not.toContain("À VALIDER PAR UN JURISTE");
+    });
+
+    it("keeps end-to-end wording, promises and any claim that the service writes to the invitee out of the notice", async () => {
+      const { html } = await getPage(path);
+      const section = flatten(
+        decodeEntities(
+          sectionsHtml(html, INVITATIONS_TITLE, "Où sont vos données"),
+        ),
+      );
+      expect(section.length).toBeGreaterThan(1200);
+      expect(section).not.toMatch(FORBIDDEN_WORDING);
+      expect(section).not.toMatch(
+        /inviolable|sans risque|infaillible|garanti|à l'abri/i,
+      );
+      expect(section).not.toMatch(
+        /nous vous écrirons|nous vous enverrons|nous vous contacterons/i,
+      );
+      expect(section).toContain("Nous ne vous écrivons pas pour cela.");
+    });
+  },
+);
+
+describe("the invitees' notice when invitations are closed", () => {
+  async function render(overrides: Partial<Env>) {
+    const response = await renderSecuritePage({ ...env, ...overrides });
+    const html = await response.text();
+    return { html, flat: flatten(decodeEntities(html)) };
+  }
+
+  it("is absent with the flag off, whatever the legal values", async () => {
+    const { html, flat } = await render({ INVITATIONS_ENABLED: "false" });
+    expect(html.includes('id="invitations"')).toBe(false);
+    expect(flat.includes("invité(e)")).toBe(false);
+    expect(flat.includes(INVITATIONS_TITLE)).toBe(false);
+  });
+
+  it("is absent while a legal value is empty or left as a placeholder", async () => {
+    for (const overrides of [
+      { LEGAL_RESPONSABLE: "" },
+      { LEGAL_CONTACT_RGPD: "" },
+      { LEGAL_CONTACT_RGPD: "{CONTACT_RGPD}" },
+    ]) {
+      const { html } = await render(overrides);
+      expect(html.includes('id="invitations"')).toBe(false);
+    }
+  });
+
+  it("leaves every other text node of the page equal to the open page minus the notice", async () => {
+    const open = await render({});
+    const closed = await render({ INVITATIONS_ENABLED: "false" });
+    const notice = new Set<string>([
+      INVITATIONS_TITLE,
+      ...INVITATIONS.map(flatten),
+    ]);
+    const withoutNotice = nodesOf(open.html).filter(
+      (node) => !notice.has(flatten(node)),
+    );
+    expect(nodesOf(closed.html)).toEqual(withoutNotice);
+    const titles = [...closed.html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map(
+      (match) => decodeEntities(match[1] ?? ""),
+    );
+    expect(titles).toEqual(H2_SEQUENCE.filter((t) => t !== INVITATIONS_TITLE));
+  });
+
+  it("reads the values from configuration and writes no duration or legal name in the source", () => {
+    expect(securiteSource).toContain("legalValues(");
+    expect(securiteSource).toContain("invitationsOpen(");
+    expect(securiteSource).toContain("INVITE_LIMITS");
+    expect(securiteSource).not.toContain("14 jours");
+    expect(securiteSource).not.toContain("21 jours");
+    expect(securiteSource).toContain("Phase 6 delivers");
   });
 });
