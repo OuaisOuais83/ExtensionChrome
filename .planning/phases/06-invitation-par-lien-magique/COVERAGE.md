@@ -1,7 +1,7 @@
 # API Coverage — Phase 6 (SDK MCP serveur, Better Auth emailOTP, EmailSender/Resend, D1, WebCrypto, Cron Triggers, liens WhatsApp et mailto)
 
 > Full coverage by default. Opt-outs are explicit, reasoned decisions.
-> Surfaces touched by plans 06-01 to 06-11: `@modelcontextprotocol/server` 2.4.0 (one tool changed under a flag: `send_message`), Better Auth 1.7.28 `emailOTP` through the phase-2 `callAuth` seam (code request and verification, reused unchanged), the phase-2 `EmailSender` (Resend in production; two invitation variants of existing phase-3 kinds, no new kind), Cloudflare D1 (statements and batches, two migrations), WebCrypto in workerd (HMAC, digest, random; encryption stays inside the Vault), Cloudflare Cron Triggers (the existing hourly handler gains steps), and two link formats the sender's own device opens (WhatsApp click-to-chat, `mailto:`). No package is added. The detector fired on the word « API » in the deferred « WhatsApp Business API » row; that API is not integrated (row below).
+> Surfaces touched by plans 06-01 to 06-12: `@modelcontextprotocol/server` 2.4.0 (one tool changed under a flag: `send_message`), Better Auth 1.7.28 `emailOTP` through the phase-2 `callAuth` seam (code request and verification, reused unchanged), the phase-2 `EmailSender` (Resend in production; two invitation variants of existing phase-3 kinds, no new kind), Cloudflare D1 (statements and batches, two migrations), WebCrypto in workerd (HMAC, digest, random; encryption stays inside the Vault), Cloudflare Cron Triggers (the existing hourly handler gains steps), and two link formats the sender's own device opens (WhatsApp click-to-chat, `mailto:`). No package is added. The detector fired on the word « API » in the deferred « WhatsApp Business API » row; that API is not integrated (row below).
 
 | capability | decision | reason |
 |---|---|---|
@@ -21,7 +21,7 @@
 | email-sender: sign-in code to the invitee (requested by the invitee) | INTEGRATE | |
 | email-sender: contact_request invitation variant | INTEGRATE | |
 | email-sender: contact_confirmed invitation variant | INTEGRATE | |
-| email-sender: platform-sent invitation e-mail to the invitee | OPT-OUT | explicitly out of scope: ROADMAP SC1 « la plateforme n'écrit pas à l'invité »; deferred to v1.x with consent review |
+| email-sender: platform-sent invitation e-mail to an unproven address | OPT-OUT | out of scope (ROADMAP SC1): never e-mail an address that has not proven itself; the post-proof contact_confirmed variant is the phase-3 kind (06-10) |
 | d1: prepare/bind/first/all/run | INTEGRATE | |
 | d1: batch as transaction (claim, release, refusal, creation with caps) | INTEGRATE | |
 | d1: migrations (0012 new tables, 0013 pending_send rebuild) | INTEGRATE | |

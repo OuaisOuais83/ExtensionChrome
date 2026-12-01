@@ -256,43 +256,46 @@ Plans:
   3. Après cette preuve, l'invité accepte : son compte et le contact mutuel sont créés, puis il est guidé jusqu'à l'installation du connecteur et lit le brief dans son Claude.
   4. Un invité qui ne peut pas installer le connecteur (emplacement Free déjà pris, membre non Owner d'une organisation) lit et copie le brief sur le web sans rien installer.
   5. Au-delà du plafond quotidien d'invitations, l'expéditeur ne peut plus en créer ce jour-là et en est informé par un message factuel.
-**Plans:** 11 plans
+**Plans:** 12 plans
 
 Plans:
 **Wave 1** *(blocked on phase 5 completion: every 03-*, 04-* and 05-*-SUMMARY.md)*
-- [ ] 06-01-PLAN.md — Vague 0 : rapprochement des interfaces des phases 3, 4 et 5, migration 0012 (invitations, refus définitifs, signalements), drapeau `INVITATIONS_ENABLED` fermé en production avec contrôle des mentions légales, dérivation du lien et du code, empreinte de l'adresse, liens WhatsApp et e-mail, journal et liste `next` (vague 1)
+- [ ] 06-01-PLAN.md — Vague 0, partie 1 : rapprochement des interfaces des phases 3, 4 et 5 (tableau dans 06-01-SUMMARY.md), migration 0012 (invitations, refus définitifs, signalements), drapeau `INVITATIONS_ENABLED` fermé en production avec contrôle des mentions légales et liaisons de configuration (vague 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 06-02-PLAN.md — Traceur : brief envoyé par Claude à une adresse → invitation scellée → page du lien → preuve par code → acceptation → confirmation par l'expéditeur → lecture web avec la même empreinte ; page du lien en lecture seule pour les scanners, titre générique (vague 2)
+- [ ] 06-02-PLAN.md — Vague 0, partie 2 : dérivation du lien et du code, empreinte de l'adresse et indice, identifiant du message, liens WhatsApp et e-mail, journal de la phase 6 et liste `next` (vague 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 06-03-PLAN.md — Page du lien complète (cinq faits seulement), demande de code uniforme et limitée par IP, page de code en variante invitation, page neutre, propre invitation, page « pas encore ouvertes » (503) (vague 3)
+- [ ] 06-03-PLAN.md — Traceur : brief envoyé par Claude à une adresse → invitation scellée → page du lien → preuve par code → acceptation → confirmation par l'expéditeur → lecture web avec la même empreinte ; page du lien en lecture seule pour les scanners, titre générique (vague 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 06-04-PLAN.md — Décision après preuve, acceptation liée à la boîte prouvée (course, rejeu, expiration), blocages dans les deux sens, code de secours `/invitation` (vague 4)
+- [ ] 06-04-PLAN.md — Page du lien complète (cinq faits seulement), demande de code uniforme et limitée par IP, page de code en variante invitation, page neutre, propre invitation, page « pas encore ouvertes » (503) (vague 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 06-05-PLAN.md — Refus et signalement sans compte, page d'issue, refus définitif seulement après preuve, composant `ChoiceField`, section `/securite#invitations` (vague 5)
+- [ ] 06-05-PLAN.md — Décision après preuve, acceptation liée à la boîte prouvée (course, rejeu, expiration), blocages dans les deux sens, code de secours `/invitation` (vague 5)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 06-06-PLAN.md — `send_message` : paramètre `to_email` sous le drapeau, tous les résultats dans l'ordre D75, plafonds atomiques dans l'INSERT, invitations inertes, limite de service, deux instantanés `tools/list` (vague 6)
+- [ ] 06-06-PLAN.md — Refus et signalement sans compte, page d'issue, refus définitif seulement après preuve, composant `ChoiceField`, section `/securite#invitations` (vague 6)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 06-07-PLAN.md — Page de partage de l'expéditeur (tous les états), retrait confirmé, section « Invitations avec un message » et compteur quotidien sur `/contacts` (vague 7)
+- [ ] 06-07-PLAN.md — `send_message` : paramètre `to_email` sous le drapeau, tous les résultats dans l'ordre D75, plafonds atomiques dans l'INSERT, invitations inertes, limite de service, deux instantanés `tools/list` (vague 7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 06-08-PLAN.md — Garde de sortie d'abord : envoi retenu vers une adresse (reconstruction de `pending_send`), variante invitation de `/confirmer/:id`, lignes de `/envois-en-attente` (vague 8)
+- [ ] 06-08-PLAN.md — Page de partage de l'expéditeur (tous les états), retrait confirmé, section « Invitations avec un message » et compteur quotidien sur `/contacts` (vague 8)
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 06-09-PLAN.md — Confirmation par l'expéditeur complète (adresse vérifiée, refus qui efface), variantes des e-mails de demande et de confirmation, guide `/premiers-pas` de l'invité (vague 9)
+- [ ] 06-09-PLAN.md — Garde de sortie d'abord : envoi retenu vers une adresse (reconstruction de `pending_send`), variante invitation de `/confirmer/:id`, lignes de `/envois-en-attente` (vague 9)
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 06-10-PLAN.md — Invitations dans `/envois` et `list_sent`, expiration à la lecture partout, tâche horaire (effacement, purge, signalements) et ré-emballage des briefs retenus (vague 10)
+- [ ] 06-10-PLAN.md — Confirmation par l'expéditeur complète (adresse vérifiée, refus qui efface), variantes des e-mails de demande et de confirmation, guide `/premiers-pas` de l'invité (vague 10)
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 06-11-PLAN.md — Clôture : fumée locale du parcours à deux côtés, balayage des pages, confinement, gardes, journaux sans contenu, revue après construction, vérification de fin de phase (vague 11)
+- [ ] 06-11-PLAN.md — Invitations dans `/envois` et `list_sent`, expiration à la lecture partout, tâche horaire (effacement, purge, signalements) et ré-emballage des briefs retenus (vague 11)
 
-**Clôture de la phase 6 :** le code est terminé après 06-11 ; les invitations restent fermées en production (`INVITATIONS_ENABLED=false`) jusqu'à la relecture juridique de la notice ; les vérifications qui demandent l'hôte déployé et de vrais appareils (lien ouvert dans WhatsApp, code lu sur le même téléphone, aperçus de lien, emplacement Free pris) attendent le plan 01-07, comme pour les phases 2 à 5.
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 06-12-PLAN.md — Clôture : fumée locale du parcours à deux côtés, balayage des pages, confinement, gardes, journaux sans contenu, revue après construction, vérification de fin de phase (vague 12)
+
+**Clôture de la phase 6 :** le code est terminé après 06-12 ; les invitations restent fermées en production (`INVITATIONS_ENABLED=false`) jusqu'à la relecture juridique de la notice ; les vérifications qui demandent l'hôte déployé et de vrais appareils (lien ouvert dans WhatsApp, code lu sur le même téléphone, aperçus de lien, emplacement Free pris) attendent le plan 01-07, comme pour les phases 2 à 5.
 **UI hint**: yes
 **Research flag**: légère : anti-abus des invitations, base légale RGPD de l'adresse invitée, liens consommés par les scanners de messagerie.
 
@@ -308,4 +311,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 1/12 | In Progress | - |
 | 5. Suivi, rappel et blocage | 0/9 | Planned | - |
-| 6. Invitation par lien magique | 0/11 | Planned | - |
+| 6. Invitation par lien magique | 0/12 | Planned | - |
