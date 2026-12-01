@@ -25,6 +25,12 @@ import {
   HELD_CANARY_LIST,
   type HeldJourney,
 } from "./helpers/phase4-journey.ts";
+import {
+  browse,
+  buildPhase5Journey,
+  PART_CANARY_LIST,
+  type Phase5Journey,
+} from "./helpers/phase5-journey.ts";
 import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 const PRODUCT = env.PRODUCT_NAME;
@@ -727,3 +733,161 @@ async function openedMessageId(h: HeldJourney): Promise<string> {
   }
   return id;
 }
+
+// Phase 5 (plan 05-09, UI-SPEC « Post-build review gate » item 2): the text a sender's Claude wrote
+// and the names other people chose stay inside `.untrusted` elements on the sender's pages, and
+// nowhere else, with the six parts of a brief and the display names carrying a canary each. The
+// blocked-contact page and row render no display name at all.
+describe("phase 5: Claude-written sent text and contact names stay inside the untrusted boxes", () => {
+  let p: Phase5Journey;
+
+  beforeAll(async () => {
+    p = await buildPhase5Journey("p5c");
+  });
+
+  // Nothing written by another person outside a box: no canary of a name or of a brief part in the
+  // visible text, the attributes (aria-label included) or the title; no link, image, script or
+  // form control inside a box.
+  function confined(label: string, html: string): void {
+    const { outside, inside } = splitUntrusted(html);
+    expect(outside, `${label}: a canary outside the boxes`).not.toMatch(
+      /KANARI/,
+    );
+    expect(decode(outside), `${label}: a canary outside the boxes`).not.toMatch(
+      /KANARI/,
+    );
+    const title = /<title>([\s\S]*?)<\/title>/.exec(html)?.[1] ?? "";
+    expect(title, `${label}: title`).not.toMatch(/KANARI/);
+    for (const label2 of html.matchAll(/aria-label="([^"]*)"/g)) {
+      expect(label2[1], `${label}: aria-label`).not.toMatch(/KANARI/);
+    }
+    const nav = /<nav class="nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+    expect(nav, `${label}: nav`).not.toMatch(/KANARI/);
+    for (const fragment of inside) {
+      expect(fragment, `${label}: link inside a box`).not.toMatch(/<a[\s>]/);
+      expect(fragment, `${label}: image inside a box`).not.toMatch(/<img[\s>]/);
+      expect(fragment, `${label}: script inside a box`).not.toMatch(
+        /<script[\s>]/,
+      );
+    }
+  }
+
+  it("keeps every canary off /envois, inside the boxes or not, in every state of the list", async () => {
+    for (const [label, path, cookie] of [
+      ["/envois (six states and a corrupted one)", "/envois", p.a.cookie],
+      ["/envois (recipient)", "/envois", p.b.cookie],
+      ["/envois (empty)", "/envois", p.d.cookie],
+      ["/envois (51 messages)", "/envois", p.s.cookie],
+      ["/envois (flash)", "/envois?msg=rappele", p.a.cookie],
+    ] as const) {
+      const { response, html } = await browse(path, cookie);
+      expect(response.status, label).toBe(200);
+      confined(label, html);
+      expect(html, `${label}: a box on the list`).not.toContain("untrusted");
+    }
+  });
+
+  it("puts the six parts and the recipient's name of a sent message only inside the boxes of /envois/:id", async () => {
+    for (const name of ["delivered", "accepted", "read"] as const) {
+      const id = p.ids[name];
+      const { response, html } = await browse(`/envois/${id}`, p.a.cookie);
+      expect(response.status, name).toBe(200);
+      confined(`/envois/:id ${name}`, html);
+      // Positive control: the splitter finds each canary where it is allowed.
+      const boxes = splitUntrusted(html).inside.join("");
+      for (const canary of PART_CANARY_LIST) {
+        expect(boxes, `${name}: ${canary} inside`).toContain(canary);
+      }
+      expect(boxes, `${name}: the chosen name inside`).toContain(NAME_CANARY);
+    }
+  });
+
+  it("keeps the other states, the flashes and the confirmation page clean", async () => {
+    for (const [label, path] of [
+      ["refused", `/envois/${p.ids.refused}`],
+      ["recalled", `/envois/${p.ids.recalled}`],
+      ["expired", `/envois/${p.ids.expired}`],
+      ["recalled with its flash", `/envois/${p.ids.recalled}?msg=rappele`],
+      ["read with its flash", `/envois/${p.ids.read}?msg=rappel-impossible`],
+      ["unknown", `/envois/msg_AAAAAAAAAAAAAAAAAAAAAA`],
+      ["recall of a delivered message", `/envois/${p.ids.delivered}/rappeler`],
+      ["recall of an accepted message", `/envois/${p.ids.accepted}/rappeler`],
+    ] as const) {
+      const { html } = await browse(path, p.a.cookie);
+      confined(label, html);
+    }
+    // An erased text leaves nothing of the brief on the page, in a box or not.
+    for (const name of ["recalled", "expired"] as const) {
+      const { html } = await browse(`/envois/${p.ids[name]}`, p.a.cookie);
+      for (const canary of PART_CANARY_LIST) {
+        expect(html, `${name}: ${canary}`).not.toContain(canary);
+      }
+    }
+    // The 500 of a message whose hash differs shows nothing of the text.
+    const corrupted = await browse(`/envois/${p.ids.corrupted}`, p.a.cookie);
+    expect(corrupted.response.status).toBe(500);
+    for (const canary of PART_CANARY_LIST) {
+      expect(corrupted.html).not.toContain(canary);
+    }
+  });
+
+  it("puts the contact's chosen name only inside an inline box on /contacts and /contacts/:id", async () => {
+    for (const [label, path] of [
+      ["/contacts", "/contacts"],
+      ["/contacts/:id", `/contacts/${p.ctB}`],
+      ["/contacts/:id/supprimer", `/contacts/${p.ctB}/supprimer`],
+      ["/contacts/:id/bloquer", `/contacts/${p.ctB}/bloquer`],
+      ["/contacts (flash)", "/contacts?msg=contact-bloque"],
+    ] as const) {
+      const { response, html } = await browse(path, p.a.cookie);
+      expect(response.status, label).toBe(200);
+      confined(label, html);
+    }
+    const detail = await browse(`/contacts/${p.ctB}`, p.a.cookie);
+    expect(splitUntrusted(detail.html).inside.join("")).toContain(NAME_CANARY);
+  });
+
+  it("renders no display name for a blocked person: not on the contact page, not in the row, not on the link page", async () => {
+    const detail = await browse(`/contacts/${p.ctH}`, p.a.cookie);
+    expect(detail.response.status).toBe(200);
+    expect(detail.html).not.toMatch(/KANARI/);
+    expect(detail.html).toContain(p.h.email);
+
+    const list = await browse("/contacts", p.a.cookie);
+    const start = list.html.indexOf("<h2>Contacts bloqués</h2>");
+    expect(start).toBeGreaterThan(-1);
+    const section = list.html.slice(
+      start,
+      list.html.indexOf("</section>", start),
+    );
+    expect(section).toContain(p.h.email);
+    expect(section).not.toMatch(/KANARI/);
+    expect(section).not.toContain("untrusted");
+
+    // The link the blocked person created, opened by the blocker.
+    const link = await browse(p.hLinkPath, p.a.cookie);
+    expect(link.response.status).toBe(200);
+    expect(h1Of(link.html)).toBe("Vous avez bloqué cette personne");
+    expect(link.html).not.toMatch(/KANARI/);
+  });
+
+  it("keeps the brief and every name off the recipient's pages that no longer show a text", async () => {
+    for (const [label, name] of [
+      ["delivered", "delivered"],
+      ["refused", "refused"],
+      ["recalled", "recalled"],
+      ["expired", "expired"],
+    ] as const) {
+      const { html } = await browse(`/messages/${p.ids[name]}`, p.b.cookie);
+      for (const canary of PART_CANARY_LIST) {
+        expect(html, `${label}: ${canary}`).not.toContain(canary);
+      }
+      confined(`/messages/:id ${label}`, html);
+    }
+    const list = await browse("/messages", p.b.cookie);
+    for (const canary of PART_CANARY_LIST) {
+      expect(list.html, `/messages: ${canary}`).not.toContain(canary);
+    }
+    confined("/messages", list.html);
+  });
+});

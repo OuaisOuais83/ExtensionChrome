@@ -13,7 +13,7 @@
 // pages that speak about notifications, and the sweep of the signed-in navigation.
 import { createExecutionContext, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { app } from "../src/app.ts";
 import { safeNext } from "../src/auth/next-url.ts";
 import { fmtDuration } from "../src/core/policy/egress.ts";
@@ -36,6 +36,11 @@ import {
   fillSendBucket,
   type HeldJourney,
 } from "./helpers/phase4-journey.ts";
+import {
+  browse,
+  buildPhase5Journey,
+  type Phase5Journey,
+} from "./helpers/phase5-journey.ts";
 import { decode, freshEmail, freshIp, page, post } from "./helpers/signin.ts";
 import { newBrowserKeys } from "./helpers/webpush-decrypt.ts";
 
@@ -506,7 +511,7 @@ function assetReferences(html: string): string[] {
 
 function violations(
   name: string,
-  testCase: PageCase,
+  testCase: Omit<PageCase, "load">,
   response: Response,
   html: string,
 ): string[] {
@@ -1144,6 +1149,439 @@ describe("visitors without a session on the phase-4 pages", () => {
       const body = await response.text();
       expect([302, 303, 401, 403], action).toContain(response.status);
       expect(body, action).not.toContain("KANARI");
+    }
+  });
+});
+
+// Phase 5 (plan 05-09): every page and state of the sender's follow-up, the recall confirmation,
+// the contact management and the recipient-side deltas, held to the same contract. Built through
+// the real routes (buildPhase5Journey). The shell, the number of primary buttons and the solid
+// danger button are per row: focus only on the three confirmation pages (and the invitation
+// pages), btn--primary only on the /envois empty state of a user without contact, btn--danger
+// only on the three confirmation pages, and the outlined danger button nowhere.
+interface Phase5Case {
+  name: string;
+  status: number;
+  shell: "focus" | "app";
+  primary?: number;
+  // True on the three confirmation pages: the solid danger button is the one emphasised action.
+  danger: boolean;
+  // /appareils keeps its phase-2 outlined danger buttons on the list rows.
+  phase2Danger?: boolean;
+  load: (p: Phase5Journey) => Promise<{ response: Response; html: string }>;
+}
+
+const BAD_ORIGIN = { Origin: "https://evil.example", ...BROWSER };
+
+function phase5Get(
+  name: string,
+  status: number,
+  shell: "focus" | "app",
+  path: (p: Phase5Journey) => string,
+  who: (p: Phase5Journey) => string,
+  extra: Partial<Phase5Case> = {},
+): Phase5Case {
+  return {
+    name,
+    status,
+    shell,
+    // The status page of a 404 carries its one action as the primary button (phase 2).
+    primary: status === 404 ? undefined : 0,
+    danger: false,
+    load: async (p) => {
+      const { response, html } = await browse(path(p), who(p));
+      return { response, html };
+    },
+    ...extra,
+  };
+}
+
+function phase5Post(
+  name: string,
+  path: (p: Phase5Journey) => string,
+  who: (p: Phase5Journey) => string,
+): Phase5Case {
+  return {
+    name,
+    status: 403,
+    shell: "app",
+    danger: false,
+    load: async (p) => {
+      const response = await post(
+        path(p),
+        {},
+        { cookie: who(p), headers: BAD_ORIGIN },
+      );
+      return { response, html: await response.text() };
+    },
+  };
+}
+
+const A = (p: Phase5Journey) => p.a.cookie;
+const PHASE5_CASES: Phase5Case[] = [
+  // P22 /envois
+  phase5Get(
+    "/envois, empty without a contact",
+    200,
+    "app",
+    () => "/envois",
+    (p) => p.d.cookie,
+    { primary: 1 },
+  ),
+  phase5Get(
+    "/envois, empty with a contact",
+    200,
+    "app",
+    () => "/envois",
+    (p) => p.e.cookie,
+  ),
+  phase5Get(
+    "/envois, six states and a corrupted one",
+    200,
+    "app",
+    () => "/envois",
+    A,
+  ),
+  phase5Get(
+    "/envois, 51 messages",
+    200,
+    "app",
+    () => "/envois",
+    (p) => p.s.cookie,
+  ),
+  phase5Get(
+    "/envois, held-sends line",
+    200,
+    "app",
+    () => "/envois",
+    (p) => p.b.cookie,
+  ),
+  phase5Get("/envois, flash", 200, "app", () => "/envois?msg=rappele", A),
+  // P23 /envois/:id
+  ...(
+    ["delivered", "accepted", "read", "refused", "recalled", "expired"] as const
+  ).map((state) =>
+    phase5Get(
+      `/envois/:id, ${state}`,
+      200,
+      "app",
+      (p) => `/envois/${p.ids[state]}`,
+      A,
+    ),
+  ),
+  phase5Get(
+    "/envois/:id, flash rappele",
+    200,
+    "app",
+    (p) => `/envois/${p.ids.recalled}?msg=rappele`,
+    A,
+  ),
+  phase5Get(
+    "/envois/:id, flash rappel-impossible",
+    200,
+    "app",
+    (p) => `/envois/${p.ids.read}?msg=rappel-impossible`,
+    A,
+  ),
+  phase5Get(
+    "/envois/:id, unknown (404)",
+    404,
+    "app",
+    () => "/envois/msg_AAAAAAAAAAAAAAAAAAAAAA",
+    A,
+  ),
+  phase5Get(
+    "/envois/:id, opened by the recipient (404)",
+    404,
+    "app",
+    (p) => `/envois/${p.ids.delivered}`,
+    (p) => p.b.cookie,
+  ),
+  phase5Get(
+    "/envois/:id, hash mismatch (500)",
+    500,
+    "app",
+    (p) => `/envois/${p.ids.corrupted}`,
+    A,
+  ),
+  // P24 /envois/:id/rappeler
+  phase5Get(
+    "/envois/:id/rappeler, delivered",
+    200,
+    "focus",
+    (p) => `/envois/${p.ids.delivered}/rappeler`,
+    A,
+    { danger: true },
+  ),
+  phase5Get(
+    "/envois/:id/rappeler, accepted",
+    200,
+    "focus",
+    (p) => `/envois/${p.ids.accepted}/rappeler`,
+    A,
+    { danger: true },
+  ),
+  phase5Get(
+    "/envois/:id/rappeler, unknown (404)",
+    404,
+    "app",
+    () => "/envois/msg_AAAAAAAAAAAAAAAAAAAAAA/rappeler",
+    A,
+  ),
+  phase5Post(
+    "POST /envois/:id/rappeler, cross-origin (403)",
+    (p) => `/envois/${p.ids.delivered}/rappeler`,
+    A,
+  ),
+  // /contacts and P25-P28
+  phase5Get(
+    "/contacts, active, blocked and removed",
+    200,
+    "app",
+    () => "/contacts",
+    A,
+    { primary: undefined },
+  ),
+  phase5Get(
+    "/contacts, flash contact-supprime",
+    200,
+    "app",
+    () => "/contacts?msg=contact-supprime",
+    A,
+    { primary: undefined },
+  ),
+  phase5Get(
+    "/contacts, flash contact-bloque",
+    200,
+    "app",
+    () => "/contacts?msg=contact-bloque",
+    A,
+    { primary: undefined },
+  ),
+  phase5Get(
+    "/contacts, flash contact-debloque",
+    200,
+    "app",
+    () => "/contacts?msg=contact-debloque",
+    A,
+    { primary: undefined },
+  ),
+  phase5Get(
+    "/contacts/:id, active",
+    200,
+    "app",
+    (p) => `/contacts/${p.ctB}`,
+    A,
+  ),
+  phase5Get(
+    "/contacts/:id, blocked",
+    200,
+    "app",
+    (p) => `/contacts/${p.ctH}`,
+    A,
+  ),
+  phase5Get(
+    "/contacts/:id, removed (404)",
+    404,
+    "app",
+    (p) => `/contacts/${p.ctGone}`,
+    A,
+  ),
+  phase5Get(
+    "/contacts/:id, unknown (404)",
+    404,
+    "app",
+    () => "/contacts/ct_AAAAAAAAAAAAAAAAAAAAAA",
+    A,
+  ),
+  phase5Get(
+    "/contacts/:id/supprimer",
+    200,
+    "focus",
+    (p) => `/contacts/${p.ctB}/supprimer`,
+    A,
+    { danger: true },
+  ),
+  phase5Get(
+    "/contacts/:id/bloquer",
+    200,
+    "focus",
+    (p) => `/contacts/${p.ctB}/bloquer`,
+    A,
+    { danger: true },
+  ),
+  phase5Get(
+    "/contacts/:id/supprimer, removed (404)",
+    404,
+    "app",
+    (p) => `/contacts/${p.ctGone}/supprimer`,
+    A,
+  ),
+  phase5Post(
+    "POST /contacts/:id/supprimer, cross-origin (403)",
+    (p) => `/contacts/${p.ctB}/supprimer`,
+    A,
+  ),
+  phase5Post(
+    "POST /contacts/:id/bloquer, cross-origin (403)",
+    (p) => `/contacts/${p.ctB}/bloquer`,
+    A,
+  ),
+  phase5Post(
+    "POST /contacts/:id/debloquer, cross-origin (403)",
+    (p) => `/contacts/${p.ctH}/debloquer`,
+    A,
+  ),
+  // Recipient-side deltas
+  phase5Get(
+    "/invitations/:token, a blocked person's link",
+    200,
+    "focus",
+    (p) => p.hLinkPath,
+    A,
+    // The inherited status page: its one action « Voir mes contacts » is the primary button.
+    { primary: undefined },
+  ),
+  phase5Get(
+    "/messages, with « Rappelé » and « Expiré »",
+    200,
+    "app",
+    () => "/messages",
+    (p) => p.b.cookie,
+    { primary: undefined },
+  ),
+  phase5Get(
+    "/messages/:id, decision (transparency)",
+    200,
+    "focus",
+    (p) => `/messages/${p.ids.delivered}`,
+    (p) => p.b.cookie,
+    { primary: undefined },
+  ),
+  phase5Get(
+    "/messages/:id, reading, recall line",
+    200,
+    "app",
+    (p) => `/messages/${p.ids.accepted}`,
+    (p) => p.b.cookie,
+  ),
+  phase5Get(
+    "/messages/:id, reading, handed to Claude",
+    200,
+    "app",
+    (p) => `/messages/${p.ids.read}`,
+    (p) => p.b.cookie,
+  ),
+  phase5Get(
+    "/messages/:id, refused",
+    200,
+    "app",
+    (p) => `/messages/${p.ids.refused}`,
+    (p) => p.b.cookie,
+  ),
+  phase5Get(
+    "/messages/:id, recalled",
+    404,
+    "app",
+    (p) => `/messages/${p.ids.recalled}`,
+    (p) => p.b.cookie,
+  ),
+  phase5Get(
+    "/messages/:id, expired",
+    404,
+    "app",
+    (p) => `/messages/${p.ids.expired}`,
+    (p) => p.b.cookie,
+  ),
+  phase5Get("/appareils, install line", 200, "app", () => "/appareils", A, {
+    phase2Danger: true,
+  }),
+];
+
+// The GET pages a visitor without a session is sent away from.
+const PHASE5_GUARDED_PATHS = (p: Phase5Journey): string[] => [
+  "/envois",
+  `/envois/${p.ids.delivered}`,
+  `/envois/${p.ids.delivered}/rappeler`,
+  `/contacts/${p.ctB}`,
+  `/contacts/${p.ctB}/supprimer`,
+  `/contacts/${p.ctB}/bloquer`,
+];
+
+describe("phase 5 pages", () => {
+  let p: Phase5Journey;
+  beforeAll(async () => {
+    p = await buildPhase5Journey("ui5");
+  });
+
+  it("holds every phase-5 page and state to the page contract", async () => {
+    const all: string[] = [];
+    for (const row of PHASE5_CASES) {
+      const { response, html } = await row.load(p);
+      all.push(
+        ...violations(
+          row.name,
+          {
+            name: row.name,
+            status: row.status,
+            shell: row.shell,
+            primary: row.primary,
+            noDanger: !row.danger && !row.phase2Danger,
+          },
+          response,
+          html,
+        ),
+      );
+      // The outlined danger button keeps its phase-2 scope (the list rows of /appareils).
+      if (!row.phase2Danger && html.includes("btn--danger-outline")) {
+        all.push(`${row.name}: an outlined danger button`);
+      }
+      // The solid danger button is the one emphasised action of the three confirmation pages.
+      if (row.danger && (html.match(/btn--danger\b/g) ?? []).length !== 1) {
+        all.push(`${row.name}: not exactly one solid danger button`);
+      }
+    }
+    expect(all).toEqual([]);
+  });
+
+  it("uses the focus shell, a primary button and a solid danger button only where the UI-SPEC puts them", () => {
+    expect(
+      PHASE5_CASES.filter((row) => row.shell === "focus").map(
+        (row) => row.name,
+      ),
+    ).toEqual([
+      "/envois/:id/rappeler, delivered",
+      "/envois/:id/rappeler, accepted",
+      "/contacts/:id/supprimer",
+      "/contacts/:id/bloquer",
+      "/invitations/:token, a blocked person's link",
+      "/messages/:id, decision (transparency)",
+    ]);
+    expect(
+      PHASE5_CASES.filter((row) => row.primary === 1).map((row) => row.name),
+    ).toEqual(["/envois, empty without a contact"]);
+    expect(
+      PHASE5_CASES.filter((row) => row.danger).map((row) => row.name),
+    ).toEqual([
+      "/envois/:id/rappeler, delivered",
+      "/envois/:id/rappeler, accepted",
+      "/contacts/:id/supprimer",
+      "/contacts/:id/bloquer",
+    ]);
+  });
+
+  it("sends a visitor without a session to /connexion?next= with an allow-listed path", async () => {
+    for (const path of PHASE5_GUARDED_PATHS(p)) {
+      const anonymous = await SELF.fetch(`${BASE}${path}`, {
+        redirect: "manual",
+      });
+      await anonymous.text();
+      expect(anonymous.status, path).toBe(302);
+      expect(anonymous.headers.getSetCookie(), path).toEqual([]);
+      expect(anonymous.headers.get("location"), path).toBe(
+        `/connexion?next=${encodeURIComponent(path)}`,
+      );
+      expect(safeNext(path), path).toBe(path);
     }
   });
 });
