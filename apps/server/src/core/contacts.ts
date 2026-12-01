@@ -406,6 +406,9 @@ export interface RequestRow {
   inviteeEmail: string;
   inviteeName: string;
   claimedAt: number;
+  // Set when the request was born from an invitation that holds a brief (plan 06-08, UI-SPEC D56):
+  // the size of the brief that waits for the inviter's confirmation. Absent for a plain phase-3 request.
+  fromInvitation?: { sizeChars: number };
 }
 
 // A blocked person: the verified e-mail and the time of the block, never a name (UI-SPEC D51).
@@ -441,8 +444,10 @@ export async function listContactsPage(
   >([
     db
       .prepare(
-        `SELECT ci.id, ci.claimed_at, u."email" AS email, u."name" AS name
+        `SELECT ci.id, ci.claimed_at, u."email" AS email, u."name" AS name,
+                bi.size_chars AS brief_chars
            FROM contact_invitation ci JOIN "user" u ON u."id" = ci.invitee_id
+           LEFT JOIN brief_invitation bi ON bi.request_id = ci.id AND bi.state = 'claimed'
           WHERE ci.inviter_id = ?1 AND ci.state = 'claimed'
             AND ci.silenced_at IS NULL AND ci.expires_at > ?3
           ORDER BY ci.claimed_at DESC, ci.id LIMIT ?2`,
@@ -488,6 +493,9 @@ export async function listContactsPage(
         inviteeEmail: String(row.email),
         inviteeName: String(row.name ?? ""),
         claimedAt: Number(row.claimed_at),
+        ...(row.brief_chars === null || row.brief_chars === undefined
+          ? {}
+          : { fromInvitation: { sizeChars: Number(row.brief_chars) } }),
       })),
     ),
     contacts: capped(

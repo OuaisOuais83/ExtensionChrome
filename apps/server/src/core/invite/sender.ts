@@ -7,8 +7,15 @@
 import {
   confirmRequestStatements,
   INVITATION_ID_PATTERN,
+  LIST_LIMIT,
 } from "../contacts.ts";
 import { MESSAGE_TTL_MS } from "../send-message.ts";
+import {
+  dayCapOf,
+  nextSlotAt,
+  serviceLimited,
+  windowCounts,
+} from "./create.ts";
 import { INVITE_ID_PATTERN } from "./crypto.ts";
 import { type InvitationState, senderFacingState } from "./state.ts";
 
@@ -276,4 +283,55 @@ export async function retireInvitation(
       .bind(id, senderId, now),
   ]);
   return { changed: results[0]?.meta.changes === 1 };
+}
+
+// The invitations of this sender, newest first, one more than shown so the page can say there are
+// more than it lists (the phase-3 note).
+export async function listSenderInvitations(
+  db: D1Database,
+  senderId: string,
+  now: number,
+): Promise<{ rows: SenderInvitationRow[]; more: boolean }> {
+  const result = await db
+    .prepare(
+      `SELECT ${SENDER_COLUMNS} ${SENDER_JOINS}
+        WHERE bi.sender_id = ?1
+        ORDER BY bi.created_at DESC, bi.id
+        LIMIT ?2`,
+    )
+    .bind(senderId, LIST_LIMIT + 1)
+    .all<InvitationRecord>();
+  const rows = result.results.map((record) => viewOf(record, now));
+  return { rows: rows.slice(0, LIST_LIMIT), more: rows.length > LIST_LIMIT };
+}
+
+export interface InvitationCounter {
+  // Invitations this sender created in the last 24 hours (an inert one counts, as for the cap).
+  count24h: number;
+  // The cap of the rolling 24 hours that applies to this account (the smaller one while young).
+  cap: number;
+  // When the cap is reached: the first instant one more can be created.
+  nextAt: number | null;
+  // The suspension by reports and the service breaker, one flag: the page cannot tell which.
+  serviceLimited: boolean;
+}
+
+// The helper of /contacts (INV-04): the count and the cap read with the conditions of the creation
+// INSERT, so what the sender reads is what the tool enforces.
+export async function invitationCounter(
+  db: D1Database,
+  sender: { id: string },
+  now: number,
+): Promise<InvitationCounter> {
+  const [counts, cap] = await Promise.all([
+    windowCounts(db, sender.id, now),
+    dayCapOf(db, sender.id, now),
+  ]);
+  const day = counts?.day ?? 0;
+  return {
+    count24h: day,
+    cap,
+    nextAt: day >= cap ? await nextSlotAt(db, sender.id, now, day, cap) : null,
+    serviceLimited: counts ? serviceLimited(counts) : false,
+  };
 }

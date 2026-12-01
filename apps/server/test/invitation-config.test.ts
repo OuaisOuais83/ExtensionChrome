@@ -130,6 +130,7 @@ describe("INVITE_LIMITS", () => {
     expect(INVITE_LIMITS).toEqual({
       linkTtlMs: 14 * day,
       purgeGraceMs: 7 * day,
+      rollingWindowMs: day,
       perSenderPer24h: 10,
       perYoungSenderPer24h: 3,
       youngAccountMs: day,

@@ -14,6 +14,8 @@ export const INVITE_LIMITS = {
   // Validity of a link, and the grace after which the row itself is deleted (delete at 21 days).
   linkTtlMs: 14 * DAY_MS,
   purgeGraceMs: 7 * DAY_MS,
+  // The rolling window of the per-sender cap (and the duration the sender's counter names).
+  rollingWindowMs: DAY_MS,
   // Per sender, rolling 24 hours; an account younger than youngAccountMs gets the smaller cap.
   perSenderPer24h: 10,
   perYoungSenderPer24h: 3,

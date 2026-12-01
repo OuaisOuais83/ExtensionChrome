@@ -18,6 +18,15 @@ import {
   listContactsPage,
   openInvitationsCount,
 } from "../core/contacts.ts";
+import { INVITE_LIMITS, invitationsOpen } from "../core/invite/config.ts";
+import {
+  type InvitationCounter,
+  invitationCounter,
+  listSenderInvitations,
+  type SenderInvitationRow,
+} from "../core/invite/sender.ts";
+import { SENDER_WORDS } from "../core/invite/state.ts";
+import { fmtDuration } from "../core/policy/egress.ts";
 import { logEvent } from "../log.ts";
 import {
   Alert,
@@ -29,9 +38,11 @@ import {
 } from "../ui/components.tsx";
 import {
   fmtDay,
+  fmtInt,
   fmtTime,
   fr,
   Page,
+  plural,
   renderPage,
   renderStatus,
 } from "../ui/page.tsx";
@@ -102,9 +113,42 @@ const COPY = {
   requestTag: "À confirmer",
   requestAcceptedOn: "A accepté le",
   requestExamine: "Examiner la demande",
+  requestFromInvitation: (chars: string) =>
+    `Avec un brief de ${chars}, retenu jusqu'à votre confirmation`,
+  howToInvite: (product: string) =>
+    `Pour envoyer un brief à une personne qui n'est pas encore votre contact, dites à votre Claude : « Envoie ce brief à prenom@exemple.fr ». Vous recevrez un lien à lui transmettre ; ${product} ne lui écrit pas. Le brief lui est remis quand vous avez confirmé le contact.`,
+  invitationsHeading: "Invitations avec un message",
+  invitationsClosedLead: "Les invitations ne sont pas encore ouvertes.",
+  invitationsClosedBody:
+    "Le lien ne s'ouvre pas pour le moment. Il pourra fonctionner avant sa date d'expiration si elles ouvrent.",
+  counter: (window: string, count: string, cap: string) =>
+    `Invitations créées ces dernières ${window} : ${count} sur ${cap}.`,
+  counterNext: (day: string, time: string) =>
+    `Prochaine invitation possible le ${day} à ${time}.`,
+  serviceLimit:
+    "Les invitations ne sont pas disponibles pour votre compte pour le moment.",
+  invitationFallback: "Invitation",
+  invitationSent: "Envoyée le",
+  invitationValidUntil: "Valable jusqu'au",
+  invitationAcceptedOn: "Acceptée le",
+  invitationShare: "Transmettre l'invitation",
+  invitationView: "Voir l'invitation",
+  invitationSentTo: (hint: string) => ` envoyée à ${hint}`,
   limit: "Les 50 plus récents sont affichés.",
   timezone: "Heures de Paris.",
   flash: {
+    "invitation-retiree": {
+      kind: "success",
+      text: "Invitation retirée. Le lien ne fonctionne plus et le texte du brief est effacé.",
+    },
+    "invitation-confirmee": {
+      kind: "success",
+      text: "Contact confirmé. Le brief a été remis à cette personne ; un e-mail la prévient.",
+    },
+    "invitation-non-confirmee": {
+      kind: "info",
+      text: "Demande refusée. Le brief n'a pas été remis et son texte est effacé.",
+    },
     "invitation-acceptee": {
       kind: "success",
       text: "Invitation acceptée. L'autre personne doit maintenant la confirmer de son côté ; un e-mail vous prévient à ce moment-là, et le contact apparaît dans cette liste.",
@@ -182,11 +226,99 @@ export function Moment(props: { at: number; withTime?: boolean }) {
 
 type Notice = { kind: "cap" } | { kind: "rate" };
 
+// The invitations that hold a brief, as the sender sees them, and the counter of the helper (null
+// when there is no row to show it for).
+interface InvitationsView {
+  rows: SenderInvitationRow[];
+  more: boolean;
+  counter: InvitationCounter | null;
+}
+
 interface ContactsPageProps {
   productName: string;
   data: ContactsPageData;
+  invitations: InvitationsView;
+  // Invitations are open (the flag and the legal values): the how-to line is shown, the warning not.
+  invitationsOpen: boolean;
   notice?: Notice;
   flash?: FlashKey;
+}
+
+function characters(count: number): string {
+  return `${fmtInt(count)} ${plural(count, "caractère", "caractères")}`;
+}
+
+// The helper of the section: the count and the cap that applies to this account, the next possible
+// time once it is reached; or the one service-limit sentence, whatever the cause (a suspension or
+// the breaker, B3). The numbers come from the counter, never from this file.
+function counterText(counter: InvitationCounter): string {
+  if (counter.serviceLimited) {
+    return COPY.serviceLimit;
+  }
+  const base = COPY.counter(
+    fmtDuration(INVITE_LIMITS.rollingWindowMs),
+    fmtInt(counter.count24h),
+    fmtInt(counter.cap),
+  );
+  return counter.nextAt === null
+    ? base
+    : `${base} ${COPY.counterNext(fmtDay(counter.nextAt), fmtTime(counter.nextAt))}`;
+}
+
+function InvitationRowItem(props: { row: SenderInvitationRow }) {
+  const { row } = props;
+  const word = SENDER_WORDS[row.state];
+  const title =
+    row.email ?? (row.hint === "" ? COPY.invitationFallback : row.hint);
+  const accepted = row.state === "claimed" || row.state === "confirmed";
+  const examine = row.state === "claimed" && row.requestId !== null;
+  const label =
+    row.state === "pending"
+      ? COPY.invitationShare
+      : examine
+        ? COPY.requestExamine
+        : COPY.invitationView;
+  const href = examine
+    ? `/contacts/demandes/${row.requestId}`
+    : `/partager/${row.id}`;
+  return (
+    <ListRow
+      headingLevel={3}
+      title={title}
+      tag={
+        <Tag variant={word.variant} icon={word.icon}>
+          {word.word}
+        </Tag>
+      }
+      meta={
+        <>
+          <p>
+            {COPY.invitationSent} <Moment at={row.createdAt} /> ·{" "}
+            {characters(row.sizeChars)}
+          </p>
+          {row.state === "pending" ? (
+            <p>
+              {COPY.invitationValidUntil} <Moment at={row.expiresAt} />
+            </p>
+          ) : null}
+          {accepted ? (
+            <p>
+              {COPY.invitationAcceptedOn}{" "}
+              <Moment at={row.claimedAt ?? row.createdAt} />
+            </p>
+          ) : null}
+        </>
+      }
+      action={
+        <Button variant="secondary" href={href}>
+          {label}
+          {row.hint === "" ? null : (
+            <span class="sr-only">{COPY.invitationSentTo(row.hint)}</span>
+          )}
+        </Button>
+      }
+    />
+  );
 }
 
 function LimitNote(props: { more: boolean }) {
@@ -232,8 +364,11 @@ export function ContactsPage(props: ContactsPageProps) {
   const atCap = data.pendingLinks.rows.length >= INVITATION_OPEN_MAX;
   const flashCopy = flash ? COPY.flash[flash] : undefined;
   // Only the requests and the accepted invitations carry a time of day; the other rows show dates.
+  const counter = props.invitations.counter;
   const withTimes =
-    data.requests.rows.length > 0 || data.acceptedByMe.rows.length > 0;
+    data.requests.rows.length > 0 ||
+    data.acceptedByMe.rows.length > 0 ||
+    (counter !== null && !counter.serviceLimited && counter.nextAt !== null);
   return (
     <Page
       title={COPY.title}
@@ -279,6 +414,15 @@ export function ContactsPage(props: ContactsPageProps) {
                           <UntrustedInline text={row.inviteeName} />
                         </p>
                       )}
+                      {row.fromInvitation ? (
+                        <p>
+                          {fr(
+                            COPY.requestFromInvitation(
+                              characters(row.fromInvitation.sizeChars),
+                            ),
+                          )}
+                        </p>
+                      ) : null}
                     </>
                   }
                   action={
@@ -343,7 +487,29 @@ export function ContactsPage(props: ContactsPageProps) {
               <p>{fr(COPY.howToSend)}</p>
             </>
           )}
+          {props.invitationsOpen ? (
+            <p>{fr(COPY.howToInvite(props.productName))}</p>
+          ) : null}
         </section>
+        {props.invitations.rows.length === 0 ? null : (
+          <section class="flow-section">
+            <h2>{COPY.invitationsHeading}</h2>
+            {props.invitationsOpen ? null : (
+              <Alert kind="warn" lead={fr(COPY.invitationsClosedLead)}>
+                <p>{fr(COPY.invitationsClosedBody)}</p>
+              </Alert>
+            )}
+            {counter === null ? null : (
+              <p class="caption">{fr(counterText(counter))}</p>
+            )}
+            <ul class="rows">
+              {props.invitations.rows.map((row) => (
+                <InvitationRowItem row={row} />
+              ))}
+            </ul>
+            <LimitNote more={props.invitations.more} />
+          </section>
+        )}
         {data.pendingLinks.rows.length === 0 ? null : (
           <section class="flow-section">
             <h2>{COPY.pendingHeading}</h2>
@@ -435,11 +601,19 @@ async function renderContacts(
     retryAfter?: number;
   } = {},
 ): Promise<Response> {
-  const data = await listContactsPage(c.env.DB, user.id, Date.now());
+  const now = Date.now();
+  const data = await listContactsPage(c.env.DB, user.id, now);
+  const listed = await listSenderInvitations(c.env.DB, user.id, now);
+  const counter =
+    listed.rows.length === 0
+      ? null
+      : await invitationCounter(c.env.DB, user, now);
   return renderPage(
     <ContactsPage
       productName={c.env.PRODUCT_NAME}
       data={data}
+      invitations={{ rows: listed.rows, more: listed.more, counter }}
+      invitationsOpen={invitationsOpen(c.env)}
       notice={init.notice}
       flash={init.flash}
     />,

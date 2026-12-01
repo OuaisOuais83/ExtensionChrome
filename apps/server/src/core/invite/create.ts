@@ -187,9 +187,7 @@ export async function createInvitation(
   }
   const expiresAt = now + INVITE_LIMITS.linkTtlMs;
   // The cap of the 24-hour window depends on the age of the account (computed here, bound below).
-  const dayCap = (await isYoungAccount(db, senderId, now))
-    ? INVITE_LIMITS.perYoungSenderPer24h
-    : INVITE_LIMITS.perSenderPer24h;
+  const dayCap = await dayCapOf(db, senderId, now);
   const dayAgo = now - DAY_MS;
 
   // One transaction. (1) A row of this pair that ran out of time is aligned to « expired » and its
@@ -312,12 +310,12 @@ export async function createInvitation(
 }
 
 const HOUR_MS = 3600 * 1000;
-const DAY_MS = 24 * HOUR_MS;
+const DAY_MS = INVITE_LIMITS.rollingWindowMs;
 
 // An account younger than youngAccountMs gets the smaller daily cap. Better Auth stores createdAt
 // as ISO text (a test may write epoch milliseconds); a value that cannot be read counts as young,
 // the stricter side.
-async function isYoungAccount(
+export async function isYoungAccount(
   db: D1Database,
   userId: string,
   now: number,
@@ -338,16 +336,22 @@ async function isYoungAccount(
   );
 }
 
-// Why the insert changed no row, when a cap is the reason: the service limit (suspension or
-// breaker) first, then the open invitations, then the 24-hour window. Null when no cap applies.
-async function capRefusal(
+// The numbers every cap decision and the sender's own counter read, with the same conditions as the
+// creation INSERT: the sender's reports in the suspension window, the service-wide creations of the
+// last hour, the sender's open invitations, and the sender's creations of the last 24 hours.
+export interface WindowCounts {
+  reports: number;
+  hourly: number;
+  open: number;
+  day: number;
+}
+
+export async function windowCounts(
   db: D1Database,
   senderId: string,
   now: number,
-  dayCap: number,
-): Promise<CreateOutcome | null> {
-  const dayAgo = now - DAY_MS;
-  const counts = await db
+): Promise<WindowCounts | null> {
+  return db
     .prepare(
       `SELECT
          (SELECT COUNT(*) FROM invitation_report
@@ -363,35 +367,75 @@ async function capRefusal(
       now - INVITE_LIMITS.reportWindowMs,
       now - HOUR_MS,
       now,
-      dayAgo,
+      now - DAY_MS,
     )
-    .first<{ reports: number; hourly: number; open: number; day: number }>();
+    .first<WindowCounts>();
+}
+
+// The cap of the rolling 24 hours that applies to this account: the smaller one while it is young.
+export async function dayCapOf(
+  db: D1Database,
+  senderId: string,
+  now: number,
+): Promise<number> {
+  return (await isYoungAccount(db, senderId, now))
+    ? INVITE_LIMITS.perYoungSenderPer24h
+    : INVITE_LIMITS.perSenderPer24h;
+}
+
+// The suspension by reports and the service-wide breaker: one flag, the sender cannot tell which
+// of the two applies (UI-SPEC B3).
+export function serviceLimited(counts: WindowCounts): boolean {
+  return (
+    counts.reports >= INVITE_LIMITS.reportsToSuspend ||
+    counts.hourly >= INVITE_LIMITS.globalPerHour
+  );
+}
+
+// The first instant at which the rolling 24 hours would admit one more creation: the invitation
+// whose leaving the window brings the count back under the cap.
+export async function nextSlotAt(
+  db: D1Database,
+  senderId: string,
+  now: number,
+  count: number,
+  dayCap: number,
+): Promise<number> {
+  const dayAgo = now - DAY_MS;
+  const pivot = await db
+    .prepare(
+      `SELECT created_at FROM brief_invitation
+        WHERE sender_id = ?1 AND created_at > ?2
+        ORDER BY created_at ASC LIMIT 1 OFFSET ?3`,
+    )
+    .bind(senderId, dayAgo, Math.max(0, count - dayCap))
+    .first<{ created_at: number }>();
+  return (pivot?.created_at ?? now) + DAY_MS;
+}
+
+// Why the insert changed no row, when a cap is the reason: the service limit (suspension or
+// breaker) first, then the open invitations, then the 24-hour window. Null when no cap applies.
+async function capRefusal(
+  db: D1Database,
+  senderId: string,
+  now: number,
+  dayCap: number,
+): Promise<CreateOutcome | null> {
+  const counts = await windowCounts(db, senderId, now);
   if (!counts) {
     return null;
   }
-  if (
-    counts.reports >= INVITE_LIMITS.reportsToSuspend ||
-    counts.hourly >= INVITE_LIMITS.globalPerHour
-  ) {
+  if (serviceLimited(counts)) {
     return { outcome: "service" };
   }
   if (counts.open >= INVITE_LIMITS.maxOpenPerSender) {
     return { outcome: "cap_open" };
   }
   if (counts.day >= dayCap) {
-    // The invitation whose leaving the window brings the count back under the cap.
-    const pivot = await db
-      .prepare(
-        `SELECT created_at FROM brief_invitation
-          WHERE sender_id = ?1 AND created_at > ?2
-          ORDER BY created_at ASC LIMIT 1 OFFSET ?3`,
-      )
-      .bind(senderId, dayAgo, counts.day - dayCap)
-      .first<{ created_at: number }>();
     return {
       outcome:
         dayCap === INVITE_LIMITS.perYoungSenderPer24h ? "cap_young" : "cap_day",
-      nextAt: (pivot?.created_at ?? now) + DAY_MS,
+      nextAt: await nextSlotAt(db, senderId, now, counts.day, dayCap),
     };
   }
   return null;
