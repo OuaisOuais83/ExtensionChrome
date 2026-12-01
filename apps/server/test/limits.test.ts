@@ -5,10 +5,12 @@
 // Recipients are created as rows (no sign-in, so no sign-in rate limit), a fake Date moves
 // across hours and days, tokens are refreshed when the clock moves.
 import { env } from "cloudflare:workers";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decideMessage } from "../src/core/messages.ts";
 import {
   admitAndCommit,
+  admitCall,
   admitSend,
   LIMITS,
   nextWindowStart,
@@ -16,6 +18,7 @@ import {
   windowStart,
 } from "../src/core/policy/limits.ts";
 import { prepareSend } from "../src/core/send-message.ts";
+import { buildMcpServer } from "../src/mcp/server.ts";
 import { clockUtc } from "../src/read/model-text.ts";
 import { keyringFromEnv } from "../src/vault/vault.ts";
 import {
@@ -543,5 +546,205 @@ describe("what did not leave gives its slots back", () => {
     await releaseSend(env.DB, admitted.admitted);
     expect(await countRows("send_fanout", "sender = ?1", [a.id])).toBe(1);
     expect(await bucketCount(hourKey(a.id), windowStart(t, "hour"))).toBe(1);
+  });
+});
+
+const CALL_REFUSED =
+  /^Appel refusé \(limite_appels\) : trop d'appels en une minute\. Nouvel appel possible dans (\d+) secondes\.$/;
+
+// A tools/call through an in-process handler, the authInfo shape src/mcp/handler.ts builds.
+async function callInProcess(
+  testEnv: Env,
+  grantId: string,
+  name: string,
+  args: Record<string, unknown>,
+  userId = "u-call-rate-0123456789abcdef",
+): Promise<{ isError: boolean; text: string }> {
+  const handler = createMcpHandler((rc) => {
+    const relay = rc.authInfo?.extra?.relay as {
+      props: { userId: string; authorizedAt: string };
+      env: Env;
+      meta: { era: "legacy" | "modern" | undefined; clientCaps: undefined };
+      grantId: string;
+    };
+    relay.meta.era = rc.era;
+    return buildMcpServer({
+      props: relay.props,
+      env: relay.env,
+      meta: relay.meta,
+      waitUntil: () => {},
+      grantId: relay.grantId,
+    });
+  });
+  const response = await handler.fetch(
+    new Request("http://localhost:8787/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-06-18",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    }),
+    {
+      authInfo: {
+        token: "test-token",
+        clientId: "test-client",
+        scopes: ["mcp:tools"],
+        extra: {
+          relay: {
+            props: { userId, authorizedAt: new Date().toISOString() },
+            env: testEnv,
+            meta: { era: undefined, clientCaps: undefined },
+            grantId,
+          },
+        },
+      },
+    },
+  );
+  const raw = await response.text();
+  const payload = (response.headers.get("content-type") ?? "").includes(
+    "text/event-stream",
+  )
+    ? raw
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trim())
+        .filter(Boolean)
+        .at(-1)
+    : raw;
+  const result = JSON.parse(payload as string).result as {
+    isError?: boolean;
+    content?: { text: string }[];
+  };
+  return {
+    isError: result.isError === true,
+    text: (result.content ?? []).map((item) => item.text).join("\n"),
+  };
+}
+
+describe("the call rate of a connected Claude", () => {
+  it("answers the sixty-first call of a minute without running the tool, per grant", async () => {
+    const email = freshEmail("p4-cap-calls");
+    const first = await connectAndGetToken({ email });
+    const second = await connectAndGetToken({ email });
+    const row = await env.DB.prepare(
+      'SELECT "id" FROM "user" WHERE "email" = ?1',
+    )
+      .bind(email)
+      .first<{ id: string }>();
+    const userId = String(row?.id);
+    const contact = await newContact(
+      { id: userId, email, claude: new Claude(first) },
+      "p4-cap-calls-c",
+    );
+    // Five seconds into a minute of the real present: the access tokens stay valid.
+    const t = windowStart(Date.now(), "minute") + 5 * 1000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t);
+
+    for (let index = 0; index < LIMITS.callsPerMinutePerGrant; index += 1) {
+      const pong = await callTool(first.accessToken, "ping", {});
+      expect(pong.isError).toBe(false);
+    }
+    const capture = captureConsole();
+    try {
+      const refused = await callTool(first.accessToken, "send_message", {
+        to: contact.email,
+        ...sampleBrief("CALLS-CANARY"),
+      });
+      expect(refused.isError).toBe(true);
+      expect(refused.structured).toBeUndefined();
+      const seconds = CALL_REFUSED.exec(refused.text)?.[1];
+      expect(Number(seconds)).toBe(55);
+      expectPlain(refused.text, "CALLS-CANARY");
+      expect(limitLines(capture)).toEqual([
+        { event: "rate_limit", limitCode: "limite_appels" },
+        { event: "tool_outcome", tool: "send_message", toolOutcome: "limited" },
+      ]);
+    } finally {
+      capture.restore();
+    }
+    // The tool did not run: no message, no slot taken on the send buckets.
+    expect(await countRows("message", "sender_id = ?1", [userId])).toBe(0);
+    expect(await bucketCount(hourKey(userId), windowStart(t, "hour"))).toBe(0);
+
+    // Another Claude of the same user keeps its own sixty calls.
+    for (let index = 0; index < LIMITS.callsPerMinutePerGrant; index += 1) {
+      const pong = await callTool(second.accessToken, "ping", {});
+      expect(pong.isError).toBe(false);
+    }
+    const secondRefused = await callTool(second.accessToken, "ping", {});
+    expect(secondRefused.isError).toBe(true);
+    expect(secondRefused.text).toMatch(CALL_REFUSED);
+
+    // The next minute: the first Claude is admitted again.
+    vi.setSystemTime(t + 60 * 1000);
+    const again = await callTool(first.accessToken, "ping", {});
+    expect(again.isError).toBe(false);
+  });
+
+  it("admits exactly sixty of seventy concurrent calls of one grant", async () => {
+    const grantId = `g${crypto.randomUUID().replaceAll("-", "").slice(0, 15)}`;
+    const t = Date.now();
+    const results = await Promise.all(
+      Array.from({ length: 70 }, () => admitCall(env.DB, grantId, t)),
+    );
+    expect(results.filter((result) => result.ok)).toHaveLength(60);
+    const refused = results.filter((result) => !result.ok);
+    expect(refused).toHaveLength(10);
+    for (const result of refused) {
+      if (!result.ok) {
+        expect(result.retryInSeconds).toBeGreaterThanOrEqual(1);
+        expect(result.retryInSeconds).toBeLessThanOrEqual(60);
+      }
+    }
+    expect(
+      await bucketCount(`g:${grantId}:calls:min`, windowStart(t, "minute")),
+    ).toBe(60);
+  });
+
+  it("fails closed: a failing call bucket answers the fixed failure text and runs no tool", async () => {
+    const seen: string[] = [];
+    const broken = new Proxy(env.DB, {
+      get(target, property) {
+        if (property === "prepare") {
+          return (sql: string) => {
+            seen.push(sql);
+            if (sql.includes("rate_bucket")) {
+              throw new Error("bucket_down");
+            }
+            return target.prepare(sql);
+          };
+        }
+        const value = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const capture = captureConsole();
+    try {
+      const answer = await callInProcess(
+        { ...env, DB: broken } as unknown as Env,
+        "AbCdEfGhIjKlMnOp",
+        "ping",
+        {},
+      );
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toBe("L'appel a échoué de notre côté.");
+      expect(limitLines(capture)).toEqual([
+        { event: "tool_outcome", tool: "ping", toolOutcome: "failed" },
+      ]);
+      expect(capture.text()).not.toContain("bucket_down");
+    } finally {
+      capture.restore();
+    }
+    // Nothing but the bucket statement was prepared: the tool never touched the account.
+    expect(seen.every((sql) => sql.includes("rate_bucket"))).toBe(true);
+    expect(seen.length).toBeGreaterThan(0);
   });
 });
