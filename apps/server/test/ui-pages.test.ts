@@ -6,7 +6,8 @@
 // (plan 03-10) adds every contact and message page, each in its states, with its shell and its
 // primary-button count, plus the redirects of a visitor without a session. Phase 4 (plan 04-12)
 // adds /confirmer/:id in all its states, its POST responses (403, 409 twice) and /envois-en-attente,
-// with no danger-styled button anywhere.
+// with no danger-styled button anywhere. Phase 04.1 (plan 04.1-03) adds /notifications in every
+// state of its section « Dans Claude » and the refusals of its switch.
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
@@ -626,6 +627,122 @@ describe("page contract sweep", () => {
         testCase.name.includes("envois-en-attente"),
       ),
     ).toHaveLength(5);
+  });
+
+  it("holds /notifications, every state of « Dans Claude » and the refusals of its switch, to the same contract", async () => {
+    const email = freshEmail("ui41");
+    const cookie = await signInTestUser(email);
+    const row = await env.DB.prepare(
+      'SELECT "id" FROM "user" WHERE "email" = ?1',
+    )
+      .bind(email)
+      .first<{ id: string }>();
+    expect(row).not.toBeNull();
+    const userId = row?.id ?? "";
+    const at = Date.parse("2026-11-20T08:07:00Z");
+    const setPref = (enabled: 0 | 1, via: "claude" | "web") =>
+      env.DB.prepare(
+        `INSERT INTO reminder_pref (user_id, enabled, updated_at, updated_via)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(user_id) DO UPDATE SET enabled = excluded.enabled,
+           updated_at = excluded.updated_at, updated_via = excluded.updated_via`,
+      )
+        .bind(userId, enabled, at, via)
+        .run();
+    const refusal = async (headers: Record<string, string>, fields = {}) => {
+      const response = await post("/notifications/rappels", fields, {
+        cookie,
+        headers: { ...BROWSER, ...headers },
+      });
+      return { response, html: await response.text() };
+    };
+    const all: string[] = [];
+    const hold = (
+      name: string,
+      status: number,
+      shown: { response: Response; html: string },
+      primary = 0,
+    ) => {
+      const testCase: PageCase = {
+        name,
+        status,
+        shell: "app",
+        primary,
+        noDanger: true,
+        load: async () => shown,
+      };
+      all.push(...violations(name, testCase, shown.response, shown.html));
+    };
+    let count = 0;
+    hold(
+      "/notifications, default",
+      200,
+      await fetched("/notifications", cookie),
+    );
+    count += 1;
+    await setPref(0, "claude");
+    hold(
+      "/notifications, off from Claude",
+      200,
+      await fetched("/notifications", cookie),
+    );
+    count += 1;
+    await setPref(0, "web");
+    hold(
+      "/notifications, off from the site",
+      200,
+      await fetched("/notifications", cookie),
+    );
+    count += 1;
+    await setPref(1, "claude");
+    hold(
+      "/notifications, back on",
+      200,
+      await fetched("/notifications", cookie),
+    );
+    count += 1;
+    for (const msg of ["rappels-desactives", "rappels-actives", "inconnu"]) {
+      hold(
+        `/notifications?msg=${msg}`,
+        200,
+        await fetched(`/notifications?msg=${msg}`, cookie),
+      );
+      count += 1;
+    }
+    hold(
+      "POST /notifications/rappels, foreign origin",
+      403,
+      await refusal({ Origin: "https://evil.example" }, { rappels: "off" }),
+      1,
+    );
+    count += 1;
+    hold(
+      "POST /notifications/rappels, unknown value",
+      400,
+      await refusal({}, { rappels: "maybe" }),
+      1,
+    );
+    count += 1;
+    expect(all).toEqual([]);
+    expect(count).toBe(4 + 3 + 2);
+  });
+
+  it("sends a visitor without a session from /notifications to the sign-in page with its context sentence", async () => {
+    const anonymous = await SELF.fetch(`${BASE}/notifications`, {
+      redirect: "manual",
+    });
+    await anonymous.text();
+    expect(anonymous.status).toBe(302);
+    expect(anonymous.headers.getSetCookie()).toEqual([]);
+    const location = anonymous.headers.get("location") ?? "";
+    expect(location).toBe(
+      `/connexion?next=${encodeURIComponent("/notifications")}`,
+    );
+    expect(safeNext("/notifications")).toBe("/notifications");
+    const signIn = await page(location);
+    expect(decode(signIn.html)).toMatch(
+      /Connectez-vous pour régler vos notifications\./,
+    );
   });
 
   it("serves the downloaded file with the file header set, not as a page", async () => {

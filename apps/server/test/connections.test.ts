@@ -626,7 +626,9 @@ describe("the connected banner of /installer", () => {
       /<a [^>]*href="\/appareils"[^>]*>Voir les Claudes connectés<\/a>/,
     );
     expect(html).toContain('class="alert alert--success"');
-    expect(html.match(/<h3>/g)).toHaveLength(6);
+    // The six steps all stay; the section of phase 04.1 after them has two h3 headings of its own.
+    const steps = /<ol class="steps">[\s\S]*?<\/ol>/.exec(html)?.[0] ?? "";
+    expect(steps.match(/<h3>/g)).toHaveLength(6);
   });
 
   it("shows no banner without a connected Claude, or once it is revoked", async () => {

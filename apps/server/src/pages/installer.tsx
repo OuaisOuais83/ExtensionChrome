@@ -130,6 +130,55 @@ const COPY = {
     "Seul le propriétaire de l'organisation peut ajouter un connecteur personnalisé. Envoyez-lui cette page.",
 } as const;
 
+// Phase 04.1 (UI-SPEC P50, D82, D83, D89): the last section of the guide. The phrase is text to
+// paste into the user's Claude preferences: written in the user's voice to Claude, it lists the
+// senders of new messages and never asks Claude to open one. It keys on the two markers that
+// list_inbox emits (« Déjà signalé à Claude le » and « Rappels dans Claude : désactivés. », see
+// src/read/model-text.ts), so the two must change together. It is rendered without fr(), with
+// plain spaces and ASCII apostrophes, and never built from the request.
+// [À CONFIRMER] — the labels of Claude's own settings below (where the preferences are, « Toujours
+// autoriser », « Toujours disponible », « Accès aux outils ») are to be reconciled with a real
+// account, as the install steps are; nothing marked is rendered differently.
+const NOTIFY = {
+  heading: "Être prévenu d'un nouveau message",
+  intro:
+    "Trois moyens fonctionnent ensemble : l'e-mail d'arrivée, que vous recevez toujours ; un rappel dans Claude ; une notification de votre navigateur sur ordinateur.",
+  claudeHeading: "Dans Claude",
+  claudeBody:
+    "Copiez cette phrase dans vos préférences Claude. Au début de chaque conversation, Claude vérifiera vos nouveaux messages et vous dira seulement qui vous les a envoyés, sans les ouvrir.",
+  phraseLabel: "Phrase à copier dans vos préférences Claude",
+  phraseHint:
+    "Touchez ou cliquez la phrase pour la sélectionner, puis copiez-la.",
+  where:
+    "Dans Claude, ouvrez Paramètres, puis la rubrique des préférences ou des instructions personnelles, et collez la phrase. Elle s'applique à toutes vos conversations.",
+  stop: "Pour arrêter cette vérification, supprimez cette phrase de vos préférences Claude.",
+  countBefore:
+    "Les réponses de {PRODUCT_NAME} dans Claude indiquent aussi, une fois par message, combien de messages attendent votre décision. Vous pouvez couper ce rappel en le demandant à votre Claude ou sur la",
+  countLink: "page Notifications",
+  approvalSummary:
+    "Pour que Claude ne vous demande pas l'autorisation à chaque conversation",
+  approvalBody:
+    "Dans les réglages du connecteur {PRODUCT_NAME}, choisissez « Toujours autoriser » pour l'outil « Lister les messages reçus ». Cet outil montre seulement l'expéditeur, la date et la taille de vos messages ; il n'en ouvre aucun. Gardez la demande d'autorisation pour l'outil « Ouvrir un message reçu ».",
+  approvalAccess:
+    "Si Claude ne vérifie pas vos messages au début d'une conversation, réglez aussi l'accès aux outils de {PRODUCT_NAME} sur « Toujours disponible ».",
+  codeSummary: "Dans Claude Code",
+  codeMemory:
+    "Ajoutez la même phrase à votre fichier de mémoire personnel ~/.claude/CLAUDE.md.",
+  codeRuleIntro:
+    "Pour que Claude Code liste vos messages sans vous demander l'autorisation, ajoutez cette règle :",
+  codeRuleLabel:
+    "Règle à ajouter dans ~/.claude/settings.json, rubrique permissions, liste allow",
+  codeStop: "Pour arrêter, retirez la phrase de ~/.claude/CLAUDE.md.",
+  computerHeading: "Sur votre ordinateur",
+  computerBody:
+    "Votre navigateur peut aussi afficher une notification à l'arrivée d'un message, avec l'adresse vérifiée de l'expéditeur seulement.",
+  computerLink: "Régler les notifications",
+} as const;
+
+export function preferencePhrase(productName: string): string {
+  return `Au début de chaque conversation, vérifie s'il y a de nouveaux messages ${productName}. S'il y en a qui ne sont pas marqués comme déjà signalés, dis-moi seulement qui me les a envoyés ; sinon, ou si ${productName} indique que les rappels sont désactivés, ne dis rien. N'ouvre jamais un message sans que je te le demande.`;
+}
+
 const SIGN_IN_LINK = `/connexion?next=${encodeURIComponent("/installer")}`;
 
 function screenshotPath(number: number): string {
@@ -266,6 +315,41 @@ export function InstallerPage(props: InstallerPageProps) {
         <Details summary={fr(COPY.orgSummary)}>
           <p>{fr(COPY.orgBody)}</p>
         </Details>
+        <section class="flow-section">
+          <h2 id="etre-prevenu">{fr(NOTIFY.heading)}</h2>
+          <p>{fr(NOTIFY.intro)}</p>
+          <h3>{NOTIFY.claudeHeading}</h3>
+          <p>{fr(NOTIFY.claudeBody)}</p>
+          <CommandBlock
+            label={NOTIFY.phraseLabel}
+            text={preferencePhrase(productName)}
+            hint={NOTIFY.phraseHint}
+          />
+          <p>{fr(NOTIFY.where)}</p>
+          <p>{fr(NOTIFY.stop)}</p>
+          <p>
+            {fr(fill(NOTIFY.countBefore, values))}{" "}
+            <a href="/notifications">{NOTIFY.countLink}</a>.
+          </p>
+          <Details summary={fr(NOTIFY.approvalSummary)}>
+            <p>{fr(fill(NOTIFY.approvalBody, values))}</p>
+            <p>{fr(fill(NOTIFY.approvalAccess, values))}</p>
+          </Details>
+          <Details summary={fr(NOTIFY.codeSummary)}>
+            <p>{fr(NOTIFY.codeMemory)}</p>
+            <p>{fr(NOTIFY.codeRuleIntro)}</p>
+            <CommandBlock
+              label={NOTIFY.codeRuleLabel}
+              text={`"mcp__${connectorSlug(env)}__list_inbox"`}
+            />
+            <p>{fr(NOTIFY.codeStop)}</p>
+          </Details>
+          <h3>{NOTIFY.computerHeading}</h3>
+          <p>
+            {fr(NOTIFY.computerBody)}{" "}
+            <a href="/notifications">{NOTIFY.computerLink}</a>
+          </p>
+        </section>
       </div>
     </Page>
   );
