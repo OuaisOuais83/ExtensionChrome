@@ -15,7 +15,7 @@ export const INBOX_PAGE_SIZE = 50;
 
 export interface MessageMeta {
   id: string;
-  // delivered, accepted (a read message counts as accepted) or refused.
+  // delivered, accepted (a read message is still accepted; its readAt tells them apart) or refused.
   state: "delivered" | "accepted" | "refused";
   senderEmail: string;
   senderName: string;
@@ -24,6 +24,9 @@ export interface MessageMeta {
   createdAt: number;
   acceptedAt: number | null;
   refusedAt: number | null;
+  // When a connected Claude was first handed the text (open_message); null until then. The server
+  // only knows the text was handed over, never that it was understood (UI-SPEC D32).
+  readAt: number | null;
   expiresAt: number;
   sizeChars: number;
   sizeBytes: number;
@@ -46,6 +49,7 @@ interface ViewRow {
   expires_at: number;
   accepted_at: number | null;
   refused_at: number | null;
+  read_at: number | null;
   sender_email: string;
   sender_name: string;
   contact_since: number | null;
@@ -62,7 +66,7 @@ export async function getRecipientView(
     .prepare(
       `SELECT m."id", m.state, (m.ciphertext IS NOT NULL) AS has_content, m.content_sha256,
               m.size_chars, m.size_bytes, m.created_at, m.expires_at, m.accepted_at,
-              m.refused_at, u."email" AS sender_email, u."name" AS sender_name,
+              m.refused_at, m.read_at, u."email" AS sender_email, u."name" AS sender_name,
               c.created_at AS contact_since
          FROM message m
          JOIN "user" u ON u."id" = m.sender_id
@@ -99,6 +103,7 @@ export async function getRecipientView(
       createdAt: row.created_at,
       acceptedAt: row.accepted_at,
       refusedAt: row.refused_at,
+      readAt: row.read_at,
       expiresAt: row.expires_at,
       sizeChars: row.size_chars,
       sizeBytes: row.size_bytes,
@@ -225,7 +230,12 @@ export async function readAccepted(
   }
 }
 
-export type InboxTag = "decide" | "accepted" | "refused" | "unavailable";
+export type InboxTag =
+  | "decide"
+  | "accepted"
+  | "read"
+  | "refused"
+  | "unavailable";
 
 export interface InboxRow {
   id: string;
@@ -252,7 +262,8 @@ interface InboxDbRow {
   total: number;
 }
 
-// « À décider » is a delivered message that is still valid; everything else is « Déjà traités »,
+// « À décider » is a delivered message that is still valid; everything else is « Déjà traités »
+// (an accepted message and a read one share that section, each with its own tag),
 // and a message that can no longer be shown (past its validity, recalled, expired, purged) is
 // « Indisponible » whatever its state. The payload column is only tested for presence.
 const PENDING = `m.state = 'delivered' AND m.expires_at > ?2 AND m.ciphertext IS NOT NULL`;
@@ -269,7 +280,8 @@ async function inboxSection(
               CASE WHEN m.expires_at <= ?2 OR m.ciphertext IS NULL
                         OR m.state IN ('recalled', 'expired') THEN 'unavailable'
                    WHEN m.state = 'delivered' THEN 'decide'
-                   WHEN m.state IN ('accepted', 'read') THEN 'accepted'
+                   WHEN m.state = 'accepted' THEN 'accepted'
+                   WHEN m.state = 'read' THEN 'read'
                    ELSE 'refused' END AS tag,
               COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id

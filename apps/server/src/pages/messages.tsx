@@ -26,6 +26,8 @@ type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 const COPY = {
   title: "Messages",
   lead: "Les messages envoyés par vos contacts arrivent ici. Vous décidez de chacun avant de pouvoir le lire.",
+  // Added to the lead once a message is accepted (UI-SPEC « Deltas to phase-3 pages »).
+  leadClaude: "Pour les lire dans Claude, dites-lui : « Lis mes messages ».",
   counterLabel: "Envois effectués",
   counterHelper:
     "Nombre de briefs envoyés depuis votre Claude. Un brief renvoyé à l'identique n'est compté qu'une fois.",
@@ -55,6 +57,13 @@ const TAGS: Record<
     variant: "ok",
     icon: "check",
     label: "Accepté",
+    action: "Lire le message",
+  },
+  // The server only knows that the text was handed to a connected Claude: never « lu » (D32).
+  read: {
+    variant: "ok",
+    icon: "check",
+    label: "Transmis à Claude",
     action: "Lire le message",
   },
   refused: {
@@ -133,6 +142,9 @@ export async function messagesGet(c: Ctx): Promise<Response> {
     countSends(c.env.DB, user.id),
   ]);
   const empty = inbox.pendingCount === 0 && inbox.doneCount === 0;
+  const canReadInClaude = [...inbox.pending, ...inbox.done].some(
+    (row) => row.tag === "accepted" || row.tag === "read",
+  );
   const hasContact = empty
     ? (await countActiveContacts(c.env.DB, user.id)) > 0
     : true;
@@ -146,7 +158,9 @@ export async function messagesGet(c: Ctx): Promise<Response> {
     >
       <div class="flow-page">
         <h1>{COPY.title}</h1>
-        <p>{fr(COPY.lead)}</p>
+        <p>
+          {fr(canReadInClaude ? `${COPY.lead} ${COPY.leadClaude}` : COPY.lead)}
+        </p>
         <section class="flow-section">
           <DefinitionList
             variant="figure"

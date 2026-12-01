@@ -14,6 +14,7 @@ import {
   type OpenedMessage,
   readAccepted,
 } from "../core/messages.ts";
+import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
 import { logEvent } from "../log.ts";
 import {
   Alert,
@@ -62,6 +63,8 @@ const COPY = {
   consequences: "Ce qui se passe ensuite",
   consequenceItems: [
     "Si vous acceptez : le message s'affiche en entier sur cette page. Vous pouvez le lire, le copier et le télécharger.",
+    // The window comes from the policy constant, never from a literal duration.
+    `Une fois accepté, vous pouvez aussi demander à votre Claude de le lire. Il le reçoit comme un texte écrit par quelqu'un d'autre, et tout envoi qu'il demande ensuite attend votre confirmation, pendant ${fmtDuration(TAINT_TTL_MS)} après chaque lecture.`,
     "Si vous refusez : le message reste fermé et ne pourra plus être accepté.",
   ],
   verify: "Acceptez seulement si vous attendiez un message de cette adresse.",
@@ -70,11 +73,18 @@ const COPY = {
   readingHeading: "Message reçu",
   from: "De",
   acceptedOn: "Accepté le",
+  // Set only when a connected Claude was handed the text: the server cannot know more (D32).
+  handedOn: "Transmis à votre Claude le",
   jumpLinks: [
     { href: "#texte", label: "Texte du message" },
     { href: "#copier", label: "Copier ou télécharger" },
     { href: "#verification", label: "Vérifier l'empreinte" },
+    { href: "#claude", label: "Le lire dans Claude" },
   ],
+  claudeHeading: "Le lire dans Claude",
+  claudeBody:
+    "Dites à votre Claude : « Lis mes messages ». Il reçoit le texte comme écrit par quelqu'un d'autre, sans les images ni les liens, et ses envois suivants attendent votre confirmation.",
+  claudeInstall: "Votre Claude n'est pas encore relié ? Voir l'installation",
   textHeading: "Texte du message",
   textLine:
     "Ce texte est affiché tel qu'il a été reçu. Les liens ne sont pas cliquables et les images ne sont pas chargées.",
@@ -292,6 +302,14 @@ function ReadingPage(props: {
                     detail: <Moment at={meta.acceptedAt} withTime />,
                   },
                 ]),
+            ...(meta.readAt === null
+              ? []
+              : [
+                  {
+                    term: COPY.handedOn,
+                    detail: <Moment at={meta.readAt} withTime />,
+                  },
+                ]),
           ]}
         />
         <JumpLinks links={COPY.jumpLinks} />
@@ -362,6 +380,13 @@ function ReadingPage(props: {
               text={`certutil -hashfile brief-${meta.id}.md SHA256`}
             />
           </Details>
+        </section>
+        <section class="flow-section">
+          <h2 id="claude">{COPY.claudeHeading}</h2>
+          <p>{fr(COPY.claudeBody)}</p>
+          <Button variant="link" href="/installer">
+            {fr(COPY.claudeInstall)}
+          </Button>
         </section>
         <Button variant="link" href="/messages">
           {COPY.back}

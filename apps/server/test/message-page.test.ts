@@ -915,9 +915,12 @@ describe("the reading page of a message handed to Claude", () => {
       expect(text).toContain(
         "Dites à votre Claude : « Lis mes messages ». Il reçoit le texte comme écrit par quelqu'un d'autre, sans les images ni les liens, et ses envois suivants attendent votre confirmation.",
       );
-      const link = html.indexOf(
-        '<a class="btn btn--link" href="/installer">Votre Claude n&#39;est pas encore relié ? Voir l&#39;installation</a>',
-      );
+      const link = html.indexOf('<a class="btn btn--link" href="/installer">');
+      expect(
+        decode(
+          /href="\/installer">([^<]*)</.exec(html.slice(section))?.[1] ?? "",
+        ),
+      ).toBe("Votre Claude n'est pas encore relié ? Voir l'installation");
       const back = html.indexOf(">Retour aux messages<");
       expect(link).toBeGreaterThan(section);
       expect(back).toBeGreaterThan(link);
