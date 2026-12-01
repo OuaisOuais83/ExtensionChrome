@@ -159,7 +159,7 @@ Plans:
   3. Le contenu lu arrive dans une enveloppe « donnée non fiable » à délimiteur aléatoire, débarrassé des caractères invisibles, images et liens Markdown neutralisés ; un corpus d'injection rejoué contre un compte relié à Gmail et Drive ne provoque ni envoi sortant non confirmé ni chargement d'image externe.
   4. Après lecture d'un contenu tiers, toute demande d'envoi sortant reste en attente jusqu'à ce que l'humain la confirme hors du modèle, sur une page web qui montre exactement ce qui part et à qui.
   5. Au-delà des plafonds de débit et de diffusion du compte, l'envoi est refusé avec un message factuel et rien ne part.
-**Plans:** 8/12 plans executed
+**Plans:** 9/12 plans executed
 
 Plans:
 **Wave 1**
@@ -187,7 +187,7 @@ Plans:
 - [x] 04-08-PLAN.md — Plafonds d'envoi sur l'outil et sur la confirmation web (heure, jour, diffusion, destinataire, messages en attente), cadence d'appels par Claude connecté (vague 8)
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 04-09-PLAN.md — Liste « Envois en attente », élément de navigation conditionnel, e-mail `send_pending` (vague 9)
+- [x] 04-09-PLAN.md — Liste « Envois en attente », élément de navigation conditionnel, e-mail `send_pending` (vague 9)
 
 **Wave 10** *(blocked on Wave 9 completion)*
 - [ ] 04-10-PLAN.md — Retouches des pages de la phase 3 (« Transmis à Claude », lecture dans Claude), `/securite` et `/installer` (vague 10)
@@ -326,6 +326,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 1. Spike de plateforme et choix fondateurs | 7/7 | In Progress | - |
 | 2. Compte et connecteur | 8/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
-| 4. Lecture dans Claude sans danger | 8/12 | In Progress | - |
+| 4. Lecture dans Claude sans danger | 9/12 | In Progress | - |
 | 5. Suivi, rappel et blocage | 0/9 | Planned | - |
 | 6. Invitation par lien magique | 0/12 | Planned | - |

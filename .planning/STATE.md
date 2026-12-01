@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
-stopped_at: Completed 04-08-PLAN.md
-last_updated: "2026-12-01T10:08:00.257Z"
+stopped_at: Completed 04-09-PLAN.md
+last_updated: "2026-12-01T10:23:28.341Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: d8e401354a053a08591d3429784ea085de96db75
+state_head: 509342369e295b8bb434d8b9c51b60ad8a867598
 progress:
   total_phases: 7
   completed_phases: 0
-  total_plans: 58
-  completed_plans: 33
+  total_plans: 64
+  completed_plans: 34
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04 (Lecture dans Claude sans danger) — EXECUTING
-Plan: 9 of 12
+Plan: 10 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04 execution started
 
@@ -89,6 +89,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04 P06 | 10 min | 3 tasks | 11 files |
 | Phase 4 P07 | 11 min | 2 tasks | 9 files |
 | Phase 04 P08 | 14 min | 3 tasks | 15 files |
+| Phase 04 P09 | 20 min | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -182,6 +183,9 @@ Recent decisions affecting current work:
 - [Phase 4]: 04-07: decided, 404, 409 and 500 pages use a local PlainPage (no primary button) instead of a StatusPage option; shared status layout untouched
 - [Phase 4]: 04-07: a person can always cancel an open request even when its text is unreadable; POST PRG target stays /confirmer/<id> until 04-09 builds the list
 - [Phase 04]: 04-08: admitAndCommit is the single commit path for the tool and the confirmation page; the waiting cap lives inside the message INSERT; the grant id is required in the tool context so no tool runs outside the 60 calls per minute; the retry time says « demain » only on another Paris day
+- [Phase 04]: The nav pending count is request-scoped (AsyncLocalStorage set by navContextMiddleware, read by Page), never a page prop; a failed lookup is null and shows nothing
+- [Phase 04]: An expired request keeps its own page after a confirmation POST; confirmed or cancelled elsewhere lands on /envois-en-attente?msg=deja-traite
+- [Phase 04]: send_pending is a fourth notification kind (migration 0010 table rebuild), one fixed content-free mail per user per 10 minutes, written in the same batch as the held request
 
 ### Pending Todos
 
@@ -205,6 +209,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T10:08:00.176Z
-Stopped at: Completed 04-08-PLAN.md
+Last session: 2026-12-01T10:23:28.277Z
+Stopped at: Completed 04-09-PLAN.md
 Resume file: None
