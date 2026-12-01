@@ -28,6 +28,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { canonicalBriefMarkdown } from "../../../packages/shared/src/brief.ts";
 import { CONFIDENTIALITY_STATEMENT_FR } from "../../../packages/shared/src/confidentiality.ts";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -1481,6 +1482,224 @@ async function main(): Promise<void> {
       lifted.headers.get("location") !== "/contacts?msg=contact-debloque"
     ) {
       fail(`the unblock answered ${lifted.status}`);
+    }
+  });
+
+  // 7v. Phase 6, the two-sided invitation journey (local mode only: the invitee's proof of the
+  // mailbox is read from the dev mailbox). A's Claude invites an address that has no account, the
+  // person opens the link, proves the mailbox, names the account and accepts, A confirms on the
+  // web, the person reads the brief. Prints step names and timings only: never a link, a code, a
+  // cookie, an id, an address or a word of the brief.
+  const inviteeAddress = `smoke-${randomBytes(6).toString("hex")}@relay.invalid`;
+  const inviteBrief = {
+    title: "Brief d'invitation smoke",
+    objective: "Remettre ce brief à une personne qui n'a pas encore de compte",
+    context: "La personne reçoit un lien.\nElle prouve sa boîte avant tout.",
+    decisions: "Le brief reste retenu jusqu'à la confirmation du contact",
+    constraints: "Aucun envoi automatique vers l'adresse invitée",
+    openQuestions: "Quand la personne ouvre-t-elle le lien ?",
+  };
+  const inviteDigest = createHash("sha256")
+    .update(canonicalBriefMarkdown(inviteBrief), "utf8")
+    .digest("hex");
+  const productName = productNameFromConfig();
+  const invitation = await step("invite", async () => {
+    const text = await withClaude(base, accessToken, async (claude) => {
+      const reply = await callText(claude, "send_message", {
+        to: inviteeAddress,
+        title: inviteBrief.title,
+        objective: inviteBrief.objective,
+        context: inviteBrief.context,
+        decisions: inviteBrief.decisions,
+        constraints: inviteBrief.constraints,
+        open_questions: inviteBrief.openQuestions,
+      });
+      if (reply.isError || !reply.text.startsWith("Invitation créée.")) {
+        fail("send_message to an unknown address did not create an invitation");
+      }
+      return reply.text;
+    });
+    const link = /\/i\/[0-9a-f]{40}/.exec(text)?.[0];
+    if (!link) {
+      fail("the tool answer carries no invitation link");
+    }
+    if (
+      !/\b[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}\b/.test(
+        text,
+      )
+    ) {
+      fail("the tool answer carries no backup code");
+    }
+    const contacts = await pageAs(base, "/contacts", sessionCookie);
+    const shareId = /\/partager\/([0-9a-f]{32})/.exec(contacts.html)?.[1];
+    if (contacts.status !== 200 || !shareId) {
+      fail("A's contacts page lists no invitation to share");
+    }
+    return { link, shareId };
+  });
+
+  await step("landing", async () => {
+    const response = await fetch(`${base}${invitation.link}`, {
+      redirect: "manual",
+      headers: { Accept: "text/html" },
+    });
+    const html = await response.text();
+    if (response.status !== 200) {
+      fail(`the link page answered ${response.status}`);
+    }
+    if (
+      !html.includes(`<title>Un message vous attend — ${productName}</title>`)
+    ) {
+      fail("the link page has not the generic title");
+    }
+    const head = await fetch(`${base}${invitation.link}`, {
+      method: "HEAD",
+      redirect: "manual",
+    });
+    const body = await head.text();
+    if (head.status !== 200 || body !== "") {
+      fail(`HEAD answered ${head.status} with a body of ${body.length} bytes`);
+    }
+  });
+
+  const invitee = await step("proof", async () => {
+    let requested = await formPost(base, `${invitation.link}/code`, {
+      email: inviteeAddress,
+    });
+    if (requested.status === 429) {
+      await requested.text();
+      const wait = Number(requested.headers.get("retry-after"));
+      await new Promise((resolveDelay) =>
+        setTimeout(
+          resolveDelay,
+          (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 65) : 61) * 1000,
+        ),
+      );
+      requested = await formPost(base, `${invitation.link}/code`, {
+        email: inviteeAddress,
+      });
+    }
+    if (requested.status !== 200) {
+      fail(`the code request answered ${requested.status}`);
+    }
+    await requested.text();
+    const code = /^([0-9]{6}) /.exec(
+      newestDevMailboxSubject(inviteeAddress),
+    )?.[1];
+    if (!code) {
+      fail("the dev mailbox subject carries no six-digit code");
+    }
+    const verified = await formPost(base, "/connexion/code", {
+      email: inviteeAddress,
+      code,
+      next: invitation.link,
+    });
+    await verified.text();
+    const cookie = cookieHeader(verified);
+    if (verified.status !== 302 || !cookie.includes("session_token=")) {
+      fail(`the code answered ${verified.status}`);
+    }
+    const named = await formPost(
+      base,
+      "/bienvenue",
+      { name: "Relay Smoke Invité", next: invitation.link },
+      cookie,
+    );
+    await named.text();
+    if (named.status !== 302) {
+      fail(`the name step answered ${named.status}`);
+    }
+    return { cookie };
+  });
+
+  const claimed = await step("claim", async () => {
+    const decision = await pageAs(base, invitation.link, invitee.cookie);
+    if (decision.status !== 200) {
+      fail(`the decision page answered ${decision.status}`);
+    }
+    if (decision.html.includes(inviteBrief.title)) {
+      fail("the decision page shows the brief before the acceptance");
+    }
+    const accepted = await formPost(
+      base,
+      `${invitation.link}/accepter`,
+      {},
+      invitee.cookie,
+    );
+    await accepted.text();
+    const guide = /^\/premiers-pas\/[0-9a-f]{32}$/.exec(
+      accepted.headers.get("location") ?? "",
+    )?.[0];
+    if (accepted.status !== 303 || !guide) {
+      fail(`accepting the invitation answered ${accepted.status}`);
+    }
+    return { guide };
+  });
+
+  await step("confirm", async () => {
+    const list = await pageAs(base, "/contacts", sessionCookie);
+    const requestPath = /\/contacts\/demandes\/[A-Za-z0-9_-]+/.exec(
+      list.html,
+    )?.[0];
+    if (list.status !== 200 || !requestPath) {
+      fail("A's contacts page shows no request to confirm");
+    }
+    const request = await pageAs(base, requestPath, sessionCookie);
+    if (request.status !== 200) {
+      fail(`the request page answered ${request.status}`);
+    }
+    const confirmed = await formPost(
+      base,
+      `${requestPath}/confirmer`,
+      {},
+      sessionCookie,
+    );
+    await confirmed.text();
+    if (
+      confirmed.status !== 303 ||
+      confirmed.headers.get("location") !== "/contacts?msg=invitation-confirmee"
+    ) {
+      fail(`confirming the request answered ${confirmed.status}`);
+    }
+  });
+
+  await step("read-invite", async () => {
+    const guide = await pageAs(base, claimed.guide, invitee.cookie);
+    if (
+      guide.status !== 200 ||
+      !guide.html.includes("Votre message est prêt")
+    ) {
+      fail("the guide does not say the message is ready");
+    }
+    const messagePath = /\/messages\/msg_[A-Za-z0-9_-]{22}/.exec(
+      guide.html,
+    )?.[0];
+    if (!messagePath) {
+      fail("the guide links to no message");
+    }
+    const file = await fetch(`${base}${messagePath}/original.md`, {
+      redirect: "manual",
+      headers: { Cookie: invitee.cookie },
+    });
+    if (file.status !== 200) {
+      fail(`the download answered ${file.status}`);
+    }
+    const digest = createHash("sha256")
+      .update(Buffer.from(await file.arrayBuffer()))
+      .digest("hex");
+    if (digest !== inviteDigest) {
+      fail("the downloaded brief does not match the canonical brief");
+    }
+  });
+
+  await step("share", async () => {
+    const share = await pageAs(
+      base,
+      `/partager/${invitation.shareId}`,
+      sessionCookie,
+    );
+    if (share.status !== 200 || !share.html.includes("Invitation acceptée")) {
+      fail("the share page does not show the confirmed invitation");
     }
   });
 
