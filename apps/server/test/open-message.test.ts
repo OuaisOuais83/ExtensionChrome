@@ -139,6 +139,19 @@ describe("paginate (pure functions)", () => {
   });
 });
 
+describe("a cut by a cap", () => {
+  it("never leaves a zero-width joiner at the end of the kept text", () => {
+    const tail = `\n${TRUNCATION_MARKER}`;
+    const budget = PAGE_MAX_CHARS - Array.from(tail).length;
+    // The cut lands exactly after the joiner.
+    const text = `${"a".repeat(budget - 1)}\u200d${"b".repeat(200)}`;
+    const capped = capPage(text);
+    expect(capped.truncated).toBe(true);
+    expect(capped.text.endsWith(`a${tail}`)).toBe(true);
+    expect(capped.text.includes("\u200d")).toBe(false);
+  });
+});
+
 describe("open_message paging", () => {
   it("serves 120 000 code points in five pages that agree with the list and reassemble", async () => {
     const { a, b } = await readerPair("p4-om-long");

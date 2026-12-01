@@ -119,5 +119,10 @@ export function capPage(
     size += next;
     end += 1;
   }
+  // A cut right after a zero-width joiner would leave an invisible character with nothing to join:
+  // it is dropped with the cut (found by the assume-breach corpus, plan 04-11).
+  while (end > 0 && cps[end - 1] === "\u200d") {
+    end -= 1;
+  }
   return { text: `${cps.slice(0, end).join("")}${tail}`, truncated: true };
 }
