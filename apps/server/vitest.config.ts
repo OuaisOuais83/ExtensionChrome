@@ -80,6 +80,15 @@ export default defineConfig({
           INVITATIONS_ENABLED: "true",
           LEGAL_RESPONSABLE: "Responsable de test",
           LEGAL_CONTACT_RGPD: "donnees@relay.invalid",
+          // test-only site configuration (phase 7, decision B7): the hosts of production, and the
+          // four publisher values pinned to "" so that no test depends on a deploy-time value;
+          // the resolved state is tested in-process with a copy of the environment.
+          SITE_BASE_URL: "https://hopbrief.com",
+          SITE_HOSTS: "hopbrief.com,www.hopbrief.com",
+          LEGAL_PUBLISHER: "",
+          LEGAL_ADDRESS: "",
+          LEGAL_DIRECTOR: "",
+          LEGAL_CONTACT_EMAIL: "",
           TEST_MIGRATIONS: migrations,
           TEST_PUBLIC_SHA256: JSON.stringify(PUBLIC_SHA256),
           TEST_WRANGLER_CONFIG: WRANGLER_CONFIG,

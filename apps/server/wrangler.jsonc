@@ -71,7 +71,18 @@
     // empty legal value. INVITATION_SECRET is a Worker secret, never a var.
     "INVITATIONS_ENABLED": "false",
     "LEGAL_RESPONSABLE": "",
-    "LEGAL_CONTACT_RGPD": ""
+    "LEGAL_CONTACT_RGPD": "",
+    // Phase 7 (identity and landing page): the public site answers on hosts of its own, alongside the
+    // application host (src/site/config.ts). SITE_HOSTS never lists the connector host. The four
+    // LEGAL_* publisher values name the publisher in the legal notice (LCEN) and stay empty until the
+    // owner fills them. The apex and www custom domains are added to "routes" only at deploy, after
+    // the four values are filled (07-USER-SETUP.md); scripts/check-site-config.ts refuses otherwise.
+    "SITE_BASE_URL": "https://hopbrief.com",
+    "SITE_HOSTS": "hopbrief.com,www.hopbrief.com",
+    "LEGAL_PUBLISHER": "",
+    "LEGAL_ADDRESS": "",
+    "LEGAL_DIRECTOR": "",
+    "LEGAL_CONTACT_EMAIL": ""
   },
   "kv_namespaces": [
     {
