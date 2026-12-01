@@ -27,6 +27,14 @@ import {
   deconnexionPost,
 } from "./pages/connexion.tsx";
 import {
+  contactBlockGet,
+  contactBlockPost,
+  contactDeleteGet,
+  contactDeletePost,
+  contactGet,
+  contactUnblockPost,
+} from "./pages/contact-manage.tsx";
+import {
   contactRequestConfirmPost,
   contactRequestGet,
   contactRequestRefusePost,
@@ -179,6 +187,16 @@ app.get("/contacts/invitations/lien/:ticket", invitationLinkGet);
 app.get("/contacts/demandes/:id", contactRequestGet);
 app.post("/contacts/demandes/:id/confirmer", contactRequestConfirmPost);
 app.post("/contacts/demandes/:id/refuser", contactRequestRefusePost);
+// One contact (plan 05-05, UI-SPEC P25 to P28): its page, the two confirmations for deleting and
+// blocking, and the unblock. GET never changes state; every POST checks the same origin first and
+// takes the owner from the session only. Mounted after the /contacts/demandes routes so that a
+// literal segment keeps its meaning; the id is never trusted, the owner is in each statement.
+app.get("/contacts/:id", contactGet);
+app.get("/contacts/:id/supprimer", contactDeleteGet);
+app.post("/contacts/:id/supprimer", contactDeletePost);
+app.get("/contacts/:id/bloquer", contactBlockGet);
+app.post("/contacts/:id/bloquer", contactBlockPost);
+app.post("/contacts/:id/debloquer", contactUnblockPost);
 // The invitee's side: GET shows who invites and never writes; accept and refuse are POSTs.
 app.get("/invitations/:token", invitationGet);
 app.post("/invitations/:token/accepter", invitationAcceptPost);

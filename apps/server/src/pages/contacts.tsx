@@ -90,6 +90,12 @@ const COPY = {
   acceptedHeading: "Invitations acceptées",
   acceptedTag: "En attente de confirmation",
   acceptedOn: "Acceptée le",
+  manage: "Gérer le contact",
+  blockedHeading: "Contacts bloqués",
+  blockedTag: "Bloqué",
+  blockedOn: "Bloqué le",
+  blockedHelper:
+    "Une personne bloquée ne peut plus vous envoyer de message, et vous ne pouvez pas accepter ses invitations. Nous ne la prévenons pas. Juste après, elle voit la même chose qu'après une suppression ; ensuite, ses nouvelles invitations restent sans réponse, ce qui peut aussi arriver après une suppression. Si vous la débloquez et acceptez une de ses invitations, elle saura qu'elle n'est plus bloquée.",
   acceptedHelper:
     "Le contact apparaît dans « Mes contacts » dès que la personne l'a confirmé ; un e-mail vous prévient.",
   requestsHeading: "Demandes à confirmer",
@@ -114,6 +120,18 @@ const COPY = {
     "demande-refusee": {
       kind: "info",
       text: "Demande refusée. Cette personne n'est pas devenue votre contact.",
+    },
+    "contact-supprime": {
+      kind: "info",
+      text: "Contact supprimé. Vous ne pouvez plus vous envoyer de messages l'un à l'autre, et ses messages qui attendaient votre décision sont fermés. Les messages déjà acceptés restent lisibles jusqu'à leur expiration.",
+    },
+    "contact-bloque": {
+      kind: "info",
+      text: "Contact bloqué. Cette personne ne peut plus vous envoyer de message, et ses messages qui attendaient votre décision sont fermés. Les messages déjà acceptés restent lisibles jusqu'à leur expiration.",
+    },
+    "contact-debloque": {
+      kind: "info",
+      text: "Contact débloqué. Elle ne redevient pas votre contact pour autant : il faudra une invitation acceptée de chaque côté. Une invitation que vous avez déjà reçue d'elle et qui est encore valable peut servir.",
     },
   },
 } as const;
@@ -194,6 +212,17 @@ function CreateForm(props: { atCap: boolean; label: string }) {
         {fr(props.label)}
       </Button>
     </form>
+  );
+}
+
+// « Gérer le contact » on a contact row and on a blocked row: a secondary link to the viewer's own
+// contact id, with the address for a screen reader so that every row has its own name (WCAG 2.4.4).
+function ManageAction(props: { id: string; email: string }) {
+  return (
+    <Button variant="secondary" href={`/contacts/${props.id}`}>
+      {COPY.manage}
+      <span class="sr-only"> {props.email}</span>
+    </Button>
   );
 }
 
@@ -305,6 +334,7 @@ export function ContactsPage(props: ContactsPageProps) {
                         )}
                       </>
                     }
+                    action={<ManageAction id={row.id} email={row.email} />}
                   />
                 ))}
               </ul>
@@ -361,6 +391,32 @@ export function ContactsPage(props: ContactsPageProps) {
               ))}
             </ul>
             <LimitNote more={data.acceptedByMe.more} />
+          </section>
+        )}
+        {data.blocked.rows.length === 0 ? null : (
+          <section class="flow-section">
+            <h2>{COPY.blockedHeading}</h2>
+            <ul class="rows">
+              {data.blocked.rows.map((row) => (
+                <ListRow
+                  headingLevel={3}
+                  title={row.email}
+                  tag={
+                    <Tag variant="neutral" icon="ban">
+                      {COPY.blockedTag}
+                    </Tag>
+                  }
+                  meta={
+                    <p>
+                      {COPY.blockedOn} <Moment at={row.blockedAt} />
+                    </p>
+                  }
+                  action={<ManageAction id={row.id} email={row.email} />}
+                />
+              ))}
+            </ul>
+            <LimitNote more={data.blocked.more} />
+            <p>{fr(COPY.blockedHelper)}</p>
           </section>
         )}
         {withTimes ? <p class="caption">{COPY.timezone}</p> : null}
