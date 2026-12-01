@@ -173,11 +173,7 @@ describe("invisible characters", () => {
   });
 
   it("keeps the emoji sequences byte for byte", () => {
-    for (const emoji of [
-      "\u{1F469}‍\u{1F4BB}",
-      "1️⃣",
-      "❤️",
-    ]) {
+    for (const emoji of ["\u{1F469}‍\u{1F4BB}", "1️⃣", "❤️"]) {
       const { text, report } = run(`a ${emoji} b`);
       expect(text).toBe(`a ${emoji} b`);
       expect(report.invisibleRemoved).toBe(0);

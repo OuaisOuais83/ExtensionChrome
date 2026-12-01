@@ -5,7 +5,10 @@
 // src/read/sanitize.ts.
 import { describe, expect, it } from "vitest";
 import { sanitizeForModel } from "../src/read/sanitize.ts";
-import { assertNoLiveConstructs } from "./helpers/live-constructs.ts";
+import {
+  assertNoLiveConstructs,
+  liveConstructs,
+} from "./helpers/live-constructs.ts";
 
 const SEED = 0x04020001;
 const FUZZ_ITERATIONS = 30_000;
@@ -72,26 +75,54 @@ function show(input: string): string {
   return JSON.stringify(input).slice(0, 300);
 }
 
-describe("grammar fuzz", () => {
-  it(
-    `${FUZZ_ITERATIONS} seeded inputs leave no live construct`,
-    () => {
-      const random = prng(SEED);
-      for (let i = 0; i < FUZZ_ITERATIONS; i++) {
-        const input = generate(random);
-        try {
-          const { text, report } = sanitizeForModel(input);
-          assertNoLiveConstructs(text, "output");
-          expect(report.invisibleRemoved).toBeGreaterThanOrEqual(0);
-        } catch (error) {
-          throw new Error(
-            `fuzz failure, seed=${SEED} index=${i}: ${(error as Error).message}\ninput: ${show(input)}`,
-          );
-        }
+describe("oracle positive controls", () => {
+  it("finds each construct class in raw text", () => {
+    for (const [input, type] of [
+      ["![a](https://e.x/i.png)", "image"],
+      ["[a](https://e.x/)", "link"],
+      ["<https://e.x/>", "link"],
+      ["<svg onload=x>", "html"],
+      ["[a]: https://e.x/", "definition"],
+      ["[a]: https://e.x/\n\n[a]", "linkReference"],
+      ["a\u200Bb", "invisible"],
+      ["a\u{E0041}b", "invisible"],
+    ] as const) {
+      expect(
+        liveConstructs(input).map((f) => f.type),
+        input,
+      ).toContain(type);
+    }
+  });
+
+  it("the generator produces constructs often enough to mean something", () => {
+    const random = prng(SEED);
+    let flagged = 0;
+    const total = 1_000;
+    for (let i = 0; i < total; i++) {
+      if (liveConstructs(generate(random)).length > 0) {
+        flagged++;
       }
-    },
-    300_000,
-  );
+    }
+    expect(flagged / total).toBeGreaterThan(0.5);
+  });
+});
+
+describe("grammar fuzz", () => {
+  it(`${FUZZ_ITERATIONS} seeded inputs leave no live construct`, () => {
+    const random = prng(SEED);
+    for (let i = 0; i < FUZZ_ITERATIONS; i++) {
+      const input = generate(random);
+      try {
+        const { text, report } = sanitizeForModel(input);
+        assertNoLiveConstructs(text, "output");
+        expect(report.invisibleRemoved).toBeGreaterThanOrEqual(0);
+      } catch (error) {
+        throw new Error(
+          `fuzz failure, seed=${SEED} index=${i}: ${(error as Error).message}\ninput: ${show(input)}`,
+        );
+      }
+    }
+  }, 300_000);
 
   it("never throws and is deterministic on the fuzz alphabet", () => {
     const random = prng(SEED ^ 0xffff);
@@ -105,27 +136,23 @@ describe("grammar fuzz", () => {
 });
 
 describe("boundary fuzz", () => {
-  it(
-    `${BOUNDARY_ITERATIONS} inputs split at a random code point, each half alone, stay inert once joined`,
-    () => {
-      const random = prng(SEED ^ 0xb0a7);
-      for (let i = 0; i < BOUNDARY_ITERATIONS; i++) {
-        const input = generate(random);
-        const cps = Array.from(input);
-        const cut = Math.floor(random() * (cps.length + 1));
-        const left = cps.slice(0, cut).join("");
-        const right = cps.slice(cut).join("");
-        try {
-          const joined =
-            sanitizeForModel(left).text + sanitizeForModel(right).text;
-          assertNoLiveConstructs(joined, "joined output");
-        } catch (error) {
-          throw new Error(
-            `boundary failure, seed=${SEED ^ 0xb0a7} index=${i} cut=${cut}: ${(error as Error).message}\nleft: ${show(left)}\nright: ${show(right)}`,
-          );
-        }
+  it(`${BOUNDARY_ITERATIONS} inputs split at a random code point, each half alone, stay inert once joined`, () => {
+    const random = prng(SEED ^ 0xb0a7);
+    for (let i = 0; i < BOUNDARY_ITERATIONS; i++) {
+      const input = generate(random);
+      const cps = Array.from(input);
+      const cut = Math.floor(random() * (cps.length + 1));
+      const left = cps.slice(0, cut).join("");
+      const right = cps.slice(cut).join("");
+      try {
+        const joined =
+          sanitizeForModel(left).text + sanitizeForModel(right).text;
+        assertNoLiveConstructs(joined, "joined output");
+      } catch (error) {
+        throw new Error(
+          `boundary failure, seed=${SEED ^ 0xb0a7} index=${i} cut=${cut}: ${(error as Error).message}\nleft: ${show(left)}\nright: ${show(right)}`,
+        );
       }
-    },
-    300_000,
-  );
+    }
+  }, 300_000);
 });
