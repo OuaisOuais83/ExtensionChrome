@@ -1153,4 +1153,15 @@ describe("the stylesheet of the page script", () => {
       "/* phase 04.1: no new token · no new class · one attribute rule [hidden] · one page script (/notifications only) · pre-emit critique: P4 H4 E4 S4 R5 V4 */",
     );
   });
+
+  it("lets a long button label wrap inside the button: nothing widens the page at 320 px (plan 04.1-07)", async () => {
+    const response = await SELF.fetch(`${BASE}/assets/relay.css`);
+    const css = await response.text();
+    const rule = /\n\.btn \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).not.toBe("");
+    expect(rule).toContain("white-space: normal");
+    expect(rule).toContain("max-width: 100%");
+    expect(rule).toContain("min-width: 0");
+    expect(rule).not.toContain("nowrap");
+  });
 });

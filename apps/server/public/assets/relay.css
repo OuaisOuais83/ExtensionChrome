@@ -395,7 +395,10 @@ main:focus {
   line-height: var(--lh-label);
   text-align: center;
   text-decoration: none;
-  white-space: nowrap;
+  /* A long label wraps inside the button instead of widening the page (reflow at 320 px, plan 04.1-07). */
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
   cursor: pointer;
   outline: var(--ring-w) solid transparent;
   outline-offset: var(--ring-offset);
