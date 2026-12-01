@@ -31,6 +31,7 @@ import {
   UntrustedInline,
 } from "../ui/components.tsx";
 import {
+  CSP_PAGE,
   fmtInt,
   fr,
   Page,
@@ -106,6 +107,11 @@ function withInviteHeaders(response: Response): Response {
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("X-Robots-Tag", "noindex");
   response.headers.set("X-Frame-Options", "DENY");
+  // A redirect has no page, but it carries the same set as the page it leaves from.
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  if (!response.headers.has("Content-Security-Policy")) {
+    response.headers.set("Content-Security-Policy", CSP_PAGE);
+  }
   return response;
 }
 
