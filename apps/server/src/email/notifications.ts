@@ -110,6 +110,10 @@ export interface ContactRequestArgs {
   // The invitee's verified address, as stored by the sign-in (never a name they chose).
   inviteeEmail: string;
   invitationId: string;
+  // « invitation »: the request was born from an invitation that holds a brief (plan 06-10,
+  // UI-SPEC D66). Same kind, same subject, same single link; the sentences say that the address was
+  // verified and that the brief is only handed over after the inviter's confirmation.
+  variant?: "invitation";
 }
 
 function footerOf(productName: string): string {
@@ -122,14 +126,21 @@ function footerOf(productName: string): string {
 export function buildContactRequestMail(args: ContactRequestArgs): MailMessage {
   const link = `${args.baseUrl.replace(/\/+$/, "")}/contacts/demandes/${args.invitationId}`;
   const greeting = "Bonjour,";
+  const held = args.variant === "invitation";
   const accepted = fr(
-    `${args.inviteeEmail} a accepté votre invitation à devenir contact.`,
+    held
+      ? `${args.inviteeEmail} a accepté votre invitation. Cette adresse a été vérifiée par ${args.productName}.`
+      : `${args.inviteeEmail} a accepté votre invitation à devenir contact.`,
   );
   const open = fr(
-    "Rien n'est créé tant que vous n'avez pas confirmé. Pour confirmer ou refuser, ouvrez cette page :",
+    held
+      ? "Le brief que vous lui avez envoyé ne lui est remis qu'après votre confirmation. Pour confirmer ou refuser, ouvrez cette page :"
+      : "Rien n'est créé tant que vous n'avez pas confirmé. Pour confirmer ou refuser, ouvrez cette page :",
   );
   const stranger = fr(
-    "Vous ne reconnaissez pas cette adresse ? Refusez la demande depuis la page, ou ignorez cet e-mail.",
+    held
+      ? "Vous ne reconnaissez pas cette adresse ? Refusez la demande : le brief sera effacé sans être remis."
+      : "Vous ne reconnaissez pas cette adresse ? Refusez la demande depuis la page, ou ignorez cet e-mail.",
   );
   const footer = footerOf(args.productName);
   const text = [
@@ -162,14 +173,52 @@ export interface ContactConfirmedArgs {
   to: string;
   // The inviter's verified address.
   inviterEmail: string;
+  // The id of the invitation whose brief was just released (plan 06-10, UI-SPEC D66). Its presence
+  // selects the invitation variant: the one link is the invitee's guide, and the mail says that the
+  // message waits and that its text is not in the mail.
+  guideInvitationId?: string;
 }
 
 // To the invitee, when the inviter confirmed: the contact exists on both sides.
 export function buildContactConfirmedMail(
   args: ContactConfirmedArgs,
 ): MailMessage {
-  const link = `${args.baseUrl.replace(/\/+$/, "")}/contacts`;
+  const base = args.baseUrl.replace(/\/+$/, "");
   const greeting = "Bonjour,";
+  const footer = footerOf(args.productName);
+  const subject = `Votre contact est confirmé sur ${args.productName}`;
+  if (args.guideInvitationId !== undefined) {
+    const link = `${base}/premiers-pas/${args.guideInvitationId}`;
+    const confirmed = fr(
+      `${args.inviterEmail} a confirmé : vous êtes maintenant en contact, et son message vous attend.`,
+    );
+    const open = fr(
+      "Pour le lire ici ou dans votre Claude, ouvrez cette page :",
+    );
+    const notIncluded = "Le texte du message n'est pas inclus dans cet e-mail.";
+    const text = [
+      greeting,
+      "",
+      confirmed,
+      "",
+      open,
+      "",
+      link,
+      "",
+      notIncluded,
+      "",
+      footer,
+      "",
+    ].join("\n");
+    const html = htmlPage(
+      [greeting, confirmed, open],
+      link,
+      [notIncluded],
+      footer,
+    );
+    return { to: args.to, subject, text, html };
+  }
+  const link = `${base}/contacts`;
   const confirmed = fr(
     `${args.inviterEmail} a confirmé votre demande : vous êtes maintenant en contact.`,
   );
@@ -180,7 +229,6 @@ export function buildContactConfirmedMail(
   const stranger = fr(
     "Vous ne reconnaissez pas cette adresse ? Vous pouvez refuser chacun de ses messages.",
   );
-  const footer = footerOf(args.productName);
   const text = [
     greeting,
     "",
@@ -203,12 +251,7 @@ export function buildContactConfirmedMail(
     [rights, stranger],
     footer,
   );
-  return {
-    to: args.to,
-    subject: `Votre contact est confirmé sur ${args.productName}`,
-    text,
-    html,
-  };
+  return { to: args.to, subject, text, html };
 }
 
 export interface SendPendingArgs {

@@ -13,6 +13,7 @@ import {
 } from "../email/notifications.ts";
 import { type EmailTransport, selectSender } from "../email/sender.ts";
 import { logEvent } from "../log.ts";
+import { invitationForRequest } from "./invite/sender.ts";
 
 export type NotificationKind =
   | "message_received"
@@ -224,13 +225,23 @@ async function buildContactMail(
     baseUrl: env.PUBLIC_BASE_URL,
     to: row.recipient_email,
   };
-  return kind === "contact_request"
-    ? buildContactRequestMail({
-        ...common,
-        inviteeEmail: row.shown_email,
-        invitationId: row.invitation_id,
-      })
-    : buildContactConfirmedMail({ ...common, inviterEmail: row.shown_email });
+  // A request born from an invitation that holds a brief gets the invitation variant of the same
+  // kind (plan 06-10, UI-SPEC D66); the id on the row is the request's, the guide's is the
+  // invitation's. A plain phase-3 request keeps its own text.
+  const invitation = await invitationForRequest(env.DB, row.invitation_id);
+  if (kind === "contact_request") {
+    return buildContactRequestMail({
+      ...common,
+      inviteeEmail: row.shown_email,
+      invitationId: row.invitation_id,
+      ...(invitation === null ? {} : { variant: "invitation" as const }),
+    });
+  }
+  return buildContactConfirmedMail({
+    ...common,
+    inviterEmail: row.shown_email,
+    ...(invitation === null ? {} : { guideInvitationId: invitation.id }),
+  });
 }
 
 // A held send: only the user's address is read. Nothing about the request (recipient, size,
