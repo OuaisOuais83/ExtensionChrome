@@ -16,7 +16,7 @@ import {
   invitationsClosedText,
 } from "../src/read/invite-text.ts";
 import { Icon, type IconName } from "../src/ui/components.tsx";
-import { classSetOf, PHASE6_CSS_CLASSES } from "./helpers/css-classes.ts";
+import { CURRENT_CSS_CLASSES, classSetOf } from "./helpers/css-classes.ts";
 import { BASE } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -767,7 +767,8 @@ describe("phase 6 adds four CSS classes, no token and no icon", () => {
     const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
     const css = await response.text();
-    expect(classSetOf(css)).toEqual(PHASE6_CSS_CLASSES);
+    // Compared with the one class-set definition (single definition since 07-01).
+    expect(classSetOf(css)).toEqual(CURRENT_CSS_CLASSES);
     const stamp =
       "/* phase 6: no new token · no new colour · component added: ChoiceField (radio, checkbox) · Field variant: invite-code (Geist sans, tabular-nums; mono slots unchanged) · pre-emit critique: P4 H4 E4 S4 R5 V4 */";
     expect(css).toContain(stamp);

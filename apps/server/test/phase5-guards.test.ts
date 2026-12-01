@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { retryStuckNotifications } from "../src/core/notify.ts";
 import { runEgressMaintenance } from "../src/core/policy/egress.ts";
 import { Icon, type IconName } from "../src/ui/components.tsx";
-import { classSetOf, PHASE6_CSS_CLASSES } from "./helpers/css-classes.ts";
+import { CURRENT_CSS_CLASSES, classSetOf } from "./helpers/css-classes.ts";
 import { BASE } from "./helpers/oauth-flow.ts";
 import { callTool } from "./helpers/phase3.ts";
 import { person } from "./helpers/phase3-journey.ts";
@@ -249,7 +249,8 @@ describe("phase 5 adds no CSS class, no token and two icons", () => {
     const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
     const css = await response.text();
-    expect(classSetOf(css)).toEqual(PHASE6_CSS_CLASSES);
+    // Compared with the one class-set definition (single definition since 07-01).
+    expect(classSetOf(css)).toEqual(CURRENT_CSS_CLASSES);
     expect(css).toContain(
       "/* phase 5: no new token · no new class · icons added: undo-2, ban · pre-emit critique: P4 H4 E4 S4 R5 V4 */",
     );

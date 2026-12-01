@@ -54,7 +54,7 @@ import {
   assertServerAuthoredText,
   CONNECTOR_TOOL_NAMES,
 } from "./helpers/compromised-model.ts";
-import { classSetOf, PHASE6_CSS_CLASSES } from "./helpers/css-classes.ts";
+import { CURRENT_CSS_CLASSES, classSetOf } from "./helpers/css-classes.ts";
 import { BASE, captureConsole, mcpRpc } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -399,7 +399,8 @@ describe("the stylesheet", () => {
     // UI-SPEC D92 adds an attribute rule ([hidden]) only, never a class.
     const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
-    expect(classSetOf(await response.text())).toEqual(PHASE6_CSS_CLASSES);
+    // Compared with the one class-set definition (single definition since 07-01).
+    expect(classSetOf(await response.text())).toEqual(CURRENT_CSS_CLASSES);
   });
 });
 

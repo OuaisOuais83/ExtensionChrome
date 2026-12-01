@@ -77,7 +77,7 @@ import {
   rewrapKey,
   seal,
 } from "../src/vault/vault.ts";
-import { classSetOf, PHASE6_CSS_CLASSES } from "./helpers/css-classes.ts";
+import { CURRENT_CSS_CLASSES, classSetOf } from "./helpers/css-classes.ts";
 import { BASE, mcpRpc, signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -299,7 +299,8 @@ describe("the stylesheet", () => {
   it("has exactly the phase-3 class set plus the phase-6 classes (phase 4 adds none)", async () => {
     const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
-    expect(classSetOf(await response.text())).toEqual(PHASE6_CSS_CLASSES);
+    // Compared with the one class-set definition (single definition since 07-01).
+    expect(classSetOf(await response.text())).toEqual(CURRENT_CSS_CLASSES);
   });
 });
 

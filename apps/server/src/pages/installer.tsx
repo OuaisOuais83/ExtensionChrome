@@ -102,6 +102,11 @@ export const INSTALL_STEPS: readonly InstallStep[] = [
   },
 ];
 
+// The Free-plan sentence, exported once so that the landing page of the site (phase 7, D110) can
+// render the very same words as the install guide. Never edited without both pages in mind.
+export const FREE_PLAN_SENTENCE =
+  "Sur le plan gratuit de Claude, un seul connecteur personnalisé est possible. Si vous en avez déjà un, il faudra le retirer pour ajouter celui-ci.";
+
 // [À CONFIRMER] — Free-plan limit (research A10) and the Owner-only rule: reconcile with the
 // SPIKE-LOG measurement of a real account before the first external user.
 const COPY = {
@@ -109,8 +114,7 @@ const COPY = {
     "La première se fait ici, les autres dans Claude. Le lien de l'étape 2 prépare la fenêtre d'ajout, mais vous devez la valider vous-même.",
   phase:
     "Le service est en phase de test : depuis votre Claude relié, vous pouvez envoyer un brief à l'un de vos contacts, et lire ceux que vous avez acceptés sur le web. Après une lecture, vos envois attendent votre confirmation sur une page web.",
-  freePlan:
-    "Sur le plan gratuit de Claude, un seul connecteur personnalisé est possible. Si vous en avez déjà un, il faudra le retirer pour ajouter celui-ci.",
+  freePlan: FREE_PLAN_SENTENCE,
   connected: "Un Claude est déjà relié à votre compte.",
   connectedLink: "Voir les Claudes connectés",
   signIn: "Se connecter",
