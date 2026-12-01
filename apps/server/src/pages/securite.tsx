@@ -7,7 +7,7 @@
 // therefore in the present tense, and the second one says what these rules do not guarantee. The
 // purge of expired content (phase 5) is not stated in the present. Phase 04.1 delivers the browser
 // notifications (opt-in, revocable on the page Notifications, encrypted payload limited to the
-// verified address of the sender): the section « Notifications du navigateur » is therefore in the
+// verified address of the sender): the browser-notifications section is therefore in the
 // present tense. No sentence of this page may promise that an attack is impossible (UI-SPEC D31,
 // D35).
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
