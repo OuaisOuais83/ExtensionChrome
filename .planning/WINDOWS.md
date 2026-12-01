@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 19
+open_count: 18
 waived_count: 1
-fixed_count: 5
+fixed_count: 6
 total_count: 25
-last_updated: 2026-12-01T21:29:33.653Z
+last_updated: 2026-12-01T22:39:40.244Z
 ---
 
 # Broken Windows Ledger
@@ -37,7 +37,7 @@ last_updated: 2026-12-01T21:29:33.653Z
 | 20 | 5 | todo | apps/server/src/pages/envois.tsx |  | 05-09 Critique style-only findings for the Linear-inspired visual pass (phase 7): 'Retour aux envois' and 'Retour aux messages' links centred under left-aligned content on /envois/:id and P15-D pages (as WINDOWS 14); a 254-character or long local-part e-mail breaks inside the word in the identity card h2 at 320 px (overflow-wrap: anywhere, no horizontal scroll); /contacts/:id/bloquer lists eight consequences, long but each is an UI-SPEC-mandated honesty sentence (consider grouping under two sub-headings); the JumpLinks row wraps onto two lines at 320 px on /envois/:id; nav at 320 px measures 4 rows for a connected user with a held send (UI-SPEC D47 expected 3 or fewer; 3 rows without the held item), within the 04-12 limit of four | open |  | 2026-12-01T18:44:06.545Z |  |
 | 21 | 5 | unrun-verify | apps/server/test/ui-pages.test.ts |  | 05-09 OWNER CHECK PENDING (local, dev server, two real browser accounts, Claude Code linked to A): send a brief and ask 'ou en sont mes envois ?' (does Claude relay the state and the /envois link, is the contact name presented as unverified), Livre then Accepte then Transmis a Claude, recall confirmation (recipient, consequences, Garder le message before Rappeler le message), B sees 'Ce message a ete rappele', resend of the same brief leaves as a new message, block A from B (A's send refused like an unknown name), blocked invitation page, unblock, delete and re-invite; manual UI-SPEC list on /envois, /envois/:id, recall, /contacts/:id, delete and block confirmations: 320/375/414/768 px, 200 % zoom, keyboard only, VoiceOver or TalkBack on the three confirmation pages, dark mode, forced-colors and grayscale (Rappele, Bloque, red buttons; Playwright forced-colors emulation proves nothing), reduced motion, throttled network double click on each recall, delete, block and unblock button (one effect), nav row count at 320 px for a connected user with a held send | open |  | 2026-12-01T18:44:06.617Z |  |
 | 22 | 5 | unrun-verify | .planning/phases/05-suivi-rappel-et-blocage/05-09-PLAN.md |  | 05-09 OWNER CHECK PENDING (after the orchestrator deploy, production): 'ou en sont mes envois ?' on claude.ai web, Desktop and mobile app and how each surface relays list_sent and its /envois link; the hourly run observed in production (purge event in the logs, counts only, no content); recall and block from a phone; remote migration 0012_lifecycle applied before the code | open |  | 2026-12-01T18:44:06.678Z |  |
-| 23 | 6 | stub | apps/server/src/pages/invite.tsx |  | 06-03 tracer: the acceptance redirect /premiers-pas/<id>, the own-invitation action /partager/<id> and the link /securite#invitations point to pages built by later plans (06-04, 06-08, 06-12); the landing and decision pages carry no refuse, report or Google path yet (06-05, 06-06). Resolved when those plans land | open |  | 2026-12-01T20:06:30.785Z |  |
+| 23 | 6 | stub | apps/server/src/pages/invite.tsx |  | 06-03 tracer: the acceptance redirect /premiers-pas/<id>, the own-invitation action /partager/<id> and the link /securite#invitations point to pages built by later plans (06-04, 06-08, 06-12); the landing and decision pages carry no refuse, report or Google path yet (06-05, 06-06). Resolved when those plans land | fixed |  | 2026-12-01T20:06:30.785Z | 2026-12-01T22:39:40.244Z |
 | 24 | 6 | deviation | apps/server/src/mcp/tools/send-message.ts |  | 06-03 interim until 06-07: the address branch covers only an address with no account (an existing account that is no contact keeps the phase-3 refusal, so an authenticated sender can tell the two apart while the flag is open; the flag is off in production); the structured result fits the phase-5 schema as status pending with the masked hint in recipient.email. 06-07 unifies D76 and widens the schema (P16) | fixed |  | 2026-12-01T20:06:30.844Z | 2026-12-01T21:29:33.653Z |
 | 25 | 6 | stub | apps/server/src/pages/invite.tsx |  | 06-05: the decision page (P35) and the block page link to /i/<token>/refuser and /i/<token>/signaler, which plan 06-06 builds (P37, P38, P40); until then both answer the router's 404. Resolved when 06-06 lands | fixed |  | 2026-12-01T20:48:00.892Z | 2026-12-01T21:04:14.746Z |
 
@@ -336,10 +336,10 @@ last_updated: 2026-12-01T21:29:33.653Z
     "file": "apps/server/src/pages/invite.tsx",
     "line": null,
     "description": "06-03 tracer: the acceptance redirect /premiers-pas/<id>, the own-invitation action /partager/<id> and the link /securite#invitations point to pages built by later plans (06-04, 06-08, 06-12); the landing and decision pages carry no refuse, report or Google path yet (06-05, 06-06). Resolved when those plans land",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-01T20:06:30.785Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-01T22:39:40.244Z",
     "milestone": null
   },
   {
