@@ -11,8 +11,20 @@
 // messages, the recall by the sender, the sender's follow-up and the deletion and blocking of a
 // contact: the two sections placed after the limits are therefore in the present tense, and the
 // statement quoted above holds nothing back any more.
+// Phase 6 delivers the invitation of a person who has no account yet: the section « Si quelqu'un
+// vous a invité(e) » (id invitations) is therefore in the present tense and rendered only while
+// invitations are open (the flag on and both legal values filled). It is addressed to the invited
+// person, who may never have used the service, and it says what is kept, for how long and how to
+// object. [À VALIDER PAR UN JURISTE] (UI-SPEC D69): the whole section is held for a legal review
+// before the public launch; the marker is a contract note, never rendered, and the flag stays off
+// in production until that review is done (owner decision).
 // No sentence of this page may promise that an attack is impossible (UI-SPEC D31, D35).
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
+import {
+  INVITE_LIMITS,
+  invitationsOpen,
+  legalValues,
+} from "../core/invite/config.ts";
 import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
 import { MESSAGE_TTL_MS } from "../core/send-message.ts";
 import { Card } from "../ui/components.tsx";
@@ -26,7 +38,43 @@ interface Section {
   quote?: true;
 }
 
-function sections(productName: string): Section[] {
+// What the page reads from the configuration: the product name, and the three values that decide
+// whether the invitees' notice exists and fill its placeholders.
+export type SecuriteEnv = Pick<
+  Env,
+  | "PRODUCT_NAME"
+  | "INVITATIONS_ENABLED"
+  | "LEGAL_RESPONSABLE"
+  | "LEGAL_CONTACT_RGPD"
+>;
+
+// The notice of the invited person (UI-SPEC « /securite new section »). The two durations come
+// from INVITE_LIMITS: the validity of a link, and that validity plus the grace after which the
+// row itself is deleted.
+function invitationsSection(env: SecuriteEnv): Section {
+  const product = env.PRODUCT_NAME;
+  const { responsable, contactRgpd } = legalValues(env);
+  const ttl = fmtDuration(INVITE_LIMITS.linkTtlMs);
+  const deleteAfter = fmtDuration(
+    INVITE_LIMITS.linkTtlMs + INVITE_LIMITS.purgeGraceMs,
+  );
+  return {
+    title: "Si quelqu'un vous a invité(e)",
+    id: "invitations",
+    paragraphs: [
+      `Un utilisateur de ${product} peut vous envoyer un message avant que vous ayez un compte. Il nous donne alors votre adresse e-mail et vous transmet lui-même un lien. Nous ne vous écrivons pas pour cela.`,
+      `Responsable du traitement : ${responsable}. Contact pour vos données : ${contactRgpd}.`,
+      "Ce que nous gardons avant que vous agissiez : une empreinte de votre adresse (pas l'adresse elle-même), une version masquée visible par l'expéditeur seul (première lettre et domaine), et le message, chiffré. Le but : vous transmettre le message de l'expéditeur, vérifier qu'il vous est destiné et empêcher les abus. Base légale : notre intérêt légitime et celui de l'expéditeur à vous transmettre ce message.",
+      `Si vous ne faites rien, l'invitation expire après ${ttl} et ces données sont effacées au plus tard ${deleteAfter} après l'envoi.`,
+      "Quand vous indiquez votre adresse et demandez un code, nous vous envoyons ce code par notre prestataire d'e-mail. Si vous le saisissez, votre compte est créé. Si vous acceptez l'invitation, l'expéditeur voit votre adresse et le nom que vous avez choisi, puis confirme le contact.",
+      `Vous pouvez refuser une invitation depuis la page du lien sans créer de compte. Pour ne plus recevoir aucune invitation, vous pouvez le demander après avoir prouvé votre adresse, ou en écrivant à ${contactRgpd} ; nous gardons alors une empreinte de votre adresse pour respecter ce choix, jusqu'à ce que vous nous demandiez le contraire. Vous pouvez aussi exercer vos droits d'accès, d'effacement et d'opposition auprès de ${contactRgpd}, et adresser une réclamation à la CNIL.`,
+      "Ces données sont hébergées dans l'Union européenne.",
+    ].map(fr),
+  };
+}
+
+function sections(env: SecuriteEnv): Section[] {
+  const productName = env.PRODUCT_NAME;
   // The window is the runtime constant, never a literal duration.
   const window = fmtDuration(TAINT_TTL_MS);
   // The validity of a message, the same constant that sets expires_at at send time.
@@ -97,6 +145,9 @@ function sections(productName: string): Section[] {
         "Le rappel, la suppression et le blocage se font uniquement sur les pages web de ce service : aucun outil de votre Claude ne peut les déclencher. Les messages que vous avez envoyés avant une suppression ou un blocage restent chez la personne concernée, qui peut encore les accepter ou les refuser ; pour les retirer, rappelez-les tant qu'ils ne sont pas transmis à son Claude.",
       ].map(fr),
     },
+    // After the phase-5 sections, before the places the data lives; absent while invitations are
+    // closed, so a flag-off deployment shows the page exactly as before.
+    ...(invitationsOpen(env) ? [invitationsSection(env)] : []),
     {
       title: "Où sont vos données",
       paragraphs: [
@@ -128,8 +179,8 @@ function sections(productName: string): Section[] {
 }
 
 // hono/jsx escapes every interpolated string.
-function SecuritePage(props: { productName: string; nav?: NavState }) {
-  const { productName } = props;
+function SecuritePage(props: { env: SecuriteEnv; nav?: NavState }) {
+  const productName = props.env.PRODUCT_NAME;
   return (
     <Page
       title="Sécurité et confidentialité"
@@ -142,7 +193,7 @@ function SecuritePage(props: { productName: string; nav?: NavState }) {
         <header>
           <h1>{`Sécurité et confidentialité — ${productName}`}</h1>
         </header>
-        {sections(productName).map((section) => (
+        {sections(props.env).map((section) => (
           <section>
             <h2 id={section.id}>{section.title}</h2>
             {section.quote ? (
@@ -160,8 +211,8 @@ function SecuritePage(props: { productName: string; nav?: NavState }) {
 }
 
 export function renderSecuritePage(
-  productName: string,
+  env: SecuriteEnv,
   nav?: NavState,
 ): Promise<Response> {
-  return renderPage(SecuritePage({ productName, nav }));
+  return renderPage(SecuritePage({ env, nav }));
 }

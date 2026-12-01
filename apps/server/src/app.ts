@@ -281,12 +281,8 @@ app.get("/envois/:id", envoiGet);
 app.get("/envois/:id/rappeler", rappelerGet);
 app.post("/envois/:id/rappeler", rappelerPost);
 // Public confidentiality page; both paths serve the same page, no redirect.
-app.get("/securite", async (c) =>
-  renderSecuritePage(c.env.PRODUCT_NAME, await navFor(c)),
-);
-app.get("/security", async (c) =>
-  renderSecuritePage(c.env.PRODUCT_NAME, await navFor(c)),
-);
+app.get("/securite", async (c) => renderSecuritePage(c.env, await navFor(c)));
+app.get("/security", async (c) => renderSecuritePage(c.env, await navFor(c)));
 // Sign-in by e-mail code (plan 02-03). Writes check the same origin before any state change.
 app.get("/connexion", connexionGet);
 app.post("/connexion/email", connexionEmailPost);

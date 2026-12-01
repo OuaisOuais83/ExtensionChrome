@@ -115,6 +115,11 @@ const INVITATIONS = [
   "Ces données sont hébergées dans l'Union européenne.",
 ];
 
+// A text node as nodesOf reads it: the product name replaced.
+function masked(text: string): string {
+  return text.replaceAll(env.PRODUCT_NAME, "{PRODUCT_NAME}");
+}
+
 // The h2 sequence of the page, in order (phase 5 inserts the two new sections after #limites,
 // phase 6 the notice of the invited person after them while invitations are open).
 const H2_SEQUENCE = [
@@ -145,8 +150,9 @@ function nodesOf(html: string): string[] {
 
 // The part of the page from one h2 to another.
 function sectionsHtml(html: string, first: string, after: string): string {
-  const start = html.indexOf(`>${first}</h2>`);
-  const end = html.indexOf(`>${after}</h2>`);
+  // hono/jsx writes an apostrophe as &#39;.
+  const start = html.indexOf(`>${first.replaceAll("'", "&#39;")}</h2>`);
+  const end = html.indexOf(`>${after.replaceAll("'", "&#39;")}</h2>`);
   return html.slice(start, end);
 }
 
@@ -266,7 +272,7 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
       INVITATIONS_TITLE,
       ...CONSERVATION,
       ...SUIVI,
-      ...INVITATIONS.map(flatten),
+      ...INVITATIONS.map(flatten).map(masked),
     ]);
     const actual = nodesOf(html).filter(
       (node) =>
@@ -568,7 +574,7 @@ describe("the invitees' notice when invitations are closed", () => {
     const closed = await render({ INVITATIONS_ENABLED: "false" });
     const notice = new Set<string>([
       INVITATIONS_TITLE,
-      ...INVITATIONS.map(flatten),
+      ...INVITATIONS.map(flatten).map(masked),
     ]);
     const withoutNotice = nodesOf(open.html).filter(
       (node) => !notice.has(flatten(node)),
