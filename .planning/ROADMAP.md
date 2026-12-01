@@ -251,14 +251,14 @@ Plans:
   2. L'expéditeur rappelle un message pas encore lu ; le destinataire ne peut plus l'ouvrir, ni dans Claude ni sur le web.
   3. Un message expire après le délai par défaut et n'est plus lisible nulle part ; l'expéditeur voit qu'il a expiré.
   4. L'utilisateur supprime ou bloque un contact ; ce contact ne peut plus lui envoyer de message, et un contact bloqué ne peut pas non plus lui renvoyer d'invitation.
-**Plans:** 1/9 plans executed
+**Plans:** 2/9 plans executed
 
 Plans:
 **Wave 1** *(blocked on phase 4 completion: every 04-*-SUMMARY.md)*
 - [x] 05-01-PLAN.md — Vague 0 : rapprochement des interfaces des phases 3 et 4, migration 0011 (date de statut du contact, réclamation silencieuse, index), journal de la phase 5 ; traceur : `/envois` → détail → confirmation → rappel par POST, contenu effacé dans le même lot, le destinataire ne peut plus l'ouvrir ni sur le web ni dans Claude (vague 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 05-02-PLAN.md — Pages « Messages envoyés » complètes : six états, légende, états vides, texte envoyé dans la boîte « Écrit par votre Claude », empreinte, confirmation du rappel par état, icônes `undo-2` et `ban` vérifiées, entrée de navigation, retour après connexion (vague 2)
+- [x] 05-02-PLAN.md — Pages « Messages envoyés » complètes : six états, légende, états vides, texte envoyé dans la boîte « Écrit par votre Claude », empreinte, confirmation du rappel par état, icônes `undo-2` et `ban` vérifiées, entrée de navigation, retour après connexion (vague 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 05-03-PLAN.md — Rappel jusqu'au bout : renvoi le jour même comme nouveau message (D42, idempotence conservée), rappel et première lecture par Claude mutuellement exclusifs, aucun e-mail pour un message fermé, pages « Rappelé » / « Expiré » et lignes de transparence du destinataire (vague 3)
@@ -350,7 +350,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 2. Compte et connecteur | 8/8 | In Progress | - |
 | 3. Envoi de brief entre contacts | 10/10 | In Progress | - |
 | 4. Lecture dans Claude sans danger | 12/12 | In Progress | - |
-| 5. Suivi, rappel et blocage | 1/9 | In Progress | - |
+| 5. Suivi, rappel et blocage | 2/9 | In Progress | - |
 | 6. Invitation par lien magique | 0/12 | Planned | - |
 
 ### Phase 7: Identité visuelle et page d'accueil

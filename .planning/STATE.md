@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 05
 current_phase_name: Suivi, rappel et blocage
 status: executing
-stopped_at: Completed 05-01-PLAN.md
-last_updated: "2026-12-01T14:02:27.991Z"
+stopped_at: Completed 05-02-PLAN.md
+last_updated: "2026-12-01T14:23:03.899Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 05 execution started
-state_head: 302be1394c0ea1fc92c1318cd5a7b50b29339769
+state_head: c0ab527da5faa778b043399c45221573e8d0a7bd
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 65
-  completed_plans: 45
+  completed_plans: 46
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 05 (Suivi, rappel et blocage) — EXECUTING
-Plan: 2 of 9
+Plan: 3 of 9
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 05 execution started
 
@@ -101,6 +101,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04.1 P06 | 14 min | 2 tasks | 14 files |
 | Phase 04.1 P07 | 19 min | 3 tasks | 10 files |
 | Phase 05 P01 | 55 min | 2 tasks | 12 files |
+| Phase 5 P02 | 24 min | 3 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -221,6 +222,10 @@ Recent decisions affecting current work:
 - [Phase Deploy 2026-12-01]: Phase 04.1 complète déployée : paire VAPID posée une seule fois (vapid-keys.ts --put), Worker version 8c1c97ae (commit c74ffba), SMOKE PUBLIC OK ; /assets/push/sw.js 200 avec CSP default-src 'none' ; /securite#notifications en ligne. Contrôles porteur en attente : push réel Chrome/Firefox/Safari, phrase de préférences sur les surfaces Claude.
 - [Phase 05]: Migration of phase 5 is 0012_lifecycle (0011 taken by phase 04.1); status_at is set only by phase-5 status writes, readers use COALESCE(status_at, created_at)
 - [Phase 05]: A recall that changes nothing answers 303 to /envois/<id>?msg=rappel-impossible; a malformed id gets the 404 page; effectiveState is the single read-time state rule
+- [Phase 5]: 05-02: fmtDuration renders whole days from two days up; one day stays « 24 heures » so the 04.1 reminder copy keeps its words
+- [Phase 5]: 05-02: a hash mismatch on /envois/:id is a full 500 page that still offers the recall while the state allows it
+- [Phase 5]: 05-02: the sent text is rendered only inside UntrustedBlock self-claude after the recomputed SHA-256 equals the receipt; a failed read re-reads the message once before answering 500
+- [Phase 5]: 05-02: next allow-list gains /envois, /envois/msg_*, /envois/msg_*/rappeler and the three /contacts/ct_* pages; /connexion context sentence only for /envois pages
 
 ### Pending Todos
 
@@ -244,6 +249,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T14:02:27.914Z
-Stopped at: Completed 05-01-PLAN.md
+Last session: 2026-12-01T14:23:03.829Z
+Stopped at: Completed 05-02-PLAN.md
 Resume file: None
