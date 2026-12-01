@@ -2,6 +2,7 @@
 // from a confirmation page. Covers the list (empty, one, many, same name twice, 50-row cap),
 // Paris time, the revoke flow end to end (access 401, refresh invalid_grant, the other Claude
 // untouched), the same-origin rule, cross-account refusal (IDOR) and the installer banner.
+import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -13,6 +14,7 @@ import { InstallerPage } from "../src/pages/installer.tsx";
 import { CSP_PAGE } from "../src/ui/page.tsx";
 import {
   authorizeAndApprove,
+  BASE,
   CLAUDE_CALLBACK,
   type ConsoleCapture,
   captureConsole,
@@ -211,16 +213,22 @@ describe("GET /appareils", () => {
     await connect(cookie, "Claude (test)");
     const shown = await page("/appareils", cookie);
     expect(shown.text).toContain(line);
+    // The nav context is read for a browser (Accept: text/html), like every real visit.
+    const browser = await SELF.fetch(`${BASE}/appareils`, {
+      headers: { Accept: "text/html", Cookie: cookie },
+    });
+    const nav =
+      /<nav class="nav"[\s\S]*?<\/nav>/.exec(await browser.text())?.[0] ?? "";
+    expect(nav).toContain("Claudes connectés");
+    expect(nav).not.toContain("Installer");
     expect(shown.html).toMatch(
-      /<a [^>]*href="\/installer"[^>]*>Voir l'installation<\/a>/,
+      /<a [^>]*href="\/installer"[^>]*>Voir l(?:'|&#39;)installation<\/a>/,
     );
     expect(shown.text.split("Voir l'installation")).toHaveLength(2);
     // Under the list, and « Installer » is gone from the nav.
     expect(shown.text.indexOf(line)).toBeGreaterThan(
       shown.text.indexOf("Retirer l'accès"),
     );
-    const nav = /<nav class="nav"[\s\S]*?<\/nav>/.exec(shown.html)?.[0] ?? "";
-    expect(nav).not.toContain("Installer");
   });
 
   it("lists two connections of the account, most recent activity first, each with its facts and action", async () => {

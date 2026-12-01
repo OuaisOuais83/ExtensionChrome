@@ -45,6 +45,9 @@ const COPY = {
   noActivity: "Aucune activité depuis la connexion",
   timezone: "Heures de Paris.",
   limit: "Les 50 accès les plus récents sont affichés.",
+  another:
+    "Pour relier un autre Claude, sur un autre appareil ou dans Claude Code, suivez à nouveau l'installation.",
+  anotherLink: "Voir l'installation",
   remove: "Retirer l'accès",
   emptyHeading: "Aucun Claude n'est relié à votre compte.",
   emptyBody:
@@ -184,6 +187,9 @@ export function AppareilsPage(props: AppareilsPageProps) {
             </ul>
             <p class="caption">{COPY.timezone}</p>
             {props.truncated ? <p class="caption">{COPY.limit}</p> : null}
+            <p>
+              {fr(COPY.another)} <a href="/installer">{COPY.anotherLink}</a>
+            </p>
           </>
         )}
       </div>

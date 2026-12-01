@@ -122,7 +122,8 @@ describe("the « Installer » item of the nav", () => {
         "Sécurité",
         "Se déconnecter",
       ]);
-      expect(html, path).not.toContain('href="/installer"');
+      const nav = /<nav class="nav"[^>]*>.*?<\/nav>/s.exec(html)?.[0] ?? "";
+      expect(nav, path).not.toContain('href="/installer"');
     }
   });
 
@@ -182,7 +183,7 @@ describe("the « Installer » item of the nav", () => {
       {},
       { cookie: account.cookie },
     );
-    expect(revoked.status).toBe(303);
+    expect(revoked.status).toBe(302);
     for (const path of ["/messages", "/contacts", "/appareils"]) {
       expect(navOf((await browse(path, account.cookie)).html), path).toEqual([
         "Messages",

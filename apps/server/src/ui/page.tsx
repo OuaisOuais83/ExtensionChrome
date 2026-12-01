@@ -9,7 +9,7 @@
 // nonce, and every other page keeps CSP_PAGE and carries no script element.
 import type { Child } from "hono/jsx";
 import { Button } from "./components.tsx";
-import { currentPendingCount } from "./nav-context.ts";
+import { currentConnectedCount, currentPendingCount } from "./nav-context.ts";
 
 export const CSP_PAGE =
   "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -210,10 +210,14 @@ function pendingNavItem(count: number | null): NavItem | null {
 
 function visibleNavItems(nav: NavState | undefined): NavItem[] {
   const signedIn = nav?.signedIn ?? false;
+  // « Installer » leaves the signed-in nav once a Claude is connected (UI-SPEC D47, decision P9).
+  // A count that is unknown (null) keeps it: fail visible.
+  const connected = signedIn && (currentConnectedCount() ?? 0) > 0;
   const items = NAV_ITEMS.filter(
     (item) =>
-      item.when === "always" ||
-      (item.when === "signedIn" ? signedIn : !signedIn),
+      !(connected && item.key === "installer") &&
+      (item.when === "always" ||
+        (item.when === "signedIn" ? signedIn : !signedIn)),
   );
   const pending = signedIn ? pendingNavItem(currentPendingCount()) : null;
   if (pending === null) {
