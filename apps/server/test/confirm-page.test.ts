@@ -11,12 +11,18 @@ import {
   CANON_VERSION,
   canonicalBriefMarkdown,
 } from "@relay/shared";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   fmtDuration,
   pendingSubject,
   TAINT_TTL_MS,
 } from "../src/core/policy/egress.ts";
+import {
+  type CAP_NUMBER,
+  LIMITS,
+  nextWindowStart,
+  windowStart,
+} from "../src/core/policy/limits.ts";
 import { fmtDay, fmtInt, fmtTime } from "../src/ui/page.tsx";
 import { keyringFromEnv, seal } from "../src/vault/vault.ts";
 import { BASE, captureConsole, signInTestUser } from "./helpers/oauth-flow.ts";
@@ -28,7 +34,11 @@ import {
   insertContactPair,
   sampleBrief,
 } from "./helpers/phase3.ts";
-import { setDisplayName, tableSnapshot } from "./helpers/phase4.ts";
+import {
+  seedAcceptedMessage,
+  setDisplayName,
+  tableSnapshot,
+} from "./helpers/phase4.ts";
 import {
   decode,
   freshEmail,
@@ -1248,5 +1258,360 @@ describe("confirmation page", () => {
       expect(await countRows("message", "sender_id = ?1", [c.id])).toBe(before);
       expect((await stateOf(seeded.id))?.status).toBe("confirmed");
     });
+  });
+});
+
+// A held send confirmed beyond a cap of the account (plan 04-08, UI-SPEC « Limit at confirmation »):
+// the same caps as the tool, a 409 page, the request kept, the time when a retry is possible.
+describe("a cap at confirmation", () => {
+  const MINUTE = 60 * 1000;
+  const HOUR = 60 * MINUTE;
+  const LEAD = "L'envoi n'a pas pu partir.";
+  let recipient: { id: string; email: string; cookie: string };
+
+  beforeAll(async () => {
+    recipient = await simpleUser("p4-cap-r");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // A decider with an active contact to the shared recipient and a request held for it.
+  async function held(
+    prefix: string,
+    at: { createdAt: number; expiresAt: number },
+  ) {
+    const decider = await simpleUser(prefix);
+    const pair = await insertContactPair(decider.id, recipient.id);
+    const seeded = await seedPending({
+      userId: decider.id,
+      recipientId: recipient.id,
+      contactId: pair.aToB,
+      brief: briefOf(CANARY),
+      ...at,
+    });
+    return { decider, seeded };
+  }
+
+  function bucket(key: string, start: number, count: number) {
+    return env.DB.prepare(
+      "INSERT INTO rate_bucket(key, window_start, count) VALUES (?1, ?2, ?3)",
+    )
+      .bind(key, start, count)
+      .run();
+  }
+
+  async function countOf(key: string, start: number): Promise<number> {
+    const row = await env.DB.prepare(
+      "SELECT count FROM rate_bucket WHERE key = ?1 AND window_start = ?2",
+    )
+      .bind(key, start)
+      .first<{ count: number }>();
+    return row?.count ?? 0;
+  }
+
+  function limitLines(lines: string[]): Record<string, unknown>[] {
+    return lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "rate_limit");
+  }
+
+  // What every refused confirmation shows and keeps, whatever the code.
+  async function expectRefusedPage(
+    response: Response,
+    seeded: Seeded,
+    sentences: string[],
+  ) {
+    expect(response.status).toBe(409);
+    const html = await response.text();
+    const text = plain(strip(html));
+    expect(text).toContain(LEAD);
+    for (const sentence of sentences) {
+      expect(text).toContain(plain(sentence));
+    }
+    // An Alert error first in <main>, focused, before the heading.
+    const mainAt = html.indexOf("<main");
+    const alertAt = html.indexOf('role="alert"');
+    expect(mainAt).toBeGreaterThan(-1);
+    expect(alertAt).toBeGreaterThan(mainAt);
+    expect(alertAt).toBeLessThan(html.indexOf("<h1"));
+    const tag = /<div class="alert alert--error"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(tag).toContain('tabindex="-1"');
+    expect(tag).toContain("autofocus");
+    // The request is kept and can be confirmed again: its form is there, its button enabled.
+    expect(html).toContain(`action="/confirmer/${seeded.id}/envoyer"`);
+    expect(html).not.toMatch(/<button[^>]*disabled/);
+    const state = await stateOf(seeded.id);
+    expect(state?.status).toBe("pending");
+    expect(state?.ciphertext).not.toBeNull();
+    expect(html).not.toMatch(/https?:\/\/(?!localhost)/);
+  }
+
+  it("refuses at the hourly cap, shows the retry hour and keeps the request", async () => {
+    const t = windowStart(Date.now(), "hour") + 50 * MINUTE;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t);
+    const { decider, seeded } = await held("p4-cap-h", {
+      createdAt: t - 5 * MINUTE,
+      expiresAt: t + 25 * MINUTE,
+    });
+    await bucket(
+      `u:${decider.id}:send:hour`,
+      windowStart(t, "hour"),
+      LIMITS.sendsPerHour,
+    );
+    capture = captureConsole();
+    const response = await post(
+      `/confirmer/${seeded.id}/envoyer`,
+      {},
+      { cookie: decider.cookie },
+    );
+    const next = nextWindowStart(t, "hour");
+    await expectRefusedPage(response, seeded, [
+      "Votre compte a atteint sa limite de 10 envois par heure.",
+      `Rien n'est parti. Vous pourrez confirmer à nouveau à partir de ${fmtTime(next)}, tant que cette demande reste valable.`,
+    ]);
+    expect(await countRows("message", "sender_id = ?1", [decider.id])).toBe(0);
+    expect(
+      await countOf(`u:${decider.id}:send:hour`, windowStart(t, "hour")),
+    ).toBe(10);
+    // One decision line and one cap line, codes only.
+    expect(decisions(capture)).toEqual([
+      {
+        event: "pending_decision",
+        pendingDecision: "refused_cap",
+        method: "POST",
+        route: "/confirmer/:id/:action",
+        status: 409,
+      },
+    ]);
+    expect(limitLines(capture.lines)).toEqual([
+      { event: "rate_limit", limitCode: "limite_envois_heure" },
+    ]);
+    expect(capture.text()).not.toContain(CANARY);
+    expect(capture.text()).not.toContain(seeded.id);
+
+    // When the window opens, the same request goes through.
+    vi.setSystemTime(next + MINUTE);
+    const retried = await post(
+      `/confirmer/${seeded.id}/envoyer`,
+      {},
+      { cookie: decider.cookie },
+    );
+    expect(retried.status).toBe(303);
+    expect((await stateOf(seeded.id))?.status).toBe("confirmed");
+    expect(await countRows("message", "sender_id = ?1", [decider.id])).toBe(1);
+  });
+
+  it("says the request will have expired when the retry is after its validity", async () => {
+    const t = windowStart(Date.now(), "hour") + 10 * MINUTE;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t);
+    const { decider, seeded } = await held("p4-cap-e", {
+      createdAt: t - 5 * MINUTE,
+      expiresAt: t + 25 * MINUTE,
+    });
+    await bucket(
+      `u:${decider.id}:send:hour`,
+      windowStart(t, "hour"),
+      LIMITS.sendsPerHour,
+    );
+    const response = await post(
+      `/confirmer/${seeded.id}/envoyer`,
+      {},
+      { cookie: decider.cookie },
+    );
+    await expectRefusedPage(response, seeded, [
+      "Votre compte a atteint sa limite de 10 envois par heure.",
+      "Rien n'est parti. Cette demande aura expiré : demandez à votre Claude de préparer l'envoi à nouveau.",
+    ]);
+    expect(
+      plain(
+        strip(
+          await (
+            await page(`/confirmer/${seeded.id}`, decider.cookie)
+          ).response.text(),
+        ),
+      ),
+    ).not.toContain("Vous pourrez confirmer à nouveau");
+  });
+
+  it("uses « demain » for a daily retry that falls on another Paris day", async () => {
+    // Noon UTC: the next UTC midnight is the next day in Paris. A real request lives 30 minutes, so
+    // this validity is seeded to reach it.
+    const t = windowStart(Date.now(), "day") + 12 * HOUR;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t);
+    const next = nextWindowStart(t, "day");
+    const cases: {
+      code: keyof typeof CAP_NUMBER;
+      seed: (id: string, recipientId: string) => Promise<unknown>;
+      sentence: string;
+    }[] = [
+      {
+        code: "limite_envois_jour",
+        seed: (id) =>
+          bucket(`u:${id}:send:day`, windowStart(t, "day"), LIMITS.sendsPerDay),
+        sentence: "Votre compte a atteint sa limite de 30 envois par jour.",
+      },
+      {
+        code: "limite_destinataire",
+        seed: (id, recipientId) =>
+          bucket(
+            `u:${id}:to:${recipientId}:day`,
+            windowStart(t, "day"),
+            LIMITS.sendsPerRecipientPerDay,
+          ),
+        sentence:
+          "Votre compte a atteint sa limite de 10 envois par jour vers ce contact.",
+      },
+      {
+        code: "limite_destinataires_jour",
+        seed: async (id) => {
+          for (
+            let index = 0;
+            index < LIMITS.distinctRecipientsPerDay;
+            index += 1
+          ) {
+            await env.DB.prepare(
+              "INSERT INTO send_fanout(sender, day, recipient) VALUES (?1, ?2, ?3)",
+            )
+              .bind(id, windowStart(t, "day"), `other-${index}`)
+              .run();
+          }
+        },
+        sentence:
+          "Votre compte a atteint sa limite de 10 destinataires différents par jour.",
+      },
+    ];
+    for (const entry of cases) {
+      const { decider, seeded } = await held(
+        `p4-cap-${entry.code.slice(7, 12)}`,
+        {
+          createdAt: t - 5 * MINUTE,
+          expiresAt: next + HOUR,
+        },
+      );
+      await entry.seed(decider.id, recipient.id);
+      capture = captureConsole();
+      const response = await post(
+        `/confirmer/${seeded.id}/envoyer`,
+        {},
+        { cookie: decider.cookie },
+      );
+      await expectRefusedPage(response, seeded, [
+        entry.sentence,
+        `Rien n'est parti. Vous pourrez confirmer à nouveau à partir de demain ${fmtTime(next)}, tant que cette demande reste valable.`,
+      ]);
+      expect(limitLines(capture.lines)).toEqual([
+        { event: "rate_limit", limitCode: entry.code },
+      ]);
+      capture.restore();
+      capture = null;
+    }
+  });
+
+  it("names the hour without « demain » when the retry is the same Paris day", async () => {
+    // 23:40 UTC is past midnight in Paris: the next UTC midnight is later the same Paris day.
+    const t = windowStart(Date.now(), "day") + 23 * HOUR + 40 * MINUTE;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t);
+    const { decider, seeded } = await held("p4-cap-s", {
+      createdAt: t - 5 * MINUTE,
+      expiresAt: t + 25 * MINUTE,
+    });
+    await bucket(
+      `u:${decider.id}:send:day`,
+      windowStart(t, "day"),
+      LIMITS.sendsPerDay,
+    );
+    const response = await post(
+      `/confirmer/${seeded.id}/envoyer`,
+      {},
+      { cookie: decider.cookie },
+    );
+    const next = nextWindowStart(t, "day");
+    expect(fmtDay(next)).toBe(fmtDay(t));
+    await expectRefusedPage(response, seeded, [
+      "Votre compte a atteint sa limite de 30 envois par jour.",
+      `Rien n'est parti. Vous pourrez confirmer à nouveau à partir de ${fmtTime(next)}, tant que cette demande reste valable.`,
+    ]);
+    const html = await (
+      await page(`/confirmer/${seeded.id}`, decider.cookie)
+    ).response.text();
+    expect(plain(strip(html))).not.toContain("à partir de demain");
+  });
+
+  it("refuses when five messages of the account already wait at the contact", async () => {
+    const { decider, seeded } = await held("p4-cap-w", {
+      createdAt: Date.now() - 5 * MINUTE,
+      expiresAt: Date.now() + 25 * MINUTE,
+    });
+    for (let index = 0; index < LIMITS.waitingPerRecipient; index += 1) {
+      await seedAcceptedMessage(decider.id, recipient.id, {
+        title: `En attente ${index}`,
+        body: "texte",
+        state: "delivered",
+      });
+    }
+    capture = captureConsole();
+    const response = await post(
+      `/confirmer/${seeded.id}/envoyer`,
+      {},
+      { cookie: decider.cookie },
+    );
+    await expectRefusedPage(response, seeded, [
+      "5 messages de votre compte attendent déjà l'acceptation de ce contact.",
+      "Rien n'est parti. Vous pourrez confirmer à nouveau quand ce contact aura traité vos messages, tant que cette demande reste valable.",
+    ]);
+    expect(await countRows("message", "sender_id = ?1", [decider.id])).toBe(5);
+    expect(limitLines(capture.lines)).toEqual([
+      { event: "rate_limit", limitCode: "limite_en_attente_destinataire" },
+    ]);
+    // The slots of the refused confirmation were given back.
+    expect(
+      await countOf(
+        `u:${decider.id}:send:hour`,
+        windowStart(Date.now(), "hour"),
+      ),
+    ).toBe(0);
+  });
+
+  it("takes one slot for two simultaneous confirmations and none for a closed request", async () => {
+    const { decider, seeded } = await held("p4-cap-c", {
+      createdAt: Date.now() - 5 * MINUTE,
+      expiresAt: Date.now() + 25 * MINUTE,
+    });
+    const both = await Promise.all([
+      post(`/confirmer/${seeded.id}/envoyer`, {}, { cookie: decider.cookie }),
+      post(`/confirmer/${seeded.id}/envoyer`, {}, { cookie: decider.cookie }),
+    ]);
+    expect(both.map((response) => response.status)).toEqual([303, 303]);
+    const start = windowStart(Date.now(), "hour");
+    expect(await countOf(`u:${decider.id}:send:hour`, start)).toBe(1);
+
+    // A request cancelled before the confirmation: nothing is taken for it.
+    const second = await seedPending({
+      userId: decider.id,
+      recipientId: recipient.id,
+      contactId:
+        (
+          await env.DB.prepare(
+            "SELECT id FROM contact WHERE owner_id = ?1 AND contact_user_id = ?2",
+          )
+            .bind(decider.id, recipient.id)
+            .first<{ id: string }>()
+        )?.id ?? "",
+      brief: briefOf("second"),
+      status: "refused",
+    });
+    const closed = await post(
+      `/confirmer/${second.id}/envoyer`,
+      {},
+      { cookie: decider.cookie },
+    );
+    expect(closed.status).toBe(303);
+    expect(await countOf(`u:${decider.id}:send:hour`, start)).toBe(1);
   });
 });
