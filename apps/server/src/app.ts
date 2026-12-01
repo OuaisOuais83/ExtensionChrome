@@ -36,6 +36,12 @@ import {
   invitationCreatePost,
   invitationLinkGet,
 } from "./pages/contacts.tsx";
+import {
+  envoiGet,
+  envoisGet,
+  rappelerGet,
+  rappelerPost,
+} from "./pages/envois.tsx";
 import { envoisEnAttenteGet } from "./pages/envois-en-attente.tsx";
 import { installerGet } from "./pages/installer.tsx";
 import {
@@ -193,6 +199,13 @@ app.get("/confirmer/:id", confirmerGet);
 app.get("/envois-en-attente", envoisEnAttenteGet);
 app.post("/confirmer/:id/envoyer", confirmerSendPost);
 app.post("/confirmer/:id/annuler", confirmerCancelPost);
+// The sender's pages (plan 05-01, UI-SPEC D37): what they sent, one sent message, and the recall.
+// GET never changes state; the POST checks the same origin first and takes the sender from the
+// session only (the id in the path is never trusted: the sender is in the statement's WHERE).
+app.get("/envois", envoisGet);
+app.get("/envois/:id", envoiGet);
+app.get("/envois/:id/rappeler", rappelerGet);
+app.post("/envois/:id/rappeler", rappelerPost);
 // Public confidentiality page; both paths serve the same page, no redirect.
 app.get("/securite", async (c) =>
   renderSecuritePage(c.env.PRODUCT_NAME, await navFor(c)),

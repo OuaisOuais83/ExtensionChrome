@@ -369,8 +369,16 @@ describe("recall tracer", () => {
       expect(listed.text).not.toContain(m1);
       expect(listed.text).not.toContain(CANARY);
 
+      // The web inbox keeps the row, as « Indisponible » (05-03 splits that word into « Rappelé »
+      // and « Expiré »): it is no longer « À décider » and offers no way to read.
       const inbox = await page("/messages", b.cookie);
-      expect(inbox.html).not.toContain(`/messages/${m1}"`);
+      const row = inbox.html
+        .split('<li class="row card">')
+        .find((item) => item.includes(`href="/messages/${m1}"`));
+      expect(row).toBeDefined();
+      expect(decode(row ?? "")).toContain("Indisponible");
+      expect(decode(row ?? "")).not.toContain("À décider");
+      expect(inbox.html).not.toContain(CANARY);
     });
 
     it("shows A the recalled state, offers no second recall and answers rappel-impossible to a repeat", async () => {
