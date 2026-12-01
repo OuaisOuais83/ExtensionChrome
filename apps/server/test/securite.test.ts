@@ -222,7 +222,7 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
   });
 
   it("keeps the tense rule header comment up to date", () => {
-    expect(securiteSource).toContain("phase 04.1");
+    expect(securiteSource).toContain("Phase 04.1 delivers");
     expect(securiteSource).toContain("À VALIDER PAR UN JURISTE");
   });
 

@@ -5,8 +5,11 @@
 // guards (acceptance only on the web, untrusted presentation, held sends, caps): the two sections
 // « Quand votre Claude lit un message reçu » and « Ce que ces règles ne garantissent pas » are
 // therefore in the present tense, and the second one says what these rules do not guarantee. The
-// purge of expired content (phase 5) is not stated in the present. No sentence of this page may
-// promise that an attack is impossible (UI-SPEC D31, D35).
+// purge of expired content (phase 5) is not stated in the present. Phase 04.1 delivers the browser
+// notifications (opt-in, revocable on the page Notifications, encrypted payload limited to the
+// verified address of the sender): the section « Notifications du navigateur » is therefore in the
+// present tense. No sentence of this page may promise that an attack is impossible (UI-SPEC D31,
+// D35).
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
 import { Card } from "../ui/components.tsx";
@@ -77,6 +80,17 @@ function sections(productName: string): Section[] {
         "Journaux : Workers Logs désactivés, aucun export ; le flux wrangler tail n'est pas stocké par le service.",
         "Le registre des connexions, un stockage clé-valeur mondial chez l'hébergeur, ne contient que des jetons hachés, l'enregistrement des applications Claude connectées et un identifiant de compte opaque : aucune adresse e-mail, aucun nom, aucun contenu.",
       ],
+    },
+    {
+      title: "Notifications du navigateur",
+      id: "notifications",
+      paragraphs: [
+        "Si vous activez les notifications de votre navigateur sur la page Notifications, nous enregistrons l'adresse d'abonnement que votre navigateur nous fournit et ses clés, dans la même base de données, dans l'Union européenne. Nous les effaçons quand vous désactivez les notifications, quand votre navigateur les refuse, après des échecs répétés, ou avec votre compte.",
+        // [À VALIDER PAR UN JURISTE] (research A9): the transfer wording below, about the notification
+        // services outside the Union, must be reviewed before the public launch. Not rendered.
+        "Chaque notification passe par le service de notification de l'éditeur de votre navigateur : Google pour Chrome et la plupart des navigateurs basés sur Chromium, Mozilla pour Firefox, Apple pour Safari, Microsoft pour Edge sous Windows. Ce service peut se trouver hors de l'Union européenne. Il voit qu'une notification vous est envoyée et à quel moment ; son contenu est chiffré pour votre navigateur, et ce service ne peut pas le lire.",
+        "Une notification contient seulement l'adresse e-mail vérifiée de l'expéditeur. Elle ne contient jamais le titre ni le texte du message, ni le nom choisi par l'expéditeur. Les notifications sont facultatives : l'e-mail d'arrivée reste envoyé.",
+      ].map(fr),
     },
     {
       title: "Qui sommes-nous",
