@@ -303,6 +303,73 @@ export async function releaseSend(
   await releaseBucket(db, admitted.hour.key, admitted.hour.start);
 }
 
+// The send unit of an invitation (plan 06-07): an invitation is one send to a stranger, so it takes
+// the hour and the day slot of the sender like any send, but no recipient or fan-out slot (there is
+// no recipient account yet). Two atomic statements, the hour first; a refusal gives back what was
+// taken. A throw gives back too, then rethrows: nothing is admitted on a failure.
+export interface InvitationAdmitted {
+  hour: Slot;
+  day: Slot;
+}
+
+export type AdmitInvitationResult =
+  | { ok: true; admitted: InvitationAdmitted }
+  | {
+      ok: false;
+      code: "limite_envois_heure" | "limite_envois_jour";
+      retryAt: number;
+    };
+
+export async function admitInvitationSend(
+  db: D1Database,
+  senderId: string,
+  now: number,
+): Promise<AdmitInvitationResult> {
+  const hour: Slot = {
+    key: `u:${senderId}:send:hour`,
+    start: windowStart(now, "hour"),
+  };
+  const day: Slot = {
+    key: `u:${senderId}:send:day`,
+    start: windowStart(now, "day"),
+  };
+  if (
+    (await admitBucket(db, hour.key, hour.start, LIMITS.sendsPerHour)) === null
+  ) {
+    return {
+      ok: false,
+      code: "limite_envois_heure",
+      retryAt: nextWindowStart(now, "hour"),
+    };
+  }
+  try {
+    if (
+      (await admitBucket(db, day.key, day.start, LIMITS.sendsPerDay)) === null
+    ) {
+      await releaseBucket(db, hour.key, hour.start);
+      return {
+        ok: false,
+        code: "limite_envois_jour",
+        retryAt: nextWindowStart(now, "day"),
+      };
+    }
+  } catch (error) {
+    await releaseBucket(db, hour.key, hour.start);
+    throw error;
+  }
+  return { ok: true, admitted: { hour, day } };
+}
+
+// Gives back the units of an invitation that was not created (a replay, a refusal, a throw). Best
+// effort, never throws.
+export async function releaseInvitationSend(
+  db: D1Database,
+  admitted: InvitationAdmitted,
+): Promise<void> {
+  await releaseBucket(db, admitted.day.key, admitted.day.start);
+  await releaseBucket(db, admitted.hour.key, admitted.hour.start);
+}
+
 export type AdmitCommitResult =
   | { kind: "limited"; code: CapCode; retryAt?: number }
   | { kind: "committed"; result: SendResult };

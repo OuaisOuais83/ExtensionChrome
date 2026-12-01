@@ -3,6 +3,12 @@
 // under the id its message will have, kept on one brief_invitation row, and the sender gets a link
 // and a backup code to hand over themselves. The platform writes nothing to the address.
 //
+// Every refusal and every opt-out is decided inside the INSERT itself (INV-04, plan 06-07): the caps
+// of the sender, the breaker and the suspension are conditions of one INSERT ... SELECT, and the
+// row of an address that opted out or that two other senders already invited is inserted inert,
+// with no ciphertext and the same answer to the sender (UI-SPEC D62). Two concurrent calls can
+// therefore never both take the last slot.
+//
 // Nothing here stores the address, the link token or the backup code: the address is a keyed HMAC
 // and a masked hint, the token and the code are derived again from the invitation id and epoch
 // (core/invite/crypto.ts) and only their SHA-256 reaches the row.
@@ -52,6 +58,13 @@ export interface InvitationFacts {
 
 export type CreateOutcome =
   | ({ outcome: "created" | "replay" | "exists" } & InvitationFacts)
+  // A sender cap refused the row (plan 06-07, INV-04): nothing was written. nextAt is the first
+  // instant at which the rolling window would admit one more.
+  | { outcome: "cap_day" | "cap_young"; nextAt: number }
+  | { outcome: "cap_open" }
+  // The global hourly breaker or the report-driven suspension: one outcome, the sender cannot tell
+  // which of the two applies (UI-SPEC B3).
+  | { outcome: "service" }
   | ({ outcome: "accepted_awaiting"; claimedAt: number } & Omit<
       InvitationFacts,
       "token" | "code"
@@ -173,11 +186,20 @@ export async function createInvitation(
     throw new Error("vault_keyring_invalid");
   }
   const expiresAt = now + INVITE_LIMITS.linkTtlMs;
+  // The cap of the 24-hour window depends on the age of the account (computed here, bound below).
+  const dayCap = (await isYoungAccount(db, senderId, now))
+    ? INVITE_LIMITS.perYoungSenderPer24h
+    : INVITE_LIMITS.perSenderPer24h;
+  const dayAgo = now - DAY_MS;
 
   // One transaction. (1) A row of this pair that ran out of time is aligned to « expired » and its
-  // bytes erased, so it never blocks the new one (D77). (2) The row itself, only while no open row
-  // of the pair exists; the unique partial index is the backstop of a race. (3) The ledger line of
-  // the send, only when the row exists: one line per invitation (CRED-01).
+  // bytes erased, so it never blocks the new one (D77). (2) The row itself: only while no open row
+  // of the pair exists (the unique partial index is the backstop of a race) and while every cap
+  // holds (the sender is not suspended by reports, the service-wide hour is below the breaker, the
+  // sender's open invitations and 24-hour creations are below their caps); inert, and without any
+  // sealed byte, when the address opted out or two other senders already invited it within 24
+  // hours. (3) The ledger line of the send, only when the row exists: one line per invitation, an
+  // inert one included (CRED-01).
   let results: D1Result[];
   try {
     results = await db.batch([
@@ -196,11 +218,29 @@ export async function createInvitation(
              (id, sender_id, message_id, invitee_hmac, invitee_hint, token_hash, code_hash,
               link_epoch, state, inert, content_sha256, size_chars, size_bytes, canon_v,
               ciphertext, wrap_ref, wrap, created_at, expires_at)
-           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 'pending', 0, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 'pending', x.inert, ?8, ?9, ?10, ?11,
+                  CASE WHEN x.inert = 1 THEN NULL ELSE ?12 END,
+                  CASE WHEN x.inert = 1 THEN NULL ELSE ?13 END,
+                  CASE WHEN x.inert = 1 THEN NULL ELSE ?14 END,
                   ?15, ?16
+             FROM (SELECT CASE
+                            WHEN EXISTS (SELECT 1 FROM invitation_suppression
+                                          WHERE invitee_hmac = ?4)
+                              OR (SELECT COUNT(DISTINCT sender_id) FROM brief_invitation
+                                   WHERE invitee_hmac = ?4 AND sender_id <> ?2 AND inert = 0
+                                     AND created_at > ?17) >= ?18
+                            THEN 1 ELSE 0 END AS inert) AS x
             WHERE NOT EXISTS (SELECT 1 FROM brief_invitation
                                WHERE sender_id = ?2 AND invitee_hmac = ?4
-                                 AND state IN ('pending', 'claimed'))`,
+                                 AND state IN ('pending', 'claimed'))
+              AND (SELECT COUNT(*) FROM invitation_report
+                    WHERE sender_id = ?2 AND created_at > ?19) < ?20
+              AND (SELECT COUNT(*) FROM brief_invitation WHERE created_at > ?21) < ?22
+              AND (SELECT COUNT(*) FROM brief_invitation
+                    WHERE sender_id = ?2 AND state IN ('pending', 'claimed')
+                      AND expires_at > ?15) < ?23
+              AND (SELECT COUNT(*) FROM brief_invitation
+                    WHERE sender_id = ?2 AND created_at > ?17) < ?24`,
         )
         .bind(
           id,
@@ -219,6 +259,14 @@ export async function createInvitation(
           blob(wrap.wrapped),
           now,
           expiresAt,
+          dayAgo,
+          INVITE_LIMITS.perInviteeOtherSendersPer24h,
+          now - INVITE_LIMITS.reportWindowMs,
+          INVITE_LIMITS.reportsToSuspend,
+          now - HOUR_MS,
+          INVITE_LIMITS.globalPerHour,
+          INVITE_LIMITS.maxOpenPerSender,
+          dayCap,
         ),
       db
         .prepare(
@@ -250,10 +298,101 @@ export async function createInvitation(
       expiresAt,
     };
   }
-  // The insert was skipped: another call created the row between the read and the batch.
+  // The insert was skipped: a cap refused it, or another call created the row of the pair between
+  // the read and the batch. One read chooses which, in a fixed order.
+  const refusal = await capRefusal(db, senderId, now, dayCap);
+  if (refusal) {
+    return refusal;
+  }
   const winner = await openForPair(db, senderId, inviteeHmac, now);
   if (!winner) {
     throw new Error("invitation_not_stored");
   }
   return answerFor(winner, digest, keys);
+}
+
+const HOUR_MS = 3600 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+// An account younger than youngAccountMs gets the smaller daily cap. Better Auth stores createdAt
+// as ISO text (a test may write epoch milliseconds); a value that cannot be read counts as young,
+// the stricter side.
+async function isYoungAccount(
+  db: D1Database,
+  userId: string,
+  now: number,
+): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT "createdAt" AS created FROM "user" WHERE "id" = ?1')
+    .bind(userId)
+    .first<{ created: string | number | null }>();
+  const raw = row?.created;
+  const created =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && /^\d+$/.test(raw)
+        ? Number(raw)
+        : Date.parse(String(raw ?? ""));
+  return (
+    !Number.isFinite(created) || now - created < INVITE_LIMITS.youngAccountMs
+  );
+}
+
+// Why the insert changed no row, when a cap is the reason: the service limit (suspension or
+// breaker) first, then the open invitations, then the 24-hour window. Null when no cap applies.
+async function capRefusal(
+  db: D1Database,
+  senderId: string,
+  now: number,
+  dayCap: number,
+): Promise<CreateOutcome | null> {
+  const dayAgo = now - DAY_MS;
+  const counts = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM invitation_report
+           WHERE sender_id = ?1 AND created_at > ?2) AS reports,
+         (SELECT COUNT(*) FROM brief_invitation WHERE created_at > ?3) AS hourly,
+         (SELECT COUNT(*) FROM brief_invitation
+           WHERE sender_id = ?1 AND state IN ('pending', 'claimed') AND expires_at > ?4) AS open,
+         (SELECT COUNT(*) FROM brief_invitation
+           WHERE sender_id = ?1 AND created_at > ?5) AS day`,
+    )
+    .bind(
+      senderId,
+      now - INVITE_LIMITS.reportWindowMs,
+      now - HOUR_MS,
+      now,
+      dayAgo,
+    )
+    .first<{ reports: number; hourly: number; open: number; day: number }>();
+  if (!counts) {
+    return null;
+  }
+  if (
+    counts.reports >= INVITE_LIMITS.reportsToSuspend ||
+    counts.hourly >= INVITE_LIMITS.globalPerHour
+  ) {
+    return { outcome: "service" };
+  }
+  if (counts.open >= INVITE_LIMITS.maxOpenPerSender) {
+    return { outcome: "cap_open" };
+  }
+  if (counts.day >= dayCap) {
+    // The invitation whose leaving the window brings the count back under the cap.
+    const pivot = await db
+      .prepare(
+        `SELECT created_at FROM brief_invitation
+          WHERE sender_id = ?1 AND created_at > ?2
+          ORDER BY created_at ASC LIMIT 1 OFFSET ?3`,
+      )
+      .bind(senderId, dayAgo, counts.day - dayCap)
+      .first<{ created_at: number }>();
+    return {
+      outcome:
+        dayCap === INVITE_LIMITS.perYoungSenderPer24h ? "cap_young" : "cap_day",
+      nextAt: (pivot?.created_at ?? now) + DAY_MS,
+    };
+  }
+  return null;
 }

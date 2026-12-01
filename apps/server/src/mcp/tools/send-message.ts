@@ -11,8 +11,12 @@ import {
 } from "@relay/shared";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
-import { invitationsOpen } from "../../core/invite/config.ts";
-import { createInvitation, openForPair } from "../../core/invite/create.ts";
+import { INVITE_LIMITS, invitationsOpen } from "../../core/invite/config.ts";
+import {
+  type CreateOutcome,
+  createInvitation,
+  openForPair,
+} from "../../core/invite/create.ts";
 import {
   addressHmac,
   formatCode,
@@ -27,7 +31,12 @@ import {
   readTaint,
   TAINT_TTL_MS,
 } from "../../core/policy/egress.ts";
-import { admitAndCommit } from "../../core/policy/limits.ts";
+import {
+  admitAndCommit,
+  admitInvitationSend,
+  type InvitationAdmitted,
+  releaseInvitationSend,
+} from "../../core/policy/limits.ts";
 import { dispatchArrivalPush } from "../../core/push.ts";
 import { MAX_CANDIDATES, safeLabel } from "../../core/resolve-contact.ts";
 import { prepareSend, type SendResult } from "../../core/send-message.ts";
@@ -37,8 +46,10 @@ import {
   INVITATION_WITHHELD_TEXT,
   invalidAddressText,
   invitationAcceptedAwaitingText,
+  invitationCapText,
   invitationCreatedText,
   invitationPendingOtherText,
+  invitationServiceLimitText,
   invitationsClosedText,
   ownAddressText,
 } from "../../read/invite-text.ts";
@@ -335,18 +346,73 @@ async function addressStep(
   }
   const canonical = canonicalBriefMarkdown(brief);
   const digest = await briefDigest(canonical);
-  const created = await createInvitation(
-    { db: env.DB, ring: await keyringFromEnv(env), keys, now },
-    {
-      senderId: account.userId,
-      address,
-      brief,
-      canonical,
-      digest,
-      canonV: CANON_VERSION,
-    },
-  );
+  // One phase-4 send unit per invitation that is going to be created (SEND-05): a repeat or
+  // another brief for a pending invitation takes none, and a unit taken for a call that created
+  // nothing (a cap, a race lost to a twin, a failure) is given back.
+  let admitted: InvitationAdmitted | null = null;
+  if (!open) {
+    const admission = await admitInvitationSend(env.DB, account.userId, now);
+    if (!admission.ok) {
+      logEvent({ event: "rate_limit", limitCode: admission.code });
+      return refusal(
+        capText(admission.code, { retryAt: admission.retryAt }),
+        "limited",
+      );
+    }
+    admitted = admission.admitted;
+  }
+  let created: CreateOutcome;
+  try {
+    created = await createInvitation(
+      { db: env.DB, ring: await keyringFromEnv(env), keys, now },
+      {
+        senderId: account.userId,
+        address,
+        brief,
+        canonical,
+        digest,
+        canonV: CANON_VERSION,
+      },
+    );
+  } catch (error) {
+    if (admitted) {
+      await releaseInvitationSend(env.DB, admitted);
+    }
+    throw error;
+  }
+  if (admitted && created.outcome !== "created") {
+    await releaseInvitationSend(env.DB, admitted);
+  }
   logEvent({ event: "invitation_create", inviteOutcome: created.outcome });
+  switch (created.outcome) {
+    case "cap_day":
+      return refusal(
+        invitationCapText("limite_invitations_jour", {
+          n: INVITE_LIMITS.perSenderPer24h,
+          nextAt: created.nextAt,
+        }),
+        "limited",
+      );
+    case "cap_young":
+      return refusal(
+        invitationCapText("limite_invitations_nouveau_compte", {
+          n: INVITE_LIMITS.perYoungSenderPer24h,
+          nextAt: created.nextAt,
+        }),
+        "limited",
+      );
+    case "cap_open":
+      return refusal(
+        invitationCapText("limite_invitations_en_attente", {
+          n: INVITE_LIMITS.maxOpenPerSender,
+        }),
+        "limited",
+      );
+    case "service":
+      return refusal(invitationServiceLimitText(), "limited");
+    default:
+      break;
+  }
   if (created.outcome === "accepted_awaiting") {
     return acceptedAwaitingStep(env, {
       claimed_at: created.claimedAt,
