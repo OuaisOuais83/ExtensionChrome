@@ -1309,6 +1309,178 @@ async function main(): Promise<void> {
     }
   });
 
+  // 7p. Phase 5, sent: A's Claude lists what A sent; the phase-3 message is there with its state.
+  await step("sent", async () => {
+    await withClaude(base, accessToken, async (claude) => {
+      const listed = await callText(claude, "list_sent", {});
+      if (listed.isError) {
+        fail("list_sent returned an error");
+      }
+      const line = listed.text
+        .split("\n")
+        .find((candidate) => candidate.includes(sent.messageId));
+      if (!line) {
+        fail("list_sent does not list the message that was sent");
+      }
+      if (!line.includes("État : ")) {
+        fail("the listed message carries no state");
+      }
+      if (listed.text.includes(sent.title)) {
+        fail("list_sent shows the title of a message");
+      }
+    });
+  });
+
+  // 7q. Phase 5, envois: A's browser lists the same message on /envois and links to its page.
+  await step("envois", async () => {
+    const list = await pageAs(base, "/envois", sessionCookie);
+    if (list.status !== 200) {
+      fail(`/envois answered ${list.status}`);
+    }
+    if (!list.html.includes(`href="/envois/${sent.messageId}"`)) {
+      fail("/envois does not link to the message that was sent");
+    }
+    const detail = await pageAs(
+      base,
+      `/envois/${sent.messageId}`,
+      sessionCookie,
+    );
+    if (detail.status !== 200) {
+      fail(`the message page answered ${detail.status}`);
+    }
+  });
+
+  // 7r. Phase 5, recall: a fresh brief is recalled on the web before B's Claude hands it over, and
+  // B's Claude can no longer open it (the same uniform answer as for an unknown identifier).
+  const BRIEF_TO_RECALL = {
+    to: recipient.address,
+    title: "Point d'étape smoke à rappeler",
+    objective: "Valider le calendrier de la deuxième semaine",
+    context: "Le client a demandé un point d'étape.",
+    decisions: "Rien de décidé pour l'instant",
+    constraints: "Réponse attendue lundi",
+    open_questions: "Quel créneau retenir ?",
+  };
+  const recalled = await step("recall", async () => {
+    const id = await withClaude(base, accessToken, async (claude) => {
+      const reply = await callText(claude, "send_message", BRIEF_TO_RECALL);
+      if (reply.isError || reply.structured?.status !== "sent") {
+        fail("the brief to recall was not sent");
+      }
+      return asString(reply.structured?.messageId, "messageId");
+    });
+    const confirmation = await pageAs(
+      base,
+      `/envois/${id}/rappeler`,
+      sessionCookie,
+    );
+    if (confirmation.status !== 200) {
+      fail(`the recall confirmation answered ${confirmation.status}`);
+    }
+    const done = await formPost(
+      base,
+      `/envois/${id}/rappeler`,
+      {},
+      sessionCookie,
+    );
+    if (
+      done.status !== 303 ||
+      done.headers.get("location") !== `/envois/${id}?msg=rappele`
+    ) {
+      fail(`the recall answered ${done.status}`);
+    }
+    await withClaude(base, tokenB, async (claude) => {
+      const opened = await callText(claude, "open_message", { id });
+      if (!opened.text.startsWith("Aucun message accessible")) {
+        fail("a recalled message is still reachable by the recipient's Claude");
+      }
+    });
+    return id;
+  });
+
+  // 7s. Phase 5, resend: the very same brief leaves again as a new message.
+  await step("resend", async () => {
+    await withClaude(base, accessToken, async (claude) => {
+      const reply = await callText(claude, "send_message", BRIEF_TO_RECALL);
+      if (reply.isError || reply.structured?.status !== "sent") {
+        fail("the recalled brief could not be sent again");
+      }
+      const id = asString(reply.structured?.messageId, "messageId");
+      if (id === recalled) {
+        fail("the second send reused the recalled message");
+      }
+    });
+  });
+
+  // 7t. Phase 5, block: B blocks A from the contact page; A's next send is refused exactly like a
+  // name that matches nobody.
+  const aRow = async (): Promise<string> => {
+    const list = await pageAs(base, "/contacts", recipient.cookie);
+    if (list.status !== 200) {
+      fail(`B's contacts page answered ${list.status}`);
+    }
+    for (const match of list.html.matchAll(
+      /href="(\/contacts\/ct_[A-Za-z0-9_-]+)"[^>]*>[^<]*<span class="sr-only"> ([^<]+)<\/span>/g,
+    )) {
+      if (match[2] === accountAddress && match[1]) {
+        return match[1];
+      }
+    }
+    return fail("B's contacts page has no management link toward A");
+  };
+  await step("block", async () => {
+    const manage = await aRow();
+    const confirmation = await pageAs(
+      base,
+      `${manage}/bloquer`,
+      recipient.cookie,
+    );
+    if (confirmation.status !== 200) {
+      fail(`the block confirmation answered ${confirmation.status}`);
+    }
+    const blocked = await formPost(
+      base,
+      `${manage}/bloquer`,
+      {},
+      recipient.cookie,
+    );
+    if (
+      blocked.status !== 303 ||
+      blocked.headers.get("location") !== "/contacts?msg=contact-bloque"
+    ) {
+      fail(`the block answered ${blocked.status}`);
+    }
+    await withClaude(base, accessToken, async (claude) => {
+      const reply = await callText(claude, "send_message", {
+        ...BRIEF_TO_RECALL,
+        title: "Envoi après blocage smoke",
+      });
+      if (
+        !reply.isError ||
+        !reply.text.startsWith("Aucun contact confirmé ne correspond")
+      ) {
+        fail("a send to a contact who blocked A was not refused as unknown");
+      }
+    });
+  });
+
+  // 7u. Phase 5, unblock: B lifts the block from the same page.
+  await step("unblock", async () => {
+    const manage = await aRow();
+    const lifted = await formPost(
+      base,
+      `${manage}/debloquer`,
+      {},
+      recipient.cookie,
+    );
+    if (
+      lifted.status !== 303 ||
+      lifted.headers.get("location") !== "/contacts?msg=contact-debloque"
+    ) {
+      fail(`the unblock answered ${lifted.status}`);
+    }
+  });
+
   // 8. Revocation from the connected-Claudes page (AUTH-05): the account lists this connection,
   // the confirmation page cuts it off, and /mcp refuses the access token right away.
   await step("revoke", async () => {
