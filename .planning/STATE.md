@@ -4,10 +4,10 @@ current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
 stopped_at: Completed 04-06-PLAN.md
-last_updated: "2026-12-01T09:33:45.766Z"
+last_updated: "2026-12-01T09:34:55.555Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: d1cdc9028596700cf6ee14b957a238d134f80a1c
+state_head: d85b48f48515bcfa85f3865a93e5a44deafcfa9a
 progress:
   total_phases: 7
   completed_phases: 0
@@ -175,6 +175,7 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-06: dedupe before caps; hourly slot, then conditional insert under the open cap of 3; slot released exactly once when nothing is created
 - [Phase 04]: 04-06: contact display names reach Claude only through safeDisplayName in the labelled phrase after the verified e-mail (contactCandidateLine); structured name omitted when filtered
 - [Phase 04]: 04-06: limits.ts LIMITS and admitBucket are the single home of every cap; 04-08 reuses them for send and per-grant call caps
+- [Phase Owner 2026-12-01]: NOTIF-01 ne doit pas harceler : un message traité (« je l'ai fait ») ne compte plus et un même rappel n'est pas répété à chaque réponse ; l'utilisateur peut couper le rappel dans Claude (« stop », via un petit outil de préférence ou la page web) et le réactiver. À intégrer dans la phase 04.1.
 
 ### Pending Todos
 
