@@ -50,7 +50,8 @@ export function isPendingId(value: string): boolean {
 export async function markTainted(
   db: D1Database,
   userId: string,
-  sourceSenderId: string,
+  // null for a taint that has no single source message (the listing, when its constant is flipped).
+  sourceSenderId: string | null,
   now: number,
 ): Promise<void> {
   await db
@@ -60,7 +61,7 @@ export async function markTainted(
        ON CONFLICT(user_id) DO UPDATE SET
          tainted_until = max(read_taint.tainted_until, excluded.tainted_until),
          set_at = excluded.set_at,
-         source_sender_id = excluded.source_sender_id`,
+         source_sender_id = coalesce(excluded.source_sender_id, read_taint.source_sender_id)`,
     )
     .bind(userId, now + TAINT_TTL_MS, now, sourceSenderId)
     .run();

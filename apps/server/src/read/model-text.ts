@@ -6,6 +6,8 @@
 // Claude, never a sentence that could read as coming from the sender, never Markdown, never a
 // tool name, at most one URL and it is always ours.
 
+import { safeDisplayName } from "./display-name.ts";
+import { pageCount } from "./paginate.ts";
 import type { Report } from "./sanitize.ts";
 
 // The marker words are a fixed token: no brand, so a future rename touches nothing here.
@@ -21,6 +23,17 @@ export const UNKNOWN_ACCOUNT_TEXT = "Compte inconnu : reconnectez ce Claude.";
 
 export const PENDING_FIRST_LINE =
   "ENVOI NON EFFECTUÉ : en attente de confirmation par l'utilisateur.";
+
+export const LIST_FAILED_TEXT =
+  "Liste impossible pour le moment : la lecture des messages reçus a échoué. Nouvelle tentative possible dans un instant.";
+
+export const EMPTY_INBOX_TEXT = "Aucun message reçu.";
+
+export const LIST_NO_TITLES_TEXT =
+  "Les titres et les textes des messages ne figurent pas dans cette liste.";
+
+// The listing shows at most this many messages, the most recent first.
+export const LIST_MAX_MESSAGES = 50;
 
 export function notAcceptedText(base: string): string {
   return `Ce message n'a pas encore été accepté par l'utilisateur. Son contenu n'est pas disponible. L'acceptation se fait par l'utilisateur sur la page web ${base}/messages.`;
@@ -97,6 +110,59 @@ export function buildEnvelope(input: EnvelopeInput): string {
   );
   if (input.page < input.pages) {
     lines.push(`Suite : page ${input.page + 1} sur ${input.pages}.`);
+  }
+  return lines.join("\n");
+}
+
+export interface ListedMessage {
+  id: string;
+  senderEmail: string;
+  // Sender-written; reaches the text only through safeDisplayName.
+  senderName: string | null;
+  createdAt: number;
+  sizeChars: number;
+  state: "delivered" | "accepted" | "read";
+}
+
+function stateText(row: ListedMessage): string {
+  if (row.state === "delivered") {
+    return "en attente d'acceptation par l'utilisateur sur la page web";
+  }
+  const pages = pageCount(row.sizeChars);
+  return row.state === "accepted"
+    ? `accepté, ${pages} page(s), pas encore transmis`
+    : `accepté, ${pages} page(s), déjà transmis`;
+}
+
+// The result of list_inbox. Metadata produced by the server only: no title, no preview, no text of
+// any state. The sender's name is a sentence of its own, present only when it passed the filter.
+export function listInboxText(input: {
+  total: number;
+  rows: ListedMessage[];
+  // PUBLIC_BASE_URL without a trailing slash.
+  base: string;
+}): string {
+  const lines = [`Messages reçus : ${input.total}.`];
+  input.rows.forEach((row, index) => {
+    const name = safeDisplayName(row.senderName);
+    const nameSentence =
+      name === null
+        ? ""
+        : ` Nom choisi par l'expéditeur, non vérifié : « ${name} ».`;
+    lines.push(
+      `${index + 1}. Identifiant : ${row.id}. De : ${row.senderEmail} (adresse vérifiée).${nameSentence} Reçu le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${stateText(row)}.`,
+    );
+  });
+  if (input.rows.some((row) => row.state === "delivered")) {
+    lines.push(
+      `Les messages en attente d'acceptation se traitent sur ${input.base}/messages.`,
+    );
+  }
+  lines.push(LIST_NO_TITLES_TEXT);
+  if (input.total > LIST_MAX_MESSAGES) {
+    lines.push(
+      `Les ${LIST_MAX_MESSAGES} messages les plus récents sont affichés.`,
+    );
   }
   return lines.join("\n");
 }
