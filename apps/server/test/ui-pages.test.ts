@@ -41,6 +41,10 @@ import {
   buildPhase5Journey,
   type Phase5Journey,
 } from "./helpers/phase5-journey.ts";
+import {
+  buildPhase6World,
+  type Phase6World,
+} from "./helpers/phase6-journey.ts";
 import { decode, freshEmail, freshIp, page, post } from "./helpers/signin.ts";
 import { newBrowserKeys } from "./helpers/webpush-decrypt.ts";
 
@@ -1581,6 +1585,458 @@ describe("phase 5 pages", () => {
       expect(anonymous.headers.get("location"), path).toBe(
         `/connexion?next=${encodeURIComponent(path)}`,
       );
+      expect(safeNext(path), path).toBe(path);
+    }
+  });
+});
+
+// Phase 6 (plan 06-12): every page and state of the invitation family under the same contract, with
+// its shell, its exact number of primary buttons (UI-SPEC « Primary buttons of phase 6 »), the solid
+// danger button on the retire page only, and the outlined danger button nowhere. The /i/*,
+// /invitation and /invitation-fermee responses also carry the link-page headers.
+interface Phase6Case {
+  name: string;
+  status: number;
+  shell: "focus" | "app";
+  // The exact number of primary buttons; undefined where the status page of a 404 decides.
+  primary?: number;
+  // The retire page: exactly one solid danger button.
+  danger?: boolean;
+  load: (w: Phase6World) => Promise<{ response: Response; html: string }>;
+}
+
+const UNKNOWN_TOKEN = "f".repeat(40);
+
+function phase6Get(
+  name: string,
+  status: number,
+  shell: "focus" | "app",
+  path: (w: Phase6World) => string,
+  who: (w: Phase6World) => string | undefined,
+  extra: Partial<Phase6Case> = {},
+): Phase6Case {
+  return {
+    name,
+    status,
+    shell,
+    primary: status === 404 ? undefined : 0,
+    load: async (w) => {
+      const { response, html } = await browse(path(w), who(w));
+      return { response, html };
+    },
+    ...extra,
+  };
+}
+
+const NONE = () => undefined;
+const SENDER = (w: Phase6World) => w.sender.cookie;
+
+function phase6Post(
+  name: string,
+  status: number,
+  path: (w: Phase6World) => string,
+  fields: (w: Phase6World) => Record<string, string>,
+  who: (w: Phase6World) => string | undefined,
+  primary: number,
+): Phase6Case {
+  return {
+    name,
+    status,
+    shell: "focus",
+    primary,
+    load: async (w) => {
+      const response = await post(path(w), fields(w), { cookie: who(w) });
+      return { response, html: await response.text() };
+    },
+  };
+}
+
+const PHASE6_CASES: Phase6Case[] = [
+  // P33, P34, P35, P35-X, own, neutral, closed
+  phase6Get(
+    "/i/:token, landing, signed out",
+    200,
+    "focus",
+    (w) => `/i/${w.pending.token}`,
+    NONE,
+    { primary: 1 },
+  ),
+  phase6Get(
+    "/i/:token, landing, session of another address",
+    200,
+    "focus",
+    (w) => `/i/${w.pending.token}`,
+    (w) => w.stranger.cookie,
+    { primary: 1 },
+  ),
+  phase6Post(
+    "/i/:token/code, code entry (P34)",
+    200,
+    (w) => `/i/${w.pending.token}/code`,
+    (w) => ({ email: w.pending.address }),
+    NONE,
+    1,
+  ),
+  phase6Get(
+    "/i/:token, decision after proof (P35)",
+    200,
+    "focus",
+    (w) => `/i/${w.proven.token}`,
+    (w) => w.proven.cookie,
+    { primary: 1 },
+  ),
+  phase6Get(
+    "/i/:token, the invitee blocked the sender (P35-X)",
+    200,
+    "focus",
+    (w) => `/i/${w.blocked.token}`,
+    (w) => w.blocker.cookie,
+  ),
+  phase6Get(
+    "/i/:token, own invitation",
+    200,
+    "focus",
+    (w) => `/i/${w.pending.token}`,
+    SENDER,
+  ),
+  phase6Get(
+    "/i/:token, neutral ended page (unknown token)",
+    404,
+    "focus",
+    () => `/i/${UNKNOWN_TOKEN}`,
+    NONE,
+  ),
+  phase6Get(
+    "/i/:token, neutral ended page (malformed token)",
+    404,
+    "focus",
+    () => "/i/pas-un-jeton",
+    NONE,
+  ),
+  phase6Get(
+    "/i/:token, neutral ended page (declined)",
+    404,
+    "focus",
+    (w) => `/i/${w.declined.token}`,
+    NONE,
+  ),
+  // P37, P38, P39, P40
+  phase6Get(
+    "/i/:token/refuser, before proof (P37)",
+    200,
+    "focus",
+    (w) => `/i/${w.pending.token}/refuser`,
+    NONE,
+    { primary: 1 },
+  ),
+  phase6Get(
+    "/i/:token/refuser, after proof (P37)",
+    200,
+    "focus",
+    (w) => `/i/${w.proven.token}/refuser`,
+    (w) => w.proven.cookie,
+    { primary: 1 },
+  ),
+  phase6Get(
+    "/i/:token/signaler, before proof (P38)",
+    200,
+    "focus",
+    (w) => `/i/${w.pending.token}/signaler`,
+    NONE,
+    { primary: 1 },
+  ),
+  phase6Get(
+    "/i/:token/signaler, after proof (P38)",
+    200,
+    "focus",
+    (w) => `/i/${w.proven.token}/signaler`,
+    (w) => w.proven.cookie,
+    { primary: 1 },
+  ),
+  phase6Post(
+    "/i/:token/signaler, without a reason (P38 error)",
+    400,
+    (w) => `/i/${w.pending.token}/signaler`,
+    () => ({}),
+    NONE,
+    1,
+  ),
+  phase6Get(
+    "/invitation, backup code (P39)",
+    200,
+    "focus",
+    () => "/invitation",
+    NONE,
+    { primary: 1 },
+  ),
+  phase6Post(
+    "/invitation, unknown code (P39 error)",
+    400,
+    () => "/invitation",
+    () => ({ code: "ZZZZ-ZZZZ-ZZZZ" }),
+    NONE,
+    1,
+  ),
+  phase6Get(
+    "/invitation-fermee, refused (P40)",
+    200,
+    "focus",
+    () => "/invitation-fermee?motif=refusee",
+    NONE,
+  ),
+  phase6Get(
+    "/invitation-fermee, reported without follow-up (P40)",
+    200,
+    "focus",
+    () => "/invitation-fermee?motif=signalee-sans-suite",
+    NONE,
+  ),
+  {
+    name: "/i/:token while invitations are closed (P41)",
+    status: 503,
+    shell: "focus",
+    primary: 0,
+    load: async (w) => {
+      const response = await app.request(
+        `${BASE}/i/${w.pending.token}`,
+        { headers: { ...BROWSER } },
+        { ...env, INVITATIONS_ENABLED: "false" },
+      );
+      return { response, html: await response.text() };
+    },
+  },
+  // P36
+  phase6Get(
+    "/premiers-pas/:id, waiting, no Claude (W1)",
+    200,
+    "app",
+    (w) => `/premiers-pas/${w.claimed.invitationId}`,
+    (w) => w.claimed.cookie,
+    { primary: 1 },
+  ),
+  phase6Get(
+    "/premiers-pas/:id, waiting, Claude connected (W2)",
+    200,
+    "app",
+    (w) => `/premiers-pas/${w.claimedWithClaude.invitationId}`,
+    (w) => w.claimedWithClaude.cookie,
+  ),
+  phase6Get(
+    "/premiers-pas/:id, released, no Claude (R1)",
+    200,
+    "app",
+    (w) => `/premiers-pas/${w.confirmed.invitationId}`,
+    (w) => w.confirmed.cookie,
+    { primary: 1 },
+  ),
+  phase6Get(
+    "/premiers-pas/:id, released, Claude connected (R2)",
+    200,
+    "app",
+    (w) => `/premiers-pas/${w.confirmedWithClaude.invitationId}`,
+    (w) => w.confirmedWithClaude.cookie,
+  ),
+  phase6Get(
+    "/premiers-pas/:id, ended (E)",
+    200,
+    "app",
+    (w) => `/premiers-pas/${w.ended.id}`,
+    (w) => w.ended.inviteeCookie,
+  ),
+  phase6Get(
+    "/premiers-pas/:id, the sender asks (404)",
+    404,
+    "app",
+    (w) => `/premiers-pas/${w.claimed.invitationId}`,
+    SENDER,
+  ),
+  // P42
+  ...(
+    [
+      ["pending", (w: Phase6World) => w.pending.invitationId],
+      ["claimed", (w: Phase6World) => w.claimed.invitationId],
+      ["confirmed", (w: Phase6World) => w.confirmed.invitationId],
+      ["declined", (w: Phase6World) => w.declined.id],
+      ["reported", (w: Phase6World) => w.reported.id],
+      ["not confirmed", (w: Phase6World) => w.senderDeclined.id],
+      ["revoked", (w: Phase6World) => w.revoked.id],
+      ["expired, stored", (w: Phase6World) => w.expiredStored.id],
+      ["expired, read-time", (w: Phase6World) => w.expiredRead.id],
+    ] as const
+  ).map(([state, id]) =>
+    phase6Get(
+      `/partager/:id, ${state}`,
+      200,
+      "app",
+      (w) => `/partager/${id(w)}`,
+      SENDER,
+    ),
+  ),
+  phase6Get(
+    "/partager/:id, a stranger asks (404)",
+    404,
+    "app",
+    (w) => `/partager/${w.pending.invitationId}`,
+    (w) => w.stranger.cookie,
+  ),
+  // P43, P44
+  phase6Get(
+    "/partager/:id/retirer, retire confirmation (P43)",
+    200,
+    "focus",
+    (w) => `/partager/${w.pending.invitationId}/retirer`,
+    SENDER,
+    { danger: true },
+  ),
+  phase6Get(
+    "/contacts/demandes/:id, invitation variant (P44)",
+    200,
+    "focus",
+    (w) => `/contacts/demandes/${w.claimed.requestId}`,
+    SENDER,
+    { primary: 1 },
+  ),
+  // Deltas
+  phase6Get(
+    "/contacts, with invitations",
+    200,
+    "app",
+    () => "/contacts",
+    SENDER,
+    {
+      primary: 1,
+    },
+  ),
+  phase6Get(
+    "/envois, with unreleased invitations",
+    200,
+    "app",
+    () => "/envois",
+    SENDER,
+  ),
+  phase6Get(
+    "/envois/:id, unreleased invitation",
+    200,
+    "app",
+    (w) => `/envois/${w.pending.messageId}`,
+    SENDER,
+  ),
+  phase6Get(
+    "/securite, with the invitations section",
+    200,
+    "app",
+    () => "/securite",
+    SENDER,
+  ),
+  phase6Get(
+    "/connexion, coming from an invitation link",
+    200,
+    "focus",
+    (w) => `/connexion?next=${encodeURIComponent(`/i/${w.pending.token}`)}`,
+    NONE,
+    { primary: 1 },
+  ),
+];
+
+// The GET pages a visitor without a session is sent away from.
+const PHASE6_GUARDED_PATHS = (w: Phase6World): string[] => [
+  `/premiers-pas/${w.claimed.invitationId}`,
+  `/partager/${w.pending.invitationId}`,
+  `/partager/${w.pending.invitationId}/retirer`,
+  `/contacts/demandes/${w.claimed.requestId}`,
+  "/contacts",
+  "/envois",
+];
+
+describe("phase 6 pages", { timeout: 120_000 }, () => {
+  let w: Phase6World;
+  beforeAll(async () => {
+    w = await buildPhase6World("ui6");
+  });
+
+  it("holds every phase-6 page and state to the page contract", async () => {
+    const all: string[] = [];
+    for (const row of PHASE6_CASES) {
+      const { response, html } = await row.load(w);
+      all.push(
+        ...violations(
+          row.name,
+          {
+            name: row.name,
+            status: row.status,
+            shell: row.shell,
+            primary: row.primary,
+            noDanger: !row.danger,
+          },
+          response,
+          html,
+        ),
+      );
+      if (html.includes("btn--danger-outline")) {
+        all.push(`${row.name}: an outlined danger button`);
+      }
+      if (row.danger && (html.match(/btn--danger\b/g) ?? []).length !== 1) {
+        all.push(`${row.name}: not exactly one solid danger button`);
+      }
+      // /i/*, /invitation and /invitation-fermee carry the link-page headers and a generic head.
+      if (/^\/(i\/|invitation)/.test(row.name)) {
+        const h = response.headers;
+        if (h.get("x-robots-tag") !== "noindex") {
+          all.push(`${row.name}: no X-Robots-Tag noindex`);
+        }
+        if (/<meta[^>]+(og:|twitter:|name="description")/.test(html)) {
+          all.push(`${row.name}: a description, og or twitter meta`);
+        }
+      }
+    }
+    expect(all).toEqual([]);
+  });
+
+  it("uses the focus shell, the primaries and the solid danger button only where the UI-SPEC puts them", () => {
+    expect(PHASE6_CASES.length).toBeGreaterThanOrEqual(40);
+    // The retire page is the one page of the phase with a danger-styled button.
+    expect(
+      PHASE6_CASES.filter((row) => row.danger).map((row) => row.name),
+    ).toEqual(["/partager/:id/retirer, retire confirmation (P43)"]);
+    // The pages that carry no primary: the connected and ended guides, every share page, the
+    // outcome, the closed and neutral pages, the own-invitation and blocked-by-viewer pages.
+    const noPrimary = PHASE6_CASES.filter((row) => row.primary === 0).map(
+      (row) => row.name,
+    );
+    for (const name of [
+      "/i/:token, own invitation",
+      "/i/:token, the invitee blocked the sender (P35-X)",
+      "/premiers-pas/:id, waiting, Claude connected (W2)",
+      "/premiers-pas/:id, released, Claude connected (R2)",
+      "/premiers-pas/:id, ended (E)",
+      "/partager/:id, pending",
+      "/partager/:id, confirmed",
+      "/partager/:id, revoked",
+      "/invitation-fermee, refused (P40)",
+      "/i/:token while invitations are closed (P41)",
+    ]) {
+      expect(noPrimary, name).toContain(name);
+    }
+  });
+
+  it("sends a visitor without a session to /connexion with the path when it is allow-listed", async () => {
+    for (const path of PHASE6_GUARDED_PATHS(w)) {
+      const anonymous = await SELF.fetch(`${BASE}${path}`, {
+        redirect: "manual",
+      });
+      await anonymous.text();
+      expect(anonymous.status, path).toBe(302);
+      expect(anonymous.headers.getSetCookie(), path).toEqual([]);
+      const location = anonymous.headers.get("location") ?? "";
+      expect(location.startsWith("/connexion"), path).toBe(true);
+      if (safeNext(path) === path) {
+        expect(location, path).toBe(
+          `/connexion?next=${encodeURIComponent(path)}`,
+        );
+      }
+    }
+    // The three phase-6 sender and invitee pages are allow-listed (UI-SPEC: next allow-list).
+    for (const path of PHASE6_GUARDED_PATHS(w).slice(0, 2)) {
       expect(safeNext(path), path).toBe(path);
     }
   });

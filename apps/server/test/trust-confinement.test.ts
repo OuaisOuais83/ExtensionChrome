@@ -31,6 +31,12 @@ import {
   PART_CANARY_LIST,
   type Phase5Journey,
 } from "./helpers/phase5-journey.ts";
+import {
+  buildPhase6World,
+  INVITEE_CANARY,
+  type Phase6World,
+  SENDER_NAME,
+} from "./helpers/phase6-journey.ts";
 import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 const PRODUCT = env.PRODUCT_NAME;
@@ -889,5 +895,237 @@ describe("phase 5: Claude-written sent text and contact names stay inside the un
       expect(list.html, `/messages: ${canary}`).not.toContain(canary);
     }
     confined("/messages", list.html);
+  });
+});
+
+// Phase 6 (plan 06-12, UI-SPEC gate 3, T-06-58): the sender's name, the chosen names of the invited
+// people and every part of a held brief stay inside `.untrusted` elements on every page of the
+// invitation family and out of both e-mail variants. The pre-proof landing holds exactly the five
+// allow-listed facts; the decision page and the sender's confirmation page hold no brief text.
+const INVITE_CANARIES = [NAME_CANARY, BRIEF_CANARY, INVITEE_CANARY];
+
+// The sender's own share page proposes a text that carries the sender's own display name in the
+// WhatsApp and e-mail links (the sender's own words, never another person's): those two links are
+// the one place where a name is not inside a box, and nothing else of the page is exempt.
+function withoutShareLinks(html: string): string {
+  return html
+    .replace(/href="https:\/\/wa\.me\/[^"]*"/g, 'href="{WA}"')
+    .replace(/href="mailto:[^"]*"/g, 'href="{MAIL}"');
+}
+
+function expectPhase6Confined(
+  label: string,
+  rendered: string,
+  options: { shareLinks?: boolean } = {},
+): void {
+  const html = options.shareLinks ? withoutShareLinks(rendered) : rendered;
+  expectHeldConfined(label, html);
+  const { outside, inside } = splitUntrusted(html);
+  expect(
+    outside,
+    `${label}: ${INVITEE_CANARY} outside the boxes`,
+  ).not.toContain(INVITEE_CANARY);
+  expect(html, `${label}: sender address in clear`).not.toContain("mailto:");
+  // Our titles, headings, buttons, tags, alerts, flashes, the navigation and every aria-label:
+  // all of it is « outside », so one search of the remainder covers them. The few pieces named by
+  // the contract are also read one by one.
+  for (const [what, pattern] of [
+    ["button", /<button\b[\s\S]*?<\/button>/g],
+    ["link", /<a\b[\s\S]*?<\/a>/g],
+    ["tag", /<span class="tag\b[\s\S]*?<\/span>/g],
+    ["alert", /<div class="alert\b[\s\S]*?<\/div>/g],
+    ["status", /<[a-z]+[^>]*role="(?:status|alert)"[\s\S]*?<\/[a-z]+>/g],
+    ["nav", /<nav\b[\s\S]*?<\/nav>/g],
+  ] as const) {
+    for (const piece of outside.matchAll(pattern)) {
+      expect(piece[0], `${label}: ${what}`).not.toMatch(/KANARI/);
+    }
+  }
+  for (const fragment of inside) {
+    expect(fragment, `${label}: link inside a box`).not.toMatch(/<a[\s>]/);
+    expect(fragment, `${label}: image inside a box`).not.toMatch(/<img[\s>]/);
+  }
+}
+
+describe("phase 6: the names and the brief of an invitation stay inside the untrusted boxes", () => {
+  let w: Phase6World;
+  beforeAll(async () => {
+    w = await buildPhase6World("tc6");
+  });
+
+  const pages = (): { label: string; path: string; cookie?: string }[] => [
+    { label: "landing", path: `/i/${w.pending.token}` },
+    {
+      label: "landing, other session",
+      path: `/i/${w.pending.token}`,
+      cookie: w.stranger.cookie,
+    },
+    {
+      label: "decision",
+      path: `/i/${w.proven.token}`,
+      cookie: w.proven.cookie,
+    },
+    {
+      label: "decision, blocked sender",
+      path: `/i/${w.blocked.token}`,
+      cookie: w.blocker.cookie,
+    },
+    {
+      label: "own invitation",
+      path: `/i/${w.pending.token}`,
+      cookie: w.sender.cookie,
+    },
+    { label: "neutral", path: `/i/${"f".repeat(40)}` },
+    { label: "refuse", path: `/i/${w.pending.token}/refuser` },
+    {
+      label: "refuse, proven",
+      path: `/i/${w.proven.token}/refuser`,
+      cookie: w.proven.cookie,
+    },
+    { label: "report", path: `/i/${w.pending.token}/signaler` },
+    {
+      label: "report, proven",
+      path: `/i/${w.proven.token}/signaler`,
+      cookie: w.proven.cookie,
+    },
+    { label: "backup code", path: "/invitation" },
+    { label: "outcome", path: "/invitation-fermee?motif=signalee" },
+    ...[
+      ["guide W1", w.claimed],
+      ["guide W2", w.claimedWithClaude],
+      ["guide R1", w.confirmed],
+      ["guide R2", w.confirmedWithClaude],
+    ].map(([label, claim]) => ({
+      label: String(label),
+      path: `/premiers-pas/${(claim as typeof w.claimed).invitationId}`,
+      cookie: (claim as typeof w.claimed).cookie,
+    })),
+    {
+      label: "guide E",
+      path: `/premiers-pas/${w.ended.id}`,
+      cookie: w.ended.inviteeCookie,
+    },
+    ...[
+      w.pending.invitationId,
+      w.claimed.invitationId,
+      w.confirmed.invitationId,
+      w.declined.id,
+      w.reported.id,
+      w.senderDeclined.id,
+      w.revoked.id,
+      w.expiredStored.id,
+      w.expiredRead.id,
+    ].map((id, index) => ({
+      label: `share ${index}`,
+      path: `/partager/${id}`,
+      cookie: w.sender.cookie,
+    })),
+    {
+      label: "retire",
+      path: `/partager/${w.pending.invitationId}/retirer`,
+      cookie: w.sender.cookie,
+    },
+    {
+      label: "confirmation",
+      path: `/contacts/demandes/${w.claimed.requestId}`,
+      cookie: w.sender.cookie,
+    },
+    { label: "/contacts", path: "/contacts", cookie: w.sender.cookie },
+    { label: "/envois", path: "/envois", cookie: w.sender.cookie },
+    {
+      label: "/envois/:id",
+      path: `/envois/${w.pending.messageId}`,
+      cookie: w.sender.cookie,
+    },
+    { label: "/securite", path: "/securite", cookie: w.sender.cookie },
+  ];
+
+  it("keeps the canaries of both names and of every brief part inside the boxes on every page of the family", async () => {
+    for (const { label, path, cookie } of pages()) {
+      const { response, html } = await browse(path, cookie);
+      expect(response.status, label).toBeLessThan(600);
+      expectPhase6Confined(label, html, {
+        shareLinks: label.startsWith("share ") || label === "/contacts",
+      });
+    }
+  });
+
+  it("holds exactly the five allow-listed facts before proof, the name only in the inline box, and no address", async () => {
+    const { html } = await browse(`/i/${w.pending.token}`);
+    const main = /<main[\s\S]*?<\/main>/.exec(html)?.[0] ?? "";
+    expect(main).not.toBe("");
+    const terms = [...main.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>/g)].map((m) =>
+      decode((m[1] ?? "").replace(/<[^>]+>/g, "")).trim(),
+    );
+    expect(terms).toEqual([
+      "Nom choisi par l'expéditeur, non vérifié",
+      "Contenu",
+      "Taille",
+      "Envoyé le",
+      "Lien valable jusqu'au",
+    ]);
+    const inline = [
+      ...html.matchAll(
+        /<span class="untrusted untrusted--inline"[^>]*>([\s\S]*?)<\/span>/g,
+      ),
+    ].map((m) => m[1]);
+    expect(inline).toEqual([SENDER_NAME]);
+    expect(html).not.toContain(BRIEF_CANARY);
+    expect(html).not.toContain(w.sender.email);
+    expect(html).not.toContain(w.pending.address);
+    // The format example of the address field is not an address of anyone.
+    const shown = html.replace(/placeholder="[^"]*"/g, "");
+    expect(shown.match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) ?? []).toEqual([]);
+    // Signed in with another address: that address, and only inside the own-account notice.
+    const other = await browse(`/i/${w.pending.token}`, w.stranger.cookie);
+    const noticed = other.html.replace(
+      /<[^>]*data-own-account[^>]*>[\s\S]*?<\/[^>]+>/,
+      "",
+    );
+    expect(other.html).toContain(w.stranger.email);
+    expect(noticed.includes(w.stranger.email)).toBe(false);
+    expect(
+      noticed
+        .replace(/placeholder="[^"]*"/g, "")
+        .match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) ?? [],
+    ).toEqual([]);
+  });
+
+  it("holds no brief text on the decision page and on the sender's confirmation page, which names the invitee only in a box", async () => {
+    const decision = await browse(`/i/${w.proven.token}`, w.proven.cookie);
+    for (const part of ["Lancement du site", "Mettre en ligne", BRIEF_CANARY]) {
+      expect(decision.html, `decision: ${part}`).not.toContain(part);
+    }
+    const confirmation = await browse(
+      `/contacts/demandes/${w.claimed.requestId}`,
+      w.sender.cookie,
+    );
+    for (const part of ["Lancement du site", "Mettre en ligne", BRIEF_CANARY]) {
+      expect(confirmation.html, `confirmation: ${part}`).not.toContain(part);
+    }
+    const { inside } = splitUntrusted(confirmation.html);
+    expect(inside.join(" ")).toContain(`Inès ${INVITEE_CANARY}`);
+    // The verified address of the invitee is ours to show, in full, outside any box.
+    expect(confirmation.html).toContain(w.claimed.address);
+  });
+
+  it("writes no name and no brief text into the two e-mail variants", () => {
+    const addresses = new Set([
+      w.sender.email,
+      w.claimed.address,
+      w.confirmed.address,
+      w.confirmedWithClaude.address,
+    ]);
+    const mails = testOutbox().filter((mail) => addresses.has(mail.to));
+    // The request mail of every claim and the confirmation mail of the two confirmed ones.
+    expect(mails.length).toBeGreaterThanOrEqual(5);
+    for (const mail of mails) {
+      for (const field of [mail.subject, mail.text, mail.html]) {
+        for (const canary of INVITE_CANARIES) {
+          expect(field, `${mail.subject}: ${canary}`).not.toContain(canary);
+        }
+        expect(field).not.toContain("Lancement du site");
+      }
+    }
   });
 });
