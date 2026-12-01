@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 7
+open_count: 6
 waived_count: 0
-fixed_count: 0
+fixed_count: 1
 total_count: 7
-last_updated: 2026-12-01T08:22:59.118Z
+last_updated: 2026-12-01T08:30:05.578Z
 ---
 
 # Broken Windows Ledger
@@ -16,7 +16,7 @@ last_updated: 2026-12-01T08:22:59.118Z
 | id | phase | kind | file | line | description | status | reason | recorded_at | resolved_at |
 |----|-------|------|------|------|-------------|--------|--------|-------------|-------------|
 | 1 | 2 | todo | apps/server/src/pages/installer.tsx |  | [À CONFIRMER] install steps 3-4, Free-plan notice and Owner-only note are drafts: reconcile with the SPIKE-LOG real-account measurement (02-08) before the first external user | open |  | 2026-11-30T15:12:11.644Z |  |
-| 2 | 3 | unrun-verify | apps/server/migrations/0006_credit_ledger_guard.sql |  | A8: the credit-ledger triggers of migration 0006 are verified in local emulation only; confirm on the production D1 at first deployment (03-USER-SETUP.md), remove 0006 if refused | open |  | 2026-11-30T17:14:42.787Z |  |
+| 2 | 3 | unrun-verify | apps/server/migrations/0006_credit_ledger_guard.sql |  | A8: the credit-ledger triggers of migration 0006 are verified in local emulation only; confirm on the production D1 at first deployment (03-USER-SETUP.md), remove 0006 if refused | fixed |  | 2026-11-30T17:14:42.787Z | 2026-12-01T08:30:05.578Z |
 | 3 | 3 | unrun-verify | apps/server/test/ui-pages.test.ts |  | 03-10 end-of-phase device checks not run in the session: real-browser two-account journey, Claude Code on local MCP, VoiceOver/TalkBack on /invitations/:token and /messages/:id, copy-compare of the SHA-256 on a phone, throttled-network double click, e-mails in real mail clients (see 03-10-SUMMARY, Deferred checks) | open |  | 2026-11-30T17:35:25.782Z |  |
 | 4 | 3 | unrun-verify | apps/server/src/pages/message.tsx |  | 03-10 deploy-time checks: send from claude.ai web, mobile app and Desktop; e-mail link opened from a phone mail app (no session, sign-in, back to the message); VAULT_KEYRING generated, backed up and set (03-VAULT-RUNBOOK.md); migrations 0004 to 0006 applied remotely with triggers accepted; blocks phase 3 verification (plan 01-07) | open |  | 2026-11-30T17:35:25.847Z |  |
 | 5 | 3 | todo | apps/server/src/ui/page.tsx |  | 03-10 review quick-wins, not defects: long verified e-mail breaks mid-word at 320 px (consider wbr after @); nav 'Se déconnecter' button text sits 1 px right of the links; inbox rows differ only by time and size when one sender sent several messages | open |  | 2026-11-30T17:35:25.911Z |  |
@@ -45,10 +45,10 @@ last_updated: 2026-12-01T08:22:59.118Z
     "file": "apps/server/migrations/0006_credit_ledger_guard.sql",
     "line": null,
     "description": "A8: the credit-ledger triggers of migration 0006 are verified in local emulation only; confirm on the production D1 at first deployment (03-USER-SETUP.md), remove 0006 if refused",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-11-30T17:14:42.787Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-01T08:30:05.578Z",
     "milestone": null
   },
   {

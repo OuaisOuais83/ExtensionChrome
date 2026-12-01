@@ -4,14 +4,14 @@ current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: verifying
 stopped_at: Completed 04-01-PLAN.md
-last_updated: "2026-12-01T08:24:38.790Z"
+last_updated: "2026-12-01T08:30:01.486Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: 85a5859b356788b1c2835aecee5218b80dc888ac
+state_head: 3cf578ba516c08637a7e1d30900c20947a305053
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 56
+  total_plans: 57
   completed_plans: 25
   percent: 0
 ---
@@ -154,6 +154,8 @@ Recent decisions affecting current work:
 - [Phase 4]: 04-01: a held message insert is conditioned on the pending row's user, recipient, content hash, status and expiry, and the pending is confirmed by the last statement of the same D1 batch (no confirm/cancel race, never confirmed without its message)
 - [Phase 4]: 04-01: open_message writes the per-user taint (sliding max, 2 h) before opening the Vault and answers one text block with a random DONNEES_NON_FIABLES nonce; a failed taint write answers a fixed text with no content
 - [Phase 4]: 04-01: shared requirement ids RECV-04, RECV-05, SEC-02 stay Pending until every phase-4 plan declaring them has finished (shared-ID gate); getRecipientView reports read as accepted and has no readAt or sender id (04-10 adds readAt)
+- [Phase 1]: [Owner 2026-12-01] Plan 01-07: option app-host; name HopBrief; domain hopbrief.com (Cloudflare Registrar, zone 54eee0226370eccc9c978493493f1822); connector URL https://app.hopbrief.com/mcp; log reading 'journaux non persistés' validated for the beginning (logs may be enabled later) — PLAT-02, PLAT-04 traceability updated
+- [Phase 1]: 01-07: VAULT_KEYRING has no owner backup copy (decision: messages expire after 30 days, so loss only makes in-flight messages unreadable); D1 relay-db created --jurisdiction=eu (proof via API), migrations 0001-0007 applied remotely, A8 triggers accepted by production D1
 
 ### Pending Todos
 
@@ -164,6 +166,7 @@ None yet.
 - [Phase 1]: Le serveur d'autorisation (`workers-oauth-provider`) n'a été testé contre aucun vrai Claude ; le résultat du spike conditionne le plan de la phase 2 (replis : Better Auth seul, puis fournisseur hébergé avec CIMD).
 - [Phase 1]: Domaine et URL du connecteur définitifs avant tout utilisateur externe (URL non modifiable, un seul connecteur custom sur le plan Free).
 - [Phase 1]: Réponse écrite d'Anthropic sur les clauses 1.G et 4.C à demander tôt ; rien dans le jalon 1 ne doit en dépendre.
+- Plan 01-07 deploy blocked: R2 is not enabled on the Cloudflare account (API error 10042, dashboard-only activation); owner must enable R2, then re-run plan 01-07 task 3 from the R2 bucket step (D1, KV, secrets, migrations already done)
 
 ## Deferred Items
 

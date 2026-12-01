@@ -31,7 +31,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. Un relevé consigne, chiffres à l'appui, la taille et la fidélité d'un argument d'outil (5 000, 20 000 et 50 000 caractères), le nombre réel d'étapes d'installation, le comportement de `claude.ai/new?q=`, la synchronisation du connecteur vers le mobile et le rendu des images Markdown dans un résultat d'outil.
   3. Le nom commercial (sans « Claude » ni « Anthropic ») est choisi, le domaine de production définitif est enregistré et l'URL définitive du connecteur est fixée.
   4. Une page sécurité publique, sur ce domaine, affiche la formulation unique de confidentialité, sans le terme « bout en bout ».
-  5. La base, le stockage de fichiers et les journaux sont créés en juridiction Union européenne, ce qui se vérifie dans la configuration de l'hébergeur.
+  5. La base et le stockage de fichiers sont créés en juridiction Union européenne et les journaux ne sont pas persistés par le service, ce qui se vérifie dans la configuration de l'hébergeur (lecture validée par le porteur le 2026-12-01).
 **Plans:** 6/7 plans executed
 
 Plans:

@@ -3,7 +3,7 @@
 ## Note pour le porteur (en français)
 
 - À envoyer depuis votre propre adresse, à `mcp-review@anthropic.com`. Rien dans ce document ne contient de donnée personnelle : vous ajoutez vous-même votre signature en bas.
-- Le nom du produit ci-dessous est celui de `apps/server/wrangler.jsonc` (`PRODUCT_NAME`, aujourd'hui « Relay »). Il sera mis à jour au plan 07 si le nom change : vérifiez-le avant l'envoi.
+- Le nom du produit ci-dessous est celui de `apps/server/wrangler.jsonc` (`PRODUCT_NAME`, aujourd'hui « HopBrief », figé le 2026-12-01 au plan 07) : vérifiez-le avant l'envoi.
 - Rien dans le jalon 1 ne dépend de la réponse. Une réponse tardive ou absente ne bloque aucun plan ; elle éclaire seulement la forme du futur outil d'envoi et la décision de soumettre le connecteur à l'annuaire.
 - Notez la date d'envoi et le résumé de la réponse dans `SPIKE-LOG.md`, section 9.
 
@@ -15,7 +15,7 @@
 
 Hello,
 
-I am a solo founder based in France, and I am developing a remote MCP connector called Relay (working name, subject to change). I would like to check how the Software Directory Policy applies to it before building anything that depends on a directory listing.
+I am a solo founder based in France, and I am developing a remote MCP connector called HopBrief, served at https://app.hopbrief.com/mcp. I would like to check how the Software Directory Policy applies to it before building anything that depends on a directory listing.
 
 **What the connector does.** A user asks their Claude to send a structured brief to a named contact. The contact must have been approved by both sides beforehand. The recipient's Claude reads the brief later, as untrusted data, after the recipient has accepted it on a web page that sits outside the model. No tool of the connector exports conversation history, memory or uploaded files. Claude drafts the brief only from what the user explicitly designates.
 

@@ -12,7 +12,7 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 - [ ] **PLAT-01**: Un connecteur de test (outil `ping` + OAuth complet) fonctionne sur claude.ai web (compte Free neuf et compte payant), app mobile, Desktop et Claude Code, et les limites réelles sont mesurées et consignées (taille/fidélité d'un argument d'outil, étapes d'installation, `claude.ai/new?q=`, synchronisation mobile, rendu des images Markdown)
 - [ ] **PLAT-02**: Le nom commercial (sans « Claude » ni « Anthropic ») et le domaine de production définitif sont fixés avant le premier utilisateur externe
 - [ ] **PLAT-03**: Une formulation de confidentialité unique est rédigée et publiée sur une page sécurité, sans le terme « bout en bout »
-- [ ] **PLAT-04**: Les données (base, fichiers, journaux) sont hébergées en région Union européenne
+- [ ] **PLAT-04**: Les données (base, fichiers) sont hébergées en région Union européenne ; les journaux ne sont pas persistés par le service (Workers Logs désactivés, aucun export) — lecture validée par le porteur le 2026-12-01
 
 ### Compte et connecteur
 

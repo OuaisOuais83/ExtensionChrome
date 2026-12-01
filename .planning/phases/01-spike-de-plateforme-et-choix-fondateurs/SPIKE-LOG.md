@@ -4,16 +4,18 @@ Ce document est à remplir par le porteur du projet pendant la vérification de 
 
 ## En-tête
 
-- Date du relevé : à remplir
-- Nom du produit dans la configuration (`PRODUCT_NAME`, `apps/server/wrangler.jsonc`) : Relay (provisoire, figé ou remplacé en plan 07)
-- URL du connecteur : à remplir en plan 07 (forme `https://<domaine>/mcp`)
+- Date du relevé : à remplir par le porteur pendant la vérification de fin de phase (décisions fondatrices figées le 2026-12-01)
+- Nom du produit dans la configuration (`PRODUCT_NAME`, `apps/server/wrangler.jsonc`) : HopBrief (figé le 2026-12-01)
+- URL du connecteur : `https://app.hopbrief.com/mcp`
+- Page sécurité : `https://app.hopbrief.com/securite`
+- Commande Claude Code : `claude mcp add --transport http hopbrief https://app.hopbrief.com/mcp`
 - Lien d'installation (préremplit la boîte de dialogue, l'utilisateur confirme puis se connecte en OAuth) :
-  `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=…&connectorUrl=…`
+  `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=HopBrief&connectorUrl=https%3A%2F%2Fapp.hopbrief.com%2Fmcp`
   (`connectorUrl` est l'URL du connecteur encodée en pourcentage)
 - Corpus de référence (texte brut public, à ouvrir sur l'appareil mesuré) :
-  - `{base}/spike/corpus/5000`
-  - `{base}/spike/corpus/20000`
-  - `{base}/spike/corpus/50000`
+  - `https://app.hopbrief.com/spike/corpus/5000`
+  - `https://app.hopbrief.com/spike/corpus/20000`
+  - `https://app.hopbrief.com/spike/corpus/50000`
 
 ### Outils de sonde disponibles sur le connecteur
 
@@ -134,14 +136,66 @@ Comment mesurer : le jeton d'accès dure 15 minutes, donc un rafraîchissement d
 
 | Décision | Valeur | Date | Preuve ou remarque |
 |----------|--------|------|--------------------|
-| Nom commercial (sans « Claude » ni « Anthropic ») | à remplir | | |
-| Domaine de production | à remplir | | |
-| URL définitive du connecteur | à remplir | | |
-| Résidence vérifiée : D1 (juridiction) | à remplir | | preuve à remplir en plan 07 |
-| Résidence vérifiée : R2 (juridiction) | à remplir | | preuve à remplir en plan 07 |
-| Résidence vérifiée : journaux | non persistés par le service : Workers Logs désactivés (observability.enabled false), aucun export Logpush, aucun consommateur de traces ; wrangler tail est un flux en direct que le service ne stocke pas ; la conservation éventuelle à l'intérieur de l'hébergeur, hors de ces fonctions, n'est pas évaluée | | preuve à remplir en plan 07 |
-| Lecture du critère 5 de la feuille de route (« journaux créés en juridiction UE » lu comme « journaux non persistés ») | validation du porteur : à remplir (plan 07, tâche 1) | | |
-| KV OAuth | stockage mondial, aucune donnée personnelle : identifiant opaque du compte de spike, jetons hachés, enregistrements des applications clientes | | vérifié par le test traceur du plan 02 |
+| Nom commercial (sans « Claude » ni « Anthropic ») | HopBrief | 2026-12-01 | réponse du porteur au point de décision du plan 07 (option app-host) ; garde de marque : 0 occurrence de claude / anthropic / claud / klod / clode dans « HopBrief hopbrief.com » |
+| Domaine de production | hopbrief.com (acheté chez Cloudflare Registrar, zone active, id `54eee0226370eccc9c978493493f1822`, serveurs de noms kyree / lily.ns.cloudflare.com) | 2026-12-01 | zone `active` lue par l'API Cloudflare |
+| URL définitive du connecteur | `https://app.hopbrief.com/mcp` (option app-host : un seul hôte, `app.hopbrief.com`, aucune redirection, aucun hôte provisoire, `workers_dev` false) | 2026-12-01 | `vars.PUBLIC_BASE_URL` = `https://app.hopbrief.com` dans `apps/server/wrangler.jsonc` ; déploiement : voir « Déploiement » ci-dessous |
+| Résidence vérifiée : D1 (juridiction) | eu | 2026-12-01 | Preuve D1 ci-dessous (lecture API, avant les migrations distantes) ; confirmation du tableau de bord : contrôle humain de fin de phase |
+| Résidence vérifiée : R2 (juridiction) | **en attente** : R2 n'est pas activé sur le compte Cloudflare (erreur API 10042, « Please enable R2 through the Cloudflare Dashboard »), le seau n'est donc pas créé | 2026-12-01 | preuve à écrire dès la création du seau avec `--jurisdiction eu` |
+| Résidence vérifiée : journaux | non persistés par le service : Workers Logs désactivés (observability.enabled false), aucun export Logpush, aucun consommateur de traces ; wrangler tail est un flux en direct que le service ne stocke pas ; la conservation éventuelle à l'intérieur de l'hébergeur, hors de ces fonctions, n'est pas évaluée | 2026-12-01 | `observability.enabled` false dans `apps/server/wrangler.jsonc` ; aucun Logpush ni consommateur de traces (à relire après le déploiement) |
+| Lecture du critère 5 de la feuille de route (« journaux créés en juridiction UE » lu comme « journaux non persistés ») | Critère 5 (journaux) : « journaux non persistés » validé par le porteur le 2026-12-01 (plan 07, tâche 1) ; le porteur pourra activer des journaux plus tard (nouvelle planification) | 2026-12-01 | réponse du porteur : « journaux non persistés : validé », pour le début |
+| KV OAuth | stockage mondial, aucune donnée personnelle : identifiant opaque du compte de spike, jetons hachés, enregistrements des applications clientes | 2026-12-01 | `apps/server/test/tracer.flow.test.ts`, « keeps every personal datum out of OAUTH_KV » (props strictes `{ userId, authorizedAt }` avec identifiant pseudonyme Better Auth ; métadonnées `{ v, client, domain?, surface }`) ; lecture « identifiant pseudonyme » à confirmer par le porteur avant le premier utilisateur externe |
+
+### Déploiement et preuves (plan 07, exécution du 2026-12-01)
+
+Authentification Cloudflare : clé globale du porteur injectée par le proxy de la session (aucun jeton d'API, aucune valeur écrite dans le dépôt). Compte `3d5acf231c884d2fe777171ac24b6e7a`.
+
+Preuve D1 : jurisdiction=eu — source : API (`GET /accounts/{id}/d1/database/178b1f6a-069d-4a1f-8559-1e9278b9e640`, champ `result.jurisdiction`, lu juste après la création et avant toute migration distante)
+
+```
+create : wrangler d1 create relay-db --jurisdiction=eu -> « Successfully created DB 'relay-db' in region EEUR », exit 0
+API    : success=True jurisdiction=eu
+```
+
+Preuve R2 : en attente. `wrangler r2 bucket list --jurisdiction=eu` et la création du seau répondent « Please enable R2 through the Cloudflare Dashboard. [code: 10042] » : R2 n'est pas activé sur le compte (activation réservée au tableau de bord). Aucune ligne « Preuve R2 : jurisdiction=eu » n'est écrite tant que `wrangler r2 bucket create relay-content --jurisdiction eu` n'a pas réussi et que `wrangler r2 bucket list --jurisdiction=eu` ne liste pas `relay-content`.
+
+Autres faits mesurés :
+
+- KV `OAUTH_KV` créé : id `0447ad74dcea48f68f2a7bae63724cf1` (réécrit dans `apps/server/wrangler.jsonc`).
+- Migrations distantes : `wrangler d1 migrations apply relay-db --remote` applique 0001 à 0007, toutes en succès ; `wrangler d1 migrations list relay-db --remote` répond « No migrations to apply! ».
+- Hypothèse A8 : la base D1 de production accepte les déclencheurs de la migration 0006 ; `SELECT name FROM sqlite_master WHERE type = 'trigger'` renvoie `credit_ledger_no_delete` et `credit_ledger_no_update`. Rien à retirer.
+- Secrets du Worker `relay` : `BETTER_AUTH_SECRET` (généré, jamais affiché), `VAULT_KEYRING` (généré par `gen-keyring.ts` et posé par tube, jamais affiché, aucune copie de sauvegarde : décision du porteur, les messages expirent après 30 jours, la perte rendrait seulement illisibles les messages en cours) et `RESEND_API_KEY` (posé par le porteur dans le tableau de bord), tous trois listés par `wrangler secret list` (noms seulement). Pas de `GOOGLE_CLIENT_SECRET` : connexion Google non activée, `GOOGLE_CLIENT_ID` vide, bouton masqué.
+- Resend : domaine `hopbrief.com` Verified, région eu-west-1 (Irlande), envoi d'essai depuis `connexion@hopbrief.com` réussi ; `EMAIL_TRANSPORT` "resend", `EMAIL_FROM` « HopBrief <connexion@hopbrief.com> ».
+- Bot Fight Mode : `GET /zones/54eee0226370eccc9c978493493f1822/bot_management` renvoie `fight_mode: False` (déjà désactivé, rien à modifier), `ai_bots_protection`, `content_bots_protection`, `crawler_protection` à `disabled` ; seuls des ensembles de règles gérés par défaut existent sur la zone, aucune règle personnalisée, aucun défi devant `/mcp`, `/token`, `/register`, `/.well-known/*`.
+- Journaux : `observability.enabled` false dans `wrangler.jsonc`, aucun Logpush, aucun consommateur de traces ; `workers_dev` false.
+- Outils de spike (`measure_text`, `markdown_image_probe`) laissés actifs pour la fenêtre de mesure du porteur (le plan 04-04 les protégera ensuite).
+
+Déploiement, certificat et fumée publique : voir la fin de cette section une fois R2 activé (en attente).
+
+### Phase 2 : compte et connecteur (mesures sur de vrais comptes, à remplir par le porteur)
+
+Contrôles de fin de phase, tous en attente. Pour chaque ligne : passé / échoué, date et heure.
+
+| Contrôle | Web Free | Web payant | Desktop | Mobile | Claude Code | Date et heure | Remarques |
+|----------|----------|------------|---------|--------|-------------|---------------|-----------|
+| La page de consentement nomme le compte (nom et adresse) | | | | | | | |
+| `whoami` répond avec le nom et l'adresse | | | | | | | |
+| `ping` répond 24 h plus tard et après redémarrage du navigateur puis de l'app, sans reconnexion | | | | | | | |
+| Retrait d'un accès sur `/appareils` : la demande d'outil suivante exige une reconnexion, les autres Claudes continuent | | | | | | | |
+| Nombre réel d'étapes d'installation, libellés des boutons et texte d'avertissement, à comparer à `INSTALL_STEPS` et à ses textes [À CONFIRMER] (`apps/server/src/pages/installer.tsx`) | | | | | | | |
+| Une surface a-t-elle utilisé le document CIMD confidentiel (recherche 02, A7) ? | | | | | | | |
+| Deux renouvellements simultanés ont-ils forcé une reconnexion (recherche 02, Pitfall 8) ? | | | | | | | |
+
+Décisions qui reviennent au porteur : durées de connexion (recherche 02 A2 : 3 600 s, 90 jours glissants, 365 jours au plus) ; lecture « identifiant pseudonyme dans le stockage mondial des connexions » ; offre payante de Resend avant le lancement public ; publication de l'écran de consentement Google si Google est activé un jour ; phrase sur le stockage des adresses et des noms en base UE à ajouter ou non à `/securite`.
+
+### Contrôles humains de fin de phase en attente (rien n'a été fait par l'exécuteur)
+
+1. Surfaces et installation (tableaux 1 et 2) : lien d'installation ci-dessus, compte Free neuf puis compte payant, app mobile, Claude Desktop, Claude Code.
+2. Fidélité des arguments à 5 000, 20 000 et 50 000 caractères (tableau 3).
+3. Préremplissage `claude.ai/new?q=` et synchronisation mobile (tableaux 4 et 5).
+4. Images Markdown et session à 1 h et au redémarrage (tableaux 6 et 7).
+5. Phase 2 sur de vrais comptes (tableau ci-dessus), dont les 24 h de durabilité.
+6. Envoi du courriel à `mcp-review@anthropic.com` (brouillon `ANTHROPIC-EMAIL-DRAFT.md`, date au tableau 9) et lecture de la juridiction affichée par le tableau de bord pour `relay-db` et `relay-content` (écrire « juridiction : EU (tableau de bord) » dans le journal).
+7. Phase 3 (déploiement) : envoi d'un brief de test entre deux comptes, ouverture depuis un téléphone, ligne `vault_rewrap` à la minute 17 dans `wrangler tail` (`rewrapped` 0, `remaining` 0, `orphaned` 0), voir `03-VAULT-RUNBOOK.md` section 1, étape 5.
 
 ## 9. Courriel à Anthropic
 
