@@ -7,12 +7,13 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { mcpRpc } from "./helpers/oauth-flow.ts";
 import { accountWithClaude, type ClaudeAccount } from "./helpers/phase3.ts";
 
-// Phase-2 tools (ping, whoami, markdown_image_probe, measure_text) recorded by 03-01, plus the
-// two phase-3 tools. Sorted for the comparison.
+// Phase-2 tools (ping, whoami, markdown_image_probe, measure_text) recorded by 03-01, the two
+// phase-3 tools and open_message (04-01, added on purpose). Sorted for the comparison.
 const EXPECTED_TOOLS = [
   "find_contacts",
   "markdown_image_probe",
   "measure_text",
+  "open_message",
   "ping",
   "send_message",
   "whoami",
@@ -86,14 +87,21 @@ describe("tool surface", () => {
   });
 
   // markdown_image_probe is the phase-1 spike diagnostic: it inserts one probe row of its own
-  // table (nothing to do with a message) and is annotated as a non-destructive write. It is the
-  // only write besides send_message, and it is named here on purpose.
-  it("lets only send_message and the spike probe write, and only send_message destroy", () => {
+  // table (nothing to do with a message) and is annotated as a non-destructive write.
+  // open_message records the read (taint) and marks the message read: a write, never destructive.
+  // Besides them send_message is the only other write, and the only destructive tool.
+  it("lets only send_message, open_message and the spike probe write, and only send_message destroy", () => {
     const writers = tools
       .filter((tool) => tool.annotations?.readOnlyHint === false)
       .map((tool) => tool.name)
       .sort();
-    expect(writers).toEqual(["markdown_image_probe", "send_message"]);
+    expect(writers).toEqual([
+      "markdown_image_probe",
+      "open_message",
+      "send_message",
+    ]);
+    const opener = tools.find((tool) => tool.name === "open_message");
+    expect(opener?.annotations?.destructiveHint).toBe(false);
     const destructive = tools
       .filter((tool) => tool.annotations?.destructiveHint === true)
       .map((tool) => tool.name);

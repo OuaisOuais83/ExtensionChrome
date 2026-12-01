@@ -1,0 +1,342 @@
+// The egress policy (plan 04-01). Nothing here is decided by the model: whether a send leaves is
+// a fact of D1 (the user read a received message recently) and of a human decision on the web.
+//
+// Taint is keyed by user (all grants), slides forward on every read and is written BEFORE any
+// content leaves the server (research Pattern 4, Pitfall 5). A send asked while the user is
+// tainted is held: its payload is sealed by the Vault under the subject "pnd_" + id and purged at
+// decision or expiry. Only the human, on /confirmer/:id, can release it.
+import {
+  type Brief,
+  briefDigest,
+  CANON_VERSION,
+  canonicalBriefMarkdown,
+} from "@relay/shared";
+import { z } from "zod";
+import { type Keyring, type KeyWrap, open, seal } from "../../vault/vault.ts";
+import type { PreparedSend } from "../send-message.ts";
+
+// Owner decision O1 (2026-11-30): 2 hours, sliding, per user. The one constant of the window.
+export const TAINT_TTL_MS = 2 * 3600 * 1000;
+// A held send stays valid for 30 minutes.
+export const PENDING_TTL_MS = 30 * 60 * 1000;
+
+const HOUR_MS = 3600 * 1000;
+const MINUTE_MS = 60 * 1000;
+
+// « 1 heure », « 2 heures », « 1 minute », « 30 minutes »: singular at 1, ASCII space. Used by
+// the model-facing texts and by the pages, so no duration is written twice.
+export function fmtDuration(ms: number): string {
+  if (ms >= HOUR_MS && ms % HOUR_MS === 0) {
+    const hours = ms / HOUR_MS;
+    return `${hours} ${hours === 1 ? "heure" : "heures"}`;
+  }
+  const minutes = Math.max(1, Math.round(ms / MINUTE_MS));
+  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+}
+
+// The Vault subject of a held payload; the id is 32 lowercase hex characters.
+export function pendingSubject(id: string): string {
+  return `pnd_${id}`;
+}
+
+const PENDING_ID = /^[0-9a-f]{32}$/;
+
+export function isPendingId(value: string): boolean {
+  return PENDING_ID.test(value);
+}
+
+// One statement. The window only ever moves forward (max), so two reads racing each other cannot
+// shorten it. Throws on any failure: the caller answers without content (fail closed).
+export async function markTainted(
+  db: D1Database,
+  userId: string,
+  sourceSenderId: string,
+  now: number,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO read_taint (user_id, tainted_until, set_at, source_sender_id)
+       VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(user_id) DO UPDATE SET
+         tainted_until = max(read_taint.tainted_until, excluded.tainted_until),
+         set_at = excluded.set_at,
+         source_sender_id = excluded.source_sender_id`,
+    )
+    .bind(userId, now + TAINT_TTL_MS, now, sourceSenderId)
+    .run();
+}
+
+export async function readTaint(
+  db: D1Database,
+  userId: string,
+  now: number,
+): Promise<{ tainted: boolean; sourceSenderId: string | null }> {
+  const row = await db
+    .prepare(
+      "SELECT tainted_until, source_sender_id FROM read_taint WHERE user_id = ?1",
+    )
+    .bind(userId)
+    .first<{ tainted_until: number; source_sender_id: string | null }>();
+  if (!row || row.tainted_until <= now) {
+    return { tainted: false, sourceSenderId: null };
+  }
+  return { tainted: true, sourceSenderId: row.source_sender_id };
+}
+
+function randomHex32(): string {
+  let out = "";
+  for (const byte of crypto.getRandomValues(new Uint8Array(16))) {
+    out += byte.toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+// D1 binds an ArrayBuffer as a BLOB.
+function blob(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+}
+
+export interface Held {
+  pendingId: string;
+  expiresAt: number;
+  // An identical request was already open: nothing new was created.
+  existing: boolean;
+}
+
+// Holds a prepared send for the human decision. First the user's stale requests are closed (the
+// dedupe index would otherwise keep an expired request alive), then the request is created; an
+// identical open request (same user, recipient and text) is returned instead of a second one.
+export async function holdSend(
+  db: D1Database,
+  ring: Keyring,
+  prepared: PreparedSend,
+  sourceSenderId: string | null,
+  now: number,
+): Promise<Held> {
+  await db
+    .prepare(
+      `UPDATE pending_send
+          SET status = 'expired', decided_at = ?2, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+        WHERE user_id = ?1 AND status = 'pending' AND expires_at <= ?2`,
+    )
+    .bind(prepared.senderId, now)
+    .run();
+
+  const pendingId = randomHex32();
+  const sealed = await seal(
+    ring,
+    pendingSubject(pendingId),
+    JSON.stringify({ v: CANON_VERSION, ...prepared.brief }),
+  );
+  const wrap = sealed.wraps[0];
+  if (!wrap) {
+    throw new Error("vault_keyring_invalid");
+  }
+  const expiresAt = now + PENDING_TTL_MS;
+  // A key chosen by the caller is kept so that the confirmed send is the same send; a key derived
+  // from the content ("auto:...") is derived again at confirmation.
+  const idemKey = prepared.idemKey.startsWith("auto:")
+    ? null
+    : prepared.idemKey;
+  const inserted = await db
+    .prepare(
+      `INSERT OR IGNORE INTO pending_send
+         (id, user_id, recipient_id, recipient_contact_id, content_sha256, size_chars, idem_key,
+          ciphertext, wrap_ref, wrap, created_at, expires_at, status, source_sender_id)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13)`,
+    )
+    .bind(
+      pendingId,
+      prepared.senderId,
+      prepared.recipient.userId,
+      prepared.recipient.contactId,
+      prepared.digest.sha256,
+      prepared.digest.sizeChars,
+      idemKey,
+      blob(sealed.ciphertext),
+      wrap.keyRef,
+      blob(wrap.wrapped),
+      now,
+      expiresAt,
+      sourceSenderId,
+    )
+    .run();
+  if ((inserted.meta.changes ?? 0) > 0) {
+    return { pendingId, expiresAt, existing: false };
+  }
+  const open = await db
+    .prepare(
+      `SELECT id, expires_at FROM pending_send
+        WHERE user_id = ?1 AND recipient_id = ?2 AND content_sha256 = ?3
+          AND status = 'pending' AND expires_at > ?4`,
+    )
+    .bind(
+      prepared.senderId,
+      prepared.recipient.userId,
+      prepared.digest.sha256,
+      now,
+    )
+    .first<{ id: string; expires_at: number }>();
+  if (!open) {
+    throw new Error("pending_not_stored");
+  }
+  return { pendingId: open.id, expiresAt: open.expires_at, existing: true };
+}
+
+export interface PendingRow {
+  id: string;
+  userId: string;
+  recipientId: string;
+  recipientContactId: string;
+  // The recipient's verified e-mail, read from "user".
+  recipientEmail: string;
+  contentSha256: string;
+  sizeChars: number;
+  idemKey: string | null;
+  ciphertext: unknown;
+  wrapRef: string | null;
+  wrap: unknown;
+  createdAt: number;
+  expiresAt: number;
+  status: "pending" | "confirmed" | "refused" | "expired";
+  decidedAt: number | null;
+  messageId: string | null;
+  sourceSenderId: string | null;
+}
+
+interface PendingDbRow {
+  id: string;
+  user_id: string;
+  recipient_id: string;
+  recipient_contact_id: string;
+  recipient_email: string;
+  content_sha256: string;
+  size_chars: number;
+  idem_key: string | null;
+  ciphertext: unknown;
+  wrap_ref: string | null;
+  wrap: unknown;
+  created_at: number;
+  expires_at: number;
+  status: PendingRow["status"];
+  decided_at: number | null;
+  message_id: string | null;
+  source_sender_id: string | null;
+}
+
+// The owner is part of the WHERE: an unknown id, a malformed id and another user's id all give
+// null, so the page built on it is no oracle (T-04-08).
+export async function getPendingForOwner(
+  db: D1Database,
+  id: string,
+  userId: string,
+): Promise<PendingRow | null> {
+  if (!PENDING_ID.test(id)) {
+    return null;
+  }
+  const row = await db
+    .prepare(
+      `SELECT p.id, p.user_id, p.recipient_id, p.recipient_contact_id, u."email" AS recipient_email,
+              p.content_sha256, p.size_chars, p.idem_key, p.ciphertext, p.wrap_ref, p.wrap,
+              p.created_at, p.expires_at, p.status, p.decided_at, p.message_id, p.source_sender_id
+         FROM pending_send p JOIN "user" u ON u."id" = p.recipient_id
+        WHERE p.id = ?1 AND p.user_id = ?2`,
+    )
+    .bind(id, userId)
+    .first<PendingDbRow>();
+  if (!row) {
+    return null;
+  }
+  return {
+    id: row.id,
+    userId: row.user_id,
+    recipientId: row.recipient_id,
+    recipientContactId: row.recipient_contact_id,
+    recipientEmail: row.recipient_email,
+    contentSha256: row.content_sha256,
+    sizeChars: row.size_chars,
+    idemKey: row.idem_key,
+    ciphertext: row.ciphertext,
+    wrapRef: row.wrap_ref,
+    wrap: row.wrap,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    status: row.status,
+    decidedAt: row.decided_at,
+    messageId: row.message_id,
+    sourceSenderId: row.source_sender_id,
+  };
+}
+
+// The human's « no »: one conditional UPDATE, the payload purged with it. A request that is
+// already decided or past its validity changes nothing.
+export async function cancelPending(
+  db: D1Database,
+  id: string,
+  userId: string,
+  now: number,
+): Promise<{ changed: boolean }> {
+  if (!PENDING_ID.test(id)) {
+    return { changed: false };
+  }
+  const result = await db
+    .prepare(
+      `UPDATE pending_send
+          SET status = 'refused', decided_at = ?1, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+        WHERE id = ?2 AND user_id = ?3 AND status = 'pending' AND expires_at > ?1`,
+    )
+    .bind(now, id, userId)
+    .run();
+  return { changed: (result.meta.changes ?? 0) > 0 };
+}
+
+const SealedPendingSchema = z.strictObject({
+  v: z.literal(CANON_VERSION),
+  title: z.string(),
+  objective: z.string(),
+  context: z.string(),
+  decisions: z.string(),
+  constraints: z.string(),
+  openQuestions: z.string(),
+});
+
+function toBytes(value: unknown): Uint8Array {
+  return new Uint8Array(value as ArrayBuffer | number[]);
+}
+
+export type OpenedPending =
+  | { ok: true; brief: Brief; canonical: string; sha256: string }
+  | { ok: false };
+
+// Opens the held payload and recomputes the SHA-256 of its canonical text. The caller compares it
+// with the stored hash before showing or sending anything. Any failure is { ok: false }.
+export async function openPending(
+  ring: Keyring,
+  row: Pick<PendingRow, "id" | "ciphertext" | "wrapRef" | "wrap">,
+): Promise<OpenedPending> {
+  try {
+    if (row.ciphertext == null || row.wrap == null || row.wrapRef == null) {
+      return { ok: false };
+    }
+    const wraps: KeyWrap[] = [
+      { kind: "kms", keyRef: row.wrapRef, wrapped: toBytes(row.wrap) },
+    ];
+    const clear = await open(
+      ring,
+      pendingSubject(row.id),
+      toBytes(row.ciphertext),
+      wraps,
+    );
+    const { v: _version, ...brief } = SealedPendingSchema.parse(
+      JSON.parse(clear),
+    );
+    const canonical = canonicalBriefMarkdown(brief);
+    const digest = await briefDigest(canonical);
+    return { ok: true, brief, canonical, sha256: digest.sha256 };
+  } catch {
+    return { ok: false };
+  }
+}

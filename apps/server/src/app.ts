@@ -13,6 +13,11 @@ import { logEvent } from "./log.ts";
 import { appareilsGet, retirerGet, retirerPost } from "./pages/appareils.tsx";
 import { bienvenueGet, bienvenuePost } from "./pages/bienvenue.tsx";
 import {
+  confirmerCancelPost,
+  confirmerGet,
+  confirmerSendPost,
+} from "./pages/confirmer.tsx";
+import {
   connexionCodeGet,
   connexionCodePost,
   connexionEmailPost,
@@ -138,6 +143,11 @@ app.get("/messages/:id/original.md", messageOriginalGet);
 app.get("/messages/:id", messageGet);
 app.post("/messages/:id/accepter", messageAcceptPost);
 app.post("/messages/:id/refuser", messageRefusePost);
+// Outbound confirmation of a held send (plan 04-01, UI-SPEC D25). GET never changes state; the
+// two POSTs check the same origin first and take the user from the session only.
+app.get("/confirmer/:id", confirmerGet);
+app.post("/confirmer/:id/envoyer", confirmerSendPost);
+app.post("/confirmer/:id/annuler", confirmerCancelPost);
 // Public confidentiality page; both paths serve the same page, no redirect.
 app.get("/securite", async (c) =>
   renderSecuritePage(c.env.PRODUCT_NAME, await navFor(c)),

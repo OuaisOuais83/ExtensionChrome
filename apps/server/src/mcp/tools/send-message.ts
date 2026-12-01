@@ -7,10 +7,24 @@ import {
 } from "@relay/shared";
 import { z } from "zod";
 import { type AccountProps, resolveAccount } from "../../auth/account.ts";
-import { dispatchNotification } from "../../core/notify.ts";
+import { dispatchNotification, readNotification } from "../../core/notify.ts";
+import {
+  fmtDuration,
+  type Held,
+  holdSend,
+  PENDING_TTL_MS,
+  readTaint,
+  TAINT_TTL_MS,
+} from "../../core/policy/egress.ts";
 import { candidateLine, MAX_CANDIDATES } from "../../core/resolve-contact.ts";
-import { sendMessage } from "../../core/send-message.ts";
+import {
+  commitSend,
+  type PreparedSend,
+  prepareSend,
+  type SendResult,
+} from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
+import { clockUtc, pendingResultText } from "../../read/model-text.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
 
 export interface SendMessageDeps {
@@ -38,9 +52,11 @@ const SendMessageInputSchema = z.object({
     .optional(),
 });
 
+// The status « pending » is the held send (SEC-02): not an error, nothing was sent. The fields
+// that only exist for a sent message are optional.
 const SendMessageOutputSchema = z.object({
-  status: z.enum(["sent", "duplicate"]),
-  messageId: z.string(),
+  status: z.enum(["sent", "duplicate", "pending"]),
+  messageId: z.string().optional(),
   recipient: z.object({
     contactId: z.string(),
     email: z.string(),
@@ -49,8 +65,10 @@ const SendMessageOutputSchema = z.object({
   sizeChars: z.number(),
   sizeBytes: z.number(),
   sha256: z.string(),
-  sentAt: z.string(),
-  sendsTotal: z.number(),
+  sentAt: z.string().optional(),
+  sendsTotal: z.number().optional(),
+  confirmationUrl: z.string().optional(),
+  expiresAt: z.string().optional(),
 });
 
 // Every refusal is an isError result with one text item and no structuredContent: the SDK
@@ -97,7 +115,7 @@ export function registerSendMessageTool(
     {
       title: "Envoyer un brief",
       description:
-        "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire.",
+        "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
       inputSchema: SendMessageInputSchema,
       outputSchema: SendMessageOutputSchema,
       annotations: {
@@ -136,18 +154,93 @@ export function registerSendMessageTool(
           "L'envoi est indisponible pour le moment : rien n'a été envoyé.",
         );
       }
-      let result: Awaited<ReturnType<typeof sendMessage>>;
+      let result: SendResult | undefined;
+      let held: { held: Held; prepared: PreparedSend } | undefined;
       try {
-        result = await sendMessage(
-          { db: deps.env.DB, ring, senderId: account.userId },
-          {
-            to: args.to,
-            brief,
-            idempotencyKey: args.idempotency_key,
-          },
-        );
+        const sendDeps = {
+          db: deps.env.DB,
+          ring,
+          senderId: account.userId,
+        };
+        const checked = await prepareSend(sendDeps, {
+          to: args.to,
+          brief,
+          idempotencyKey: args.idempotency_key,
+        });
+        if (!checked.ok) {
+          result = checked;
+        } else if (checked.prepared.existing) {
+          // A repeat is no new egress: it works while tainted and consumes nothing.
+          result = {
+            ok: true,
+            status: "duplicate",
+            receipt: checked.prepared.existing,
+            notification: await readNotification(
+              deps.env.DB,
+              "message_received",
+              checked.prepared.existing.messageId,
+            ),
+          };
+        } else {
+          const now = Date.now();
+          const taint = await readTaint(deps.env.DB, account.userId, now);
+          if (taint.tainted) {
+            // After a read the send is held for the human, never committed (T-04-03).
+            held = {
+              held: await holdSend(
+                deps.env.DB,
+                ring,
+                checked.prepared,
+                taint.sourceSenderId,
+                now,
+              ),
+              prepared: checked.prepared,
+            };
+          } else {
+            result = await commitSend(sendDeps, checked.prepared);
+          }
+        }
       } catch {
         // Never echoed: an internal error can carry request data.
+        logEvent({ event: "message_send", sendOutcome: "failed" });
+        return refusal("L'envoi a échoué de notre côté : rien n'a été envoyé.");
+      }
+      if (held) {
+        const { prepared } = held;
+        const base = deps.env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: pendingResultText({
+                taintWindow: fmtDuration(TAINT_TTL_MS),
+                pendingTtl: fmtDuration(PENDING_TTL_MS),
+                recipientEmail: prepared.recipient.email,
+                sizeChars: prepared.digest.sizeChars,
+                base,
+                pendingId: held.held.pendingId,
+                expiresAtHHMM: clockUtc(held.held.expiresAt),
+              }),
+            },
+          ],
+          structuredContent: {
+            status: "pending" as const,
+            recipient: {
+              contactId: prepared.recipient.contactId,
+              email: prepared.recipient.email,
+              ...(prepared.recipient.name === undefined
+                ? {}
+                : { name: prepared.recipient.name }),
+            },
+            sizeChars: prepared.digest.sizeChars,
+            sizeBytes: prepared.digest.sizeBytes,
+            sha256: prepared.digest.sha256,
+            confirmationUrl: `${base}/confirmer/${held.held.pendingId}`,
+            expiresAt: new Date(held.held.expiresAt).toISOString(),
+          },
+        };
+      }
+      if (!result) {
         logEvent({ event: "message_send", sendOutcome: "failed" });
         return refusal("L'envoi a échoué de notre côté : rien n'a été envoyé.");
       }

@@ -3,6 +3,7 @@ import type { AccountProps } from "../auth/account.ts";
 import { registerFindContactsTool } from "./tools/find-contacts.ts";
 import { registerImageProbeTool } from "./tools/image-probe.ts";
 import { registerMeasureTextTool } from "./tools/measure-text.ts";
+import { registerOpenMessageTool } from "./tools/open-message.ts";
 import { registerPingTool } from "./tools/ping.ts";
 import { registerSendMessageTool } from "./tools/send-message.ts";
 import { registerWhoamiTool } from "./tools/whoami.ts";
@@ -38,6 +39,7 @@ export function buildMcpServer({
   registerWhoamiTool(server, { props, env });
   registerFindContactsTool(server, { props, env });
   registerSendMessageTool(server, { props, env, waitUntil });
+  registerOpenMessageTool(server, { props, env });
   registerImageProbeTool(server, { env });
   registerMeasureTextTool(server);
   return server;
