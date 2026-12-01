@@ -94,11 +94,14 @@ export const PHASE3_CSS_CLASSES = [
 ];
 
 // Phase 6 adds one class per plan decision (UI-SPEC « CSS class names added »): .input--invite-code
-// with plan 06-05; plan 06-06 adds .choices, .choice and .choice-text here. Every interface test
+// with plan 06-05; plan 06-06 adds .choices, .choice and .choice-text. Every interface test
 // compares the stylesheet with this list, so a class nobody declared fails all of them at once.
 export const PHASE6_CSS_CLASSES = [
   ...PHASE3_CSS_CLASSES,
   "input--invite-code",
+  "choices",
+  "choice",
+  "choice-text",
 ].sort();
 
 // Class selectors of a stylesheet: comments, strings and url(...) removed first (a font file
