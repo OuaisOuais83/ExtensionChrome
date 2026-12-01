@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
-stopped_at: Completed 04-06-PLAN.md
-last_updated: "2026-12-01T09:34:55.555Z"
+stopped_at: Completed 04-07-PLAN.md
+last_updated: "2026-12-01T09:48:35.939Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: d85b48f48515bcfa85f3865a93e5a44deafcfa9a
+state_head: c92cb7fe6f38631c6fca1bc846f3ecd5f7e7a021
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 58
-  completed_plans: 31
+  completed_plans: 32
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04 (Lecture dans Claude sans danger) — EXECUTING
-Plan: 7 of 12
+Plan: 8 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04 execution started
 
@@ -87,6 +87,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 4 P04 | 12 min | 2 tasks | 8 files |
 | Phase 4 P05 | 10 min | 2 tasks | 11 files |
 | Phase 04 P06 | 10 min | 3 tasks | 11 files |
+| Phase 4 P07 | 11 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -176,6 +177,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-06: contact display names reach Claude only through safeDisplayName in the labelled phrase after the verified e-mail (contactCandidateLine); structured name omitted when filtered
 - [Phase 04]: 04-06: limits.ts LIMITS and admitBucket are the single home of every cap; 04-08 reuses them for send and per-grant call caps
 - [Phase Owner 2026-12-01]: NOTIF-01 ne doit pas harceler : un message traité (« je l'ai fait ») ne compte plus et un même rappel n'est pas répété à chaque réponse ; l'utilisateur peut couper le rappel dans Claude (« stop », via un petit outil de préférence ou la page web) et le réactiver. À intégrer dans la phase 04.1.
+- [Phase 4]: 04-07: the confirmation page closes and purges the visited expired request (targeted UPDATE); the sweep and the next hold close the others
+- [Phase 4]: 04-07: decided, 404, 409 and 500 pages use a local PlainPage (no primary button) instead of a StatusPage option; shared status layout untouched
+- [Phase 4]: 04-07: a person can always cancel an open request even when its text is unreadable; POST PRG target stays /confirmer/<id> until 04-09 builds the list
 
 ### Pending Todos
 
@@ -199,6 +203,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T09:33:45.695Z
-Stopped at: Completed 04-06-PLAN.md
+Last session: 2026-12-01T09:48:35.852Z
+Stopped at: Completed 04-07-PLAN.md
 Resume file: None
