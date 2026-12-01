@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
-stopped_at: Completed 04-05-PLAN.md
-last_updated: "2026-12-01T09:22:05.274Z"
+stopped_at: Completed 04-06-PLAN.md
+last_updated: "2026-12-01T09:33:45.766Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: ee295b65145814c6ff49e14918b6b6a325247f8a
+state_head: d1cdc9028596700cf6ee14b957a238d134f80a1c
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 58
-  completed_plans: 30
+  completed_plans: 31
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 04 (Lecture dans Claude sans danger) — EXECUTING
-Plan: 6 of 12
+Plan: 7 of 12
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 04 execution started
 
@@ -86,6 +86,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 4 P03 | 9 min | 2 tasks | 12 files |
 | Phase 4 P04 | 12 min | 2 tasks | 8 files |
 | Phase 4 P05 | 10 min | 2 tasks | 11 files |
+| Phase 04 P06 | 10 min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -171,6 +172,9 @@ Recent decisions affecting current work:
 - [Phase 4]: 04-05: registerRelayTool is the only registration path for production tools; the wrapper owns the egress gate and the gate-owned tool_outcome values (replayed, held, held_existing, taint_failed)
 - [Phase 4]: 04-05: tools/list golden (test/tool-surface.golden.json) pins the production surface without spike tools; product name stored as {PRODUCT_NAME}
 - [Phase Owner 2026-12-01]: Notifications : phase 04.1 insérée après la phase 4 (NOTIF-01 rappel dans Claude via phrase de préférences + ligne « N message(s) en attente » dans les réponses d'outil ; NOTIF-02 notifications navigateur Web Push sur ordinateur). Jalon 2 : app Slack puis bot Teams installés par l'admin, webhook perso en option, PWA iPhone, e-mails désactivables (NOTIF-B2B-01..03, NOTIF-03). Toutes les notifications : métadonnées vérifiées seulement, jamais de contenu ni de nom choisi.
+- [Phase 04]: 04-06: dedupe before caps; hourly slot, then conditional insert under the open cap of 3; slot released exactly once when nothing is created
+- [Phase 04]: 04-06: contact display names reach Claude only through safeDisplayName in the labelled phrase after the verified e-mail (contactCandidateLine); structured name omitted when filtered
+- [Phase 04]: 04-06: limits.ts LIMITS and admitBucket are the single home of every cap; 04-08 reuses them for send and per-grant call caps
 
 ### Pending Todos
 
@@ -194,6 +198,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T09:21:23.807Z
-Stopped at: Completed 04-05-PLAN.md
+Last session: 2026-12-01T09:33:45.695Z
+Stopped at: Completed 04-06-PLAN.md
 Resume file: None
