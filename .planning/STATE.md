@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: verifying
-stopped_at: Completed 01-07-PLAN.md
-last_updated: "2026-12-01T08:53:55.476Z"
+stopped_at: Completed 04-03-PLAN.md
+last_updated: "2026-12-01T09:02:50.634Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: 0a2e7c436581c7055d95bdbc95608cbcfc3ec92d
+state_head: c306e4167dfe70747dd2d54f69267fe25c554b2c
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 58
-  completed_plans: 27
+  completed_plans: 28
   percent: 0
 ---
 
@@ -83,6 +83,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 4 P01 | 11 min | 2 tasks | 12 files |
 | Phase 4 P02 | 11 min | 2 tasks | 9 files |
 | Phase 1 P07 | 120 min | 3 tasks | 12 files |
+| Phase 4 P03 | 9 min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -160,6 +161,9 @@ Recent decisions affecting current work:
 - [Phase 1]: 01-07: VAULT_KEYRING has no owner backup copy (decision: messages expire after 30 days, so loss only makes in-flight messages unreadable); D1 relay-db created --jurisdiction=eu (proof via API), migrations 0001-0007 applied remotely, A8 triggers accepted by production D1
 - [Phase 4]: 04-02: sanitiser glue rules are boundary-safe (] : unconditional, trailing ] spaced, trailing < escaped) so each slice sanitised alone stays inert once joined
 - [Phase 4]: 04-02: CommonMark parser (mdast-util-from-markdown 2.1.0) is a pinned devDependency and test oracle only; src/ imports no parser
+- [Phase 4]: 04-03: list_inbox lists metadata only (no title, preview or text), names only through safeDisplayName, no write (LIST_INBOX_TAINTS false)
+- [Phase 4]: 04-03: open_message pages by part, order slice then sanitise then cap, caps bind the whole answer (40 000 characters, 48 000 bytes) with an explicit truncation marker
+- [Phase 4]: 04-03: pageOutOfRangeText now reads « {N} page(s) » as in the UI-SPEC
 
 ### Pending Todos
 
@@ -182,6 +186,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T08:53:55.415Z
-Stopped at: Completed 01-07-PLAN.md
+Last session: 2026-12-01T09:02:50.574Z
+Stopped at: Completed 04-03-PLAN.md
 Resume file: None
