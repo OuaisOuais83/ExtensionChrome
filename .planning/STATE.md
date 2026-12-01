@@ -4,14 +4,14 @@ current_phase: 05
 current_phase_name: Suivi, rappel et blocage
 status: executing
 stopped_at: Completed 05-05-PLAN.md
-last_updated: "2026-12-01T17:23:42.548Z"
+last_updated: "2026-12-01T17:34:36.684Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 05 execution started
-state_head: 7f8213e7f0998f161b0302ac5e4a0c2234737da1
+state_head: 869f1bc182871ed106b4678633603e59621b5ee4
 progress:
   total_phases: 8
   completed_phases: 0
-  total_plans: 71
+  total_plans: 75
   completed_plans: 49
   percent: 0
 ---
@@ -232,6 +232,7 @@ Recent decisions affecting current work:
 - [Phase 5]: 05-03: resend after a recall is a new message keyed by a UTC-day generation (:g<n>, generation 0 unchanged); recall and first read decided by markTransmitted (conditional read mark gates content); arrival e-mail re-checked right before the provider call (beforeProviderCall seam, residual T-05-13 accepted)
 - [Phase 5]: 05-04: list_sent is read-only (effect none), writes no taint and signals no id; the recipient name appears only through safeDisplayName, labelled non vérifié, for active contacts only (D54); the expired phrase is the same for expiry and end of contact (D44); the connector surface is eight tools and no tool recalls, deletes, blocks or unblocks (D40)
 - [Phase 5]: 05-05: endContact is one batch of seven statements identical on the other person's data for delete and block (viewer's own row alone is blocked vs removed); status_at set on confirmation inserts; re-contact path (05-06) must flip a removed row back to active because INSERT OR IGNORE would leave it removed
+- [Phase Orchestrator 2026-12-01]: Phase 7 critère 4 : les notes Critique ≥ 7 seront confirmées par une revue indépendante lancée par l'orchestrateur dans un contexte séparé (agent distinct, captures fournies), plus la validation visuelle du porteur ; les notes de l'exécuteur de 07-10 ne suffisent pas seules.
 
 ### Pending Todos
 
