@@ -208,8 +208,8 @@ Plans:
 **Requirements**: NOTIF-01, NOTIF-02
 **Depends on:** Phase 4 (`list_inbox`, `registerRelayTool` et l'instantané `tools/list`, contrat des textes destinés au modèle, page `/installer`, contexte de navigation)
 **Success Criteria** (what must be TRUE):
-  1. La page d'installation propose une phrase à copier dans les préférences de Claude (« au début de chaque conversation, vérifie mes messages HopBrief ») ; avec elle, Claude liste les messages en attente au début d'une conversation, à partir des seules métadonnées vérifiées par le serveur
-  2. Toute réponse d'un outil HopBrief signale, par une ligne factuelle sans consigne ni lien, le nombre de messages en attente de décision
+  1. La page d'installation propose une phrase à copier dans les préférences de Claude (texte exact fixé par 04.1-UI-SPEC D83 : vérifier au début de chaque conversation les nouveaux messages HopBrief non encore signalés) ; avec elle, Claude liste les messages en attente au début d'une conversation, à partir des seules métadonnées vérifiées par le serveur
+  2. Toute réponse d'un outil HopBrief peut signaler, par une ligne factuelle sans consigne ni lien, le nombre de messages en attente de décision ; la ligne apparaît une fois par message devenu dû, puis se tait 24 h ou jusqu'à une nouvelle arrivée (règle anti-harcèlement du porteur)
   3. Sur ordinateur, l'utilisateur active en un clic des notifications du navigateur sur `app.hopbrief.com` ; un brief reçu déclenche une notification (expéditeur vérifié seulement, aucun contenu, aucun nom choisi) même navigateur en arrière-plan, et un clic ouvre la page de décision
   4. Les notifications se désactivent sur la même page ; un abonnement expiré ou refusé par le navigateur est supprimé ; le code navigateur est isolé des pages de lecture et la CSP de ces pages reste inchangée
   5. L'e-mail d'arrivée reste le filet de sécurité

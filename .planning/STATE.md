@@ -4,14 +4,14 @@ current_phase: 04
 current_phase_name: Lecture dans Claude sans danger
 status: executing
 stopped_at: Completed 04-09-PLAN.md
-last_updated: "2026-12-01T10:23:28.341Z"
+last_updated: "2026-12-01T10:30:51.483Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 04 execution started
-state_head: 509342369e295b8bb434d8b9c51b60ad8a867598
+state_head: 9cd26d9d46951a7d3bf17d7cc19dc2dd4d6e7e9d
 progress:
   total_phases: 7
   completed_phases: 0
-  total_plans: 64
+  total_plans: 65
   completed_plans: 34
   percent: 0
 ---
@@ -186,6 +186,7 @@ Recent decisions affecting current work:
 - [Phase 04]: The nav pending count is request-scoped (AsyncLocalStorage set by navContextMiddleware, read by Page), never a page prop; a failed lookup is null and shows nothing
 - [Phase 04]: An expired request keeps its own page after a confirmation POST; confirmed or cancelled elsewhere lands on /envois-en-attente?msg=deja-traite
 - [Phase 04]: send_pending is a fourth notification kind (migration 0010 table rebuild), one fixed content-free mail per user per 10 minutes, written in the same batch as the held request
+- [Phase Owner 2026-12-01]: Phase 04.1 : rappel dans Claude affiché une fois par message devenu dû puis silence 24 h ou jusqu'à une nouvelle arrivée (critère 2 reformulé) ; « stop » demandé à Claude refusé pendant 2 h après la lecture d'un brief et si l'état de lecture est illisible, la coupure restant toujours possible sur la page web — expliqué au porteur le 2026-12-01 sans objection, adopté comme défaut recommandé.
 
 ### Pending Todos
 
