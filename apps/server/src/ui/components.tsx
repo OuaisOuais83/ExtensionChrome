@@ -210,7 +210,9 @@ export function Button(props: ButtonProps) {
 export interface FieldProps {
   name: string;
   label: string;
-  kind?: "text" | "email" | "code";
+  // "code" is the 6-digit sign-in code; "invite-code" the 12-character backup code of an
+  // invitation (UI-SPEC « Field — variant invite-code »).
+  kind?: "text" | "email" | "code" | "invite-code";
   value?: string;
   // Format example only, never an instruction.
   placeholder?: string;
@@ -230,29 +232,44 @@ export interface FieldProps {
 export function Field(props: FieldProps) {
   const kind = props.kind ?? "text";
   const isCode = kind === "code";
+  const isInviteCode = kind === "invite-code";
   const message = props.error ?? props.helper;
   const messageId = `${props.name}-${props.error ? "err" : "help"}`;
   return (
     <div class="field">
       <label for={props.name}>{props.label}</label>
       <input
-        class={isCode ? "input input--code" : "input"}
+        class={
+          isCode
+            ? "input input--code"
+            : isInviteCode
+              ? "input input--invite-code"
+              : "input"
+        }
         id={props.name}
         name={props.name}
         type={kind === "email" ? "email" : "text"}
         value={props.value}
         placeholder={props.placeholder}
-        autocomplete={isCode ? "one-time-code" : props.autocomplete}
+        autocomplete={
+          isCode ? "one-time-code" : isInviteCode ? "off" : props.autocomplete
+        }
         inputmode={
           isCode
             ? "numeric"
-            : (props.inputmode ?? (kind === "email" ? "email" : undefined))
+            : isInviteCode
+              ? "text"
+              : (props.inputmode ?? (kind === "email" ? "email" : undefined))
         }
         pattern={isCode ? "[0-9]{6}" : props.pattern}
-        maxlength={isCode ? 6 : props.maxlength}
+        maxlength={isCode ? 6 : isInviteCode ? 16 : props.maxlength}
         minlength={props.minlength}
-        autocapitalize={kind === "email" ? "none" : undefined}
-        spellcheck={isCode || kind === "email" ? false : undefined}
+        autocapitalize={
+          kind === "email" ? "none" : isInviteCode ? "characters" : undefined
+        }
+        spellcheck={
+          isCode || isInviteCode || kind === "email" ? false : undefined
+        }
         required={props.required}
         autofocus={props.autofocus}
         aria-invalid={props.error ? "true" : undefined}

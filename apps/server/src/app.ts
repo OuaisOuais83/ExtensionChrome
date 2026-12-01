@@ -67,6 +67,7 @@ import {
   inviteCodePost,
   inviteGet,
 } from "./pages/invite.tsx";
+import { invitationCodeGet, invitationCodePost } from "./pages/invite-code.tsx";
 import {
   messageAcceptPost,
   messageGet,
@@ -238,6 +239,10 @@ app.post("/invitations/:token/refuser", invitationRefusePost);
 app.get("/i/:token", inviteGet);
 app.post("/i/:token/code", inviteCodePost);
 app.post("/i/:token/accepter", inviteAcceptPost);
+// The backup code of a link that does not open (plan 06-05, UI-SPEC P39): GET never writes, POST is
+// same-origin and limited per client address before the lookup. Behind the closed-flag gate above.
+app.get("/invitation", invitationCodeGet);
+app.post("/invitation", invitationCodePost);
 // Message page of the recipient (plan 03-01). GET never changes state; the two POSTs check the
 // same origin first and take the user from the session only.
 // The inbox and the send counter (plan 03-08). The file route comes before the page route.

@@ -106,7 +106,7 @@ import { currentConnectedCount } from "../src/ui/nav-context.ts";
 import { NAV_ITEMS, renderStatus } from "../src/ui/page.tsx";
 import { rewrapPending } from "../src/vault/rewrap.ts";
 import { keyringFromEnv, open, rewrapKey, seal } from "../src/vault/vault.ts";
-import { classSetOf, PHASE3_CSS_CLASSES } from "./helpers/css-classes.ts";
+import { classSetOf, PHASE6_CSS_CLASSES } from "./helpers/css-classes.ts";
 import { BASE, mcpRpc } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -595,10 +595,10 @@ describe("the phase-6 schema of migration 0013_invitations", () => {
 });
 
 describe("the stylesheet", () => {
-  it("has exactly the phase-3 class set (phase 6 adds no class before its UI plans decide it)", async () => {
+  it("has exactly the phase-3 class set plus the phase-6 classes declared so far (.input--invite-code)", async () => {
     const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
-    expect(classSetOf(await response.text())).toEqual(PHASE3_CSS_CLASSES);
+    expect(classSetOf(await response.text())).toEqual(PHASE6_CSS_CLASSES);
   });
 });
 

@@ -3,6 +3,7 @@
 /* phase 4: no new token · no new class · components extended: Untrusted (self label), nav (conditional pending item) · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 /* phase 04.1: no new token · no new class · one attribute rule [hidden] · one page script (/notifications only) · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 /* phase 5: no new token · no new class · icons added: undo-2, ban · pre-emit critique: P4 H4 E4 S4 R5 V4 */
+/* phase 6: no new token · class added so far: input--invite-code (the other three arrive with 06-06) · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 
 /* Tokens. Colour literals and font stacks live here and in the @font-face rules only. */
 :root {
@@ -508,6 +509,21 @@ main:focus {
 }
 
 .input--code:focus {
+  border-color: var(--color-accent);
+}
+
+/* The backup code of an invitation: regular Geist at the Heading size, never the mono slot */
+.input--invite-code {
+  font-family: var(--font-sans);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-regular);
+  line-height: var(--lh-heading);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+.input--invite-code:focus {
   border-color: var(--color-accent);
 }
 

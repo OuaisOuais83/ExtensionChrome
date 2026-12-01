@@ -133,7 +133,7 @@ const COPY = {
 
 // The headers every /i/:token answer carries on top of the phase-2 page set (which already holds
 // no-store, no-referrer and no framing): the page is never indexed.
-function withInviteHeaders(response: Response): Response {
+export function withInviteHeaders(response: Response): Response {
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("X-Robots-Tag", "noindex");
@@ -146,14 +146,14 @@ function withInviteHeaders(response: Response): Response {
   return response;
 }
 
-async function inviteRender(
+export async function inviteRender(
   node: { toString(): string | Promise<string> },
   init: { status?: number; retryAfter?: number } = {},
 ): Promise<Response> {
   return withInviteHeaders(await renderPage(node, init));
 }
 
-function inviteRedirect(location: string): Response {
+export function inviteRedirect(location: string): Response {
   return withInviteHeaders(redirect(location, 303));
 }
 
@@ -543,7 +543,7 @@ export async function inviteGet(c: Ctx): Promise<Response> {
 // The per-IP slot of the invitee routes (decision P18): one bucket per client address per minute,
 // keyed by a keyed digest so the table never holds an address. Taken before any lookup, so a
 // refusal depends on the caller only and never on the invitation.
-async function admitInviteIp(
+export async function admitInviteIp(
   c: Ctx,
   now: number,
 ): Promise<{ admitted: boolean; retryAfter: number }> {

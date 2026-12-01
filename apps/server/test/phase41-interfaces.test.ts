@@ -54,7 +54,7 @@ import {
   assertServerAuthoredText,
   CONNECTOR_TOOL_NAMES,
 } from "./helpers/compromised-model.ts";
-import { classSetOf, PHASE3_CSS_CLASSES } from "./helpers/css-classes.ts";
+import { classSetOf, PHASE6_CSS_CLASSES } from "./helpers/css-classes.ts";
 import { BASE, captureConsole, mcpRpc } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -395,11 +395,11 @@ describe("the log seam of phase 04.1", () => {
 });
 
 describe("the stylesheet", () => {
-  it("has exactly the phase-3 class set (phase 04.1 adds no class)", async () => {
+  it("has exactly the phase-3 class set plus the phase-6 classes (phase 04.1 adds none)", async () => {
     // UI-SPEC D92 adds an attribute rule ([hidden]) only, never a class.
     const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
-    expect(classSetOf(await response.text())).toEqual(PHASE3_CSS_CLASSES);
+    expect(classSetOf(await response.text())).toEqual(PHASE6_CSS_CLASSES);
   });
 });
 

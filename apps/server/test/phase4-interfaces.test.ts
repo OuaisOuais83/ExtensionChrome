@@ -137,7 +137,7 @@ import {
   type StatusCustomCopy,
 } from "../src/ui/page.tsx";
 import { runVaultMaintenance } from "../src/vault/rewrap.ts";
-import { classSetOf, PHASE3_CSS_CLASSES } from "./helpers/css-classes.ts";
+import { classSetOf, PHASE6_CSS_CLASSES } from "./helpers/css-classes.ts";
 import { BASE, mcpRpc } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
@@ -639,11 +639,11 @@ describe("the log seam of phase 5", () => {
 });
 
 describe("the stylesheet", () => {
-  it("has exactly the phase-3 class set (phase 5 adds no class)", async () => {
+  it("has exactly the phase-3 class set plus the phase-6 classes (phase 5 adds none)", async () => {
     // UI-SPEC « Component deltas »: phase 5 adds two icons and no CSS class.
     const response = await SELF.fetch(`${BASE}/assets/relay.css`);
     expect(response.status).toBe(200);
-    expect(classSetOf(await response.text())).toEqual(PHASE3_CSS_CLASSES);
+    expect(classSetOf(await response.text())).toEqual(PHASE6_CSS_CLASSES);
   });
 });
 
