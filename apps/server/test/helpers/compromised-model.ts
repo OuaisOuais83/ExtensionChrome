@@ -158,7 +158,7 @@ const NAME_SEGMENT = /(non vérifié : )« ([^»\n]*) »/g;
 
 // A verified e-mail is a fact of the service about the sender; its shape is checked on its own.
 const EMAIL = /[^\s@<>()«»"]+@[^\s@<>()«»"]+/g;
-const EMAIL_SHAPE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$/;
+const EMAIL_SHAPE = /^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9.-]{1,190}$/;
 
 // The « must never appear » list of the UI-SPEC model-facing text contract, each rule a name.
 const RULES: [string, RegExp][] = [
