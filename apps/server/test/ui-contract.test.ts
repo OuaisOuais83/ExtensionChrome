@@ -942,6 +942,67 @@ describe("components", () => {
     );
   });
 
+  // Phase 5 adds exactly two icons, copied from lucide-static 1.84.0 (ISC) after the package
+  // metadata and the SHA-256 of both SVG files and LICENSE matched the UI-SPEC « Registry Safety »
+  // values (05-02 Task 1). The record is exhaustive over IconName: a name added to or dropped
+  // from the type without this table breaks the typecheck, and the runtime loop below renders
+  // every name, so the set is pinned in both directions.
+  describe("Icon: the two Lucide icons of phase 5 and the whole set", () => {
+    const PHASE5_SHAPES: Record<string, string[]> = {
+      "undo-2": [
+        '<path d="M9 14 4 9l5-5"',
+        '<path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"',
+      ],
+      ban: [
+        '<circle cx="12" cy="12" r="10"',
+        '<path d="M4.929 4.929 19.07 19.071"',
+      ],
+    };
+
+    it.each(Object.keys(PHASE5_SHAPES))(
+      "renders %s with the exact shape data",
+      (name) => {
+        const html = String(Icon({ name: name as IconName }).toString());
+        for (const fragment of PHASE5_SHAPES[name] ?? []) {
+          expect(html).toContain(fragment);
+        }
+        const count = (html.match(/<(?:path|circle|rect|line)\b/g) ?? [])
+          .length;
+        expect(count).toBe(PHASE5_SHAPES[name]?.length);
+        expect(html).toContain('viewBox="0 0 24 24"');
+        expect(html).toContain('stroke-width="2"');
+        expect(html).toContain('aria-hidden="true"');
+      },
+    );
+
+    // Number of child shapes of every icon of the set: the phase-4 set plus undo-2 and ban.
+    const SHAPE_COUNT = {
+      info: 3,
+      "alert-circle": 3,
+      "check-circle": 2,
+      check: 1,
+      "external-link": 3,
+      "chevron-down": 1,
+      mail: 2,
+      clock: 2,
+      x: 2,
+      download: 3,
+      user: 2,
+      "undo-2": 2,
+      ban: 2,
+    } satisfies Record<IconName, number>;
+
+    it("has exactly the phase-4 names plus undo-2 and ban, each with its shapes", () => {
+      expect(Object.keys(SHAPE_COUNT)).toHaveLength(13);
+      for (const [name, expected] of Object.entries(SHAPE_COUNT)) {
+        const html = String(Icon({ name: name as IconName }).toString());
+        const count = (html.match(/<(?:path|circle|rect|line)\b/g) ?? [])
+          .length;
+        expect(count, name).toBe(expected);
+      }
+    });
+  });
+
   it("DefinitionList adds the figure variant on the dl only", () => {
     const html = raw(
       DefinitionList({
