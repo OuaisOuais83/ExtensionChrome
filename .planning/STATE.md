@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Envoi de brief entre contacts
 status: verifying
-stopped_at: Completed 03-10-PLAN.md
-last_updated: "2026-11-30T17:36:36.031Z"
+stopped_at: Completed 04-01-PLAN.md
+last_updated: "2026-12-01T08:24:38.790Z"
 last_activity: 2026-11-30
 last_activity_desc: Phase 3 execution started
-state_head: ed732f185250e9cdd6975074f8f1277a6a0d8f4b
+state_head: 85a5859b356788b1c2835aecee5218b80dc888ac
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 46
-  completed_plans: 24
+  total_plans: 56
+  completed_plans: 25
   percent: 0
 ---
 
@@ -80,6 +80,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 3 P03-08 | 13 min | 3 tasks | 11 files |
 | Phase 3 P09 | 9 min | 2 tasks | 9 files |
 | Phase 3 P10 | 65 min | 3 tasks | 10 files |
+| Phase 4 P01 | 11 min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -150,6 +151,9 @@ Recent decisions affecting current work:
 - [Phase 3]: 03-09: Vault rotation job skips an unreadable wrap and stops the run on a failing D1 batch; orphans are selected out and counted so they cannot starve rotation
 - [Phase 3]: 03-09: remote-only checks (A8 triggers, remote migrations, VAULT_KEYRING secret, hourly trigger) recorded as deploy-time checks in 03-USER-SETUP.md and WINDOWS.md; nothing deployed
 - [Phase 3]: 03-10: names written by other people go through markInvisible everywhere they are shown; the confidentiality constant is present tense except the purge of expired content (phase 5); phase 3 is code-complete, its verification waits for the deployed-host checks (plan 01-07)
+- [Phase 4]: 04-01: a held message insert is conditioned on the pending row's user, recipient, content hash, status and expiry, and the pending is confirmed by the last statement of the same D1 batch (no confirm/cancel race, never confirmed without its message)
+- [Phase 4]: 04-01: open_message writes the per-user taint (sliding max, 2 h) before opening the Vault and answers one text block with a random DONNEES_NON_FIABLES nonce; a failed taint write answers a fixed text with no content
+- [Phase 4]: 04-01: shared requirement ids RECV-04, RECV-05, SEC-02 stay Pending until every phase-4 plan declaring them has finished (shared-ID gate); getRecipientView reports read as accepted and has no readAt or sender id (04-10 adds readAt)
 
 ### Pending Todos
 
@@ -171,6 +175,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T17:36:35.958Z
-Stopped at: Completed 03-10-PLAN.md
+Last session: 2026-12-01T08:24:38.731Z
+Stopped at: Completed 04-01-PLAN.md
 Resume file: None

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 5
+open_count: 7
 waived_count: 0
 fixed_count: 0
-total_count: 5
-last_updated: 2026-11-30T17:35:25.911Z
+total_count: 7
+last_updated: 2026-12-01T08:22:59.118Z
 ---
 
 # Broken Windows Ledger
@@ -20,6 +20,8 @@ last_updated: 2026-11-30T17:35:25.911Z
 | 3 | 3 | unrun-verify | apps/server/test/ui-pages.test.ts |  | 03-10 end-of-phase device checks not run in the session: real-browser two-account journey, Claude Code on local MCP, VoiceOver/TalkBack on /invitations/:token and /messages/:id, copy-compare of the SHA-256 on a phone, throttled-network double click, e-mails in real mail clients (see 03-10-SUMMARY, Deferred checks) | open |  | 2026-11-30T17:35:25.782Z |  |
 | 4 | 3 | unrun-verify | apps/server/src/pages/message.tsx |  | 03-10 deploy-time checks: send from claude.ai web, mobile app and Desktop; e-mail link opened from a phone mail app (no session, sign-in, back to the message); VAULT_KEYRING generated, backed up and set (03-VAULT-RUNBOOK.md); migrations 0004 to 0006 applied remotely with triggers accepted; blocks phase 3 verification (plan 01-07) | open |  | 2026-11-30T17:35:25.847Z |  |
 | 5 | 3 | todo | apps/server/src/ui/page.tsx |  | 03-10 review quick-wins, not defects: long verified e-mail breaks mid-word at 320 px (consider wbr after @); nav 'Se déconnecter' button text sits 1 px right of the links; inbox rows differ only by time and size when one sender sent several messages | open |  | 2026-11-30T17:35:25.911Z |  |
+| 6 | 4 | stub | apps/server/src/pages/confirmer.tsx |  | UntrustedBlock label « Écrit par votre Claude » uses the phase-3 who slot as a stop-gap; 04-07 renders the self-written label | open |  | 2026-12-01T08:22:59.043Z |  |
+| 7 | 4 | stub | apps/server/src/read/model-text.ts |  | pendingResultText cites the « Envois en attente » rubrique that 04-09 builds; no list page exists yet | open |  | 2026-12-01T08:22:59.118Z |  |
 
 ````json
 [
@@ -85,6 +87,32 @@ last_updated: 2026-11-30T17:35:25.911Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-30T17:35:25.911Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 6,
+    "kind": "stub",
+    "phase": "4",
+    "file": "apps/server/src/pages/confirmer.tsx",
+    "line": null,
+    "description": "UntrustedBlock label « Écrit par votre Claude » uses the phase-3 who slot as a stop-gap; 04-07 renders the self-written label",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T08:22:59.043Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 7,
+    "kind": "stub",
+    "phase": "4",
+    "file": "apps/server/src/read/model-text.ts",
+    "line": null,
+    "description": "pendingResultText cites the « Envois en attente » rubrique that 04-09 builds; no list page exists yet",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-01T08:22:59.118Z",
     "resolved_at": null,
     "milestone": null
   }
