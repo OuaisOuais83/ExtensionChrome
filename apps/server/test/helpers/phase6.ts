@@ -248,6 +248,64 @@ export async function seedInvitation(
   return { id, token, address };
 }
 
+function randomBase64Url(bytes: number): string {
+  return btoa(
+    String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))),
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+export interface SeedClaimOptions
+  extends Omit<SeedOptions, "state" | "claimedBy"> {
+  // The account that claimed the invitation (the invited person).
+  inviteeId: string;
+  // The sender had blocked the claimer: the phase-3 request is stored silenced (UI-SPEC D76).
+  silenced?: boolean;
+  claimedAt?: number;
+}
+
+// A claimed invitation with its phase-3 request, written straight to D1: the row the claim route
+// would have written, without the proof of the mailbox. Test-only.
+export async function seedClaimedInvitation(
+  options: SeedClaimOptions,
+): Promise<{
+  id: string;
+  token: string;
+  address: string;
+  requestId: string;
+}> {
+  const seeded = await seedInvitation({
+    ...options,
+    state: "claimed",
+    claimedBy: options.inviteeId,
+  });
+  const requestId = `inv_${randomBase64Url(16)}`;
+  const claimedAt = options.claimedAt ?? Date.now();
+  const expiresAt = options.expiresAt ?? Date.now() + 14 * 24 * 3600 * 1000;
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO contact_invitation
+         (id, inviter_id, token_hash, state, invitee_id, created_at, expires_at, claimed_at,
+          silenced_at)
+       VALUES (?1, ?2, ?3, 'claimed', ?4, ?5, ?6, ?5, ?7)`,
+    ).bind(
+      requestId,
+      options.senderId,
+      await sha256Hex(randomHex(16)),
+      options.inviteeId,
+      claimedAt,
+      expiresAt,
+      options.silenced ? claimedAt : null,
+    ),
+    env.DB.prepare(
+      "UPDATE brief_invitation SET request_id = ?2, claimed_at = ?3 WHERE id = ?1",
+    ).bind(seeded.id, requestId, claimedAt),
+  ]);
+  return { ...seeded, requestId };
+}
+
 const DAY_MS = 24 * 3600 * 1000;
 
 // An account that is older than the young-account window of the invitation caps (UI-SPEC D62):
