@@ -636,6 +636,9 @@ describe("every tool carries the line", () => {
     > = {
       find_contacts: { args: () => ({ query: "Alice" }), repeatable: true },
       list_inbox: { args: () => ({}), repeatable: false, listsRows: true },
+      // 05-04: lists the user's SENT messages, never the undecided received ones, so the line is
+      // due like for any other tool and a second call is quiet.
+      list_sent: { args: () => ({}), repeatable: true },
       open_message: { args: () => ({ id: messageId }), repeatable: true },
       ping: { args: () => ({}), repeatable: true },
       set_reminders: { args: () => ({ enabled: true }), repeatable: true },
