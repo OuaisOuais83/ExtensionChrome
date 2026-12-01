@@ -19,6 +19,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import type { AccountProps } from "../auth/account.ts";
+import { dispatchNotification } from "../core/notify.ts";
 import {
   type HeldRequest,
   holdSend,
@@ -195,6 +196,24 @@ async function runEgress<Schema extends z.ZodType | undefined>(
       // recipient, title or brief text.
       logEvent({ event: "rate_limit", limitCode: hold.code });
       return { result: failure(holdRefusalText(hold)), outcome: "limited" };
+    }
+    // The e-mail that points the person to the list of held sends (UI-SPEC D33): queued after the
+    // answer, never awaited, never able to change it. A request that already existed, and a row
+    // suppressed by the 10-minute throttle, send nothing.
+    const { notification } = hold;
+    if (notification?.state === "pending") {
+      logEvent({
+        event: "notification",
+        notifyKind: "send_pending",
+        notifyOutcome: "queued",
+      });
+      ctx.waitUntil(dispatchNotification(ctx.env, notification.id));
+    } else if (notification?.state === "suppressed") {
+      logEvent({
+        event: "notification",
+        notifyKind: "send_pending",
+        notifyOutcome: "suppressed",
+      });
     }
     return {
       result: await def.held(ready, hold, ctx),

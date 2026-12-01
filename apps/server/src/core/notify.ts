@@ -9,6 +9,7 @@ import {
   buildContactConfirmedMail,
   buildContactRequestMail,
   buildMessageReceivedMail,
+  buildSendPendingMail,
 } from "../email/notifications.ts";
 import { type EmailTransport, selectSender } from "../email/sender.ts";
 import { logEvent } from "../log.ts";
@@ -16,7 +17,8 @@ import { logEvent } from "../log.ts";
 export type NotificationKind =
   | "message_received"
   | "contact_request"
-  | "contact_confirmed";
+  | "contact_confirmed"
+  | "send_pending";
 
 export type NotificationState =
   | "pending"
@@ -31,8 +33,10 @@ export interface NotificationRef {
 }
 
 // Decision A9: one message_received e-mail per sender and recipient per 10 minutes, and at most
-// ten per recipient per hour. The contact kinds are never throttled (UI-SPEC P17).
+// ten per recipient per hour. The contact kinds are never throttled (UI-SPEC P17). A held send
+// (plan 04-09, UI-SPEC D33) is announced at most once per 10 minutes per user.
 const PAIR_WINDOW_MS = 10 * 60 * 1000;
+const PENDING_WINDOW_MS = 10 * 60 * 1000;
 const HOUR_WINDOW_MS = 60 * 60 * 1000;
 const HOURLY_CAP = 10;
 
@@ -76,10 +80,11 @@ export interface NotificationArgs {
 // One INSERT ... SELECT, meant to be appended to the batch of the event it announces. The state
 // is computed here, inside the statement, so that two sends racing each other see each other's
 // rows. The WHERE EXISTS on the referenced row means an ignored parent never leaves a
-// notification behind: a message for message_received; for the contact kinds the invitation must
-// be in the very state the e-mail reports (claimed by the actor for contact_request, confirmed
-// for the invitee by the actor for contact_confirmed), so an e-mail never announces a change
-// that did not happen.
+// notification behind: a message for message_received; an open held request of the same user
+// (and no actor: the service is the author) for send_pending; for the contact kinds the
+// invitation must be in the very state the e-mail reports (claimed by the actor for
+// contact_request, confirmed for the invitee by the actor for contact_confirmed), so an e-mail
+// never announces a change that did not happen.
 export function notificationStatement(
   db: D1Database,
   args: NotificationArgs,
@@ -98,10 +103,20 @@ export function notificationStatement(
                   WHERE kind = ?2 AND user_id = ?4
                     AND state IN ('pending', 'sending', 'sent')
                     AND created_at > ?6 - ${HOUR_WINDOW_MS}) >= ${HOURLY_CAP}
-           ) THEN 'suppressed' ELSE 'pending' END,
+           ) THEN 'suppressed'
+         WHEN ?2 = 'send_pending' AND EXISTS (
+             SELECT 1 FROM notification
+              WHERE kind = ?2 AND user_id = ?4
+                AND state IN ('pending', 'sending', 'sent')
+                AND created_at > ?6 - ${PENDING_WINDOW_MS}
+           ) THEN 'suppressed'
+         ELSE 'pending' END,
          0, ?6
         WHERE (?2 = 'message_received'
                  AND EXISTS (SELECT 1 FROM message WHERE id = ?3))
+           OR (?2 = 'send_pending' AND ?5 IS NULL
+                 AND EXISTS (SELECT 1 FROM pending_send
+                              WHERE id = ?3 AND user_id = ?4 AND status = 'pending'))
            OR (?2 = 'contact_request'
                  AND EXISTS (SELECT 1 FROM contact_invitation
                               WHERE id = ?3 AND state = 'claimed'
@@ -216,6 +231,27 @@ async function buildContactMail(
     : buildContactConfirmedMail({ ...common, inviterEmail: row.shown_email });
 }
 
+// A held send: only the user's address is read. Nothing about the request (recipient, size,
+// title, text) is loaded, so the mail cannot carry any of it.
+async function buildSendPendingMessage(env: Env, id: string): Promise<Mail> {
+  const row = await env.DB.prepare(
+    `SELECT r.email AS recipient_email
+       FROM notification n
+       JOIN "user" r ON r.id = n.user_id
+      WHERE n.id = ?1`,
+  )
+    .bind(id)
+    .first<{ recipient_email: string }>();
+  if (!row) {
+    throw new NotifyError("data_missing");
+  }
+  return buildSendPendingMail({
+    productName: env.PRODUCT_NAME,
+    base: env.PUBLIC_BASE_URL,
+    to: row.recipient_email,
+  });
+}
+
 function buildMail(
   env: Env,
   id: string,
@@ -223,6 +259,9 @@ function buildMail(
 ): Promise<Mail> {
   if (kind === "message_received") {
     return buildReceivedMail(env, id);
+  }
+  if (kind === "send_pending") {
+    return buildSendPendingMessage(env, id);
   }
   if (kind === "contact_request" || kind === "contact_confirmed") {
     return buildContactMail(env, id, kind);

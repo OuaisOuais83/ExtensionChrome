@@ -210,3 +210,50 @@ export function buildContactConfirmedMail(
     html,
   };
 }
+
+export interface SendPendingArgs {
+  productName: string;
+  // PUBLIC_BASE_URL: the only host a link of ours may point to.
+  base: string;
+  // The user whose Claude asked for the send.
+  to: string;
+}
+
+// To the user when a send is held (UI-SPEC D33, P20). Fixed text: it carries no recipient, size,
+// title, excerpt or name, because none of them is trusted or needed to send the person to the list.
+// The one link is the list, not the item: the list is the entry point that Claude did not write.
+export function buildSendPendingMail(args: SendPendingArgs): MailMessage {
+  const link = `${args.base.replace(/\/+$/, "")}/envois-en-attente`;
+  const greeting = "Bonjour,";
+  const asked = fr(
+    "Votre Claude a demandé un envoi après avoir lu un message reçu. Il ne part pas tant que vous ne l'avez pas confirmé.",
+  );
+  const open = fr(
+    "Pour voir le destinataire et le texte exact, puis confirmer ou annuler, ouvrez cette page :",
+  );
+  const unexpected = fr(
+    "Vous n'attendiez pas cet envoi ? Ouvrez la page et annulez-le, ou ignorez cet e-mail : rien ne partira.",
+  );
+  const footer = footerOf(args.productName);
+  const text = [
+    greeting,
+    "",
+    asked,
+    "",
+    open,
+    "",
+    link,
+    "",
+    unexpected,
+    "",
+    footer,
+    "",
+  ].join("\n");
+  const html = htmlPage([greeting, asked, open], link, [unexpected], footer);
+  return {
+    to: args.to,
+    subject: `Un envoi attend votre confirmation sur ${args.productName}`,
+    text,
+    html,
+  };
+}

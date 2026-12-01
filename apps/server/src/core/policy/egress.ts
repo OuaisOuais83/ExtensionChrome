@@ -13,6 +13,12 @@ import {
 } from "@relay/shared";
 import { z } from "zod";
 import { type Keyring, type KeyWrap, open, seal } from "../../vault/vault.ts";
+import {
+  type NotificationRef,
+  notificationId,
+  notificationStatement,
+  readNotification,
+} from "../notify.ts";
 import type { PreparedSend } from "../send-message.ts";
 import {
   admitBucket,
@@ -117,6 +123,10 @@ export interface HeldRequest {
   existing: boolean;
   // The recipient is the sender of the message the window comes from (stored as source_sender_id).
   sameSender: boolean;
+  // The send_pending notification written with a NEW request (UI-SPEC D33): null for a request
+  // that already existed and when the row could not be read back. The caller dispatches it when
+  // its state is pending.
+  notification: NotificationRef | null;
 }
 
 export type Held = HeldRequest;
@@ -214,6 +224,7 @@ export async function holdSend(
       expiresAt: identical.expires_at,
       existing: true,
       sameSender,
+      notification: null,
     };
   }
 
@@ -252,7 +263,9 @@ export async function holdSend(
     const idemKey = prepared.idemKey.startsWith("auto:")
       ? null
       : prepared.idemKey;
-    const inserted = await db
+    // The request and its notification are one batch: the notification statement only writes its
+    // row when the request above it exists, so a refused or twin insert leaves nothing behind.
+    const insert = db
       .prepare(
         `INSERT OR IGNORE INTO pending_send
            (id, user_id, recipient_id, recipient_contact_id, content_sha256, size_chars, idem_key,
@@ -276,15 +289,30 @@ export async function holdSend(
         expiresAt,
         sourceSenderId,
         LIMITS.openPendings,
-      )
-      .run();
-    if ((inserted.meta.changes ?? 0) > 0) {
+      );
+    const [inserted] = await db.batch([
+      insert,
+      notificationStatement(db, {
+        id: await notificationId("send_pending", pendingId),
+        kind: "send_pending",
+        refId: pendingId,
+        userId: prepared.senderId,
+        actorId: null,
+        now,
+      }),
+    ]);
+    if ((inserted?.meta.changes ?? 0) > 0) {
       return {
         kind: "held",
         pendingId,
         expiresAt,
         existing: false,
         sameSender,
+        notification: await readNotification(
+          db,
+          "send_pending",
+          pendingId,
+        ).catch(() => null),
       };
     }
     // Nothing was inserted: either the open cap is reached or an identical twin won the race
@@ -299,6 +327,7 @@ export async function holdSend(
         expiresAt: twin.expires_at,
         existing: true,
         sameSender,
+        notification: null,
       };
     }
     return { kind: "refused", code: "limite_attentes" };

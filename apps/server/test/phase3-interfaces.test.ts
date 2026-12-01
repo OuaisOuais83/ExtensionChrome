@@ -311,7 +311,7 @@ describe("phase-3 interfaces named in the reconciliation table", () => {
     );
   });
 
-  it("lists exactly the three phase-3 notification kinds", async () => {
+  it("lists the three phase-3 notification kinds and the fourth of plan 04-09", async () => {
     const sql = await tableSql("notification");
     const kinds = /kind IN \(([^)]*)\)/.exec(sql)?.[1] ?? "";
     expect(
@@ -320,7 +320,12 @@ describe("phase-3 interfaces named in the reconciliation table", () => {
         .map((kind) => kind.trim().replaceAll("'", ""))
         .sort(),
     ).toEqual(
-      ["contact_confirmed", "contact_request", "message_received"].sort(),
+      [
+        "contact_confirmed",
+        "contact_request",
+        "message_received",
+        "send_pending",
+      ].sort(),
     );
     const typed: NotificationKind = "message_received";
     expect(typed).toBe("message_received");
