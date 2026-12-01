@@ -2,6 +2,7 @@
 // the proof of the invited mailbox through the real routes, the acceptance POST, a row reader and
 // a scan of every column of every table for secrets. Test-only: nothing here is imported by src/.
 import { env } from "cloudflare:workers";
+import { addressHmac, inviteKeys } from "../../src/core/invite/crypto.ts";
 import { testOutbox } from "../../src/email/sender.ts";
 import {
   type ClaudeAccount,
@@ -10,7 +11,7 @@ import {
   sha256Hex,
   type ToolCall,
 } from "./phase3.ts";
-import { codeSentTo, cookieJar, freshIp, post } from "./signin.ts";
+import { codeSentTo, cookieJar, freshEmail, freshIp, post } from "./signin.ts";
 
 const LINK_PATTERN = /\/i\/([0-9a-f]{40})/;
 const CODE_PATTERN =
@@ -190,4 +191,58 @@ export async function scanAllTables(needles: string[]): Promise<ScanHit[]> {
 // invitee other than the sign-in code the person asks for).
 export function mailsTo(address: string): number {
   return testOutbox().filter((message) => message.to === address).length;
+}
+
+export interface SeedOptions {
+  senderId: string;
+  address?: string;
+  state?: string;
+  inert?: 0 | 1;
+  claimedBy?: string | null;
+  createdAt?: number;
+  expiresAt?: number;
+}
+
+function randomHex(bytes: number): string {
+  return [...crypto.getRandomValues(new Uint8Array(bytes))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+// A brief_invitation row written straight to D1 with a link token of the test's own: the sender
+// caps of the real tool (three a day for a young account) are out of the way when a suite needs
+// many invitations in every state. The row holds no ciphertext (an erased brief), which no page
+// under test reads. Test-only.
+export async function seedInvitation(
+  options: SeedOptions,
+): Promise<{ id: string; token: string; address: string }> {
+  const address = options.address ?? freshEmail("seed-invitee");
+  const keys = await inviteKeys(env.INVITATION_SECRET);
+  const token = randomHex(20);
+  const id = randomHex(16);
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO brief_invitation
+       (id, sender_id, message_id, invitee_hmac, invitee_hint, token_hash, code_hash, state,
+        inert, content_sha256, size_chars, size_bytes, canon_v, claimed_by, created_at,
+        expires_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 321, 400, 1, ?11, ?12, ?13)`,
+  )
+    .bind(
+      id,
+      options.senderId,
+      `msg_${randomHex(11)}`,
+      await addressHmac(keys.piiKey, address),
+      `${address.slice(0, 1)}***@relay.invalid`,
+      await sha256Hex(token),
+      await sha256Hex(randomHex(12)),
+      options.state ?? "pending",
+      options.inert ?? 0,
+      randomHex(32),
+      options.claimedBy ?? null,
+      options.createdAt ?? now,
+      options.expiresAt ?? now + 14 * 24 * 3600 * 1000,
+    )
+    .run();
+  return { id, token, address };
 }
