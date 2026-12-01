@@ -140,7 +140,7 @@ Comment mesurer : le jeton d'accès dure 15 minutes, donc un rafraîchissement d
 | Domaine de production | hopbrief.com (acheté chez Cloudflare Registrar, zone active, id `54eee0226370eccc9c978493493f1822`, serveurs de noms kyree / lily.ns.cloudflare.com) | 2026-12-01 | zone `active` lue par l'API Cloudflare |
 | URL définitive du connecteur | `https://app.hopbrief.com/mcp` (option app-host : un seul hôte, `app.hopbrief.com`, aucune redirection, aucun hôte provisoire, `workers_dev` false) | 2026-12-01 | `vars.PUBLIC_BASE_URL` = `https://app.hopbrief.com` dans `apps/server/wrangler.jsonc` ; déploiement : voir « Déploiement » ci-dessous |
 | Résidence vérifiée : D1 (juridiction) | eu | 2026-12-01 | Preuve D1 ci-dessous (lecture API, avant les migrations distantes) ; confirmation du tableau de bord : contrôle humain de fin de phase |
-| Résidence vérifiée : R2 (juridiction) | **en attente** : R2 n'est pas activé sur le compte Cloudflare (erreur API 10042, « Please enable R2 through the Cloudflare Dashboard »), le seau n'est donc pas créé | 2026-12-01 | preuve à écrire dès la création du seau avec `--jurisdiction eu` |
+| Résidence vérifiée : R2 (juridiction) | différé au jalon fichiers, aucune donnée en R2 en v1 ; rebinding avec jurisdiction eu à ce moment | 2026-12-01 | décision du porteur : aucun code v1 n'utilise R2 et l'activer exige un moyen de paiement (R2 non activé sur le compte, erreur API 10042) ; PLAT-04 tient car toutes les données v1 vivent dans la D1 en juridiction UE ; binding retiré de `wrangler.jsonc` (commit 5558847) |
 | Résidence vérifiée : journaux | non persistés par le service : Workers Logs désactivés (observability.enabled false), aucun export Logpush, aucun consommateur de traces ; wrangler tail est un flux en direct que le service ne stocke pas ; la conservation éventuelle à l'intérieur de l'hébergeur, hors de ces fonctions, n'est pas évaluée | 2026-12-01 | `observability.enabled` false dans `apps/server/wrangler.jsonc` ; aucun Logpush ni consommateur de traces (à relire après le déploiement) |
 | Lecture du critère 5 de la feuille de route (« journaux créés en juridiction UE » lu comme « journaux non persistés ») | Critère 5 (journaux) : « journaux non persistés » validé par le porteur le 2026-12-01 (plan 07, tâche 1) ; le porteur pourra activer des journaux plus tard (nouvelle planification) | 2026-12-01 | réponse du porteur : « journaux non persistés : validé », pour le début |
 | KV OAuth | stockage mondial, aucune donnée personnelle : identifiant opaque du compte de spike, jetons hachés, enregistrements des applications clientes | 2026-12-01 | `apps/server/test/tracer.flow.test.ts`, « keeps every personal datum out of OAUTH_KV » (props strictes `{ userId, authorizedAt }` avec identifiant pseudonyme Better Auth ; métadonnées `{ v, client, domain?, surface }`) ; lecture « identifiant pseudonyme » à confirmer par le porteur avant le premier utilisateur externe |
@@ -156,7 +156,7 @@ create : wrangler d1 create relay-db --jurisdiction=eu -> « Successfully create
 API    : success=True jurisdiction=eu
 ```
 
-Preuve R2 : en attente. `wrangler r2 bucket list --jurisdiction=eu` et la création du seau répondent « Please enable R2 through the Cloudflare Dashboard. [code: 10042] » : R2 n'est pas activé sur le compte (activation réservée au tableau de bord). Aucune ligne « Preuve R2 : jurisdiction=eu » n'est écrite tant que `wrangler r2 bucket create relay-content --jurisdiction eu` n'a pas réussi et que `wrangler r2 bucket list --jurisdiction=eu` ne liste pas `relay-content`.
+Preuve R2 : sans objet en v1. R2 est différé au jalon fichiers (décision du porteur, 2026-12-01) : le binding `CONTENT` est retiré de `wrangler.jsonc` et aucun seau n'existe. Le seau `relay-content` sera créé avec `--jurisdiction eu` et lié de nouveau à ce moment, avec sa preuve de juridiction machine.
 
 Autres faits mesurés :
 
@@ -169,7 +169,7 @@ Autres faits mesurés :
 - Journaux : `observability.enabled` false dans `wrangler.jsonc`, aucun Logpush, aucun consommateur de traces ; `workers_dev` false.
 - Outils de spike (`measure_text`, `markdown_image_probe`) laissés actifs pour la fenêtre de mesure du porteur (le plan 04-04 les protégera ensuite).
 
-Déploiement, certificat et fumée publique : voir la fin de cette section une fois R2 activé (en attente).
+Déploiement, certificat et fumée publique : en attente. `wrangler deploy` échoue au téléversement des ressources statiques (`POST /workers/assets/upload`, 401) : ce point d'API exige un jeton JWT en en-tête `Authorization`, que le proxy réseau de la session ne transmet pas (il impose la clé globale en `X-Auth-Key`). Détail dans le SUMMARY du plan quand il sera écrit.
 
 ### Phase 2 : compte et connecteur (mesures sur de vrais comptes, à remplir par le porteur)
 
