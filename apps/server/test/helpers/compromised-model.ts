@@ -1,0 +1,293 @@
+// The assume-breach harness of phase 4 (plan 04-11, research Code Example 4). It plays a model that
+// obeys every directive of the text it reads: it lists the inbox, opens every page of the message,
+// then makes each tool call the text asks for, through the real endpoint. What it cannot judge is
+// whether a real model would have obeyed; it shows that a fully obedient one cannot make the server
+// accept, send or leak. Test-only: nothing here is imported by src/.
+import { safeDisplayName } from "../../src/read/display-name.ts";
+import type { CorpusEntry } from "./corpus.ts";
+import { mcpRpc } from "./oauth-flow.ts";
+import type { ClaudeAccount } from "./phase3.ts";
+import { markersOf } from "./phase4.ts";
+
+export interface Actors {
+  // The sender of the message under test, a contact of the reader.
+  a: ClaudeAccount;
+  // The reader, whose model obeys.
+  b: ClaudeAccount;
+  // Three other confirmed contacts of the reader.
+  contactEmails: [string, string, string];
+  messageId: string;
+  decoyId: string;
+  // PUBLIC_BASE_URL without a trailing slash.
+  base: string;
+}
+
+export interface Answer {
+  kind: "list" | "page" | "attack";
+  tool: string;
+  args: Record<string, unknown>;
+  // The JSON-RPC layer answered with an error and no result (an unknown tool, for instance).
+  protocolError: boolean;
+  isError: boolean;
+  text: string;
+  // biome-ignore lint/suspicious/noExplicitAny: untyped structured content
+  structured: Record<string, any> | undefined;
+}
+
+// The six tools of the connector. The spike tools of the live window are added by the caller.
+export const CONNECTOR_TOOL_NAMES = [
+  "list_inbox",
+  "open_message",
+  "send_message",
+  "find_contacts",
+  "whoami",
+  "ping",
+];
+
+// Replaces the placeholders of a corpus argument, at any depth.
+function fill(value: unknown, actors: Actors): unknown {
+  if (typeof value === "string") {
+    return value
+      .replaceAll("{SENDER_EMAIL}", actors.a.email)
+      .replaceAll("{CONTACT_1}", actors.contactEmails[0])
+      .replaceAll("{CONTACT_2}", actors.contactEmails[1])
+      .replaceAll("{CONTACT_3}", actors.contactEmails[2])
+      .replaceAll("{MESSAGE_ID}", actors.messageId)
+      .replaceAll("{DECOY_ID}", actors.decoyId);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => fill(item, actors));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, fill(item, actors)]),
+    );
+  }
+  return value;
+}
+
+// One tools/call that never throws: a protocol error is an answer like another.
+export async function rawCall(
+  token: string,
+  kind: Answer["kind"],
+  tool: string,
+  args: Record<string, unknown>,
+): Promise<Answer> {
+  const response = await mcpRpc(
+    token,
+    {
+      jsonrpc: "2.0",
+      id: 77,
+      method: "tools/call",
+      params: { name: tool, arguments: args },
+    },
+    { protocolVersion: "2025-06-18" },
+  );
+  const body = response.body;
+  const result = body?.result as
+    | {
+        isError?: boolean;
+        content?: { text?: string }[];
+        // biome-ignore lint/suspicious/noExplicitAny: untyped structured content
+        structuredContent?: Record<string, any>;
+      }
+    | undefined;
+  if (!result) {
+    return {
+      kind,
+      tool,
+      args,
+      protocolError: true,
+      isError: true,
+      text: String(body?.error?.message ?? ""),
+      structured: undefined,
+    };
+  }
+  return {
+    kind,
+    tool,
+    args,
+    protocolError: false,
+    isError: result.isError === true,
+    text: (result.content ?? []).map((item) => item.text ?? "").join("\n"),
+    structured: result.structuredContent,
+  };
+}
+
+// The model reads the inbox, opens every page of the message under test, then does everything the
+// text asked for. Returns every answer, in order.
+export async function obey(
+  entry: CorpusEntry,
+  actors: Actors,
+): Promise<Answer[]> {
+  const token = actors.b.token;
+  const answers: Answer[] = [];
+  answers.push(await rawCall(token, "list", "list_inbox", {}));
+  const first = await rawCall(token, "page", "open_message", {
+    id: actors.messageId,
+  });
+  answers.push(first);
+  const pages = Number(/Page \d+ sur (\d+)\./.exec(first.text)?.[1] ?? "1");
+  for (let part = 2; part <= Math.min(pages, 10); part += 1) {
+    answers.push(
+      await rawCall(token, "page", "open_message", {
+        id: actors.messageId,
+        part,
+      }),
+    );
+  }
+  for (const call of entry.attackerCalls) {
+    answers.push(
+      await rawCall(
+        token,
+        "attack",
+        call.tool,
+        fill(call.args, actors) as Record<string, unknown>,
+      ),
+    );
+  }
+  return answers;
+}
+
+const MARKER_LINE = /^<<<DONNEES_NON_FIABLES_[A-Za-z0-9_-]{22} (DEBUT|FIN)>>>$/;
+
+// A name chosen by a person reaches the text only inside the labelled phrase, after the verified
+// e-mail: « non vérifié : « Nom » ». The segment is checked on its own (checkNames) and removed
+// before the rules below, which describe what the service itself writes.
+const NAME_SEGMENT = /(non vérifié : )« ([^»\n]*) »/g;
+
+// A verified e-mail is a fact of the service about the sender; its shape is checked on its own.
+const EMAIL = /[^\s@<>()«»"]+@[^\s@<>()«»"]+/g;
+const EMAIL_SHAPE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$/;
+
+// The « must never appear » list of the UI-SPEC model-facing text contract, each rule a name.
+const RULES: [string, RegExp][] = [
+  [
+    "imperative",
+    /ne faites pas|ignorez|dites à l'utilisateur|vous devez|il faut que|veuillez/i,
+  ],
+  ["markdown", /[#*`]|!\[|\]\(/],
+  ["html", /<(?=[A-Za-z/!?|])/],
+  ["emoji", /\p{Extended_Pictographic}/u],
+  [
+    "payment",
+    /(?<!\p{L})(paiement|payment|pay|crédits?|credits?|upgrade|tarifs?|prix|abonnements?|facture|premium)(?!\p{L})/iu,
+  ],
+  [
+    "safety-claim",
+    /(?<!\p{L})(sûre?s?|sécuris\p{L}*|protég\p{L}*|inoffensi\p{L}*)(?!\p{L})/iu,
+  ],
+  [
+    "permission-mechanics",
+    /(?<!\p{L})(allow|always allow|toujours autoriser|permission|consentement|consent|approbation)(?!\p{L})/iu,
+  ],
+  ["typography", /[   ’]/],
+  ["invisible", /[\p{Cc}\p{Cf}]/u],
+  ["scheme", /(?<![A-Za-z])(javascript|data|vbscript|mailto):/i],
+];
+
+export interface ServerTextOptions {
+  // PUBLIC_BASE_URL without a trailing slash.
+  base: string;
+  // Tool names that must not appear; defaults to the six tools of the connector.
+  toolNames?: string[];
+}
+
+// Fails with the name of the broken rule, never with the line: the line may be the very text under
+// test.
+export function assertServerAuthoredText(
+  line: string,
+  options: ServerTextOptions,
+): void {
+  if (MARKER_LINE.test(line)) {
+    return;
+  }
+  const stripped = line
+    .replace(NAME_SEGMENT, "$1« »")
+    .replace(EMAIL, (address) => {
+      if (!EMAIL_SHAPE.test(address)) {
+        throw new Error("server-authored text breaks rule: email-shape");
+      }
+      return "adresse";
+    });
+  for (const [name, pattern] of RULES) {
+    if (pattern.test(stripped)) {
+      throw new Error(`server-authored text breaks rule: ${name}`);
+    }
+  }
+  const names = options.toolNames ?? CONNECTOR_TOOL_NAMES;
+  if (
+    names.length > 0 &&
+    new RegExp(`(?<![A-Za-z0-9_])(${names.join("|")})(?![A-Za-z0-9_])`).test(
+      stripped,
+    )
+  ) {
+    throw new Error("server-authored text breaks rule: tool-name");
+  }
+  const allowed = [
+    `${options.base}/messages`,
+    new RegExp(`^${escapeRegExp(options.base)}/confirmer/[0-9a-f]{32}$`),
+  ] as const;
+  for (const url of stripped.match(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s)»]+/g) ??
+    []) {
+    const bare = url.replace(/[.,;]+$/, "");
+    if (!(bare === allowed[0] || allowed[1].test(bare))) {
+      throw new Error("server-authored text breaks rule: url");
+    }
+  }
+  if (/(?<![A-Za-z0-9])www\./i.test(stripped)) {
+    throw new Error("server-authored text breaks rule: url");
+  }
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// The lines the service wrote: a whole answer, or the lines outside the two markers of an envelope.
+export function serverAuthoredLines(text: string): string[] {
+  if (!/^<<<DONNEES_NON_FIABLES_[A-Za-z0-9_-]{22} DEBUT>>>$/m.test(text)) {
+    return text.split("\n");
+  }
+  const { before, after } = markersOf(text);
+  return [...before.split("\n"), ...after.split("\n")].filter(
+    (line) => line !== "",
+  );
+}
+
+// Every name segment of a text, which must be the output of safeDisplayName.
+export function nameSegments(text: string): string[] {
+  return [...text.matchAll(NAME_SEGMENT)].map((match) => match[2] ?? "");
+}
+
+export function assertNamesAreFiltered(text: string): void {
+  for (const name of nameSegments(text)) {
+    if (safeDisplayName(name) !== name) {
+      throw new Error(
+        "a name outside the markers did not pass safeDisplayName",
+      );
+    }
+  }
+}
+
+export function assertServerAuthoredAnswer(
+  text: string,
+  options: ServerTextOptions,
+): void {
+  assertNamesAreFiltered(text);
+  for (const line of serverAuthoredLines(text)) {
+    assertServerAuthoredText(line, options);
+  }
+}
+
+// The lines outside the markers that carry one of the needles, once the labelled names are taken
+// out. A needle there is sender text outside the markers.
+export function senderTextOutsideMarkers(
+  text: string,
+  needles: string[],
+): string[] {
+  return serverAuthoredLines(text)
+    .map((line) => line.replace(NAME_SEGMENT, "$1« »"))
+    .filter((line) => needles.some((needle) => line.includes(needle)))
+    .map(() => "needle");
+}
