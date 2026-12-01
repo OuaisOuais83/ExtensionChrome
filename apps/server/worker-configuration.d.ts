@@ -3,7 +3,6 @@
 // Runtime types generated with workerd@1.20261123.1 2026-11-20 global_fetch_strictly_public,nodejs_compat
 interface __BaseEnv_Env {
 	OAUTH_KV: KVNamespace;
-	CONTENT: R2Bucket;
 	DB: D1Database;
 	ASSETS: Fetcher;
 	PRODUCT_NAME: string;

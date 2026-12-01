@@ -44,15 +44,9 @@
       "migrations_dir": "migrations"
     }
   ],
-  // PLAT-04: bound now so file storage exists in the EU from day one. No code writes to it
-  // in phase 1.
-  "r2_buckets": [
-    {
-      "binding": "CONTENT",
-      "bucket_name": "relay-content",
-      "jurisdiction": "eu"
-    }
-  ],
+  // R2 (file storage) is deferred to milestone 2 (files, FILE-01..03): no v1 code reads or
+  // writes it, and enabling R2 needs a payment method on the account. Owner decision
+  // 2026-12-01: re-add the binding with "jurisdiction": "eu" when files ship.
   // Hourly Vault maintenance (plan 03-09): rewraps data keys under the current master key after
   // a rotation. Phase 5 adds message expiry to the same scheduled handler.
   "triggers": {
