@@ -1,18 +1,18 @@
 ---
 gsd_state_version: "1.0"
-current_phase: "04.1"
-current_phase_name: Notifications sans e-mail
-status: verifying
-stopped_at: Completed 04.1-07-PLAN.md
-last_updated: "2026-12-01T13:42:53.074Z"
+current_phase: 05
+current_phase_name: Suivi, rappel et blocage
+status: executing
+stopped_at: Completed 05-01-PLAN.md
+last_updated: "2026-12-01T14:02:27.991Z"
 last_activity: 2026-12-01
-last_activity_desc: Phase 04.1 execution started
-state_head: c74ffba339f3f204fcf7d2e114a49bf82491f4df
+last_activity_desc: Phase 05 execution started
+state_head: 302be1394c0ea1fc92c1318cd5a7b50b29339769
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 65
-  completed_plans: 44
+  completed_plans: 45
   percent: 0
 ---
 
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-27)
 
 **Core value:** Un brief envoyé par le Claude de A arrive, intact et lisible, dans le Claude de B en moins d'une minute et sans aucune manipulation technique — sans jamais devenir un vecteur d'attaque contre le Claude de B.
-**Current focus:** Phase 04.1 — Notifications sans e-mail
+**Current focus:** Phase 05 — Suivi, rappel et blocage
 
 ## Current Position
 
-Phase: 04.1 (Notifications sans e-mail) — EXECUTING
-Plan: 7 of 7
-Status: Phase complete — ready for verification
-Last activity: 2026-12-01 — Phase 04.1 execution started
+Phase: 05 (Suivi, rappel et blocage) — EXECUTING
+Plan: 2 of 9
+Status: Ready to execute
+Last activity: 2026-12-01 — Phase 05 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -100,6 +100,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04.1 P05 | 17 min | 2 tasks | 11 files |
 | Phase 04.1 P06 | 14 min | 2 tasks | 14 files |
 | Phase 04.1 P07 | 19 min | 3 tasks | 10 files |
+| Phase 05 P01 | 55 min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -218,6 +219,8 @@ Recent decisions affecting current work:
 - [Phase 04.1]: 04.1-06: the push scripts share the existing Text module rule by exact path (wrangler drops a second Text rule once the first has fallthrough false); no wildcard .js glob
 - [Phase 04.1]: 04.1-07: vapid-keys.ts --put exits non-zero and names the lone secret to delete if the private put fails after the public one; a long .btn label wraps inside its button (reflow at 320 px) rather than overflow
 - [Phase Deploy 2026-12-01]: Phase 04.1 complète déployée : paire VAPID posée une seule fois (vapid-keys.ts --put), Worker version 8c1c97ae (commit c74ffba), SMOKE PUBLIC OK ; /assets/push/sw.js 200 avec CSP default-src 'none' ; /securite#notifications en ligne. Contrôles porteur en attente : push réel Chrome/Firefox/Safari, phrase de préférences sur les surfaces Claude.
+- [Phase 05]: Migration of phase 5 is 0012_lifecycle (0011 taken by phase 04.1); status_at is set only by phase-5 status writes, readers use COALESCE(status_at, created_at)
+- [Phase 05]: A recall that changes nothing answers 303 to /envois/<id>?msg=rappel-impossible; a malformed id gets the 404 page; effectiveState is the single read-time state rule
 
 ### Pending Todos
 
@@ -241,6 +244,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T13:41:28.559Z
-Stopped at: Completed 04.1-07-PLAN.md
+Last session: 2026-12-01T14:02:27.914Z
+Stopped at: Completed 05-01-PLAN.md
 Resume file: None
