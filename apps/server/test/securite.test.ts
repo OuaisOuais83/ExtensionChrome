@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { describe, expect, it } from "vitest";
 import { fmtDuration, TAINT_TTL_MS } from "../src/core/policy/egress.ts";
+import { MESSAGE_TTL_MS } from "../src/core/send-message.ts";
 import securiteSource from "../src/pages/securite.tsx?raw";
 import {
   BASE,
@@ -10,6 +11,7 @@ import {
   getJson,
   mcpRpc,
 } from "./helpers/oauth-flow.ts";
+import phase4Snapshot from "./securite-phase4.snapshot.json";
 
 // The forbidden wording lives here and nowhere else: neither the shared constant nor the page
 // may carry it (PLAT-03). Phase 3 delivers encryption at rest with a server-held key, not
@@ -44,26 +46,88 @@ async function getPage(path: string): Promise<{
   return { response, html, text, flat: flatten(text) };
 }
 
+// The single wording, exactly (UI-SPEC P30, PLAT-03). Phase 5 delivers the destruction of the
+// expired ciphertext, so the sentence is in the present tense.
+const STATEMENT_PHASE_5 =
+  "Chaque message est chiffré en transit et au repos, avec une clé propre à chaque message, et aucun contenu n'apparaît dans les journaux. Chaque message a une durée de validité : passé ce délai, il ne peut plus être accepté ni lu, et son contenu chiffré est effacé.";
+
 describe("CONFIDENTIALITY_STATEMENT_FR", () => {
-  it("states in the present tense what phase 3 delivers, and keeps only the purge in the future", () => {
+  it("is exactly the phase-5 wording, with an ASCII apostrophe", () => {
+    expect(CONFIDENTIALITY_STATEMENT_FR).toBe(STATEMENT_PHASE_5);
+    expect(CONFIDENTIALITY_STATEMENT_FR).not.toContain("\u2019");
+    expect(CONFIDENTIALITY_STATEMENT_FR).toContain("effacé");
+    expect(CONFIDENTIALITY_STATEMENT_FR).not.toContain("La destruction");
+  });
+
+  it("stays in the present tense: no future, no deletion word", () => {
     expect(CONFIDENTIALITY_STATEMENT_FR).toContain(
       "est chiffré en transit et au repos",
     );
     expect(CONFIDENTIALITY_STATEMENT_FR).toContain(
       "ne peut plus être accepté ni lu",
     );
-    expect(CONFIDENTIALITY_STATEMENT_FR).toContain("arrivera");
-    expect(CONFIDENTIALITY_STATEMENT_FR).not.toContain("sera chiffré");
+    expect(CONFIDENTIALITY_STATEMENT_FR).not.toMatch(/\bsera\b|arrivera/i);
+    expect(CONFIDENTIALITY_STATEMENT_FR).not.toMatch(/supprim/i);
   });
 
-  it("never claims that a message is deleted", () => {
-    expect(CONFIDENTIALITY_STATEMENT_FR).not.toMatch(/supprim|effac/i);
-  });
-
-  it("carries no end-to-end wording", () => {
+  it("carries no end-to-end wording and no promise", () => {
     expect(CONFIDENTIALITY_STATEMENT_FR).not.toMatch(FORBIDDEN_WORDING);
+    expect(CONFIDENTIALITY_STATEMENT_FR).not.toMatch(
+      /garanti|inviolable|sans risque/i,
+    );
   });
 });
+
+// The two sections of phase 5 (UI-SPEC P30), exact text after fr(), {MESSAGE_TTL} = fmtDuration.
+const ttl = fmtDuration(MESSAGE_TTL_MS);
+const CONSERVATION_TITLE = "Durée de conservation et rappel";
+const SUIVI_TITLE = "Suivi des envois et contacts";
+const CONSERVATION = [
+  `Chaque message reste lisible ${ttl} après son envoi. Passé ce délai, il ne peut plus être ouvert, ni sur le web ni dans Claude, et son contenu chiffré est effacé dans l'heure qui suit.`,
+  "Un message refusé est effacé de la même façon dans l'heure qui suit le refus. Un message rappelé par son expéditeur est effacé immédiatement.",
+  "L'expéditeur peut rappeler un message tant que le destinataire ne l'a pas transmis à son Claude. Un message déjà transmis ne peut plus être rappelé : ce que Claude a reçu ne peut pas lui être retiré.",
+  "L'effacement ne s'étend pas aux copies : un texte déjà affiché sur le web, copié, téléchargé ou transmis à Claude reste là où il se trouve.",
+  "Ce que nous gardons : pour chaque message, les comptes de l'expéditeur et du destinataire, les dates, la taille, l'état et l'empreinte SHA-256, pour que chacun puisse suivre ses envois et ses réceptions. Ces informations ne contiennent rien du texte.",
+];
+const SUIVI = [
+  "L'expéditeur d'un message voit s'il a été livré, accepté ou refusé, et quand il a été transmis au Claude du destinataire, avec les dates. Il ne voit pas si le texte a été lu en entier.",
+  "Vous pouvez supprimer ou bloquer un contact à tout moment depuis « Contacts ». Un contact supprimé ou bloqué ne peut plus vous envoyer de message, et vous ne pouvez pas accepter l'invitation d'un contact bloqué. Dans les deux cas, ses messages qui attendaient encore votre décision sont fermés et leur texte est effacé.",
+  "Nous ne prévenons pas la personne concernée. Juste après une suppression ou un blocage, elle voit la même chose dans les deux cas : vous ne figurez plus dans ses contacts, et ses messages que vous n'aviez pas encore acceptés apparaissent comme expirés. Ensuite, si elle vous invite à nouveau, son invitation reste sans réponse après un blocage ; après une suppression, elle peut recevoir une réponse ou rester sans réponse. Une réponse lui montre donc qu'elle n'était pas bloquée ; un silence ne lui apprend rien.",
+  "Le rappel, la suppression et le blocage se font uniquement sur les pages web de ce service : aucun outil de votre Claude ne peut les déclencher. Les messages que vous avez envoyés avant une suppression ou un blocage restent chez la personne concernée, qui peut encore les accepter ou les refuser ; pour les retirer, rappelez-les tant qu'ils ne sont pas transmis à son Claude.",
+];
+
+// The h2 sequence of the page, in order (phase 5 inserts the two new sections after #limites).
+const H2_SEQUENCE = [
+  "Où en est le service",
+  "Notre promesse",
+  "Ce que le service verra",
+  "Ce que nous ne faisons pas",
+  "Quand votre Claude lit un message reçu",
+  "Ce que ces règles ne garantissent pas",
+  CONSERVATION_TITLE,
+  SUIVI_TITLE,
+  "Où sont vos données",
+  "Notifications du navigateur",
+  "Qui sommes-nous",
+];
+
+// The text nodes of the article, with the product name replaced, like the committed snapshot.
+function nodesOf(html: string): string[] {
+  const article =
+    /<article class="prose">([\s\S]*?)<\/article>/.exec(html)?.[1] ?? "";
+  return article
+    .split(/<[^>]*>/)
+    .map(decodeEntities)
+    .filter((node) => node.trim() !== "")
+    .map((node) => node.replaceAll(env.PRODUCT_NAME, "{PRODUCT_NAME}"));
+}
+
+// The part of the page from one h2 to another.
+function sectionsHtml(html: string, first: string, after: string): string {
+  const start = html.indexOf(`>${first}</h2>`);
+  const end = html.indexOf(`>${after}</h2>`);
+  return html.slice(start, end);
+}
 
 describe.each(["/securite", "/security"])("GET %s", (path) => {
   it("serves the confidentiality page as HTML, same URL, no redirect", async () => {
@@ -100,17 +164,111 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
     expect(text).toContain("empreinte SHA-256");
   });
 
-  it("makes no claim of deletion, and no phase-3 claim that nothing is stored or that Claude reads freely", async () => {
+  it("makes no phase-3 claim that nothing is stored or that Claude reads freely", async () => {
     const { text } = await getPage(path);
     for (const phrase of [
       "ne stocke encore aucun message",
       "lit vos messages",
       "lit le message",
-      "supprimé",
-      "effacé",
     ]) {
       expect(text).not.toContain(phrase);
     }
+  });
+
+  it("uses the erasure and deletion words only in the two phase-5 sections and the statement card", async () => {
+    const { html } = await getPage(path);
+    const rest = html
+      .replace(
+        /<section><h2 id="conservation">[\s\S]*?(?=<section><h2>Où sont vos données<\/h2>)/,
+        "",
+      )
+      .replace(/<section><h2>Notre promesse<\/h2>[\s\S]*?<\/section>/, "");
+    expect(rest.length).toBeLessThan(html.length);
+    expect(flatten(decodeEntities(rest))).not.toMatch(/supprimé|effacé/);
+    // They do appear where phase 5 delivers them.
+    const inside = flatten(
+      decodeEntities(
+        sectionsHtml(html, CONSERVATION_TITLE, "Où sont vos données"),
+      ),
+    );
+    expect(inside).toMatch(/effacé/);
+    expect(inside).toMatch(/supprimé/);
+  });
+
+  it("places the two phase-5 sections right after #limites and before « Où sont vos données », with the phase-4 sequence around them", async () => {
+    const { html } = await getPage(path);
+    const titles = [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((match) =>
+      decodeEntities(match[1] ?? ""),
+    );
+    expect(titles).toEqual(H2_SEQUENCE);
+    expect(html).toContain(
+      '<h2 id="conservation">Durée de conservation et rappel</h2>',
+    );
+    expect(html.split('id="conservation"')).toHaveLength(2);
+    expect(html.indexOf('id="limites"')).toBeLessThan(
+      html.indexOf('id="conservation"'),
+    );
+    expect(html.indexOf("<h2>Où sont vos données</h2>")).toBeLessThan(
+      html.indexOf('id="notifications"'),
+    );
+  });
+
+  it("carries the five retention paragraphs and the four follow-up paragraphs, exact, with the duration from the constant", async () => {
+    const { html, text } = await getPage(path);
+    const conservation = flatten(
+      decodeEntities(sectionsHtml(html, CONSERVATION_TITLE, SUIVI_TITLE)),
+    );
+    const suivi = flatten(
+      decodeEntities(sectionsHtml(html, SUIVI_TITLE, "Où sont vos données")),
+    );
+    const paragraphs = (section: string) =>
+      [...section.matchAll(/<p>(.*?)<\/p>/gs)].map((match) => match[1]);
+    expect(paragraphs(conservation)).toEqual(CONSERVATION);
+    expect(paragraphs(suivi)).toEqual(SUIVI);
+    expect(ttl).toBe("30 jours");
+    // fr() ran: a no-break space before the colon and inside the guillemets.
+    expect(text).toContain("rappelé\u00a0: ce que Claude");
+    expect(text).toContain("depuis «\u00a0Contacts\u00a0».");
+  });
+
+  it("computes the duration from the constant and never writes it in the source", () => {
+    expect(securiteSource).not.toContain("30 jours");
+    expect(securiteSource).toContain("fmtDuration(MESSAGE_TTL_MS)");
+    expect(securiteSource).toContain("Phase 5 delivers");
+  });
+
+  it("keeps every other text node of the page equal to its phase-4 value", async () => {
+    const { html } = await getPage(path);
+    const added = new Set<string>([
+      CONSERVATION_TITLE,
+      SUIVI_TITLE,
+      ...CONSERVATION,
+      ...SUIVI,
+    ]);
+    const actual = nodesOf(html).filter(
+      (node) =>
+        !added.has(flatten(node)) &&
+        !node.startsWith("Chaque message est chiffré"),
+    );
+    const before = (phase4Snapshot as string[]).filter(
+      (node) => !node.startsWith("Chaque message est chiffré"),
+    );
+    expect(actual).toEqual(before);
+  });
+
+  it("keeps the new sections free of end-to-end wording, promises and the words the honesty rules forbid", async () => {
+    const { html } = await getPage(path);
+    const added = flatten(
+      decodeEntities(
+        sectionsHtml(html, CONSERVATION_TITLE, "Où sont vos données"),
+      ),
+    );
+    expect(added.length).toBeGreaterThan(1500);
+    expect(added).not.toMatch(FORBIDDEN_WORDING);
+    expect(added).not.toMatch(
+      /inviolable|sans risque|infaillible|garanti|à l'abri|a été prévenu|annule/i,
+    );
+    expect(added).not.toMatch(/\bsera\b|\bseront\b/);
   });
 
   it("states in the present tense what phase 4 delivers, between « Ce que nous ne faisons pas » and « Où sont vos données »", async () => {
