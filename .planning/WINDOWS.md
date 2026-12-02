@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 22
+open_count: 23
 waived_count: 1
 fixed_count: 6
-total_count: 29
-last_updated: 2026-12-02T00:02:15.629Z
+total_count: 30
+last_updated: 2026-12-02T00:30:10.390Z
 ---
 
 # Broken Windows Ledger
@@ -44,6 +44,7 @@ last_updated: 2026-12-02T00:02:15.629Z
 | 27 | 6 | unrun-verify | .planning/phases/06-invitation-par-lien-magique/06-12-PLAN.md |  | 06-12 OWNER CHECK PENDING (now, local: pnpm --filter @relay/server run dev, invitations opened by .dev.vars, two browsers, Claude Code on A's account): invitation from Claude Code to prenom@exemple.invalid (link, backup code, proposed text, no mail sent); Contacts > Transmettre l'invitation; private window: link, proof with a wrong then the right address, code, name, Accepter after Refuser; A confirms (Refuser cette demande before Confirmer ce contact), invitee reads the brief on the web and in a Claude; refuse, report, retire branches (A sees Refusee, never signalee); manual list on P33, P35, P38, P43, P44 at 320/375/414/768 px, 200 % zoom, keyboard only, VoiceOver or TalkBack, dark theme, forced-colors, throttled double click on every button | open |  | 2026-12-01T23:23:46.324Z |  |
 | 28 | 6 | unrun-verify | .planning/phases/06-invitation-par-lien-magique/06-12-PLAN.md |  | 06-12 OWNER CHECK PENDING (after deploy 01-07 and legal review, before INVITATIONS_ENABLED goes true in production): fill LEGAL_RESPONSABLE and LEGAL_CONTACT_RGPD, have the link-page notice and /securite#invitations reviewed, then flip the flag; link sent by WhatsApp and opened in its in-app browser, code read from the Mail app on the same phone; WhatsApp and iMessage preview cards (generic title, no image); wording of the Free-slot-taken and non-owner-organisation member cases on real accounts; both e-mail variants on a phone; install from /premiers-pas on a phone and a computer; apply remote migrations 0013 and 0014 before the code | open |  | 2026-12-01T23:23:46.384Z |  |
 | 29 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-01-PLAN.md |  | 07-01 OWNER CHECK PENDING (real Claude account): the install guide now says to choose « Toujours autoriser » for « Lister les messages reçus » and « Ouvrir un message reçu » only and never for « Envoyer un brief »; confirm on a real account that Claude's connector settings use the label « Toujours autoriser » and these tool titles, and that Claude Code accepts the two allow rules mcp__hopbrief__list_inbox and mcp__hopbrief__open_message | open |  | 2026-12-02T00:02:15.629Z |  |
+| 30 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-03-PLAN.md |  | 07-03 OWNER CHECK PENDING (visual approval): dark-by-default palette, light and device themes and the footer theme form (Sombre / Clair / Comme l'appareil) were checked by computed contrast and by a scratch screenshot at 320 and 1024 px only; the owner confirms the look of the app pages in both themes on a real browser and device (the 320 px footer group wraps on two rows, restyled by 07-05) | open |  | 2026-12-02T00:30:10.390Z |  |
 
 ````json
 [
@@ -421,6 +422,19 @@ last_updated: 2026-12-02T00:02:15.629Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T00:02:15.629Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 30,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": ".planning/phases/07-identite-visuelle-et-page-d-accueil/07-03-PLAN.md",
+    "line": null,
+    "description": "07-03 OWNER CHECK PENDING (visual approval): dark-by-default palette, light and device themes and the footer theme form (Sombre / Clair / Comme l'appareil) were checked by computed contrast and by a scratch screenshot at 320 and 1024 px only; the owner confirms the look of the app pages in both themes on a real browser and device (the 320 px footer group wraps on two rows, restyled by 07-05)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T00:30:10.390Z",
     "resolved_at": null,
     "milestone": null
   }
