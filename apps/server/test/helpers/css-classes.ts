@@ -108,6 +108,8 @@ export const PHASE6_CSS_CLASSES = [
 // plan of the phase that adds a class to /assets/relay.css appends it to this list in the same commit.
 // A class added to the stylesheet without being declared here, or dropped, fails every interface test.
 export const PHASE7_CSS_CLASSES: readonly string[] = [
+  // Review pass 2, fix 4: the Ft2 row of the public site footer (logo and short sentence).
+  "footer-brand",
   // Review fix 8: a hyphenated word that must not break at its hyphen (Geist has no U+2011).
   "nobr",
   // 07-09: the legal notice of the apex (main element of /mentions-legales).

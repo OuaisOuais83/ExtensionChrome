@@ -90,8 +90,8 @@ export function fr(text: string): string {
   return text.replace(/ (?=[:;!?»])/g, " ").replace(/(?<=«) /g, " ");
 }
 
-// The non-affiliation sentence of every footer (app shell and public site, review 2026-12-02: one
-// wording, the locked phase-2 one).
+// The non-affiliation sentence of the app footer (locked phase-2 wording). The public site keeps the
+// brief's short sentence per D108 (review pass 2, 2026-12-02, reverses pass 1's unification).
 export function affiliationSentence(productName: string): string {
   return fr(
     `${productName} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic.`,

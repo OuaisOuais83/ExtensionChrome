@@ -2051,6 +2051,17 @@ main:focus {
   justify-items: start;
 }
 
+/* Ft2 row 1 (D108): the logo and the sentence on one line, the sentence under the logo when the
+   line is too narrow. */
+.footer-brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-4);
+  row-gap: var(--space-1);
+  min-width: 0;
+}
+
 @media (min-width: 40rem) {
   .wrap--wide {
     max-width: calc(var(--w-site) + 2 * var(--space-8));

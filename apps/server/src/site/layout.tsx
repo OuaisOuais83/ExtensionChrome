@@ -4,7 +4,7 @@
 import type { Child } from "hono/jsx";
 import { BrandMark } from "../ui/brand.tsx";
 import { Button } from "../ui/components.tsx";
-import { affiliationSentence, fr, renderPage } from "../ui/page.tsx";
+import { fr, renderPage } from "../ui/page.tsx";
 import {
   currentTheme,
   currentThemeSwitch,
@@ -120,11 +120,15 @@ export function SitePage(props: SitePageProps) {
         </main>
         <footer class="site-footer">
           <div class="wrap wrap--wide">
-            <a class="wordmark" href="/">
-              <BrandMark />
-              <span>{productName}</span>
-            </a>
-            <p>{affiliationSentence(productName)}</p>
+            {/* Ft2 row 1 (D108): the logo and the brief's short sentence, side by side. The app
+                footer keeps its locked phase-2 sentence (affiliationSentence). */}
+            <div class="footer-brand">
+              <a class="wordmark" href="/">
+                <BrandMark />
+                <span>{productName}</span>
+              </a>
+              <p>{fr("Fonctionne avec Claude. Non affilié à Anthropic.")}</p>
+            </div>
             <div class="footer-links">
               <a href={`${publicBaseUrl}/securite`}>
                 Sécurité et confidentialité
