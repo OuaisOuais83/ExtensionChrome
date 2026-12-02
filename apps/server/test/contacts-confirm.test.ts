@@ -215,7 +215,9 @@ describe("« Demandes à confirmer » on /contacts", () => {
     expect(html).toContain(
       '<span class="untrusted untrusted--inline" dir="auto">Brigitte Choisie</span>',
     );
-    expect(plain(html)).toContain("Nom affiché : Brigitte Choisie");
+    expect(plain(html)).toContain(
+      "Nom choisi par cette personne, non vérifié : Brigitte Choisie",
+    );
     expect(html).toMatch(
       new RegExp(
         `<a class="btn btn--secondary" href="/contacts/demandes/${id}">Examiner la demande<span class="sr-only"> de ${b.email.replace(/[.+]/g, "\\$&")}</span></a>`,
@@ -241,7 +243,7 @@ describe("« Demandes à confirmer » on /contacts", () => {
     expect(invitee.text).toMatch(/<h2[^>]*>Invitations acceptées<\/h2>/);
   });
 
-  it("has no « Nom affiché » line for a requester without a display name", async () => {
+  it("has no « Nom choisi par cette personne » line for a requester without a display name", async () => {
     const a = await person("dem-noname-a");
     const b = await person("dem-noname-b");
     await claimedRequest(a, b);
@@ -250,7 +252,7 @@ describe("« Demandes à confirmer » on /contacts", () => {
       .run();
     const { html, text } = await page("/contacts", a.cookie);
     expect(html).toContain(`<h3 class="row-title">${b.email}</h3>`);
-    expect(text).not.toContain("Nom affiché");
+    expect(text).not.toContain("Nom choisi par cette personne");
     expect(text).not.toContain("undefined");
   });
 

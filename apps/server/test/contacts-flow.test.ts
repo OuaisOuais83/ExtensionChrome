@@ -1201,7 +1201,11 @@ describe("the lists of /contacts", () => {
       '<span class="untrusted untrusted--inline" dir="auto">Paul Ami</span>',
     );
     // Exactly one name line: the contact without a name has none.
-    expect(plain(html).match(/Nom affiché :/g)).toHaveLength(1);
+    // Review nice-to-have (2026-12-02): the full origin wording used elsewhere, not « Nom affiché ».
+    expect(
+      plain(html).match(/Nom choisi par cette personne, non vérifié :/g),
+    ).toHaveLength(1);
+    expect(plain(html)).not.toContain("Nom affiché");
     expect(plain(html)).toContain(
       `Chaque contact choisit son nom : il n'est pas vérifié. L'adresse e-mail, elle, est vérifiée par ${env.PRODUCT_NAME}.`,
     );

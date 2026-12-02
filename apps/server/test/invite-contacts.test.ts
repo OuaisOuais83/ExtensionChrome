@@ -253,6 +253,13 @@ describe("the section « Invitations avec un message »", {
     expect(rows[6]?.html).toContain(`href="/partager/${confirmedRow.id}"`);
     // Meta lines.
     expect(rows[8]?.text).toMatch(/Envoyée le .* · 321 caractères/);
+    // Review nice-to-have (2026-12-02): two masked invitations to the same hint told apart by the
+    // time of their creation.
+    expect(rows[8]?.text).toContain(
+      decode(
+        `Envoyée le ${fmtDay(pending.createdAt)} à ${fmtTime(pending.createdAt)} · 321 caractères`,
+      ),
+    );
     expect(rows[8]?.text).toContain("Valable jusqu'au");
     expect(rows[6]?.text).toContain("Acceptée le");
     // A report and a refusal are the same row.
