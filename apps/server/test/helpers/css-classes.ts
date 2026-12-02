@@ -190,6 +190,11 @@ export const PHASE9_CSS_CLASSES: readonly string[] = [
   // 09-05: the text area and the file field of the deposit page.
   "input--area",
   "input--file",
+  // 09-09: the line diff of a new version of an installed skill (D140, D150).
+  "skill-diff",
+  "diff-add",
+  "diff-del",
+  "diff-gap",
 ];
 
 // The one definition of the stylesheet class set (single definition since 07-01): the as-built set of
