@@ -1601,6 +1601,7 @@ main:focus {
 
   .actions--pair .btn {
     width: 100%;
+    padding-inline: var(--space-4);
   }
 
   .facts > div {
