@@ -1918,7 +1918,8 @@ main:focus {
 .how-num {
   display: inline-flex;
   grid-column: 1;
-  grid-row: 1;
+  grid-row: 1 / span 2;
+  align-self: start;
   align-items: center;
   justify-content: center;
   width: 2rem;
@@ -1930,10 +1931,14 @@ main:focus {
   line-height: 1;
 }
 
+/* The title's first line is centred on the 2 rem number; the text follows the end of the title at
+   the step's 8 px row gap, whatever the number of title lines. */
 .how-step h3 {
   grid-column: 2;
   grid-row: 1;
-  align-self: center;
+  align-self: start;
+  padding-block-start: calc((2rem - 1lh) / 2);
+  text-wrap: balance;
 }
 
 .how-step p {
@@ -2163,14 +2168,6 @@ main:focus {
   .how-steps {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-8);
-  }
-
-  /* Every title holds two lines, so the three paragraphs start on one line; the first line of the
-     title stays centred on the 2 rem number. */
-  .how-step h3 {
-    align-self: start;
-    min-height: calc(2lh + (2rem - 1lh) / 2);
-    padding-block-start: calc((2rem - 1lh) / 2);
   }
 
   .trust {
