@@ -26,6 +26,7 @@ import {
   signInTestUser,
   startAuthorize,
 } from "./helpers/oauth-flow.ts";
+import { callTool, sampleBrief } from "./helpers/phase3.ts";
 import { buildJourney, type Journey } from "./helpers/phase3-journey.ts";
 import {
   buildHeldJourney,
@@ -93,6 +94,8 @@ interface World {
     installedSender: string;
     installed: string;
     removed: string;
+    // The held send of the owner of an active install (plan 09-08): the /confirmer notice of D144.
+    heldNotice: string;
   };
 }
 
@@ -370,6 +373,18 @@ function rows(): Row[] {
     get(
       (w) => `/confirmer/${w.heldReply}`,
       (w) => w.reply.b,
+    ),
+  );
+  // The D144 notice of an account whose Claude holds an installed skill (plan 09-08): still the page
+  // policy, no script, no copy button.
+  add(
+    "/confirmer/:id",
+    "a held send with an installed skill",
+    "page",
+    200,
+    get(
+      (w) => `/confirmer/${w.skill.heldNotice.split("|")[1]}`,
+      (w) => w.skill.heldNotice.split("|")[0],
     ),
   );
   add(
@@ -884,6 +899,14 @@ beforeAll(async () => {
   )
     .bind(Date.now(), skillRemoved.installId)
     .run();
+  // The owner of an active install asks for a send: held, with the notice on its confirmation page.
+  const noticeHeld = await callTool(skillInstalled.b.token, "send_message", {
+    to: skillInstalled.a.email,
+    ...sampleBrief("cc9-notice"),
+  });
+  const noticeId = String(noticeHeld.structured?.confirmationUrl)
+    .split("/")
+    .pop();
   world = {
     journey,
     held,
@@ -909,6 +932,7 @@ beforeAll(async () => {
       installedSender: skillInstalled.a.cookie,
       installed: `${skillInstalled.b.cookie}|${skillInstalled.installId}`,
       removed: `${skillRemoved.b.cookie}|${skillRemoved.installId}`,
+      heldNotice: `${skillInstalled.b.cookie}|${noticeId}`,
     },
   };
   table = rows();
