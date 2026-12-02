@@ -881,10 +881,7 @@ describe("the reading page of a message handed to Claude", () => {
     const read = await page(`/messages/${readId}`, reader.cookie);
     expect(read.response.status).toBe(200);
     expect(read.html).toContain("<dt>Transmis à votre Claude le</dt>");
-    const day = new Intl.DateTimeFormat("fr-FR", {
-      dateStyle: "long",
-      timeZone: "Europe/Paris",
-    }).format(readAt);
+    const day = fmtDay(readAt);
     expect(read.text).toMatch(
       new RegExp(
         `Transmis à votre Claude le</dt><dd>[^>]*>${day} à \\d{2}:\\d{2}`,

@@ -245,7 +245,7 @@ describe("GET /appareils", () => {
     for (const row of rows) {
       expect(decode(row)).toContain("Aucune activité depuis la connexion");
       expect(decode(row)).toMatch(
-        /Connecté le <time datetime="[^"]+">\d{1,2} \S+ \d{4}<\/time>/,
+        /Connecté le <time datetime="[^"]+">\d{1,2}(?:er)? \S+ \d{4}<\/time>/,
       );
     }
     expect(decode(rows[0] ?? "")).toContain("Claude Code, sur un ordinateur");
@@ -332,6 +332,10 @@ describe("GET /appareils", () => {
     );
     expect(winterRow).toContain("30 novembre 2026 à 14:05");
     expect(summerRow).toContain("14 juillet 2026 à 14:05");
+    // Review fix 5: the first of the month is « 1er », through the one shared formatter.
+    expect(summerRow).toContain(
+      'Connecté le <time datetime="2026-07-01T08:00:00.000Z">1er juillet 2026</time>',
+    );
   });
 
   it("hides a grant revoked in D1 even though KV still lists it", async () => {
