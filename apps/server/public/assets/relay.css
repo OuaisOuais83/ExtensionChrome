@@ -901,6 +901,11 @@ main:focus {
   margin: 0;
 }
 
+/* The reset above would cancel the 12 px of « .card > * + * » (same specificity, later in the file). */
+.card > * + .facts {
+  margin-block-start: var(--space-3);
+}
+
 .facts > div {
   min-width: 0;
 }
