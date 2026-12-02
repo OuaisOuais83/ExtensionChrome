@@ -213,6 +213,7 @@ describe("tool surface", () => {
       "list_sent",
       "open_message",
       "ping",
+      "reply_to_message",
       "send_message",
       "set_reminders",
       "whoami",
@@ -334,7 +335,10 @@ describe("tool surface", () => {
       golden.map((tool) => tool.name).sort(),
     );
     const egress = [...effects].filter(([, effect]) => effect === "egress");
-    expect(egress).toEqual([["send_message", "egress"]]);
+    expect(egress).toEqual([
+      ["send_message", "egress"],
+      ["reply_to_message", "egress"],
+    ]);
     const reads = [...effects].filter(
       ([, effect]) => effect === "read-third-party",
     );
@@ -501,12 +505,17 @@ describe("tool surface", () => {
   // send_message is the other write and the only destructive tool. set_reminders (phase 04.1) is
   // the third writer, allowed on purpose: it writes only the caller's own preference, is never
   // destructive and never open-world.
-  it("lets only send_message, open_message and set_reminders write, and only send_message destroy", () => {
+  it("lets only send_message, reply_to_message, open_message and set_reminders write, and only the two egress tools destroy", () => {
     const writers = production
       .filter((tool) => tool.annotations?.readOnlyHint === false)
       .map((tool) => tool.name)
       .sort();
-    expect(writers).toEqual(["open_message", "send_message", "set_reminders"]);
+    expect(writers).toEqual([
+      "open_message",
+      "reply_to_message",
+      "send_message",
+      "set_reminders",
+    ]);
     const opener = production.find((tool) => tool.name === "open_message");
     expect(opener?.annotations?.destructiveHint).toBe(false);
     const setter = production.find((tool) => tool.name === "set_reminders");
@@ -516,7 +525,7 @@ describe("tool surface", () => {
       production
         .filter((tool) => tool.annotations?.destructiveHint === true)
         .map((tool) => tool.name),
-    ).toEqual(["send_message"]);
+    ).toEqual(["reply_to_message", "send_message"]);
     for (const tool of production.filter(
       (entry) => !writers.includes(entry.name),
     )) {

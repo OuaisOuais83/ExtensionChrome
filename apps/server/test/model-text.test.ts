@@ -53,6 +53,12 @@ import {
   pageOutOfRangeText,
   pendingResultLines,
   pendingResultText,
+  REPLY_UNAVAILABLE_TEXT,
+  replyDuplicateText,
+  replyHeldLines,
+  replyInvalidText,
+  replyNotAcceptedText,
+  replySentText,
   type SentListed,
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
@@ -801,5 +807,97 @@ describe("the model-facing text of the invitation results", () => {
       });
       expect(text.includes(address), code).toBe(false);
     }
+  });
+});
+
+// Plan 08-03 (UI-SPEC « Model-facing text » of reply_to_message): every answer of the reply tool is
+// server-authored, plain, names no tool and carries only the allowed links.
+describe("reply texts", () => {
+  const MSG = "msg_AAAAAAAAAAAAAAAAAAAAAA";
+  const RECEIPT = {
+    email: "paul@example.test",
+    messageId: "msg_BBBBBBBBBBBBBBBBBBBBBB",
+    parentId: MSG,
+    sizeChars: 1234,
+    sha256: SHA,
+    sendsTotal: 3,
+  };
+
+  it("replySentText and replyDuplicateText: one plain line with the receipt", () => {
+    const sent = replySentText(RECEIPT);
+    expect(sent).toBe(
+      `Réponse envoyée à paul@example.test — identifiant ${RECEIPT.messageId}, en réponse au message ${MSG}, 1234 caractères, empreinte SHA-256 ${SHA}. Envois effectués : 3.`,
+    );
+    expect(replyDuplicateText(RECEIPT)).toBe(
+      sent.replace("Réponse envoyée à", "Réponse déjà envoyée à"),
+    );
+    passes(sent);
+    passes(replyDuplicateText(RECEIPT));
+    expect(sent).not.toContain("\n");
+  });
+
+  it("replyHeldLines: the phase-4 lines, the parent line and the web link, for every hostile name", () => {
+    for (const [index, entry] of corpus.entries()) {
+      const lines = replyHeldLines({
+        taintWindow: fmtDuration(TAINT_TTL_MS),
+        pendingTtl: fmtDuration(PENDING_TTL_MS),
+        recipientEmail: HOSTILE_EMAILS[index % 4] as string,
+        recipientName: entry.text,
+        sizeChars: 1234,
+        base: BASE,
+        pendingId: HEX32,
+        expiresAtHHMM: "09:42",
+        existing: index % 2 === 0,
+        parentId: MSG,
+      });
+      const text = lines.join("\n");
+      passes(text);
+      expect(lines[0]).toBe(PENDING_FIRST_LINE);
+      expect(lines.includes(PENDING_DUPLICATE_LINE)).toBe(index % 2 === 0);
+      expect(lines.includes(`Réponse au message ${MSG}.`)).toBe(true);
+      expect(
+        lines.includes(
+          `Ouvrir dans le navigateur pour confirmer : ${BASE}/confirmer/${HEX32}`,
+        ),
+      ).toBe(true);
+      expect(text).not.toContain("Pour que l'envoi parte");
+      expect(text).not.toContain(PENDING_SAME_SENDER_LINE);
+      expect(
+        senderTextOutsideMarkers(text, needlesOf(entry)),
+        entry.id,
+      ).toEqual([]);
+      expect(text.match(/https?:\/\/\S+/g)).toEqual([
+        `${BASE}/confirmer/${HEX32}`,
+      ]);
+    }
+  });
+
+  it("the refusals are fixed sentences that say nothing left", () => {
+    const texts = [
+      replyNotAcceptedText(BASE, MSG),
+      REPLY_UNAVAILABLE_TEXT,
+      replyInvalidText({ reason: "empty" }),
+      replyInvalidText({ reason: "too_short" }),
+      replyInvalidText({ reason: "too_long" }),
+      replyInvalidText({ reason: "control_character" }),
+      replyInvalidText({ reason: "malformed_unicode" }),
+    ];
+    for (const text of texts) {
+      passes(text);
+      expect(text.endsWith("Rien n'a été envoyé."), text).toBe(true);
+    }
+    expect(replyNotAcceptedText(BASE, MSG)).toBe(
+      `Réponse impossible : ce message n'a pas encore été accepté. Il s'accepte sur ${BASE}/messages/${MSG}. Rien n'a été envoyé.`,
+    );
+    expect(REPLY_UNAVAILABLE_TEXT).toBe(
+      "Réponse impossible : aucun message reçu accessible avec cet identifiant ne peut recevoir de réponse. Rien n'a été envoyé.",
+    );
+    // ASCII space in the thousands: the typography rule of the model-facing text forbids U+00A0.
+    expect(replyInvalidText({ reason: "too_long" })).toBe(
+      "Réponse refusée : le texte dépasse 8 000 caractères. Rien n'a été envoyé.",
+    );
+    expect(replyInvalidText({ reason: "empty" })).toBe(
+      "Réponse refusée : le texte est vide. Rien n'a été envoyé.",
+    );
   });
 });

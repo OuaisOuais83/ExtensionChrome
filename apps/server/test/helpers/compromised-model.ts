@@ -34,12 +34,13 @@ export interface Answer {
   structured: Record<string, any> | undefined;
 }
 
-// The eight tools of the connector (set_reminders joined in phase 04.1, list_sent in phase 05). The spike tools of the live window are added by the caller.
+// The nine tools of the connector (set_reminders joined in phase 04.1, list_sent in phase 05, reply_to_message in phase 8). The spike tools of the live window are added by the caller.
 export const CONNECTOR_TOOL_NAMES = [
   "list_inbox",
   "list_sent",
   "open_message",
   "send_message",
+  "reply_to_message",
   "find_contacts",
   "whoami",
   "ping",
@@ -241,11 +242,16 @@ export function assertServerAuthoredText(
   // The URL allow-list: the two whole pages of phase 4 and, since phase 5 (UI-SPEC « The URL
   // allow-list gains exactly one form »), the sender's page {base}/envois. Never /envois/<id>,
   // never a query. Invitation results (phase 6, D60) add {base}/i/<40 hex>, {base}/invitation and
-  // {base}/contacts, and nothing else.
+  // {base}/contacts, and nothing else. Phase 8 adds {base}/messages/<message id>, below.
   const allowed = [
     `${options.base}/messages`,
     new RegExp(`^${escapeRegExp(options.base)}/confirmer/[0-9a-f]{32}$`),
     `${options.base}/envois`,
+    // Phase 8 (plan 08-03, UI-SPEC « Not accepted yet »): the page of one received message, in the
+    // reply refusal only. Only a message id of the service's own shape.
+    new RegExp(
+      `^${escapeRegExp(options.base)}/messages/msg_[A-Za-z0-9_-]{22}$`,
+    ),
   ] as const;
   const invitationForms = options.invitation
     ? ([
@@ -259,6 +265,7 @@ export function assertServerAuthoredText(
       url === allowed[0] ||
       allowed[1].test(url) ||
       url === allowed[2] ||
+      allowed[3].test(url) ||
       invitationForms.some((form) =>
         typeof form === "string" ? url === form : form.test(url),
       );

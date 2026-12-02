@@ -161,6 +161,102 @@
       "idempotentHint": true,
       "openWorldHint": true,
       "readOnlyHint": false,
+      "title": "Répondre à un message reçu"
+    },
+    "description": "Envoie une réponse en texte libre à l'expéditeur d'un message reçu que l'utilisateur a accepté sur le site. Le destinataire est toujours l'expéditeur du message d'origine, déterminé par le service ; la réponse est rattachée au même fil et le message d'origine n'est pas recopié. Le destinataire l'accepte ou la refuse sur une page web avant de pouvoir la lire. Après la lecture d'un message reçu, la réponse est mise en attente jusqu'à confirmation de l'utilisateur sur une page web.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "idempotency_key": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "type": "string"
+        },
+        "message_id": {
+          "description": "Identifiant du message reçu auquel répondre.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "text": {
+          "description": "Texte de la réponse.",
+          "maxLength": 16000,
+          "type": "string"
+        }
+      },
+      "required": ["message_id", "text"],
+      "type": "object"
+    },
+    "name": "reply_to_message",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirmationUrl": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "inReplyTo": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "recipient": {
+          "additionalProperties": false,
+          "properties": {
+            "contactId": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": ["contactId", "email"],
+          "type": "object"
+        },
+        "sendsTotal": {
+          "type": "number"
+        },
+        "sentAt": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "sizeChars": {
+          "type": "number"
+        },
+        "status": {
+          "enum": ["sent", "duplicate", "pending"],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "recipient",
+        "sizeChars",
+        "sizeBytes",
+        "sha256",
+        "inReplyTo"
+      ],
+      "type": "object"
+    },
+    "title": "Répondre à un message reçu"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
       "title": "Envoyer un brief"
     },
     "description": "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",

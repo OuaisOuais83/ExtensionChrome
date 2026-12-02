@@ -170,6 +170,7 @@ const PRODUCTION_TOOLS = [
   "list_sent",
   "open_message",
   "ping",
+  "reply_to_message",
   "send_message",
   "set_reminders",
   "whoami",
