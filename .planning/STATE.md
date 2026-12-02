@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 08
 current_phase_name: Réponse en retour et boutons Copier
 status: executing
-stopped_at: Phase 8 planned (8 plans, 8 sequential waves)
-last_updated: "2026-12-02T13:56:00.045Z"
+stopped_at: Completed 08-01-PLAN.md
+last_updated: "2026-12-02T14:11:21.972Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 08 execution started
-state_head: 2151eb0e1efc46b82398202d6b93881c8027af52
+state_head: 94ab228e61321eac43cd714a3feda04667b6ec37
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 8
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -30,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 08 (Réponse en retour et boutons Copier) — EXECUTING
-Plan: 1 of 8
-Status: Executing Phase 08
+Plan: 2 of 8
+Status: Ready to execute
 Last activity: 2026-12-02 — Phase 08 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -54,6 +54,11 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: -
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 08 P01 | 14 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -70,6 +75,7 @@ Recent decisions affecting current work:
 - [Phase 8 planning 2026-12-02, orchestrator D1-D5 + delegate C1-C15, see phases/08-*/08-CONTEXT.md]: reply = new egress tool `reply_to_message` (message_id + free text 1-8000 code points, no recipient input; send_message byte-identical); canonical v2 `# Réponse au message <id>` binds the parent into the SHA-256; migration 0015 adds nullable message.reply_to_id / thread_id and pending_send.reply_to_id (no FK); eligibility: caller is the parent's recipient, parent accepted or read and open, both contact rows active; one uniform refusal except « pas encore accepté »; replies to replies allowed (thread id = root); same caps and credit row; notifications unchanged; held reply text adds « Ouvrir dans le navigateur pour confirmer : <URL> »; /confirmer reply variant with an exfiltration warning, safe option first, one click.
 - [Phase 8 planning 2026-12-02, COPY-01]: copy button server-rendered hidden, revealed by `/assets/copier.js` only with the Clipboard API, no text and no HTML sink in the script, no execCommand; the CSP follows the content (`renderPage` serves CSP_COPY + one deferred script exactly when a copy button is rendered); /confirmer keeps the milestone-1 policy (no copy button); script source is a TS string constant because `wrangler.jsonc` lists the push scripts by exact path and stays untouched; route-by-route test enumerates `app.routes`.
 - [Phase 8 planning 2026-12-02, process]: no Agent tool in this session: research, UI-SPEC, UI check, planning and plan check were done inline by the planning delegate (precedent: v2.0 roadmap); plan-structure checker green on all 8 plans after fixing two criteria findings (R1 exact grep count, R4 piped git).
+- [Phase 08]: 08-01: keep CHECK clauses on the three ADD COLUMN of migration 0015 (local D1 accepts them); validateReply refusal is reason-only; sealedPayloadOf(brief) reuses the v1 seal expression byte for byte
 
 ### Pending Todos
 
@@ -95,8 +101,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02
-Stopped at: Phase 8 planned (8 plans)
+Last session: 2026-12-02T14:11:21.942Z
+Stopped at: Completed 08-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
