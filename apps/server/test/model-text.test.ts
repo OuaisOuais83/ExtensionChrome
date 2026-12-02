@@ -54,6 +54,8 @@ import {
   pendingResultLines,
   pendingResultText,
   REPLY_UNAVAILABLE_TEXT,
+  remindersRefusedReadText,
+  remindersRefusedSkillText,
   replyDuplicateText,
   replyHeldLines,
   replyInvalidText,
@@ -62,6 +64,7 @@ import {
   type SentListed,
   SKILL_FAILED_TEXT,
   SKILL_HEADER_LINE,
+  SKILL_HOLD_REASON_LINE,
   SKILL_INBOX_SENTENCE,
   SKILL_NOT_CONTACT_TEXT,
   SKILL_SENT_SENTENCE,
@@ -1138,4 +1141,70 @@ describe("skill read sentences", () => {
       expect(senderTextOutsideMarkers(text, needlesOf(entry))).toEqual([]);
     },
   );
+});
+
+describe("the cause lines of a hold (plan 09-08, S11, P4, P5)", () => {
+  const input = {
+    taintWindow: fmtDuration(TAINT_TTL_MS),
+    pendingTtl: fmtDuration(PENDING_TTL_MS),
+    recipientEmail: "lea@exemple.test",
+    sizeChars: 120,
+    base: BASE,
+    pendingId: HEX32,
+    expiresAtHHMM: "09:42",
+  };
+  const READ_REASON =
+    "Raison : un message reçu a été lu dans les dernières 2 heures. Après une lecture, chaque envoi est confirmé par l'utilisateur sur une page web.";
+
+  it("keeps the phase-4 reason byte for byte for the read cause and when no cause is given", () => {
+    expect(pendingResultLines(input).reason).toBe(READ_REASON);
+    expect(pendingResultLines({ ...input, cause: "read" }).reason).toBe(
+      READ_REASON,
+    );
+  });
+
+  it("gives the skill reason line for the skill cause, never a read that did not happen", () => {
+    expect(SKILL_HOLD_REASON_LINE).toBe(
+      "Raison : une skill reçue est installée sur ce compte ; chaque envoi est confirmé par l'utilisateur sur une page web tant qu'elle n'est pas marquée retirée.",
+    );
+    const lines = pendingResultLines({ ...input, cause: "skill" });
+    expect(lines.reason).toBe(SKILL_HOLD_REASON_LINE);
+    const text = pendingResultText({ ...input, cause: "skill" });
+    expect(text).not.toContain("a été lu dans les dernières");
+    expect(text.split("\n")).toContain(SKILL_HOLD_REASON_LINE);
+    passes(text);
+    // Every other line is the phase-4 one.
+    expect(
+      pendingResultText({ ...input, cause: "skill" }).replace(
+        SKILL_HOLD_REASON_LINE,
+        READ_REASON,
+      ),
+    ).toBe(pendingResultText(input));
+  });
+
+  it("carries the skill reason in the held invitation answer too", () => {
+    const base = pendingResultLines({
+      ...input,
+      cause: "skill",
+      recipientEmail: "",
+    });
+    const text = invitationHeldText({
+      base,
+      hint: "a***@exemple.test",
+      sizeChars: 120,
+    });
+    expect(text.split("\n")).toContain(SKILL_HOLD_REASON_LINE);
+    expect(text).not.toContain("a été lu dans les dernières");
+  });
+
+  it("refuses set_reminders off with the skill sentence, a server-authored text with one allowed URL", () => {
+    expect(remindersRefusedSkillText(BASE)).toBe(
+      `Les rappels ne se désactivent pas depuis Claude tant qu'une skill reçue est installée sur ce compte. Ce réglage se fait sur ${BASE}/notifications.`,
+    );
+    passes(remindersRefusedSkillText(BASE));
+    // The read sentence is unchanged.
+    expect(remindersRefusedReadText("2 heures")).toBe(
+      "Réglage non modifié : un message reçu a été lu dans les dernières 2 heures. Pendant ce délai, la désactivation des rappels se fait sur la page Notifications du site.",
+    );
+  });
 });

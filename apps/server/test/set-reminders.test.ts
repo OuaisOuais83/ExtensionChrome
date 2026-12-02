@@ -20,6 +20,7 @@ import {
   readerPair,
   taintOf,
 } from "./helpers/phase4.ts";
+import { installedSkillPair } from "./helpers/phase9.ts";
 
 const BASE_URL = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
 const FROZEN = Date.now();
@@ -374,5 +375,48 @@ describe("set_reminders: input and texts", () => {
       assertServerAuthoredText(text, { base: BASE_URL });
       expect(text).not.toMatch(/https?:|\*\*|`/);
     }
+  });
+});
+
+describe("set_reminders: a received skill is installed (plan 09-08, T-09-38)", () => {
+  const REFUSED_SKILL_TEXT = `Les rappels ne se désactivent pas depuis Claude tant qu'une skill reçue est installée sur ce compte. Ce réglage se fait sur ${BASE_URL}/notifications.`;
+
+  it("refuses to switch off, with the skill sentence and no read claimed, as long as the install is active", async () => {
+    const { b, installId } = await installedSkillPair("p9-08-sr");
+    // No read at all: only the install holds the setting.
+    expect(await taintOf(b.id)).toBeNull();
+    capture.lines.length = 0;
+    const refused = await callTool(b.token, "set_reminders", {
+      enabled: false,
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.blocks).toEqual([REFUSED_SKILL_TEXT]);
+    expect(refused.blocks.join("\n")).not.toContain("a été lu");
+    expect(await prefRow(b.id)).toBeNull();
+    expect(prefLogs()[0]).toMatchObject({
+      reminderChange: "off_refused_tainted",
+      reminderVia: "claude",
+    });
+    expect(toolOutcomes()[0]).toMatchObject({
+      tool: "set_reminders",
+      toolOutcome: "refused",
+    });
+    // Switching on is always allowed.
+    const on = await callTool(b.token, "set_reminders", { enabled: true });
+    expect(on.isError).toBe(false);
+
+    // Marked removed (the person's act): the setting is free again.
+    await env.DB.prepare(
+      "UPDATE skill_install SET removed_at = ?2 WHERE id = ?1",
+    )
+      .bind(installId, FROZEN)
+      .run();
+    const off = await callTool(b.token, "set_reminders", { enabled: false });
+    expect(off.isError).toBe(false);
+    expect(off.blocks[0]).toBe(OFF_TEXT);
+  });
+
+  it("passes the server-authored text rules", () => {
+    assertServerAuthoredText(REFUSED_SKILL_TEXT, { base: BASE_URL });
   });
 });

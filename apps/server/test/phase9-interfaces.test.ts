@@ -138,16 +138,19 @@ describe("the taint read (egress.ts)", () => {
     expect(await readTaint(env.DB, b.id, now)).toEqual({
       tainted: false,
       sourceSenderId: null,
+      cause: null,
     });
     await markTainted(env.DB, b.id, a.id, now);
     expect(await readTaint(env.DB, b.id, now)).toEqual({
       tainted: true,
       sourceSenderId: a.id,
+      cause: "read",
     });
     // The window closes by itself after TAINT_TTL_MS (2 h): the cause « read » phase 9 extends.
     expect(await readTaint(env.DB, b.id, now + TAINT_TTL_MS + 1)).toEqual({
       tainted: false,
       sourceSenderId: null,
+      cause: null,
     });
   });
 });

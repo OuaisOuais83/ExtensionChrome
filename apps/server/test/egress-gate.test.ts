@@ -8,7 +8,7 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { runEgressMaintenance } from "../src/core/policy/egress.ts";
+import { readTaint, runEgressMaintenance } from "../src/core/policy/egress.ts";
 import {
   admitBucket,
   LIMITS,
@@ -40,6 +40,7 @@ import {
   setDisplayName,
   taintOf,
 } from "./helpers/phase4.ts";
+import { installedSkillPair } from "./helpers/phase9.ts";
 import { h1Of, page, post } from "./helpers/signin.ts";
 
 const BASE_URL = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
@@ -603,5 +604,40 @@ describe("the maintenance of the buckets", () => {
     await runEgressMaintenance(env.DB, now);
     expect(await bucketCount(`test:old:${stamp}`, old)).toBeNull();
     expect(await bucketCount(`test:recent:${stamp}`, recent)).toBe(1);
+  });
+});
+
+describe("the cause of a hold (plan 09-08, S11)", () => {
+  it("an active install holds an untainted send with the cause skill; the read window keeps the precedence and the source sender", async () => {
+    const { a, b } = await installedSkillPair("egr-skill-cause");
+    const now = Date.now();
+    expect(await taintOf(b.id)).toBeNull();
+    expect(await readTaint(env.DB, b.id, now)).toEqual({
+      tainted: true,
+      sourceSenderId: null,
+      cause: "skill",
+    });
+    // A user with no install and no read is not held, and a read alone has the cause read.
+    expect(await readTaint(env.DB, a.id, now)).toEqual({
+      tainted: false,
+      sourceSenderId: null,
+      cause: null,
+    });
+    const held = await send(b, a.email, "cause-skill");
+    expect(held.structured?.status).toBe("pending");
+    expect(held.text.split("\n")[0]).toBe(PENDING_FIRST_LINE);
+    expect(held.text).not.toContain("a été lu dans les dernières");
+    // The user's own read of a message adds the read cause in front of the skill one.
+    await env.DB.prepare(
+      `INSERT INTO read_taint (user_id, tainted_until, set_at, source_sender_id)
+       VALUES (?1, ?2, ?3, ?4)`,
+    )
+      .bind(b.id, now + 60 * MINUTE, now, a.id)
+      .run();
+    expect(await readTaint(env.DB, b.id, now)).toEqual({
+      tainted: true,
+      sourceSenderId: a.id,
+      cause: "read",
+    });
   });
 });
