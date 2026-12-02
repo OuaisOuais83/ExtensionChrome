@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 56
+open_count: 57
 waived_count: 1
 fixed_count: 9
-total_count: 66
-last_updated: 2026-12-02T18:14:03.835Z
+total_count: 67
+last_updated: 2026-12-02T18:36:12.714Z
 ---
 
 # Broken Windows Ledger
@@ -81,6 +81,7 @@ last_updated: 2026-12-02T18:14:03.835Z
 | 64 | 8 | unrun-verify | apps/server/src/ui/components.tsx |  | OWNER CHECK PENDING (08-08): VoiceOver or TalkBack announce « Copié. » and the button names, keyboard-only copy, 320 px and 200 % zoom, forced colours, light and dark themes on the pages that carry copy buttons. | open |  | 2026-12-02T16:18:51.467Z |  |
 | 65 | 8 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (08-08): the reply confirmation page (« Confirmer cette réponse ? ») read with a screen reader: warning, destination, the answered message and the text of the reply, in reading order, on phone and desktop. | open |  | 2026-12-02T16:18:51.533Z |  |
 | 66 | 9 | unrun-verify | apps/server/migrations/0016_skills.sql |  | 0016 (skill_install, pending_send.canon_v, notification rebuild with skill_withdrawn) verified in local emulation and on a populated scratch copy only; apply to the production D1 at the phase-9 deployment, never before 09-08 holds installs (owner-pending, no remote command was run) | open |  | 2026-12-02T18:14:03.835Z |  |
+| 67 | 9 | stub | apps/server/src/read/content-parts.ts |  | A skill is shown as one raw SKILL.md part and the /confirmer, /envois-en-attente and cannotLeave pages reuse the brief wording for a held skill until the dedicated skill views of 09-04 (confirmation), 09-06/09-07 (recipient and sender pages) replace this interim rendering; no tool or page creates a held skill before 09-04 adds share_skill and 09-05 the web deposit | open |  | 2026-12-02T18:36:12.714Z |  |
 
 ````json
 [
@@ -939,6 +940,19 @@ last_updated: 2026-12-02T18:14:03.835Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T18:14:03.835Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 67,
+    "kind": "stub",
+    "phase": "9",
+    "file": "apps/server/src/read/content-parts.ts",
+    "line": null,
+    "description": "A skill is shown as one raw SKILL.md part and the /confirmer, /envois-en-attente and cannotLeave pages reuse the brief wording for a held skill until the dedicated skill views of 09-04 (confirmation), 09-06/09-07 (recipient and sender pages) replace this interim rendering; no tool or page creates a held skill before 09-04 adds share_skill and 09-05 the web deposit",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T18:36:12.714Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

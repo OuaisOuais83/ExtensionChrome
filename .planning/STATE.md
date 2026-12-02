@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 09
 current_phase_name: Partage de skills, tranche A
 status: executing
-stopped_at: Completed 09-02-PLAN.md
-last_updated: "2026-12-02T18:15:00.886Z"
+stopped_at: Completed 09-03-PLAN.md
+last_updated: "2026-12-02T18:37:09.558Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: 5e9e549465812004daf1b81ddac49e45c01775af
+state_head: 53d9edea299dcfc40fd40b9739abec5029b0e244
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 18
-  completed_plans: 10
+  completed_plans: 11
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 09 (Partage de skills, tranche A) — EXECUTING
-Plan: 3 of 10
+Plan: 4 of 10
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 09 execution started
 
@@ -68,6 +68,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 8 P08 | 18 min | 2 tasks | 2 files |
 | Phase 9 P01 | 14 min | 2 tasks | 6 files |
 | Phase 09 P02 | 23 min | 2 tasks | 17 files |
+| Phase 9 P03 | 21min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -102,6 +103,8 @@ Recent decisions affecting current work:
 - [Phase 9]: 09-01: log skillRule enum is built from the validator's SKILL_RULES plus the web-only pas_skill_md
 - [Phase 09]: 09-02: diffLines answers { ok, ops, edits } and splitLines (one final LF dropped) is the shared line list for flags and pages; a multi-line HTML comment flags every line from opener to closer
 - [Phase 09]: 09-02: skill_install has no foreign key on message_id (install outlives the message); notification rebuild for skill_withdrawn proved on a populated scratch copy; remote 0016 apply is owner-pending in WINDOWS.md
+- [Phase 9]: 09-03: prepareSkill also checks the reverse directed contact row, so a contact who removed or blocked the sender is not_contact at preparation; one not_contact answer covers every kind of non-contact
+- [Phase 9]: 09-03: a content kind is decided from the stored (canon_v, reply link) pair before any payload is parsed; open_message fails closed on a skill until the install of 09-08/09-09
 
 ### Pending Todos
 
@@ -133,8 +136,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T18:15:00.822Z
-Stopped at: Completed 09-02-PLAN.md
+Last session: 2026-12-02T18:37:09.422Z
+Stopped at: Completed 09-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
