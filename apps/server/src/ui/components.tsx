@@ -673,7 +673,7 @@ export function Steps(props: { items: readonly StepItem[] }) {
 }
 
 const SELECT_HINT =
-  "Touchez ou cliquez le texte pour le sélectionner, puis copiez-le.";
+  "Touchez le texte ou cliquez dessus pour le sélectionner, puis copiez-le.";
 
 // A selectable block: visible label, the text, then the hint. The block is focusable so a
 // keyboard user can select it. No terminal chrome.

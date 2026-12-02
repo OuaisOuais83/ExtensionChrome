@@ -119,7 +119,7 @@ const COPY = {
   technical: {
     summary: "Détails techniques",
     label: "Empreinte SHA-256 du texte",
-    hint: "Touchez ou cliquez l'empreinte pour la sélectionner, puis copiez-la.",
+    hint: "Touchez l'empreinte ou cliquez dessus pour la sélectionner, puis copiez-la.",
     sentence:
       "Cette empreinte figurera dans le reçu de l'envoi et sera la même chez votre contact : si une seule lettre change, elle change aussi.",
   },

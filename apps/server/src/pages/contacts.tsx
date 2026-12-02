@@ -75,7 +75,7 @@ const COPY = {
   warnBody:
     "Si vous quittez cette page sans l'avoir copié ou envoyé, créez-en un autre depuis « Contacts ».",
   blockLabel: "Lien à envoyer",
-  blockHint: "Touchez ou cliquez le lien pour le sélectionner, puis copiez-le.",
+  blockHint: "Touchez le lien ou cliquez dessus pour le sélectionner, puis copiez-le.",
   shareHeading: "Ou l'envoyer directement",
   shareWhatsapp: "Envoyer par WhatsApp",
   shareMail: "Envoyer par e-mail",

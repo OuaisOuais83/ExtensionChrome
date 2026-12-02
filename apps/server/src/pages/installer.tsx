@@ -153,7 +153,7 @@ const NOTIFY = {
     "Copiez cette phrase dans vos préférences Claude. Au début de chaque conversation, Claude vérifiera vos nouveaux messages et vous dira seulement qui vous les a envoyés, sans les ouvrir.",
   phraseLabel: "Phrase à copier dans vos préférences Claude",
   phraseHint:
-    "Touchez ou cliquez la phrase pour la sélectionner, puis copiez-la.",
+    "Touchez la phrase ou cliquez dessus pour la sélectionner, puis copiez-la.",
   where:
     "Dans Claude, ouvrez Paramètres, puis la rubrique des préférences ou des instructions personnelles, et collez la phrase. Elle s'applique à toutes vos conversations.",
   stop: "Pour arrêter cette vérification, supprimez cette phrase de vos préférences Claude.",

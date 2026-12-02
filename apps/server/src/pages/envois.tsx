@@ -143,7 +143,7 @@ const COPY = {
     hashHeading: "Empreinte",
     hashLabel: "Empreinte SHA-256 du reçu",
     hashHint:
-      "Touchez ou cliquez l'empreinte pour la sélectionner, puis copiez-la.",
+      "Touchez l'empreinte ou cliquez dessus pour la sélectionner, puis copiez-la.",
     hashSentence:
       "C'est l'empreinte de votre reçu d'envoi. Votre contact voit la même : si une seule lettre avait changé, elle serait différente.",
     corrupted: {

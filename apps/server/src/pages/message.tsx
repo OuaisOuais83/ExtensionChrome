@@ -123,7 +123,7 @@ const COPY = {
   receiptHash: "Empreinte du reçu d'envoi",
   recomputedHash: "Empreinte recalculée à l'affichage",
   hashHint:
-    "Touchez ou cliquez l'empreinte pour la sélectionner, puis copiez-la.",
+    "Touchez l'empreinte ou cliquez dessus pour la sélectionner, puis copiez-la.",
   identical: "Les deux empreintes sont identiques.",
   fileSize: (bytes: string) => `Taille du fichier : ${bytes} octets.`,
   senderNote:
