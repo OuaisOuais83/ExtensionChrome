@@ -329,18 +329,19 @@ describe("prepareReply", () => {
         title: "Envoyé par Bruno",
         body: "x",
       });
-      for (const parentId of [
-        `msg_${"Z".repeat(22)}`,
-        "msg_trop-court",
-        "pas un id",
-        toC,
-        ownSent,
-      ]) {
+      const cases: [string, string][] = [
+        ["unavailable: unknown id", `msg_${"Z".repeat(22)}`],
+        ["unavailable: malformed id", "msg_trop-court"],
+        ["unavailable: not an id", "pas un id"],
+        ["unavailable: message a sent to someone else", toC],
+        ["unavailable: message the replier sent", ownSent],
+      ];
+      for (const [label, parentId] of cases) {
         const result = await prepareReply(replyDeps(b, ring), {
           parentId,
           text: "Réponse",
         });
-        expect(result).toEqual({ ok: false, reason: "unavailable" });
+        expect(result, label).toEqual({ ok: false, reason: "unavailable" });
       }
     });
 
@@ -374,36 +375,42 @@ describe("prepareReply", () => {
         title: "Ancien",
         body: "x",
       });
-      for (const [parentId, now] of [
-        [refused, undefined],
-        [recalled, undefined],
-        [purged, undefined],
-        [old, Date.now() + 31 * DAY],
-      ] as const) {
+      const cases: [string, string, number | undefined][] = [
+        ["unavailable: parent refused", refused, undefined],
+        ["unavailable: parent recalled", recalled, undefined],
+        ["unavailable: parent purged", purged, undefined],
+        ["unavailable: parent expired", old, Date.now() + 31 * DAY],
+      ];
+      for (const [label, parentId, now] of cases) {
         const result = await prepareReply(replyDeps(b, ring, now), {
           parentId,
           text: "Réponse",
         });
-        expect(result).toEqual({ ok: false, reason: "unavailable" });
+        expect(result, label).toEqual({ ok: false, reason: "unavailable" });
       }
     });
 
     it("is one answer when either side removed or blocked the other", async () => {
       const { a, b, parentId } = await replyPair("pr-un-3");
       const ring = await ringOf();
-      const cases: [ClaudeAccount, ClaudeAccount, "blocked" | "removed"][] = [
-        [b, a, "removed"],
-        [b, a, "blocked"],
-        [a, b, "blocked"],
-        [a, b, "removed"],
+      const cases: [
+        string,
+        ClaudeAccount,
+        ClaudeAccount,
+        "blocked" | "removed",
+      ][] = [
+        ["unavailable: replier removed the sender", b, a, "removed"],
+        ["unavailable: replier blocked the sender", b, a, "blocked"],
+        ["unavailable: sender blocked the replier", a, b, "blocked"],
+        ["unavailable: sender removed the replier", a, b, "removed"],
       ];
-      for (const [owner, other, status] of cases) {
+      for (const [label, owner, other, status] of cases) {
         await setContact(owner, other, status);
         const result = await prepareReply(replyDeps(b, ring), {
           parentId,
           text: "Réponse",
         });
-        expect(result).toEqual({ ok: false, reason: "unavailable" });
+        expect(result, label).toEqual({ ok: false, reason: "unavailable" });
         await setContact(owner, other, "active");
       }
       const restored = await prepareReply(replyDeps(b, ring), {

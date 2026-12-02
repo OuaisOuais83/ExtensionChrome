@@ -40,6 +40,7 @@ import {
   type CapCode,
 } from "../core/policy/limits.ts";
 import { dispatchArrivalPush } from "../core/push.ts";
+import { prepareReply } from "../core/reply.ts";
 import { prepareSend } from "../core/send-message.ts";
 import { type LogEvent, logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
@@ -774,19 +775,24 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
     return confirmInvitation(c, { id, view, userId, email, ring, target });
   }
   const deps = { db: c.env.DB, ring, senderId: userId };
-  // A held reply is prepared by prepareReply (task 2 of plan 08-02); until it is wired a reply
-  // never leaves from here.
-  if (view.content.kind !== "brief") {
-    await markRecipientInvalid(c.env.DB, id, userId, Date.now());
-    return logged("recipient_invalid", await cannotLeave(c));
-  }
-  const prepared = await prepareSend(deps, {
-    to: view.recipientContactId,
-    brief: view.content.brief,
-    idempotencyKey: view.idemKey ?? undefined,
-  });
+  // A held reply is prepared again from its parent (every rule of prepareReply: the parent open,
+  // both directed contacts active); a held brief goes through prepareSend as in phase 4. The hash
+  // proof below is the same for both.
+  const prepared =
+    view.content.kind === "reply"
+      ? await prepareReply(deps, {
+          parentId: view.content.reply.replyTo,
+          text: view.content.reply.text,
+          idempotencyKey: view.idemKey ?? undefined,
+        })
+      : await prepareSend(deps, {
+          to: view.recipientContactId,
+          brief: view.content.brief,
+          idempotencyKey: view.idemKey ?? undefined,
+        });
   if (!prepared.ok) {
-    // The recipient is no longer one of the user's contacts, or the send can no longer be made:
+    // The recipient is no longer one of the user's contacts, the send can no longer be made, or
+    // the message a reply answers is no longer open:
     // the request is closed and nothing leaves.
     await markRecipientInvalid(c.env.DB, id, userId, Date.now());
     return logged("recipient_invalid", await cannotLeave(c));
@@ -836,6 +842,8 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   if (result.reason === "held_send_closed") {
     return logged("already_decided", redirect(BACK.handled, 303));
   }
+  // Any other refusal, « reply_unavailable » included (the parent was recalled between the
+  // preparation and the insert): nothing left, the request is closed.
   await markRecipientInvalid(c.env.DB, id, userId, Date.now());
   return logged("recipient_invalid", await cannotLeave(c));
 }
