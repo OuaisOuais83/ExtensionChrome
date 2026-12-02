@@ -19,6 +19,23 @@ Un brief envoyé par le Claude de A arrive, intact et lisible, dans le Claude de
 - **Success metric v1**: le créateur et 2-3 contacts l'utilisent réellement chaque semaine à la place des .md copiés-collés (à mesurer par le porteur maintenant que le service est en ligne)
 - **Strategy notes**: produit public à terme (Chrome Web Store, annuaire Anthropic, paiement) ; différenciation par le carnet de contacts inter-organisations, la sécurité vendue comme argument, la simplicité pour non-techniques, plus tard le multi-IA
 
+## Current Milestone: v2.0 Jalon 2
+
+**Goal:** Faire de HopBrief un échange à double sens utilisable au quotidien par des personnes et des équipes (réponse en retour, skills, briefs plus confortables, autres IA, espace équipe, fichiers, extension Chrome), puis le monétiser et le lancer publiquement, sans jamais affaiblir les invariants de sécurité du jalon 1.
+
+**Target features:**
+- Réponse en retour dans le même fil (REPLY-01) et boutons Copier (COPY-01)
+- Partage de skills d'un seul fichier, après aperçu explicite (SKILL-01)
+- Confort des briefs : versions, listes d'envoi, suivi des actions, lecture unique, modèles (BRIEF-01..05)
+- Autres IA (ChatGPT, Le Chat, Copilot, Gemini), recherche d'abord (MULTI-01..02)
+- Espace équipe : membres, guide d'installation pour l'organisation, admin sans accès au contenu, puis règles, SSO, domaine (TEAM-01..05)
+- Fichiers par lien de dépôt et lecture paginée (FILE-01..02)
+- Extension Chrome sur claude.ai (EXT-01..05)
+- Notifications entreprise Slack / Teams / webhook et PWA iPhone (NOTIF-B2B-01..03, NOTIF-03)
+- Monétisation par crédits et Stripe (PAY-01..04), inbox scellée (SEAL-01), lancement public (PUB-01..03)
+
+**Ordre validé par le porteur (2026-12-01, complété 2026-12-02) :** phases 8 à 18, voir ROADMAP.md.
+
 ## Requirements
 
 ### Validated
@@ -47,7 +64,7 @@ Livré et déployé au jalon 1 (v1.0, 2026-12-02). Vérification de fin de phase
 
 ### Active
 
-Prochain jalon (v2.0, périmètre validé par le porteur le 2026-12-01, démarré par /gsd-new-milestone) : réponse en retour (REPLY-01), boutons Copier (COPY-01), partage de skills (SKILL-01), confort des briefs (BRIEF-01..05), autres IA (MULTI-01..02), espace équipe (TEAM-01..05), fichiers (FILE-01..02), extension Chrome (EXT-01..05), notifications entreprise (NOTIF-B2B-01..03, NOTIF-03), monétisation (PAY-01..04), inbox scellée (SEAL-01), lancement public (PUB-01..03).
+Jalon 2 (v2.0, périmètre validé par le porteur le 2026-12-01), détaillé avec identifiants et traçabilité dans REQUIREMENTS.md : réponse en retour (REPLY-01), boutons Copier (COPY-01), partage de skills (SKILL-01), confort des briefs (BRIEF-01..05), autres IA (MULTI-01..02), espace équipe (TEAM-01..05), fichiers (FILE-01..02), extension Chrome (EXT-01..05), notifications entreprise (NOTIF-B2B-01..03, NOTIF-03), monétisation (PAY-01..04), inbox scellée (SEAL-01), lancement public (PUB-01..03).
 
 ### Out of Scope
 
@@ -117,4 +134,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-02 after v1.0 milestone*
+*Last updated: 2026-12-02 after v1.0 milestone and v2.0 milestone start*

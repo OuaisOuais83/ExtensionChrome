@@ -1,19 +1,16 @@
 ---
 gsd_state_version: "1.0"
-status: Awaiting next milestone
-stopped_at: Completed quick 2026-12-02-phase7-review-fixes-2 (revue indépendante phase 7, passe 2)
-last_updated: "2026-12-02T13:23:50.456Z"
+milestone: v2.0
+milestone_name: Jalon 2
+status: planning
+last_updated: "2026-12-02T13:25:32.949Z"
 last_activity: 2026-12-02
-last_activity_desc: Milestone v1.0 completed and archived
-state_head: d7d6732b361bf8c2b2e4b9cfcacf9165b3ed3811
 progress:
-  total_phases: 8
-  completed_phases: 8
-  total_plans: 75
-  completed_plans: 75
-  percent: 100
-current_phase: 07
-current_phase_name: Identité visuelle et page d'accueil
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
@@ -27,10 +24,11 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 ## Current Position
 
-Phase: Milestone v1.0 complete
+Phase: Not started (defining requirements)
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-12-02 — Milestone v1.0 completed and archived
+Status: Defining requirements
+Last activity: 2026-12-02 — Milestone v2.0 started
+
 
 ## Performance Metrics
 
