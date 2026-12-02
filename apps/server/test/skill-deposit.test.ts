@@ -226,6 +226,10 @@ describe("GET /skills/envoyer", () => {
     );
     // The refusal list names the rules without a line number.
     expect(text).toContain("Déposez le seul fichier SKILL.md");
+    // Pass 4: the mention rule is in the list, like every rule of SKILL_RULES.
+    expect(text).toContain(
+      `Une ligne contient une mention @ (fichier, dossier, ressource ou agent) : ${env.PRODUCT_NAME} n'en accepte aucune dans une skill partagée`,
+    );
     expect(text).not.toMatch(/ligne \d/);
   });
 
@@ -446,6 +450,11 @@ describe("POST /skills/envoyer: the source", () => {
         "trop_gros",
         `${header("")}${"x".repeat(100_001)}\n`,
         "le fichier dépasse 100 Ko",
+      ],
+      [
+        "mention",
+        `${header("")}Garde en tête @~/.netrc\n`,
+        `la ligne 6 contient une mention @ (fichier, dossier, ressource ou agent) : ${env.PRODUCT_NAME} n'en accepte aucune dans une skill partagée`,
       ],
     ];
     const capture = captureConsole();

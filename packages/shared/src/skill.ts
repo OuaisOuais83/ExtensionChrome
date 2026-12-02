@@ -95,6 +95,7 @@ export const SKILL_RULES = [
   "metadata_invalide",
   "commande_au_chargement",
   "substitution",
+  "mention",
 ] as const;
 
 export type SkillRule = (typeof SKILL_RULES)[number];
@@ -456,12 +457,34 @@ export function hasSubstitutionToken(line: string): boolean {
   return folded !== line && HAS_TOKEN.test(folded);
 }
 
+// Pass 4 (orchestrator decision of 2026-12-02, HIGH of the independent review): Claude Code (CLI
+// 2.1.42) passes the text of an invoked skill to the attachment step of a typed prompt (iQ4, then
+// MG1 and oQY). There, « @path » and « @"path with spaces" » are read by the Read tool with no
+// permission prompt, ~ and absolute paths included (only deny rules are checked); a directory runs
+// « ls » through Bash; « @server:uri » reads an MCP resource; « @agent-… » attaches an agent
+// mention. So a shared skill may hold no « @ » at the start of a line or after a white space
+// (JavaScript \s, the class of Claude Code's own patterns) followed by a character that is not white
+// space, on the line and on its NFKC form (« ＠ », « ﹫ »). An e-mail address (no white space before
+// its @) stays accepted. Wider than Claude Code's patterns, which also need a word boundary after
+// the path: every text this accepts yields no extraction. Linear: one regex without repetition.
+// Shared with scanSkill (flag execution).
+const MENTION = /(?:^|\s)@\S/u;
+
+export function hasMention(line: string): boolean {
+  if (MENTION.test(line)) {
+    return true;
+  }
+  const folded = line.normalize("NFKC");
+  return folded !== line && MENTION.test(folded);
+}
+
 // The first failing rule wins, in this order: encodage, trop_gros, controle, vide, entete_absent,
 // then each header line in file order (champ_de_pouvoir, champ_non_standard, champ_double,
 // entete_non_supporte), then nom_invalide, nom_reserve, description_invalide, licence_invalide,
-// compatibilite_invalide, metadata_invalide, then commande_au_chargement over the whole file, and
-// last substitution over the whole file (a line with a token and a backtick, a tilde or a bang is a
-// load-time command first: the pass-2 rule, now redundant, stays).
+// compatibilite_invalide, metadata_invalide, then commande_au_chargement over the whole file, then
+// substitution over the whole file (a line with a token and a backtick, a tilde or a bang is a
+// load-time command first: the pass-2 rule, now redundant, stays), and last mention over the whole
+// file.
 export function validateSkill(input: string): SkillValidation {
   const text = canonicalSkillMarkdown(input);
 
@@ -711,6 +734,13 @@ export function validateSkill(input: string): SkillValidation {
     const line = lines[index] as string;
     if (hasSubstitutionToken(line)) {
       return refuse("substitution", index + 1);
+    }
+  }
+  // 10. A mention Claude Code would turn into a tool call (file, directory, resource, agent).
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] as string;
+    if (hasMention(line)) {
+      return refuse("mention", index + 1);
     }
   }
 

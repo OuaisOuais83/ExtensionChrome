@@ -9,7 +9,11 @@
 // pattern below is linear or bounded (no nested unbounded repetition), a line is folded once, and
 // a (line, code) pair is reported once so the work stops at the first match of a pattern.
 import { splitLines } from "./line-diff.ts";
-import { hasLoadTimeCommand, hasSubstitutionToken } from "./skill.ts";
+import {
+  hasLoadTimeCommand,
+  hasMention,
+  hasSubstitutionToken,
+} from "./skill.ts";
 
 // The closed list of codes, in the order flags of one line are reported. The labels shown to the
 // reader are in the page copy (09-UI-SPEC « Flag labels »), one per code.
@@ -186,7 +190,14 @@ export function scanSkill(text: string): SkillFlag[] {
     // preview, since validateSkill refuses such a text before any page shows it.
     // Any substitution token ($ARGUMENTS, $1, ${…}), raw or NFKC: the caller of the skill decides
     // what it becomes, a load-time command included (the substitution rule of validateSkill).
-    if (hasLoadTimeCommand(line) || hasSubstitutionToken(line)) {
+    // A mention (« @path », « @"…" », « @server:uri », « @agent-… » at a line start or after a
+    // white space, raw or NFKC): Claude Code reads the file, lists the directory, reads the resource
+    // or attaches the agent when the skill loads, without asking (the mention rule of validateSkill).
+    if (
+      hasLoadTimeCommand(line) ||
+      hasSubstitutionToken(line) ||
+      hasMention(line)
+    ) {
       found.add("execution");
     }
     if (line.length >= 3) {

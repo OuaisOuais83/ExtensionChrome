@@ -71,6 +71,8 @@ export function skillRuleSentence(
       return `${lineRef(line)} contient une commande exécutée au chargement (!\` ou \`\`\`!), ou une variable ($ARGUMENTS, $1, \${…}) sur une ligne qui contient \`, ~ ou !`;
     case "substitution":
       return `${lineRef(line)} contient une variable de commande ($ARGUMENTS, $1, \${…}) : ${productName} n'en accepte aucune dans une skill partagée`;
+    case "mention":
+      return `${lineRef(line)} contient une mention @ (fichier, dossier, ressource ou agent) : ${productName} n'en accepte aucune dans une skill partagée`;
     case "pas_skill_md":
       return "déposez le seul fichier SKILL.md : une archive .zip ou un autre fichier n'est pas accepté";
   }

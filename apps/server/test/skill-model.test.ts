@@ -1237,9 +1237,18 @@ describe("the refusals, one named rule each", () => {
           doc([`name: ${NAME}`, "description: >", "  Relit", "  @~/.netrc"]),
         ),
       ).toEqual({ rule: "mention", line: 5 });
+      expect(
+        refusal(minimal(["metadata:", "  config: voir @~/.netrc"])),
+      ).toEqual({ rule: "mention", line: 5 });
+      // A plain value that starts with @ is a reserved indicator of YAML: the header syntax rule
+      // refuses it first, on the same line.
       expect(refusal(minimal(["metadata:", "  config: @~/.netrc"]))).toEqual({
-        rule: "mention",
+        rule: "entete_non_supporte",
         line: 5,
+      });
+      expect(refusal(doc([`name: ${NAME}`, "description: @x"]))).toEqual({
+        rule: "entete_non_supporte",
+        line: 3,
       });
     });
 

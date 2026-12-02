@@ -140,6 +140,7 @@ Log route templates added (S22): `/skills`, `/skills/envoyer`, `/skills/:id`, `/
 | `metadata_invalide` | le champ metadata doit contenir au plus 20 paires nom : valeur simples |
 | `commande_au_chargement` | la ligne {n} contient une commande exécutée au chargement (!` ou ```!), ou une variable ($ARGUMENTS, $1, ${…}) sur une ligne qui contient `, ~ ou ! |
 | `substitution` | la ligne {n} contient une variable de commande ($ARGUMENTS, $1, ${…}) : {produit} n'en accepte aucune dans une skill partagée |
+| `mention` | la ligne {n} contient une mention @ (fichier, dossier, ressource ou agent) : {produit} n'en accepte aucune dans une skill partagée |
 | `pas_skill_md` (web only) | déposez le seul fichier SKILL.md : une archive .zip ou un autre fichier n'est pas accepté |
 
 ### Model-facing text (phase-4 contract: no markdown, no imperative, no tool name in answers, plain URLs, ASCII spaces)
