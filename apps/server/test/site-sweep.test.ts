@@ -151,6 +151,36 @@ describe("every apex page meets the site contract in every theme", () => {
     }
   }
 
+  // D108 / Ft2 (review pass 2, fix 4): every apex page closes on the logo and the brief's short
+  // sentence, side by side; the app footer keeps its locked longer sentence.
+  for (const page of PAGES) {
+    it(`${page.name}: the Ft2 footer row, logo and short sentence`, async () => {
+      const { html } = await fetchPage(page, THEMES[0] as ThemeCase);
+      const footer = /<footer[\s\S]*?<\/footer>/.exec(html)?.[0] ?? "";
+      expect(
+        footer.includes(
+          '<div class="footer-brand"><a class="wordmark" href="/">',
+        ),
+      ).toBe(true);
+      expect(
+        footer.includes(
+          "</a><p>Fonctionne avec Claude. Non affilié à Anthropic.</p></div>",
+        ),
+      ).toBe(true);
+      expect(footer.includes("ce service n&#39;est pas affilié")).toBe(false);
+    });
+  }
+
+  it("lays the logo and the sentence on one wrapping row, 16 px apart", async () => {
+    const css = (await (await SELF.fetch(`${APEX}/assets/relay.css`)).text())
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\s+/g, " ");
+    const body = /\.footer-brand \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(body.includes("display: flex;")).toBe(true);
+    expect(body.includes("flex-wrap: wrap;")).toBe(true);
+    expect(body.includes("column-gap: var(--space-4);")).toBe(true);
+  });
+
   it("the landing stays under its weight budget in every theme", async () => {
     for (const theme of THEMES) {
       const { html } = await fetchPage(PAGES[0] as PageCase, theme);

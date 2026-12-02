@@ -1165,11 +1165,22 @@ describe("the footer (Ft2, UI-SPEC P55 § 8)", () => {
     const footer =
       /<footer class="site-footer">([\s\S]*?)<\/footer>/.exec(html)?.[1] ?? "";
     const wordmark = footer.indexOf('<a class="wordmark" href="/">');
-    // Review nice-to-have (2026-12-02): one wording of the non-affiliation sentence, the locked
-    // app footer sentence, on the landing too.
+    // D108 / Ft2 (review pass 2, fix 4): the brief's short sentence on the public site; the app
+    // footer keeps its locked phase-2 sentence. Logo and sentence share one row.
     const sentence = footer.indexOf(
-      `<p>${escaped(fr(`${PRODUCT} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic.`))}</p>`,
+      "<p>Fonctionne avec Claude. Non affilié à Anthropic.</p>",
     );
+    expect(
+      footer.includes(
+        '<div class="footer-brand"><a class="wordmark" href="/">',
+      ),
+    ).toBe(true);
+    expect(
+      footer.includes(
+        "</a><p>Fonctionne avec Claude. Non affilié à Anthropic.</p></div>",
+      ),
+    ).toBe(true);
+    expect(footer.includes("ce service n&#39;est pas affilié")).toBe(false);
     const links = footer.indexOf('<div class="footer-links">');
     const form = footer.indexOf('<form method="post" action="/apparence"');
     expect(wordmark).toBeGreaterThan(-1);
