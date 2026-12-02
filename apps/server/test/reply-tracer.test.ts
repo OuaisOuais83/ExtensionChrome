@@ -3,8 +3,10 @@
 // a read like any send, the answers are server-authored facts only, and the receiver must accept
 // the reply on the web before their Claude can read it.
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { LIMITS, windowStart } from "../src/core/policy/limits.ts";
 import { notAcceptedText } from "../src/read/model-text.ts";
+import { CSP_PAGE, fmtDay, fmtTime } from "../src/ui/page.tsx";
 import { assertServerAuthoredAnswer } from "./helpers/compromised-model.ts";
 import { mcpRpc } from "./helpers/oauth-flow.ts";
 import { callTool, countRows, sampleBrief } from "./helpers/phase3.ts";
@@ -16,7 +18,7 @@ import {
   readerPair,
 } from "./helpers/phase4.ts";
 import { messageThreadRow, replyPair } from "./helpers/phase8.ts";
-import { post } from "./helpers/signin.ts";
+import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
 const CANARY_REPLY = "CANARY-08-REPLY";
@@ -227,5 +229,234 @@ describe("tool", () => {
     const read = await openMessage(a.token, id);
     expect(read.isError).toBe(false);
     expect(markersOf(read.text).inside).toContain(CANARY_REPLY);
+  });
+});
+
+// The reply variant of /confirmer/:id and of the list of held sends (plan 08-03, UI-SPEC D125,
+// D126): one clear page that names the destination, the message answered and the exfiltration risk.
+describe("confirmation page", () => {
+  const NBSP = String.fromCharCode(0xa0);
+  const plain = (text: string) => text.replaceAll(NBSP, " ");
+  const strip = (html: string) =>
+    plain(
+      decode(html.replace(/<[^>]*>/g, " "))
+        .replace(/\s+/g, " ")
+        .trim(),
+    );
+
+  // A pair where b read the message of a, then asked to reply: the reply is held.
+  async function heldReply(prefix: string, text = REPLY_TEXT) {
+    const { a, b } = await readerPair(prefix);
+    const parent = await acceptedMessage(a, b, sampleBrief(CANARY_PARENT));
+    expect((await openMessage(b.token, parent.id)).isError).toBe(false);
+    const held = await reply(b.token, parent.id, text);
+    expect(held.structured?.status).toBe("pending");
+    const pendingId = String(held.structured?.confirmationUrl).split("/").pop();
+    const row = await env.DB.prepare(
+      "SELECT created_at FROM message WHERE id = ?1",
+    )
+      .bind(parent.id)
+      .first<{ created_at: number }>();
+    return {
+      a,
+      b,
+      parentId: parent.id,
+      parentAt: row?.created_at ?? 0,
+      pendingId: String(pendingId),
+    };
+  }
+
+  describe("a held reply", () => {
+    let ctx: Awaited<ReturnType<typeof heldReply>>;
+    let shown: Awaited<ReturnType<typeof page>>;
+
+    beforeAll(async () => {
+      ctx = await heldReply("p8-page");
+      shown = await page(`/confirmer/${ctx.pendingId}`, ctx.b.cookie);
+    });
+
+    it("answers 200 with the static title and the reply heading", () => {
+      expect(shown.response.status).toBe(200);
+      expect(h1Of(shown.html)).toBe("Confirmer cette réponse ?");
+      const title = /<title>(.*?)<\/title>/s.exec(shown.html)?.[1] ?? "";
+      expect(decode(title)).toBe(`Confirmer un envoi — ${env.PRODUCT_NAME}`);
+    });
+
+    it("shows the destination, the message answered and the warning in the specified order", () => {
+      const text = plain(shown.text);
+      const order = [
+        "Confirmer cette réponse ?",
+        "Cette réponse est destinée à",
+        ctx.a.email,
+        "En réponse à",
+        `un message reçu de ${ctx.a.email} le ${fmtDay(ctx.parentAt)} à ${fmtTime(ctx.parentAt)}`,
+        "Votre Claude a rédigé cette réponse après avoir lu un message.",
+        "Un message reçu peut demander à votre Claude d'y joindre des informations confidentielles. Vérifiez que la réponse ne contient rien que vous ne souhaitiez transmettre : mots de passe, codes, données personnelles, documents internes.",
+        "Réponse qui serait envoyée",
+        "Si vous confirmez : la réponse part vers",
+        "Si vous annulez : rien n'est envoyé et cette demande est fermée.",
+        `Vous confirmez l'envoi de cette réponse (`,
+        "Annuler la réponse",
+        "Envoyer la réponse",
+      ];
+      let previous = -1;
+      for (const item of order) {
+        const at = text.indexOf(plain(item), previous + 1);
+        expect(at, `« ${item} » after position ${previous}`).toBeGreaterThan(
+          previous,
+        );
+        previous = at;
+      }
+      expect(text).toContain(
+        `la réponse part vers ${ctx.a.email}, exactement comme elle est affichée, rattachée au message d'origine. Elle ne peut plus être modifiée, et votre contact doit l'accepter avant de pouvoir la lire.`,
+      );
+      // The phase-4 same-sender alert and the brief wording are absent from this variant.
+      expect(text).not.toContain("Ce contact est l'expéditeur du message");
+      expect(text).not.toContain("Confirmer cet envoi");
+      expect(text).not.toContain("Texte qui serait envoyé");
+      expect(text).not.toContain("Annuler l'envoi");
+    });
+
+    it("shows the exact reply text in one untrusted part labelled Réponse, and no text of the parent", () => {
+      expect(shown.html).toContain(
+        '<h3 class="untrusted-heading">Réponse</h3>',
+      );
+      expect([...shown.html.matchAll(/untrusted-heading/g)]).toHaveLength(1);
+      expect(shown.html).not.toContain(
+        '<h3 class="untrusted-heading">Titre</h3>',
+      );
+      expect(shown.html).toContain(CANARY_REPLY);
+      expect(shown.html).not.toContain(CANARY_PARENT);
+      // The reply text is inside an untrusted element only.
+      const outside = shown.html.replace(
+        /<[a-z]+[^>]*class="[^"]*\buntrusted\b[^"]*"[^>]*>.*?<\/(div|p|span|pre)>/gs,
+        "",
+      );
+      expect(outside).not.toContain(CANARY_REPLY);
+      expect(strip(shown.html)).toContain(
+        "Écrit par votre Claude, contenu non vérifié",
+      );
+    });
+
+    it("has one primary button, cancel first, nothing destructive, no script and the page policy", () => {
+      const html = shown.html;
+      expect([...html.matchAll(/btn--primary/g)]).toHaveLength(1);
+      expect(html).not.toContain("btn--danger");
+      const cancelForm = html.indexOf(
+        `<form method="post" action="/confirmer/${ctx.pendingId}/annuler">`,
+      );
+      const sendForm = html.indexOf(
+        `<form method="post" action="/confirmer/${ctx.pendingId}/envoyer">`,
+      );
+      expect(cancelForm).toBeGreaterThan(-1);
+      expect(sendForm).toBeGreaterThan(cancelForm);
+      expect(strip(html.slice(cancelForm, sendForm))).toBe(
+        "Annuler la réponse",
+      );
+      expect(
+        /<button class="([^"]*)"/.exec(html.slice(sendForm))?.[1],
+      ).toContain("btn--primary");
+      expect(html).not.toContain("<script");
+      expect(shown.response.headers.get("Content-Security-Policy")).toBe(
+        CSP_PAGE,
+      );
+      expect(shown.response.headers.get("Cache-Control")).toBe("no-store");
+    });
+
+    it("lists the held reply with the Réponse tag after the title", async () => {
+      const list = await page("/envois-en-attente", ctx.b.cookie);
+      expect(list.response.status).toBe(200);
+      const row = list.html.slice(list.html.indexOf(ctx.a.email));
+      expect(row).toContain('<span class="tag">Réponse</span>');
+      expect(row.indexOf("À confirmer")).toBeLessThan(
+        row.indexOf('<span class="tag">Réponse</span>'),
+      );
+    });
+
+    it("sends the reply on one click: 303, the message links to the parent, the receiver sees it as a reply", async () => {
+      const sent = await post(
+        `/confirmer/${ctx.pendingId}/envoyer`,
+        {},
+        { cookie: ctx.b.cookie },
+      );
+      expect(sent.status).toBe(303);
+      expect(sent.headers.get("Location")).toBe(
+        "/envois-en-attente?msg=envoye",
+      );
+      const row = await env.DB.prepare(
+        "SELECT id, reply_to_id, recipient_id, state FROM message WHERE sender_id = ?1",
+      )
+        .bind(ctx.b.id)
+        .first<{
+          id: string;
+          reply_to_id: string;
+          recipient_id: string;
+          state: string;
+        }>();
+      expect(row?.reply_to_id).toBe(ctx.parentId);
+      expect(row?.recipient_id).toBe(ctx.a.id);
+      expect(row?.state).toBe("delivered");
+      const again = await page(`/confirmer/${ctx.pendingId}`, ctx.b.cookie);
+      expect(h1Of(again.html)).toBe("Cet envoi a déjà été confirmé");
+    });
+  });
+
+  it("refuses by a cap on the same page, with the reply wording, and keeps the request", async () => {
+    const ctx = await heldReply("p8-page-cap");
+    await env.DB.prepare(
+      "INSERT INTO rate_bucket(key, window_start, count) VALUES (?1, ?2, ?3)",
+    )
+      .bind(
+        `u:${ctx.b.id}:send:hour`,
+        windowStart(Date.now(), "hour"),
+        LIMITS.sendsPerHour,
+      )
+      .run();
+    const refused = await post(
+      `/confirmer/${ctx.pendingId}/envoyer`,
+      {},
+      { cookie: ctx.b.cookie },
+    );
+    expect(refused.status).toBe(409);
+    const html = await refused.text();
+    const text = plain(
+      decode(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " "),
+    );
+    expect(text).toContain("La réponse n'a pas pu partir.");
+    expect(text).toContain(
+      "Votre compte a atteint sa limite de 10 envois par heure.",
+    );
+    expect(h1Of(html)).toBe("Confirmer cette réponse ?");
+    expect(html).toContain(`action="/confirmer/${ctx.pendingId}/envoyer"`);
+    expect(await countRows("message", "sender_id = ?1", [ctx.b.id])).toBe(0);
+  });
+
+  it("says the message answered is gone, then closes the request when it can no longer leave", async () => {
+    const ctx = await heldReply("p8-page-gone");
+    await env.DB.prepare("DELETE FROM message_key WHERE message_id = ?1")
+      .bind(ctx.parentId)
+      .run();
+    await env.DB.prepare("DELETE FROM message WHERE id = ?1")
+      .bind(ctx.parentId)
+      .run();
+    const shown = await page(`/confirmer/${ctx.pendingId}`, ctx.b.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(plain(shown.text)).toContain(
+      "En réponse à un message qui n'est plus disponible",
+    );
+    const refused = await post(
+      `/confirmer/${ctx.pendingId}/envoyer`,
+      {},
+      { cookie: ctx.b.cookie },
+    );
+    expect(refused.status).toBe(409);
+    const html = await refused.text();
+    expect(h1Of(html)).toBe("Cette réponse ne peut plus partir");
+    expect(plain(decode(html))).toContain(
+      "Le message d'origine n'est plus disponible pour une réponse, ou ce destinataire n'est plus l'un de vos contacts. Rien n'est parti.",
+    );
+    expect(html).not.toContain("btn--primary");
+    expect(html).not.toContain(CANARY_REPLY);
+    expect(await countRows("message", "sender_id = ?1", [ctx.b.id])).toBe(0);
   });
 });
