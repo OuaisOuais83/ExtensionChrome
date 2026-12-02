@@ -19,6 +19,7 @@ const PRODUCTION_TOOLS = [
   "reply_to_message",
   "send_message",
   "set_reminders",
+  "share_skill",
   "whoami",
 ];
 const SPIKE_ONLY = ["markdown_image_probe", "measure_text"];

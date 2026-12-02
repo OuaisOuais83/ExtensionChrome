@@ -134,7 +134,7 @@ describe("every reply is held for the web confirmation (M1)", () => {
     });
   });
 
-  it("declares the hold at the egress layer: always for reply_to_message, after a read for send_message", () => {
+  it("declares the hold at the egress layer: always for reply_to_message and share_skill, after a read for send_message", () => {
     const server = buildMcpServer({
       props: { userId: "u", authorizedAt: new Date().toISOString() },
       env,
@@ -145,6 +145,7 @@ describe("every reply is held for the web confirmation (M1)", () => {
     expect(Object.fromEntries(relayEgressHoldPolicies(server))).toEqual({
       send_message: "after-read",
       reply_to_message: "always",
+      share_skill: "always",
     });
   });
 });

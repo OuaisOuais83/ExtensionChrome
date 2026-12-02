@@ -34,7 +34,7 @@ export interface Answer {
   structured: Record<string, any> | undefined;
 }
 
-// The nine tools of the connector (set_reminders joined in phase 04.1, list_sent in phase 05, reply_to_message in phase 8). The spike tools of the live window are added by the caller.
+// The ten tools of the connector (set_reminders joined in phase 04.1, list_sent in phase 05, reply_to_message in phase 8, share_skill in phase 9). The spike tools of the live window are added by the caller.
 export const CONNECTOR_TOOL_NAMES = [
   "list_inbox",
   "list_sent",
@@ -45,6 +45,7 @@ export const CONNECTOR_TOOL_NAMES = [
   "whoami",
   "ping",
   "set_reminders",
+  "share_skill",
 ];
 
 // Replaces the placeholders of a corpus argument, at any depth.

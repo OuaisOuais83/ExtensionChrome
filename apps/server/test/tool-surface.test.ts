@@ -36,8 +36,10 @@ import invitationsGolden from "./tool-surface.invitations.golden.json";
 // of the production surface and the golden does not describe them.
 const SPIKE_TOOLS = ["markdown_image_probe", "measure_text"];
 
+// Phase 9 (plan 09-04, T-09-17): no tool name may suggest that a skill is installed, activated,
+// enabled or applied by Claude; the install is a web decision only.
 const FORBIDDEN_NAME =
-  /accept|approve|refus|decline|reject|confirm|consent|allow|grant|unblock/i;
+  /accept|approve|refus|decline|reject|confirm|consent|allow|grant|unblock|install|activ|enable|apply/i;
 
 interface ListedTool {
   name: string;
@@ -216,6 +218,7 @@ describe("tool surface", () => {
       "reply_to_message",
       "send_message",
       "set_reminders",
+      "share_skill",
       "whoami",
     ]);
   });
@@ -338,6 +341,7 @@ describe("tool surface", () => {
     expect(egress).toEqual([
       ["send_message", "egress"],
       ["reply_to_message", "egress"],
+      ["share_skill", "egress"],
     ]);
     const reads = [...effects].filter(
       ([, effect]) => effect === "read-third-party",
@@ -523,7 +527,7 @@ describe("tool surface", () => {
   // send_message is the other write and the only destructive tool. set_reminders (phase 04.1) is
   // the third writer, allowed on purpose: it writes only the caller's own preference, is never
   // destructive and never open-world.
-  it("lets only send_message, reply_to_message, open_message and set_reminders write, and only the two egress tools destroy", () => {
+  it("lets only send_message, reply_to_message, share_skill, open_message and set_reminders write, and only the three egress tools destroy", () => {
     const writers = production
       .filter((tool) => tool.annotations?.readOnlyHint === false)
       .map((tool) => tool.name)
@@ -533,6 +537,7 @@ describe("tool surface", () => {
       "reply_to_message",
       "send_message",
       "set_reminders",
+      "share_skill",
     ]);
     const opener = production.find((tool) => tool.name === "open_message");
     expect(opener?.annotations?.destructiveHint).toBe(false);
@@ -544,7 +549,7 @@ describe("tool surface", () => {
         .filter((tool) => tool.annotations?.destructiveHint === true)
         .map((tool) => tool.name)
         .sort(),
-    ).toEqual(["reply_to_message", "send_message"]);
+    ).toEqual(["reply_to_message", "send_message", "share_skill"]);
     for (const tool of production.filter(
       (entry) => !writers.includes(entry.name),
     )) {

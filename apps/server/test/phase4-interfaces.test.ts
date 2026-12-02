@@ -173,6 +173,7 @@ const PRODUCTION_TOOLS = [
   "reply_to_message",
   "send_message",
   "set_reminders",
+  "share_skill",
   "whoami",
 ];
 

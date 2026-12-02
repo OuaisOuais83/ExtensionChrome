@@ -389,6 +389,107 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Partager une skill avec un contact"
+    },
+    "description": "Envoie une skill d'un seul fichier (le texte complet de SKILL.md, au format Agent Skills) à un contact confirmé des deux côtés, jamais par invitation. Le service refuse un fichier hors format, de plus de 100 Ko, au nom réservé ou dont l'en-tête donne des pouvoirs (allowed-tools, hooks, shell) et nomme la règle appliquée. Chaque partage est mis en attente jusqu'à confirmation de l'utilisateur sur une page web qui montre le texte exact et son empreinte. Le destinataire examine la skill sur une page web et décide seul de l'installer.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "idempotency_key": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "type": "string"
+        },
+        "skill_md": {
+          "description": "Texte complet du fichier SKILL.md, en-tête compris.",
+          "maxLength": 100000,
+          "type": "string"
+        },
+        "to": {
+          "maxLength": 80,
+          "minLength": 2,
+          "type": "string"
+        }
+      },
+      "required": [
+        "to",
+        "skill_md"
+      ],
+      "type": "object"
+    },
+    "name": "share_skill",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirmationUrl": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "recipient": {
+          "additionalProperties": false,
+          "properties": {
+            "contactId": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "contactId",
+            "email"
+          ],
+          "type": "object"
+        },
+        "sendsTotal": {
+          "type": "number"
+        },
+        "sentAt": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "sizeChars": {
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "sent",
+            "duplicate",
+            "pending"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "recipient",
+        "sizeChars",
+        "sizeBytes",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "title": "Partager une skill avec un contact"
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,

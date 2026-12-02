@@ -60,6 +60,12 @@ import {
   replyNotAcceptedText,
   replySentText,
   type SentListed,
+  SKILL_FAILED_TEXT,
+  SKILL_NOT_CONTACT_TEXT,
+  SKILL_SHARE_REASON_LINE,
+  skillDuplicateText,
+  skillHeldLines,
+  skillInvalidText,
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../src/read/model-text.ts";
@@ -898,6 +904,127 @@ describe("reply texts", () => {
     );
     expect(replyInvalidText({ reason: "empty" })).toBe(
       "Réponse refusée : le texte est vide. Rien n'a été envoyé.",
+    );
+  });
+});
+
+// Plan 09-04 (UI-SPEC « Model-facing text » of share_skill): every answer of the skill tool is
+// server-authored, plain, names no tool, echoes no skill content and carries only our links.
+describe("skill texts", () => {
+  const SKILL_SHA = "b".repeat(64);
+
+  it("skillHeldLines: the phase-4 lines with the skill reason, size, hash and the web link, for every hostile name", () => {
+    for (const [index, entry] of corpus.entries()) {
+      const lines = skillHeldLines({
+        taintWindow: fmtDuration(TAINT_TTL_MS),
+        pendingTtl: fmtDuration(PENDING_TTL_MS),
+        recipientEmail: HOSTILE_EMAILS[index % 4] as string,
+        recipientName: entry.text,
+        sizeChars: 1234,
+        sizeBytes: 1300,
+        sha256: SKILL_SHA,
+        base: BASE,
+        pendingId: HEX32,
+        expiresAtHHMM: "09:42",
+        existing: index % 2 === 0,
+      });
+      const text = lines.join("\n");
+      passes(text);
+      expect(lines[0]).toBe(PENDING_FIRST_LINE);
+      expect(lines.includes(PENDING_DUPLICATE_LINE)).toBe(index % 2 === 0);
+      expect(lines.includes(SKILL_SHARE_REASON_LINE)).toBe(true);
+      expect(
+        lines.some((line) =>
+          line.endsWith(
+            ` Taille : 1300 octets. Empreinte SHA-256 : ${SKILL_SHA}.`,
+          ),
+        ),
+      ).toBe(true);
+      expect(
+        lines.includes(
+          `Ouvrir dans le navigateur pour confirmer : ${BASE}/confirmer/${HEX32}`,
+        ),
+      ).toBe(true);
+      expect(text).not.toContain("Pour que l'envoi parte");
+      expect(
+        senderTextOutsideMarkers(text, needlesOf(entry)),
+        entry.id,
+      ).toEqual([]);
+      expect(text.match(/https?:\/\/\S+/g)).toEqual([
+        `${BASE}/confirmer/${HEX32}`,
+      ]);
+    }
+    expect(SKILL_SHARE_REASON_LINE).toBe(
+      "Raison : chaque partage de skill est confirmé par l'utilisateur sur une page web avant de partir.",
+    );
+  });
+
+  it("skillDuplicateText: one plain line with the receipt", () => {
+    const text = skillDuplicateText({
+      email: "paul@example.test",
+      messageId: "msg_BBBBBBBBBBBBBBBBBBBBBB",
+      sizeBytes: 321,
+      sha256: SKILL_SHA,
+    });
+    expect(text).toBe(
+      `Skill déjà envoyée à paul@example.test — identifiant msg_BBBBBBBBBBBBBBBBBBBBBB, 321 octets, empreinte SHA-256 ${SKILL_SHA}.`,
+    );
+    passes(text);
+  });
+
+  it("skillInvalidText: the rule sentence, then that nothing was sent; no backtick, no submitted value", () => {
+    const rules = [
+      { rule: "encodage" },
+      { rule: "controle" },
+      { rule: "vide" },
+      { rule: "trop_gros" },
+      { rule: "entete_absent" },
+      { rule: "entete_non_supporte", line: 3 },
+      { rule: "champ_double", line: 4 },
+      { rule: "champ_de_pouvoir", line: 2, field: "allowed-tools" },
+      { rule: "champ_non_standard", line: 5 },
+      { rule: "nom_invalide" },
+      { rule: "nom_reserve" },
+      { rule: "description_invalide" },
+      { rule: "licence_invalide" },
+      { rule: "compatibilite_invalide" },
+      { rule: "metadata_invalide" },
+      { rule: "commande_au_chargement", line: 9 },
+    ] as const;
+    for (const refusal of rules) {
+      const text = skillInvalidText(refusal, PRODUCT);
+      passes(text);
+      expect(text.startsWith("Skill refusée : "), text).toBe(true);
+      expect(text.endsWith(". Rien n'a été envoyé."), text).toBe(true);
+      expect(text).not.toContain("\n");
+    }
+    expect(skillInvalidText({ rule: "vide" }, PRODUCT)).toBe(
+      "Skill refusée : le fichier est vide. Rien n'a été envoyé.",
+    );
+    expect(
+      skillInvalidText(
+        { rule: "champ_de_pouvoir", line: 2, field: "hooks" },
+        PRODUCT,
+      ),
+    ).toBe(
+      "Skill refusée : le champ hooks (ligne 2) donne des pouvoirs à la skill. Rien n'a été envoyé.",
+    );
+  });
+
+  it("the fixed refusals say nothing left", () => {
+    for (const text of [SKILL_NOT_CONTACT_TEXT, SKILL_FAILED_TEXT]) {
+      passes(text);
+      expect(
+        text.endsWith("rien n'a été envoyé.") ||
+          text.endsWith("Rien n'a été envoyé."),
+        text,
+      ).toBe(true);
+    }
+    expect(SKILL_NOT_CONTACT_TEXT).toBe(
+      "Partage impossible : une skill ne s'envoie qu'à un contact confirmé des deux côtés, jamais par invitation. Rien n'a été envoyé.",
+    );
+    expect(SKILL_FAILED_TEXT).toBe(
+      "Le partage a échoué de notre côté : rien n'a été envoyé.",
     );
   });
 });
