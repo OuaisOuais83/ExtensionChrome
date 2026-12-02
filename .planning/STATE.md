@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 09
 current_phase_name: Partage de skills, tranche A
 status: executing
-stopped_at: Completed 09-03-PLAN.md
-last_updated: "2026-12-02T18:37:09.558Z"
+stopped_at: Completed 09-04-PLAN.md
+last_updated: "2026-12-02T18:54:01.232Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: 53d9edea299dcfc40fd40b9739abec5029b0e244
+state_head: 33e43891e0d41cfbdcd8fe8815f7a8f0f4e7c637
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 18
-  completed_plans: 11
+  completed_plans: 12
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 09 (Partage de skills, tranche A) — EXECUTING
-Plan: 4 of 10
+Plan: 5 of 10
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 09 execution started
 
@@ -69,6 +69,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 9 P01 | 14 min | 2 tasks | 6 files |
 | Phase 09 P02 | 23 min | 2 tasks | 17 files |
 | Phase 9 P03 | 21min | 2 tasks | 12 files |
+| Phase 9 P04 | 20min | 2 tasks | 23 files |
 
 ## Accumulated Context
 
@@ -105,6 +106,7 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-02: skill_install has no foreign key on message_id (install outlives the message); notification rebuild for skill_withdrawn proved on a populated scratch copy; remote 0016 apply is owner-pending in WINDOWS.md
 - [Phase 9]: 09-03: prepareSkill also checks the reverse directed contact row, so a contact who removed or blocked the sender is not_contact at preparation; one not_contact answer covers every kind of non-contact
 - [Phase 9]: 09-03: a content kind is decided from the stored (canon_v, reply link) pair before any payload is parsed; open_message fails closed on a skill until the install of 09-08/09-09
+- [Phase 9]: 09-04: share_skill has no minimum length on skill_md; the model-facing load-time command sentence spells its forms without backticks (phase-4 text contract); SkillSource uses the untrusted-label band; fr() lives in ui/typography.ts
 
 ### Pending Todos
 
@@ -136,8 +138,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T18:37:09.422Z
-Stopped at: Completed 09-03-PLAN.md
+Last session: 2026-12-02T18:54:01.094Z
+Stopped at: Completed 09-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
