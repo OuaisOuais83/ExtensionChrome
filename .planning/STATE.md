@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 07
 current_phase_name: Identité visuelle et page d'accueil
 status: executing
-stopped_at: Completed 07-07-PLAN.md
-last_updated: "2026-12-02T01:22:35.593Z"
+stopped_at: Completed 07-08-PLAN.md
+last_updated: "2026-12-02T01:43:06.719Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 07 execution started
-state_head: 812c0572d1a7dbde7b61b2f2b5b834a04888db35
+state_head: 1adec644375b9ecbda442b46bca3be21a2116140
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 72
+  completed_plans: 73
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 07 (Identité visuelle et page d'accueil) — EXECUTING
-Plan: 8 of 10
+Plan: 9 of 10
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 07 execution started
 
@@ -128,6 +128,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 7 P05 | 7 min | 2 tasks | 2 files |
 | Phase 7 P06 | 10min | 2 tasks | 10 files |
 | Phase 7 P07 | 13 min | 2 tasks | 6 files |
+| Phase 7 P08 | 25min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -298,6 +299,7 @@ Recent decisions affecting current work:
 - [Phase 7]: 07-05: the forced-colours block is read apart from author rules in design-invariants; secondary button hover keeps the raised fill and changes border to muted plus the lit edge; the Untrusted label strip rounds its top corners to the inner curve of the 8 px outline
 - [Phase 7]: 07-06: empty tray drawn unfilled so the dashed ghost sheet shows (.empty-figure .fig-line fill none)
 - [Phase 7]: 07-07: demo arrival delays use :nth-of-type(1..3) on .demo-step (the caption paragraph is the first child of Paul's panel); hero-to-mock gap fixed at 64 px; user bubble gets a rule hairline so it shows in the light theme
+- [Phase 7]: 07-08: the Free-plan sentence stays absent from the landing until FREE_PLAN_CONFIRMED is flipped by the PLAT-01 measurement; the confidentiality statement is rendered verbatim
 
 ### Pending Todos
 
@@ -321,6 +323,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T01:22:35.411Z
-Stopped at: Completed 07-07-PLAN.md
+Last session: 2026-12-02T01:43:06.575Z
+Stopped at: Completed 07-08-PLAN.md
 Resume file: None
