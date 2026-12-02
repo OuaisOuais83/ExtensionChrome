@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 27
+open_count: 28
 waived_count: 1
 fixed_count: 6
-total_count: 34
-last_updated: 2026-12-02T01:21:46.997Z
+total_count: 35
+last_updated: 2026-12-02T01:42:36.598Z
 ---
 
 # Broken Windows Ledger
@@ -49,6 +49,7 @@ last_updated: 2026-12-02T01:21:46.997Z
 | 32 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-05-PLAN.md |  | 07-05 OWNER CHECK PENDING (visual approval): the component restyle (pill buttons and tags, 12 px cards with the lit edge, hairline alerts, two-toned Untrusted label strip) was checked by scratch screenshots of one component sample in both themes only; the owner confirms the look on the real pages (messages, message reading, contacts, installer) in a real browser, dark and light, and the Windows high-contrast mode (forced colours) on a real device | open |  | 2026-12-02T00:53:58.712Z |  |
 | 33 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-06-PLAN.md |  | 07-06 OWNER CHECK PENDING (visual approval): the empty-tray glyph (96 x 64, dashed ghost sheet on the tray) above the five empty states and the three pillar figures (FigSimple, FigFiable, FigSur) were checked by scratch screenshots of a standalone sample in both themes only; the owner confirms the look on the real empty pages (/messages, /envois, /contacts, /appareils, /envois-en-attente) in dark, light and system themes, and in Windows high-contrast mode (forced colours). | open |  | 2026-12-02T01:05:53.207Z |  |
 | 34 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-07-PLAN.md |  | 07-07 OWNER CHECK PENDING (visual approval): the landing header, hero and product-in-situation figure were checked by scratch screenshots at 320, 375, 800 and 1440 px in dark and light only (local wrangler dev, request host remapped); the owner confirms the look on hopbrief.com in the three themes, at 200% zoom, in Windows high-contrast mode (forced colours) and with a screen reader reading the figcaption description. | open |  | 2026-12-02T01:21:46.997Z |  |
+| 35 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-08-PLAN.md |  | 07-08 OWNER CHECK PENDING (visual approval and copy): the landing pillars, three steps, security section, questions, closing call and footer were checked by scratch screenshots at 375, 800 and 1440 px in dark and light only (local wrangler dev, request host remapped); the owner confirms the look on hopbrief.com in the three themes, at 200% zoom and in Windows high-contrast mode, re-reads the copy, and records the PLAT-01 Free-plan measurement before flipping FREE_PLAN_CONFIRMED (src/site/landing.tsx) to true. | open |  | 2026-12-02T01:42:36.598Z |  |
 
 ````json
 [
@@ -491,6 +492,19 @@ last_updated: 2026-12-02T01:21:46.997Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T01:21:46.997Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 35,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": ".planning/phases/07-identite-visuelle-et-page-d-accueil/07-08-PLAN.md",
+    "line": null,
+    "description": "07-08 OWNER CHECK PENDING (visual approval and copy): the landing pillars, three steps, security section, questions, closing call and footer were checked by scratch screenshots at 375, 800 and 1440 px in dark and light only (local wrangler dev, request host remapped); the owner confirms the look on hopbrief.com in the three themes, at 200% zoom and in Windows high-contrast mode, re-reads the copy, and records the PLAT-01 Free-plan measurement before flipping FREE_PLAN_CONFIRMED (src/site/landing.tsx) to true.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T01:42:36.598Z",
     "resolved_at": null,
     "milestone": null
   }
