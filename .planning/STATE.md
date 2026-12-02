@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 08
 current_phase_name: Réponse en retour et boutons Copier
 status: executing
-stopped_at: Completed 08-04-PLAN.md
-last_updated: "2026-12-02T15:15:46.229Z"
+stopped_at: Completed 08-05-PLAN.md
+last_updated: "2026-12-02T15:35:48.329Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 08 execution started
-state_head: ef5703571820a44d756a09a3cb67622b63af6744
+state_head: fcfe361a1c259f69d98cb3dbea68aa718aeab984
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 8
-  completed_plans: 4
+  completed_plans: 5
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 08 (Réponse en retour et boutons Copier) — EXECUTING
-Plan: 5 of 8
+Plan: 6 of 8
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 08 execution started
 
@@ -62,6 +62,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 8 P02 | 32min | 2 tasks | 11 files |
 | Phase 8 P03 | 70min | 2 tasks | 16 files |
 | Phase 08 P04 | 30min | 2 tasks | 16 files |
+| Phase 8 P05 | 25 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -83,6 +84,7 @@ Recent decisions affecting current work:
 - [Phase 8]: 08-03: reply answers use ASCII spaces (model-facing typography rule); reply_to_message reuses the send_message output schema plus inReplyTo
 - [Phase 08]: 08-04: ThreadList lives in src/ui/thread-list.tsx (page.tsx imports components.tsx: no cycle); the page passes the heading; the heading follows reply_to_id, not the list shape
 - [Phase 08]: 08-04: an original that is no longer a message of the viewer reads « n'est plus disponible » on every surface, one wording; thread state words are the sender's for sent messages, the recipient's for received ones
+- [Phase 8]: 08-05: a message id is a server fact removed before the word and tool-name rules of the assume-breach harness (a random id can spell PAY); the not-accepted reply refusal stays outside the byte-identical refusal matrix
 
 ### Pending Todos
 
@@ -108,8 +110,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T15:15:46.197Z
-Stopped at: Completed 08-04-PLAN.md
+Last session: 2026-12-02T15:35:48.286Z
+Stopped at: Completed 08-05-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
