@@ -1,9 +1,12 @@
-// The shell identity of every app page (plan 07-04, UI-SPEC D97, D98): the hop-h mark beside the
-// wordmark and the favicon.
-import { SELF } from "cloudflare:test";
+// The shell identity of every app page (plan 07-04, UI-SPEC D97, D98, D108, D111; decision B7): the
+// hop-h mark beside the wordmark, the favicon, the quiet nav with its pill, the footer links row and
+// the legal link that exists only once the publisher values are filled.
+import { createExecutionContext, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { BASE } from "./helpers/oauth-flow.ts";
+import worker from "../src/index.ts";
+import { BASE, signInTestUser } from "./helpers/oauth-flow.ts";
+import { freshEmail } from "./helpers/signin.ts";
 
 const HTML = { Accept: "text/html,application/xhtml+xml" };
 
@@ -11,11 +14,29 @@ const HTML = { Accept: "text/html,application/xhtml+xml" };
 const FAVICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#006262"/><rect x="7" y="7.5" width="3.5" height="17" rx="1.75" fill="#F1FBFA"/><rect x="21.5" y="12" width="3.5" height="12.5" rx="1.75" fill="#F1FBFA"/><path d="M10.5 16.5C13 9 19 8 23.25 12" fill="none" stroke="#F1FBFA" stroke-width="3" stroke-linecap="round"/></svg>';
 
-async function get(path: string): Promise<string> {
+async function get(path: string, cookie?: string): Promise<string> {
   const response = await SELF.fetch(`${BASE}${path}`, {
     redirect: "manual",
-    headers: HTML,
+    headers: { ...HTML, ...(cookie ? { Cookie: cookie } : {}) },
   });
+  expect(response.status, path).toBe(200);
+  return response.text();
+}
+
+// The page with the four publisher values filled, through the Worker default export in process.
+async function getWithLegal(path: string): Promise<string> {
+  const copy = {
+    ...env,
+    LEGAL_PUBLISHER: "Éditeur de test",
+    LEGAL_ADDRESS: "1 rue de test, 75000 Paris",
+    LEGAL_DIRECTOR: "Personne de test",
+    LEGAL_CONTACT_EMAIL: "contact@example.test",
+  } as unknown as Env;
+  const response = await worker.fetch(
+    new Request(`${BASE}${path}`, { headers: HTML }),
+    copy,
+    createExecutionContext(),
+  );
   expect(response.status, path).toBe(200);
   return response.text();
 }
@@ -25,6 +46,18 @@ function wordmarkOf(html: string): { open: string; inner: string } | null {
     html,
   );
   return match ? { open: match[1] ?? "", inner: match[2] ?? "" } : null;
+}
+
+function navOf(html: string): string {
+  return /<nav class="nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+}
+
+function footerOf(html: string): string {
+  return /<footer[\s\S]*?<\/footer>/.exec(html)?.[0] ?? "";
+}
+
+function footerLinksOf(html: string): string {
+  return /<div class="footer-links">[\s\S]*?<\/div>/.exec(html)?.[0] ?? "";
 }
 
 function withoutComments(css: string): string {
@@ -46,9 +79,11 @@ function has(body: string | null, declaration: string): boolean {
 }
 
 let stylesheet = "";
+let cookie = "";
 
 beforeAll(async () => {
   stylesheet = await (await SELF.fetch(`${BASE}/assets/relay.css`)).text();
+  cookie = await signInTestUser(freshEmail("shell"), "Personne Shell");
 });
 
 describe("the wordmark carries the hop-h mark (D97, D98)", () => {
@@ -141,5 +176,171 @@ describe("the brand rules of the stylesheet (D97, D98)", () => {
     expect(has(wordmark, "display: inline-flex")).toBe(true);
     expect(has(wordmark, "gap: var(--space-2)")).toBe(true);
     expect(has(wordmark, "var(--text-lg)")).toBe(false);
+  });
+});
+
+describe("the quiet nav (D111)", () => {
+  it("signed out: « Se connecter » is the last item, a pill anchor written href then class, no separator", async () => {
+    const nav = navOf(await get("/securite"));
+    expect(
+      nav.includes('<a href="/connexion" class="nav-cta">Se connecter</a>'),
+    ).toBe(true);
+    expect(nav.includes("nav-sep")).toBe(false);
+    expect(nav.includes("/deconnexion")).toBe(false);
+    const items = [...nav.matchAll(/<li>([\s\S]*?)<\/li>/g)];
+    expect(items.at(-1)?.[1]?.includes("nav-cta")).toBe(true);
+  });
+
+  it("signed in: no pill, the sign-out item starts with the hidden separator", async () => {
+    const nav = navOf(await get("/securite", cookie));
+    expect(nav.includes("nav-cta")).toBe(false);
+    expect(nav.includes('<a href="/connexion"')).toBe(false);
+    const items = [...nav.matchAll(/<li>([\s\S]*?)<\/li>/g)];
+    const last = items.at(-1)?.[1] ?? "";
+    expect(
+      last.startsWith('<span class="nav-sep" aria-hidden="true"></span><form'),
+    ).toBe(true);
+    expect(last.includes('action="/deconnexion"')).toBe(true);
+    expect(nav.match(/nav-sep/g)).toHaveLength(1);
+  });
+
+  it("styles the labels at 14 px muted, ink on hover devices, the current item bold with the accent underline", () => {
+    const link = ruleBody(stylesheet, ".nav a");
+    expect(has(link, "color: var(--color-muted)")).toBe(true);
+    expect(has(ruleBody(stylesheet, ".nav"), "font-size: var(--text-sm)")).toBe(
+      true,
+    );
+    const hover =
+      /@media \(hover: hover\) and \(pointer: fine\) \{[\s\S]*?\n\}\n/.exec(
+        withoutComments(stylesheet),
+      )?.[0];
+    expect(hover?.includes(".nav a:hover")).toBe(true);
+    expect(
+      has(ruleBody(hover ?? "", ".nav a:hover"), "color: var(--color-ink)"),
+    ).toBe(true);
+    const current = ruleBody(stylesheet, '.nav a[aria-current="page"]');
+    expect(has(current, "color: var(--color-ink)")).toBe(true);
+    expect(has(current, "font-weight: var(--weight-bold)")).toBe(true);
+    expect(has(current, "border-bottom-color: var(--color-accent)")).toBe(true);
+  });
+
+  it("draws the pill as a 40 px visual inside a 48 px target, behind the text", () => {
+    const cta = ruleBody(stylesheet, ".nav .nav-cta");
+    expect(has(cta, "min-height: var(--control-h)")).toBe(true);
+    expect(has(cta, "isolation: isolate")).toBe(true);
+    expect(has(cta, "position: relative")).toBe(true);
+    expect(has(cta, "color: var(--color-ink)")).toBe(true);
+    expect(has(cta, "font-weight: var(--weight-bold)")).toBe(true);
+    const pill = ruleBody(stylesheet, ".nav .nav-cta::before");
+    expect(has(pill, "inset: var(--space-1) 0")).toBe(true);
+    expect(has(pill, "background: var(--color-raised)")).toBe(true);
+    expect(has(pill, "border: 1px solid var(--color-border)")).toBe(true);
+    expect(has(pill, "border-radius: var(--radius-pill)")).toBe(true);
+    expect(has(pill, "z-index: -1")).toBe(true);
+  });
+
+  it("hides the separator below 40 rem and draws a 1 px by 24 px hairline from there", () => {
+    expect(has(ruleBody(stylesheet, ".nav-sep"), "display: none")).toBe(true);
+    const sep =
+      /@media \(min-width: 40rem\) \{[\s\S]*?\.nav-sep \{([^}]*)\}/.exec(
+        withoutComments(stylesheet),
+      )?.[1];
+    expect(has(sep ?? null, "display: block")).toBe(true);
+    expect(has(sep ?? null, "width: 1px")).toBe(true);
+    expect(has(sep ?? null, "height: var(--space-6)")).toBe(true);
+    expect(has(sep ?? null, "background: var(--color-rule)")).toBe(true);
+  });
+
+  it("gives the header a hairline, a small padding and no sticky position", () => {
+    const header = ruleBody(stylesheet, ".site-header");
+    expect(has(header, "padding-block: var(--space-2)")).toBe(true);
+    expect(has(header, "border-bottom: 1px solid var(--color-rule)")).toBe(
+      true,
+    );
+    expect(has(header, "sticky")).toBe(false);
+    expect(has(header, "fixed")).toBe(false);
+  });
+
+  it("draws the skip link on the raised fill with the pill radius", () => {
+    const skip = ruleBody(stylesheet, ".skip-link");
+    expect(has(skip, "background: var(--color-raised)")).toBe(true);
+    expect(has(skip, "border-radius: var(--radius-pill)")).toBe(true);
+  });
+});
+
+describe("the footer (D108, B7, T-07-12)", () => {
+  it("default environment: sentence, then the links row with the security link only, then the theme form", async () => {
+    const html = await get("/securite");
+    const footer = footerOf(html);
+    expect(footer.includes("n&#39;est pas affilié à Anthropic.")).toBe(true);
+    expect(footerLinksOf(html)).toBe(
+      '<div class="footer-links"><a href="/securite">Sécurité et confidentialité</a></div>',
+    );
+    expect(footer.includes("Mentions légales")).toBe(false);
+    expect(/https?:\/\//.test(html)).toBe(false);
+    const order = [
+      footer.indexOf("<p>"),
+      footer.indexOf('<div class="footer-links">'),
+      footer.indexOf('<form method="post" action="/apparence"'),
+    ];
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(order[1]).toBeGreaterThan(order[0] as number);
+    expect(order[2]).toBeGreaterThan(order[1] as number);
+  });
+
+  it("with the four publisher values filled: the legal notice link follows the security link and is the only absolute URL", async () => {
+    const html = await getWithLegal("/securite");
+    expect(footerLinksOf(html)).toBe(
+      '<div class="footer-links"><a href="/securite">Sécurité et confidentialité</a><a href="https://hopbrief.com/mentions-legales">Mentions légales</a></div>',
+    );
+    expect(html.match(/https?:\/\/[^"'\s<>]+/g)).toEqual([
+      "https://hopbrief.com/mentions-legales",
+    ]);
+  });
+
+  it("with one publisher value missing: no legal notice link", async () => {
+    const copy = {
+      ...env,
+      LEGAL_PUBLISHER: "Éditeur de test",
+      LEGAL_ADDRESS: "1 rue de test, 75000 Paris",
+      LEGAL_DIRECTOR: "Personne de test",
+      LEGAL_CONTACT_EMAIL: "",
+    } as unknown as Env;
+    const response = await worker.fetch(
+      new Request(`${BASE}/securite`, { headers: HTML }),
+      copy,
+      createExecutionContext(),
+    );
+    const html = await response.text();
+    expect(html.includes("Mentions légales")).toBe(false);
+    expect(/https?:\/\//.test(html)).toBe(false);
+  });
+
+  it("focus shell: no nav, the links row, no theme form", async () => {
+    const html = await get("/connexion");
+    expect(html.includes('<nav class="nav"')).toBe(false);
+    expect(footerLinksOf(html)).toBe(
+      '<div class="footer-links"><a href="/securite">Sécurité et confidentialité</a></div>',
+    );
+    expect(footerOf(html).includes('action="/apparence"')).toBe(false);
+  });
+
+  it("styles the footer: hairline, 24 and 32 px padding, a wrapping links row, 48 px targets", () => {
+    const footer = ruleBody(stylesheet, ".site-footer");
+    expect(has(footer, "border-top: 1px solid var(--color-rule)")).toBe(true);
+    const wrap = ruleBody(stylesheet, ".site-footer .wrap");
+    expect(has(wrap, "padding-block: var(--space-6) var(--space-8)")).toBe(
+      true,
+    );
+    const links = ruleBody(stylesheet, ".footer-links");
+    expect(has(links, "display: flex")).toBe(true);
+    expect(has(links, "flex-wrap: wrap")).toBe(true);
+    expect(has(links, "gap: var(--space-6)")).toBe(true);
+    expect(
+      has(
+        ruleBody(stylesheet, ".site-footer a"),
+        "min-height: var(--control-h)",
+      ),
+    ).toBe(true);
   });
 });

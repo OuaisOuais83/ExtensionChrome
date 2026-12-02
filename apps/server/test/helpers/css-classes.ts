@@ -113,6 +113,10 @@ export const PHASE7_CSS_CLASSES: readonly string[] = [
   "brand-mark",
   "brand-stroke",
   "brand-tile",
+  // 07-04: the quiet nav pill, the separator before sign-out and the footer links row.
+  "footer-links",
+  "nav-cta",
+  "nav-sep",
   // 07-03: the theme form of the app footer (and, from 07-02, the landing footer).
   "theme-option",
   "theme-switch",
