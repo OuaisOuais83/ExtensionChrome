@@ -363,7 +363,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
   2. La page d'accueil `hopbrief.com` (et `www`) présente le produit (promesse, démonstration en situation d'un brief envoyé puis reçu, trois piliers illustrés au trait, appel à l'action vers `app.hopbrief.com`), sans script tiers ni police ou image distante, avec la mention « fonctionne avec Claude, non affilié à Anthropic »
   3. Les contraintes de sécurité restent intactes : CSP stricte, aucun script sur les pages de lecture, contenu tiers confiné dans les encadrés « non vérifié »
   4. Une revue Critique de chaque page clé atteint au moins 7 sur chaque dimension
-**Plans:** 4/10 plans executed
+**Plans:** 5/10 plans executed
 
 Plans:
 **Wave 1** *(blocked on phases 5 and 6 completion: every 05-* and 06-*-SUMMARY.md)*
@@ -379,7 +379,7 @@ Plans:
 - [x] 07-04-PLAN.md — Logo « hop-h » et marque, navigation discrète avec pastille « Se connecter », rangée de liens du pied de page (« Mentions légales » dès que publiables), favicon (vague 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 07-05-PLAN.md — Restylage de tous les composants (pastilles, cartes 12 px, survols relevés) et les quatre invariants de l'encadré « contenu non vérifié » en tests (vague 5)
+- [x] 07-05-PLAN.md — Restylage de tous les composants (pastilles, cartes 12 px, survols relevés) et les quatre invariants de l'encadré « contenu non vérifié » en tests (vague 5)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 07-06-PLAN.md — Illustrations isométriques au trait régénérées par un test, glyphe du bac vide sur chaque état vide (vague 6)
