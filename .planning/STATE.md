@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 07
 current_phase_name: Identité visuelle et page d'accueil
 status: executing
-stopped_at: Completed 07-01-PLAN.md
-last_updated: "2026-12-02T00:02:21.614Z"
+stopped_at: Completed 07-02-PLAN.md
+last_updated: "2026-12-02T00:14:34.990Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 07 execution started
-state_head: f7f2d332e020ebdcd65bae6bcfb9265f8c39d430
+state_head: a8ca140559601afb0304a12ef03c79e0eaeb76ce
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 66
+  completed_plans: 67
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 07 (Identité visuelle et page d'accueil) — EXECUTING
-Plan: 2 of 10
+Plan: 3 of 10
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 07 execution started
 
@@ -122,6 +122,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 06 P11 | 31 min | 3 tasks | 13 files |
 | Phase 6 P12 | 16 min | 2 tasks | 7 files |
 | Phase 7 P01 | 15 min | 2 tasks | 18 files |
+| Phase 7 P02 | 12min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -286,6 +287,7 @@ Recent decisions affecting current work:
 - [Phase 7]: 07-01: CURRENT_CSS_CLASSES is the one class-set definition of six suites; every phase-7 plan that adds a class appends it to PHASE7_CSS_CLASSES in the same commit
 - [Phase 7]: 07-01: « Toujours autoriser » for list_inbox and open_message only, never send_message, carried by 07-01 (Rule 2) in ApprovalDetails on /installer and /premiers-pas/:id
 - [Phase 7]: 07-01: a SITE_HOSTS entry or SITE_BASE_URL equal to the connector host is never a site host; scripts/check-site-config.ts refuses an apex or www route while a LEGAL_* publisher value is unresolved
+- [Phase 7]: 07-02: RETOUR_PATTERN kept verbatim (allows a slash plus 200 characters); the apex serves no push script; apex status pages send the theme form back to / so a 404 never echoes the path
 
 ### Pending Todos
 
@@ -309,6 +311,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T00:02:21.478Z
-Stopped at: Completed 07-01-PLAN.md
+Last session: 2026-12-02T00:14:34.857Z
+Stopped at: Completed 07-02-PLAN.md
 Resume file: None
