@@ -2128,9 +2128,19 @@ main:focus {
     padding: var(--space-8);
   }
 
+  /* Léa's short thread takes the narrower column and sits in the middle of the height Paul's three
+     steps give the stage, her caption staying at the top (review pass 2, fix 3). */
   .demo-stage {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
     gap: var(--space-6);
+  }
+
+  .demo-panel:first-child {
+    grid-template-rows: auto 1fr;
+  }
+
+  .demo-panel:first-child .chat {
+    align-self: center;
   }
 
   .demo-panel + .demo-panel {
