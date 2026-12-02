@@ -116,8 +116,16 @@ function noNarrowSpace(text: string): string {
   return text.replaceAll("\u202f", "\u00a0");
 }
 
+// The one day formatter of every page (review fix 5): French writes the first day of a month as
+// an ordinal, « 1er décembre 2026 », which Intl does not do.
 export function fmtDay(ms: number): string {
-  return noNarrowSpace(DAY_FORMAT.format(new Date(ms)));
+  return noNarrowSpace(
+    DAY_FORMAT.formatToParts(new Date(ms))
+      .map((part) =>
+        part.type === "day" && part.value === "1" ? "1er" : part.value,
+      )
+      .join(""),
+  );
 }
 
 export function fmtTime(ms: number): string {

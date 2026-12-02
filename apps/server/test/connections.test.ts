@@ -261,7 +261,7 @@ describe("GET /appareils", () => {
     rows = rowsOf(view.html);
     expect(decode(rows[0] ?? "")).toContain("claude.ai, Desktop ou mobile");
     expect(decode(rows[0] ?? "")).toMatch(
-      /Dernière activité : <time datetime="[^"]+">\d{1,2} \S+ \d{4} à \d{2}:\d{2}<\/time>/,
+      /Dernière activité : <time datetime="[^"]+">\d{1,2}(?:er)? \S+ \d{4} à \d{2}:\d{2}<\/time>/,
     );
     expect(decode(rows[1] ?? "")).toContain(
       "Aucune activité depuis la connexion",

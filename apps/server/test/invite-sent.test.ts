@@ -264,7 +264,7 @@ describe("invitations in /envois, /envois/:id and list_sent", {
       const refusal = (entry: Seeded) =>
         rowText(html, `/envois/${entry.messageId}`)
           ?.replaceAll(entry.hint, "{HINT}")
-          .replace(/\d{1,2} \p{L}+ \d{4}( à \d{1,2}:\d{2})?/gu, "{DATE}");
+          .replace(/\d{1,2}(?:er)? \p{L}+ \d{4}( à \d{1,2}:\d{2})?/gu, "{DATE}");
       expect(refusal(reported)).toBe(refusal(declined));
       // Newest first, the released message (created last) at the top.
       const hrefs = rowHrefs(html);

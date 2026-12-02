@@ -22,13 +22,19 @@ import {
   Tag,
 } from "../ui/components.tsx";
 import { FigEmpty } from "../ui/figures.tsx";
-import { fr, Page, renderPage, renderStatus } from "../ui/page.tsx";
+import {
+  fmtDay,
+  fmtTime,
+  fr,
+  Page,
+  renderPage,
+  renderStatus,
+} from "../ui/page.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 
 // Same destination as the allow-listed `next` of the sign-in pages.
 const SIGN_IN = `/connexion?next=${encodeURIComponent("/appareils")}`;
-const PARIS = "Europe/Paris";
 
 const COPY = {
   heading: "Claudes connectés",
@@ -64,16 +70,6 @@ const COPY = {
   missingAction: "Retour aux Claudes connectés",
 } as const;
 
-const DATE_TIME = new Intl.DateTimeFormat("fr-FR", {
-  dateStyle: "long",
-  timeStyle: "short",
-  timeZone: PARIS,
-});
-const DATE = new Intl.DateTimeFormat("fr-FR", {
-  dateStyle: "long",
-  timeZone: PARIS,
-});
-
 function withProduct(text: string, productName: string): string {
   return text.replaceAll("{PRODUCT_NAME}", productName);
 }
@@ -82,7 +78,9 @@ function Moment(props: { at: number; withTime: boolean }) {
   const date = new Date(props.at);
   return (
     <time datetime={date.toISOString()}>
-      {(props.withTime ? DATE_TIME : DATE).format(date)}
+      {props.withTime
+        ? `${fmtDay(props.at)} à ${fmtTime(props.at)}`
+        : fmtDay(props.at)}
     </time>
   );
 }
