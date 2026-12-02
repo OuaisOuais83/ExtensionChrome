@@ -107,7 +107,12 @@ export const PHASE6_CSS_CLASSES = [
 // Phase 7 (identity and landing) adds its classes here, on purpose (UI-SPEC D113, decision B15): every
 // plan of the phase that adds a class to /assets/relay.css appends it to this list in the same commit.
 // A class added to the stylesheet without being declared here, or dropped, fails every interface test.
-export const PHASE7_CSS_CLASSES: readonly string[] = [];
+export const PHASE7_CSS_CLASSES: readonly string[] = [
+  // 07-03: the theme form of the app footer (and, from 07-02, the landing footer).
+  "theme-option",
+  "theme-switch",
+  "theme-switch-label",
+];
 
 // The one definition of the stylesheet class set (single definition since 07-01): the as-built set of
 // phases 2 to 6 plus what phase 7 declares. Every interface and guard test compares the stylesheet

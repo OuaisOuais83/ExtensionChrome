@@ -97,17 +97,11 @@ describe.each(["/securite", "/security"])(
 
     it("carries the head contract", async () => {
       const { html } = await getPage(path);
-      expect(html).toContain('<html lang="fr">');
+      expect(html).toContain('<html lang="fr" data-theme="sombre">');
       expect(html).toContain('<meta name="robots" content="noindex"/>');
-      expect(html).toContain(
-        '<meta name="color-scheme" content="light dark"/>',
-      );
-      expect(html).toContain(
-        '<meta name="theme-color" content="#F1F6F6" media="(prefers-color-scheme: light)"/>',
-      );
-      expect(html).toContain(
-        '<meta name="theme-color" content="#070C0C" media="(prefers-color-scheme: dark)"/>',
-      );
+      expect(html).toContain('<meta name="color-scheme" content="dark"/>');
+      expect(html.match(/<meta name="theme-color"/g)).toHaveLength(1);
+      expect(html).toContain('<meta name="theme-color" content="#070A0A"/>');
       expect(html).toContain(
         '<link rel="stylesheet" href="/assets/relay.css"/>',
       );

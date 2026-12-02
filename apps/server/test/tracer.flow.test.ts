@@ -67,7 +67,9 @@ describe("tracer: sign in, consent naming the account, token, ping, whoami", () 
       state,
     });
     expect(start.status).toBe(200);
-    expect(start.html).toContain('<html lang="fr">');
+    expect(start.html).toMatch(
+      /<html lang="fr" data-theme="(?:sombre|clair|systeme)">/,
+    );
     const text = decode(start.html);
     expect(text).toContain("Relier un Claude à votre compte");
     expect(text).toContain("Cet accès sera relié au compte");

@@ -563,7 +563,10 @@ function violations(
     levels.every((level, i) => i === 0 || level <= (levels[i - 1] ?? 0) + 1),
     `heading levels skip a rank (${levels.join("")})`,
   );
-  rule(html.includes('<html lang="fr">'), "no lang fr");
+  rule(
+    /<html lang="fr" data-theme="(?:sombre|clair|systeme)">/.test(html),
+    "no lang fr and data-theme on the root element",
+  );
   rule(
     html.includes('<a class="skip-link" href="#contenu">'),
     "no skip link to #contenu",

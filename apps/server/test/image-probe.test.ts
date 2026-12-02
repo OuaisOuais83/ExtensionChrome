@@ -212,7 +212,9 @@ describe("GET /spike/sonde/:id", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
     const html = decodeEntities(await response.text());
-    expect(html).toContain('<html lang="fr">');
+    expect(html).toMatch(
+      /<html lang="fr" data-theme="(?:sombre|clair|systeme)">/,
+    );
     expect(html).toContain("Sonde d'image Markdown");
     expect(html).toMatch(
       /Chargements depuis l'infrastructure d'Anthropic[^<]*<\/dt>\s*<dd>1<\/dd>/,
