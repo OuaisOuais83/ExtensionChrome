@@ -278,7 +278,7 @@ export function Page(props: PageProps) {
           Aller au contenu
         </a>
         <header class="site-header">
-          <div class="wrap">
+          <div class="wrap wrap--wide">
             <a class="wordmark" href="/">
               <BrandMark />
               <span>{productName}</span>
@@ -319,7 +319,7 @@ export function Page(props: PageProps) {
           <div class="wrap">{props.children}</div>
         </main>
         <footer class="site-footer">
-          <div class="wrap">
+          <div class="wrap wrap--wide">
             <p>
               {fr(
                 `${productName} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic.`,

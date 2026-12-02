@@ -375,17 +375,26 @@ a {
   stroke-linecap: round;
 }
 
+/* One row of items that never wraps (review fix 3): beside the logo when it fits, on its own row
+   under it otherwise (the header wraps, the nav does not), scrolling sideways when even that row is
+   too narrow. A row that cannot wrap cannot leave the hairline at the start of a row. */
 .nav {
-  flex: 1 0 100%;
+  flex: 0 1 auto;
+  min-width: 0;
+  /* The 8 px item padding hangs outside the column, so the first and last labels line up with
+     the logo and the content edge. */
+  margin-inline: calc(var(--space-2) * -1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
   font-size: var(--text-sm);
   line-height: var(--lh-label);
 }
 
 .nav ul {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  column-gap: var(--space-6);
+  column-gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -393,9 +402,9 @@ a {
 
 .nav li {
   display: flex;
+  flex: none;
   align-items: center;
-  column-gap: var(--space-6);
-  min-width: 0;
+  column-gap: var(--space-2);
 }
 
 .nav a {
@@ -403,10 +412,17 @@ a {
   align-items: center;
   min-width: 0;
   min-height: var(--control-h);
+  padding-inline: var(--space-2);
   border-bottom: 2px solid transparent;
   color: var(--color-muted);
   text-decoration: none;
   white-space: nowrap;
+}
+
+/* The nav scrolls, so it clips: the ring is drawn inside each item. */
+.nav a:focus-visible,
+.nav .btn--link:focus-visible {
+  outline-offset: calc(var(--ring-w) * -1);
 }
 
 .nav a[aria-current="page"] {
@@ -1556,6 +1572,9 @@ main:focus {
 
 .nav .btn--link {
   min-width: 0;
+  padding-inline: var(--space-2);
+  /* Same box as the links (2 px bottom border, none on top), so the labels share one baseline. */
+  border-width: 0 0 2px;
   color: var(--color-muted);
   text-decoration: none;
 }
@@ -1564,10 +1583,6 @@ main:focus {
   .wrap {
     padding-inline-start: max(var(--space-8), env(safe-area-inset-left));
     padding-inline-end: max(var(--space-8), env(safe-area-inset-right));
-  }
-
-  .nav {
-    flex: 0 1 auto;
   }
 
   .nav-sep {
