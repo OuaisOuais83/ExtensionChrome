@@ -109,6 +109,8 @@ export const PHASE6_CSS_CLASSES = [
 // A class added to the stylesheet without being declared here, or dropped, fails every interface test.
 export const PHASE7_CSS_CLASSES: readonly string[] = [
   // 07-08: the pillars, the three steps and the security promises of the landing.
+  "closing",
+  "faq",
   "how-num",
   "how-step",
   "how-steps",

@@ -6,8 +6,17 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
+import { Hono } from "hono";
+import { jsx } from "hono/jsx";
 import { describe, expect, it } from "vitest";
 import { fmtDuration, TAINT_TTL_MS } from "../src/core/policy/egress.ts";
+import { MESSAGE_TTL_MS } from "../src/core/send-message.ts";
+import { FREE_PLAN_SENTENCE } from "../src/pages/installer.tsx";
+import {
+  FREE_PLAN_CONFIRMED,
+  LandingPage,
+  landingGet,
+} from "../src/site/landing.tsx";
 import { FIG_PATHS } from "../src/ui/figures.tsx";
 import { fr } from "../src/ui/page.tsx";
 
@@ -880,5 +889,413 @@ describe("what protects the recipient (D110, UI-SPEC P55 § 5)", () => {
     expect(ruleValue(rules, ".trust", "grid-template-columns", FROM_64)).toBe(
       "minmax(0, 5fr) minmax(0, 7fr)",
     );
+  });
+});
+
+// --- Task 2 (plan 07-08): the questions, the closing call, the footer and the honesty rules. ---
+
+const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+
+function decode(text: string): string {
+  return text
+    .replaceAll("&#39;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
+}
+
+// The text of a fragment, tags removed with nothing put in their place.
+function plain(fragment: string): string {
+  return decode(fragment.replace(/<[^>]*>/g, ""));
+}
+
+// What a person reads on the page: no script, no style, tags replaced by a space.
+function visibleText(html: string): string {
+  return decode(
+    html
+      .replace(/<(script|style)[\s\S]*?<\/\1>/g, " ")
+      .replace(/<[^>]*>/g, " "),
+  );
+}
+
+type Variant = { invitationsOpen: boolean; freePlanConfirmed: boolean };
+const VARIANTS: Variant[] = [
+  { invitationsOpen: true, freePlanConfirmed: true },
+  { invitationsOpen: true, freePlanConfirmed: false },
+  { invitationsOpen: false, freePlanConfirmed: true },
+  { invitationsOpen: false, freePlanConfirmed: false },
+];
+
+async function render(variant: Partial<Variant> = {}): Promise<string> {
+  const node = jsx(LandingPage, {
+    productName: PRODUCT,
+    publicBaseUrl: BASE,
+    invitationsOpen: variant.invitationsOpen ?? false,
+    ...(variant.freePlanConfirmed === undefined
+      ? {}
+      : { freePlanConfirmed: variant.freePlanConfirmed }),
+  });
+  return String(await node.toString());
+}
+
+function faqOf(html: string): {
+  question: string;
+  answer: string;
+  answerHtml: string;
+  closed: boolean;
+  summary: string;
+}[] {
+  const faq =
+    sectionsOf(html).find((section) =>
+      /^<section class="section faq"/.test(section),
+    ) ?? "";
+  return [...faq.matchAll(/<details([^>]*)>([\s\S]*?)<\/details>/g)].map(
+    (match) => {
+      const inner = match[2] ?? "";
+      const body = /<div class="details-body">([\s\S]*?)<\/div>$/.exec(inner);
+      return {
+        question: plain(/<h3>([\s\S]*?)<\/h3>/.exec(inner)?.[1] ?? ""),
+        answer: plain(body?.[1] ?? ""),
+        answerHtml: body?.[1] ?? "",
+        closed: !/\bopen\b/.test(match[1] ?? ""),
+        summary: /<summary>([\s\S]*?)<\/summary>/.exec(inner)?.[1] ?? "",
+      };
+    },
+  );
+}
+
+const DAYS = MESSAGE_TTL_MS / (24 * 3600 * 1000);
+
+function faqExpected(variant: Variant): [string, string][] {
+  return [
+    [
+      "Quel abonnement Claude faut-il ?",
+      variant.freePlanConfirmed
+        ? `${PRODUCT} s'ajoute à Claude comme connecteur personnalisé. ${FREE_PLAN_SENTENCE} Le guide d'installation indique comment l'ajouter selon votre situation.`
+        : `${PRODUCT} s'ajoute à Claude comme connecteur personnalisé. Le guide d'installation indique comment l'ajouter selon votre situation.`,
+    ],
+    [
+      "La personne doit-elle avoir un compte ?",
+      variant.invitationsOpen
+        ? "Non. Si elle n'a pas de compte, vous recevez un lien à lui transmettre. Elle prouve son adresse, accepte, et lit le brief dans son Claude ou sur le web."
+        : "Oui, pour l'instant : vous échangez avec vos contacts confirmés. L'envoi à une personne sans compte, par lien d'invitation, ouvrira plus tard.",
+    ],
+    [
+      `${PRODUCT} peut-il lire mes conversations ?`,
+      `Non. ${PRODUCT} ne reçoit que ce que vous demandez à votre Claude d'envoyer, et ce que vos contacts vous envoient. Il n'a pas accès à vos autres conversations.`,
+    ],
+    [
+      "Et si un brief contient des instructions piégées ?",
+      `${PRODUCT} remet le brief au Claude du destinataire étiqueté comme contenu non vérifié, et retient tout envoi demandé depuis son compte après cette lecture jusqu'à sa confirmation. Aucune protection n'est parfaite : la page Sécurité détaille ce qui est couvert et ce qui ne l'est pas.`,
+    ],
+    [
+      "Combien de temps un brief reste-t-il disponible ?",
+      `${DAYS} jours après l'envoi, puis il expire. Tant que le destinataire ne l'a pas transmis à son Claude, vous pouvez aussi le rappeler.`,
+    ],
+    [
+      "Combien ça coûte ?",
+      "Pendant la phase de test, l'envoi n'est pas facturé.",
+    ],
+    [
+      `${PRODUCT} est-il un produit d'Anthropic ?`,
+      `Non. ${PRODUCT} fonctionne avec Claude, mais n'est pas affilié à Anthropic.`,
+    ],
+  ];
+}
+
+describe("the questions (D110, UI-SPEC P55 § 6)", () => {
+  it("is the fifth section, with seven closed disclosures named by h3 questions and a chevron", async () => {
+    const html = await render();
+    const faq = sectionsOf(html)[5] ?? "";
+    expect(
+      /^<section class="section faq" id="questions" aria-labelledby="questions-titre">/.test(
+        faq,
+      ),
+    ).toBe(true);
+    expect(
+      faq.includes(
+        '<div class="section-head"><h2 id="questions-titre">Questions fréquentes</h2></div>',
+      ),
+    ).toBe(true);
+    const items = faqOf(html);
+    expect(items).toHaveLength(7);
+    for (const item of items) {
+      expect(item.closed).toBe(true);
+      expect(/^<h3>[^<]+<\/h3><svg class="icon"/.test(item.summary)).toBe(true);
+    }
+  });
+
+  it("asks and answers every question with the UI-SPEC copy, in four variants", async () => {
+    for (const variant of VARIANTS) {
+      const items = faqOf(await render(variant));
+      const expected = faqExpected(variant);
+      expect(items.map((item) => item.question)).toEqual(
+        expected.map(([question]) => fr(question)),
+      );
+      expect(items.map((item) => item.answer)).toEqual(
+        expected.map(([, answer]) => fr(answer)),
+      );
+    }
+  });
+
+  it("links « guide d'installation » of the first answer to the install guide", async () => {
+    const [first] = faqOf(await render());
+    expect(
+      first?.answerHtml.includes(
+        `Le <a href="${BASE}/installer">guide d&#39;installation</a> indique`,
+      ),
+    ).toBe(true);
+  });
+
+  it("shows the Free-plan sentence only when FREE_PLAN_CONFIRMED is true, once, after the first sentence (B10)", async () => {
+    expect(FREE_PLAN_CONFIRMED).toBe(false);
+    const absent = await render();
+    expect(absent.includes(escaped(FREE_PLAN_SENTENCE))).toBe(false);
+    expect(visibleText(absent)).not.toContain("plan gratuit");
+    expect(absent.includes("[À CONFIRMER")).toBe(false);
+    const shown = await render({ freePlanConfirmed: true });
+    expect(shown.split(escaped(FREE_PLAN_SENTENCE))).toHaveLength(2);
+    const first = faqOf(shown)[0]?.answer ?? "";
+    expect(first.indexOf(FREE_PLAN_SENTENCE)).toBe(
+      fr(`${PRODUCT} s'ajoute à Claude comme connecteur personnalisé. `).length,
+    );
+    expect(shown.includes("[À CONFIRMER")).toBe(false);
+  });
+
+  it("lets the real route follow the invitations flag of the environment", async () => {
+    const app = new Hono<{ Bindings: Env }>().get("/", landingGet);
+    const closed = await app.request(
+      "/",
+      { headers: { Accept: "text/html" } },
+      { ...env, INVITATIONS_ENABLED: "false" },
+    );
+    const closedItems = faqOf(await closed.text());
+    expect(closedItems[1]?.answer.startsWith("Oui, pour l'instant")).toBe(true);
+    const open = await app.request(
+      "/",
+      { headers: { Accept: "text/html" } },
+      { ...env, INVITATIONS_ENABLED: "true" },
+    );
+    const openItems = faqOf(await open.text());
+    expect(openItems[1]?.answer.startsWith("Non. Si elle n'a pas")).toBe(true);
+  });
+
+  it("states the lifetime from MESSAGE_TTL_MS and the price as a test phase without a figure", async () => {
+    const items = faqOf(await render());
+    expect(Number.isInteger(DAYS)).toBe(true);
+    expect(items[4]?.answer.startsWith(`${DAYS} jours après l'envoi`)).toBe(
+      true,
+    );
+    expect(items[5]?.answer).toBe(
+      "Pendant la phase de test, l'envoi n'est pas facturé.",
+    );
+  });
+});
+
+describe("the closing call (D106, UI-SPEC P55 § 7)", () => {
+  it("closes on the heading and one secondary button to the account creation", async () => {
+    const html = await render();
+    const sections = sectionsOf(html);
+    expect(sections).toHaveLength(7);
+    expect(sections[6]).toBe(
+      `<section class="section closing" aria-labelledby="closing-titre"><h2 id="closing-titre">Le prochain brief part de votre Claude.</h2><a class="btn btn--secondary" href="${BASE}/connexion?next=/installer">Créer un compte</a></section>`,
+    );
+  });
+});
+
+describe("the footer (Ft2, UI-SPEC P55 § 8)", () => {
+  it("shows the logo and sentence, then the three links, then the theme form", async () => {
+    const html = await landing();
+    const footer =
+      /<footer class="site-footer">([\s\S]*?)<\/footer>/.exec(html)?.[1] ?? "";
+    const wordmark = footer.indexOf('<a class="wordmark" href="/">');
+    const sentence = footer.indexOf(
+      "<p>Fonctionne avec Claude. Non affilié à Anthropic.</p>",
+    );
+    const links = footer.indexOf('<div class="footer-links">');
+    const form = footer.indexOf('<form method="post" action="/apparence"');
+    expect(wordmark).toBeGreaterThan(-1);
+    expect(sentence).toBeGreaterThan(wordmark);
+    expect(links).toBeGreaterThan(sentence);
+    expect(form).toBeGreaterThan(links);
+    expect(
+      footer
+        .slice(wordmark)
+        .startsWith('<a class="wordmark" href="/"><svg class="brand-mark"'),
+    ).toBe(true);
+    expect(footer.includes(`<span>${PRODUCT}</span>`)).toBe(true);
+    const row =
+      /<div class="footer-links">([\s\S]*?)<\/div>/.exec(footer)?.[1] ?? "";
+    expect(
+      [...row.matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)].map((match) => [
+        match[2],
+        match[1],
+      ]),
+    ).toEqual([
+      ["Sécurité et confidentialité", `${BASE}/securite`],
+      ["Mentions légales", "/mentions-legales"],
+      ["Se connecter", `${BASE}/connexion`],
+    ]);
+    // No copyright line, no social row, no column.
+    const text = plain(footer).toLowerCase();
+    for (const word of ["©", "copyright", "twitter", "linkedin", "github"]) {
+      expect(text.includes(word)).toBe(false);
+    }
+  });
+
+  it("stacks the footer rows 16 px apart and keeps the sentence small and muted", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".site-footer .wrap--wide", "gap")).toBe(
+      "var(--space-4)",
+    );
+    expect(ruleValue(rules, ".site-footer", "font-size")).toBe(
+      "var(--text-sm)",
+    );
+    expect(ruleValue(rules, ".site-footer", "color")).toBe(
+      "var(--color-muted)",
+    );
+  });
+});
+
+describe("the questions and the closing section rules (D97, UI-SPEC « Landing shell »)", () => {
+  it("lists the questions in a column of at most 48 rem, left aligned", async () => {
+    const { rules } = parse(await stylesheet());
+    const list = ".faq .section-head + div";
+    expect(ruleValue(rules, list, "display")).toBe("grid");
+    expect(ruleValue(rules, list, "gap")).toBe("var(--space-3)");
+    expect(ruleValue(rules, list, "max-width")).toBe("48rem");
+    expect(ruleValue(rules, list, "margin-inline")).toBeUndefined();
+  });
+
+  it("sets the question at body size, bold, inline with its chevron", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".faq summary h3", "font-size")).toBe(
+      "var(--text-base)",
+    );
+    expect(ruleValue(rules, ".faq summary h3", "font-weight")).toBe(
+      "var(--weight-bold)",
+    );
+    expect(ruleValue(rules, ".faq summary h3", "min-width")).toBe("0");
+  });
+
+  it("puts a hairline above the closing section, the heading left and the button right from 40 rem", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".closing", "border-top")).toBe(
+      "1px solid var(--color-rule)",
+    );
+    expect(ruleValue(rules, ".closing", "display")).toBe("grid");
+    expect(ruleValue(rules, ".closing", "display", FROM_40)).toBe("flex");
+    expect(ruleValue(rules, ".closing", "justify-content", FROM_40)).toBe(
+      "space-between",
+    );
+    expect(ruleValue(rules, ".closing", "align-items", FROM_40)).toBe("center");
+  });
+
+  it("renders exactly four sizes on the landing and never the 20 px heading token (D97)", async () => {
+    const { rules } = parse(await stylesheet());
+    const LANDING =
+      /\.(?:landing|hero|demo|chat|pillar|how-|trust|faq|closing|section|site-header--landing)/;
+    const sizes = new Set<string>();
+    for (const rule of rules) {
+      if (!rule.selectors.some((selector) => LANDING.test(selector))) continue;
+      expect(rule.body.includes("var(--text-lg)")).toBe(false);
+      const size = declarations(rule.body).get("font-size");
+      if (size !== undefined) sizes.add(size);
+    }
+    expect([...sizes].sort()).toEqual(
+      [
+        "var(--text-base)",
+        "var(--text-display)",
+        "var(--text-sm)",
+        "var(--text-xl)",
+      ].sort(),
+    );
+  });
+});
+
+// The rules that hold on the whole page, in every variant and on the real route.
+function checkPage(html: string): void {
+  // Outline: one h1, five h2, thirteen h3, no skipped level.
+  const levels = [...html.matchAll(/<h([1-6])[ >]/g)].map((match) =>
+    Number(match[1]),
+  );
+  expect(levels.filter((level) => level === 1)).toHaveLength(1);
+  expect(levels.filter((level) => level === 2)).toHaveLength(5);
+  expect(levels.filter((level) => level === 3)).toHaveLength(13);
+  expect(levels).toHaveLength(19);
+  let previous = 0;
+  for (const level of levels) {
+    expect(level - previous).toBeLessThanOrEqual(1);
+    previous = level;
+  }
+  // Every aria-labelledby resolves to an id of the page, and ids are unique.
+  const ids = [...html.matchAll(/ id="([^"]*)"/g)].map((match) => match[1]);
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const match of html.matchAll(/aria-labelledby="([^"]*)"/g)) {
+    expect(ids).toContain(match[1]);
+  }
+  // One accent-filled button.
+  expect(html.match(/btn--primary/g)).toHaveLength(1);
+  // Every link stays on this page or goes to the application.
+  const allowed = new Set([
+    "/",
+    "/#comment-ca-marche",
+    "#comment-ca-marche",
+    "#contenu",
+    "/mentions-legales",
+    `${BASE}/connexion`,
+    `${BASE}/connexion?next=/installer`,
+    `${BASE}/installer`,
+    `${BASE}/securite`,
+  ]);
+  const hrefs = [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map(
+    (match) => match[1] ?? "",
+  );
+  expect(hrefs.length).toBeGreaterThan(10);
+  expect(hrefs.filter((href) => !allowed.has(href))).toEqual([]);
+  // Honesty and voice rules over everything a person reads, the screen-reader text included.
+  const text = visibleText(html);
+  expect(text.includes("\u2014")).toBe(false);
+  expect(text.includes("\u2013")).toBe(false);
+  const lower = text.toLowerCase();
+  for (const phrase of [
+    "un clic",
+    "bout en bout",
+    "révolution",
+    "sans effort",
+    "en toute simplicité",
+    "!",
+    "€",
+    "desktop",
+    "mobile",
+    "iphone",
+    "android",
+    "claude code",
+    "claude.ai",
+    "[à compléter",
+    "[à confirmer",
+  ]) {
+    expect(lower.includes(phrase), phrase).toBe(false);
+  }
+}
+
+describe("the whole page tells nothing that is not shipped (D110, D116, D117, T-07-20, T-07-21)", () => {
+  it("holds the outline, the links, the single accent and the honesty rules in four variants", async () => {
+    for (const variant of VARIANTS) {
+      checkPage(await render(variant));
+    }
+  });
+
+  it("holds them on the real route too", async () => {
+    checkPage(await landing());
+  });
+
+  it("names no price and no plan, and says the test phase is free of charge", async () => {
+    const text = visibleText(await render());
+    expect(
+      text.includes("Pendant la phase de test, l'envoi n'est pas facturé."),
+    ).toBe(true);
+    expect(/\d\s*(?:€|euros?|\$)/.test(text)).toBe(false);
   });
 });
