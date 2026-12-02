@@ -6,10 +6,10 @@ current_phase: 08
 current_phase_name: Réponse en retour et boutons Copier
 status: verifying
 stopped_at: Completed 08-08-PLAN.md
-last_updated: "2026-12-02T16:53:02.378Z"
+last_updated: "2026-12-02T16:58:34.719Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 08 execution started
-state_head: cd5f21259ef411042975508189411cae824a519a
+state_head: 78157be8b8276a5f6c1d28a067344722eeefc80d
 progress:
   total_phases: 11
   completed_phases: 0
@@ -92,6 +92,7 @@ Recent decisions affecting current work:
 - [Phase 8]: 08-07: copy stays opt-in per call site (slug id + copy), /confirmer passes copy={false}; policy proven route by route over app.routes
 - [Phase 8]: 08-08: smoke reply-delivered matches the thread sentence plus the sender, never the sender alone; /messages may carry the page or the copy policy only
 - [Phase 8]: Quick M1 (2026-12-02): every reply_to_message call is held for the web confirmation (/confirmer/:id), read or not. Declared at the egress layer: each egress tool declares holdPolicy (no default), reply_to_message = always, send_message = after-read (unchanged); the reply tool's commit step fails closed. Copy-page CSP gains worker-src 'none'. Consequence: replies count against the held-request caps (5 per hour, 3 open).
+- [Phase 8]: Phase 8 déployée (commit 78157be, version cd2e32d7) : migration distante 0015 appliquée, reply_to_message en production avec retenue systématique (correctif M1), boutons Copier avec CSP_COPY incluant worker-src 'none' ; SMOKE PUBLIC OK, hopbrief.com 200. — Vérification human_needed sans écart ; revue de sécurité indépendante : aucun CRITICAL/HIGH, M1 corrigé avant déploiement.
 
 ### Pending Todos
 
