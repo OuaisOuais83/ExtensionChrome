@@ -254,7 +254,7 @@ describe("the sent pages", () => {
         )} caractères`;
         expect(strip(row), name).toContain(plain(sentLine));
         // Review pass 2: the « · » travels with the size, never dangling at the end of a line.
-        expect(row, name).toContain('</time> <span class="nobr">· ');
+        expect(row, name).toContain('</time> · <span class="nobr">');
       }
     });
 

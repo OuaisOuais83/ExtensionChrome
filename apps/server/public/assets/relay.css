@@ -624,6 +624,8 @@ main:focus {
   width: 100%;
   min-height: var(--control-h);
   padding-inline: var(--space-6);
+  /* A label that wraps keeps air above and below inside the pill (review pass 3). */
+  padding-block: var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -1691,6 +1693,8 @@ main:focus {
    in the hero, the security section and the footer, so nothing is unreachable). */
 .site-header--landing .nav {
   flex: 0 1 auto;
+  /* The pill ends on the content edge, not 8 px past it (review pass 3). */
+  margin-inline-end: 0;
 }
 
 .site-header--landing .nav li:not(:last-child) {

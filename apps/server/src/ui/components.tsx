@@ -627,13 +627,13 @@ export function EmailAddress(props: { value: string }) {
   );
 }
 
-// The second half of a metadata line, « · {text} »: the separator travels with what follows it, so
-// a wrapped line never ends on a dangling « · » (review pass 2). The leading space stays breakable.
+// The second half of a metadata line, « · {text} »: the separator stays with what precedes it, so a
+// wrapped line ends on « · » and never starts with one (review pass 3); the tail itself never breaks.
 export function MetaTail(props: { children: Child }) {
   return (
     <>
-      {" "}
-      <span class="nobr">· {props.children}</span>
+      {" · "}
+      <span class="nobr">{props.children}</span>
     </>
   );
 }
