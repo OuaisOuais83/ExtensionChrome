@@ -147,6 +147,9 @@ function InstallPath(props: GuideProps & { label: string }) {
       <CommandBlock
         label={fr(props.label)}
         text={COPY.prompt(env.PRODUCT_NAME)}
+        id="texte-pour-claude"
+        copy
+        copyWhat="le texte à donner à Claude"
       />
       <ApprovalDetails env={env} />
     </>
@@ -179,6 +182,9 @@ function WaitingPage(props: GuideProps) {
             <CommandBlock
               label={fr(COPY.waitPromptConnected)}
               text={COPY.prompt(env.PRODUCT_NAME)}
+              id="texte-pour-claude"
+              copy
+              copyWhat="le texte à donner à Claude"
             />
           </section>
         </>
@@ -236,6 +242,9 @@ function ReleasedPage(props: GuideProps) {
           <CommandBlock
             label={fr(COPY.releasedPromptConnected)}
             text={COPY.prompt(env.PRODUCT_NAME)}
+            id="texte-pour-claude"
+            copy
+            copyWhat="le texte à donner à Claude"
           />
           <div class="actions">
             <Button variant="link" href="/installer">

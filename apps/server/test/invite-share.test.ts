@@ -182,7 +182,9 @@ describe("P42 pending: link, share links, share text", {
     expect(text).toContain("Lien valable jusqu'au");
     expect(text).toContain("En attente");
     // The same link as the tool's, in a selectable block.
-    expect(html).toContain(`<code class="cmd" tabindex="0">${link}</code>`);
+    expect(html).toContain(
+      `<code class="cmd" tabindex="0" id="lien-invitation">${link}</code>`,
+    );
     // The backup code, formatted, with the page that takes it.
     expect(html).toContain(`>${created.code}</code>`);
     expect(text).toContain(

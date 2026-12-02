@@ -721,6 +721,9 @@ function HashSection(props: { row: SentRow }) {
         label={copy.hashLabel}
         text={props.row.contentSha256}
         hint={copy.hashHint}
+        id="empreinte-envoi"
+        copy
+        copyWhat="l'empreinte du reçu d'envoi"
       />
       <p>{fr(copy.hashSentence)}</p>
     </section>

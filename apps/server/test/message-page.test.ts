@@ -650,7 +650,9 @@ describe("the reading page after the acceptance", () => {
     expect(box).toContain("![i](https://evil.example/p.png)");
     expect(box).toContain("&lt;b&gt;CANARY&lt;/b&gt;");
     expect(box).not.toContain("<b>");
-    expect(html).not.toContain("<script");
+    expect((html.match(/<script[\s\S]*?<\/script>/g) ?? []).join("")).toBe(
+      '<script src="/assets/copier.js" defer=""></script>',
+    );
     expect(html).not.toMatch(/<img[\s>]/);
     expect(html).not.toMatch(/\sstyle=/);
   });

@@ -409,6 +409,8 @@ function ReadingPage(props: {
             }
             value={opened.canonical}
             hint={fr(COPY.copyHint)}
+            copy
+            copyWhat="le texte complet"
           />
           <div class="actions">
             <Button
@@ -428,11 +430,17 @@ function ReadingPage(props: {
             label={COPY.receiptHash}
             text={meta.contentSha256}
             hint={COPY.hashHint}
+            id="empreinte-recu"
+            copy
+            copyWhat="l'empreinte du reçu d'envoi"
           />
           <CommandBlock
             label={COPY.recomputedHash}
             text={opened.recomputedSha256}
             hint={COPY.hashHint}
+            id="empreinte-recalculee"
+            copy
+            copyWhat="l'empreinte recalculée"
           />
           <p class="match">
             <Icon name="check-circle" />
@@ -445,10 +453,16 @@ function ReadingPage(props: {
             <CommandBlock
               label={COPY.macLinux}
               text={`shasum -a 256 brief-${meta.id}.md`}
+              id="commande-mac-linux"
+              copy
+              copyWhat="la commande pour Mac ou Linux"
             />
             <CommandBlock
               label={COPY.windows}
               text={`certutil -hashfile brief-${meta.id}.md SHA256`}
+              id="commande-windows"
+              copy
+              copyWhat="la commande pour Windows"
             />
           </Details>
         </section>

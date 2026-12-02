@@ -25,6 +25,8 @@ export function OpenInClaude(props: { productName: string }) {
           "Si le texte n'apparaît pas dans Claude, collez-le : sélectionnez-le ici, copiez-le (Ctrl+C ou Cmd+C), puis collez-le dans Claude.",
         )}
         rows={2}
+        copy
+        copyWhat="le texte à coller dans Claude"
       />
     </section>
   );

@@ -691,6 +691,9 @@ function LinkPage(props: {
           label={COPY.blockLabel}
           text={link}
           hint={COPY.blockHint}
+          id="lien-invitation"
+          copy
+          copyWhat="le lien d'invitation"
         />
         <section class="flow-section">
           <h2>{COPY.shareHeading}</h2>

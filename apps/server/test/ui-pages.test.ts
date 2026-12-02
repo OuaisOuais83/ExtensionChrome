@@ -206,6 +206,7 @@ const CASES: PageCase[] = [
   },
   {
     name: "the one-time link page",
+    csp: "copy",
     status: 200,
     shell: "app",
     primary: 0,
@@ -623,6 +624,8 @@ function violations(
   if (testCase.noDanger) {
     rule(!html.includes("btn--danger"), "a danger-styled button");
   }
+  const ids = [...html.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]);
+  rule(new Set(ids).size === ids.length, "a duplicate id attribute");
   rule(!html.includes("<style"), "inline <style>");
   rule(!html.includes(" style="), "style attribute");
   if (testCase.script) {
@@ -1329,6 +1332,7 @@ const PHASE5_CASES: Phase5Case[] = [
     "app",
     (p) => `/envois/${p.ids.recalled}?msg=rappele`,
     A,
+    { copy: true },
   ),
   phase5Get(
     "/envois/:id, flash rappel-impossible",
@@ -1336,6 +1340,7 @@ const PHASE5_CASES: Phase5Case[] = [
     "app",
     (p) => `/envois/${p.ids.read}?msg=rappel-impossible`,
     A,
+    { copy: true },
   ),
   phase5Get(
     "/envois/:id, unknown (404)",
@@ -1357,6 +1362,7 @@ const PHASE5_CASES: Phase5Case[] = [
     "app",
     (p) => `/envois/${p.ids.corrupted}`,
     A,
+    { copy: true },
   ),
   // P24 /envois/:id/rappeler
   phase5Get(
@@ -1502,7 +1508,7 @@ const PHASE5_CASES: Phase5Case[] = [
     "app",
     () => "/messages",
     (p) => p.b.cookie,
-    { primary: undefined },
+    { primary: undefined, copy: true },
   ),
   phase5Get(
     "/messages/:id, decision (transparency)",
@@ -1510,7 +1516,7 @@ const PHASE5_CASES: Phase5Case[] = [
     "focus",
     (p) => `/messages/${p.ids.delivered}`,
     (p) => p.b.cookie,
-    { primary: undefined },
+    { primary: undefined, copy: true },
   ),
   phase5Get(
     "/messages/:id, reading, recall line",
@@ -1518,6 +1524,7 @@ const PHASE5_CASES: Phase5Case[] = [
     "app",
     (p) => `/messages/${p.ids.accepted}`,
     (p) => p.b.cookie,
+    { copy: true },
   ),
   phase5Get(
     "/messages/:id, reading, handed to Claude",
@@ -1525,6 +1532,7 @@ const PHASE5_CASES: Phase5Case[] = [
     "app",
     (p) => `/messages/${p.ids.read}`,
     (p) => p.b.cookie,
+    { copy: true },
   ),
   phase5Get(
     "/messages/:id, refused",
@@ -1873,6 +1881,7 @@ const PHASE6_CASES: Phase6Case[] = [
     "app",
     (w) => `/premiers-pas/${w.claimedWithClaude.invitationId}`,
     (w) => w.claimedWithClaude.cookie,
+    { copy: true },
   ),
   phase6Get(
     "/premiers-pas/:id, released, no Claude (R1)",
@@ -1880,7 +1889,7 @@ const PHASE6_CASES: Phase6Case[] = [
     "app",
     (w) => `/premiers-pas/${w.confirmed.invitationId}`,
     (w) => w.confirmed.cookie,
-    { primary: 1 },
+    { primary: 1, copy: true },
   ),
   phase6Get(
     "/premiers-pas/:id, released, Claude connected (R2)",
@@ -1888,6 +1897,7 @@ const PHASE6_CASES: Phase6Case[] = [
     "app",
     (w) => `/premiers-pas/${w.confirmedWithClaude.invitationId}`,
     (w) => w.confirmedWithClaude.cookie,
+    { copy: true },
   ),
   phase6Get(
     "/premiers-pas/:id, ended (E)",
@@ -1923,7 +1933,7 @@ const PHASE6_CASES: Phase6Case[] = [
       "app",
       (w) => `/partager/${id(w)}`,
       SENDER,
-      { copy: true },
+      { copy: state === "pending" },
     ),
   ),
   phase6Get(
@@ -2240,6 +2250,7 @@ const PHASE8_CASES: Phase8Case[] = [
     status: 200,
     shell: "app",
     primary: 0,
+    copy: true,
     load: async (w) => fetched("/messages", w.a.cookie),
   },
   {

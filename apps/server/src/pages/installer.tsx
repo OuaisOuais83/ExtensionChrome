@@ -168,6 +168,10 @@ const NOTIFY = {
     "Dans les réglages du connecteur {PRODUCT_NAME}, choisissez « Toujours autoriser » pour les deux outils de lecture, et pour eux seuls : « Lister les messages reçus » et « Ouvrir un message reçu ». Le premier montre l'expéditeur, la date et la taille de vos messages ; le second ne lit qu'un message que vous avez déjà accepté sur le site.",
   approvalSend:
     "Ne choisissez jamais « Toujours autoriser » pour l'outil « Envoyer un brief » : gardez la demande d'autorisation pour valider chaque envoi vous-même.",
+  // Correction W3 (phase 8): the reply tool also sends a message in the user's name, so it gets the
+  // same refusal. Its title is the one of the tool (reply_to_message).
+  approvalReply:
+    "Même consigne pour l'outil « Répondre à un message reçu » : ne choisissez jamais « Toujours autoriser », pour que chaque réponse envoyée en votre nom reste validée par vous.",
   approvalAccess:
     "Si Claude ne vérifie pas vos messages au début d'une conversation, réglez aussi l'accès aux outils de {PRODUCT_NAME} sur « Toujours disponible ».",
   codeSummary: "Dans Claude Code",
@@ -179,6 +183,8 @@ const NOTIFY = {
     "Règles à ajouter dans ~/.claude/settings.json, rubrique permissions, liste allow",
   codeRuleSend:
     "N'ajoutez jamais l'outil d'envoi « {SEND_RULE} » à cette liste : Claude Code doit continuer à vous demander avant chaque envoi.",
+  codeRuleReply:
+    "N'ajoutez pas non plus l'outil de réponse « {REPLY_RULE} » : Claude Code doit aussi vous demander avant chaque réponse envoyée.",
   codeStop: "Pour arrêter, retirez la phrase de ~/.claude/CLAUDE.md.",
   computerHeading: "Sur votre ordinateur",
   computerBody:
@@ -194,6 +200,7 @@ export function ApprovalDetails(props: { env: Pick<Env, "PRODUCT_NAME"> }) {
     <Details summary={fr(NOTIFY.approvalSummary)}>
       <p>{fr(fill(NOTIFY.approvalBody, values))}</p>
       <p>{fr(NOTIFY.approvalSend)}</p>
+      <p>{fr(NOTIFY.approvalReply)}</p>
       <p>{fr(fill(NOTIFY.approvalAccess, values))}</p>
     </Details>
   );
@@ -282,8 +289,20 @@ export function installStepItems(options: InstallStepItemsOptions): StepItem[] {
               </Button>
             </div>
             <p>{fr(COPY.fallback)}</p>
-            <CommandBlock label={COPY.nameLabel} text={productName} />
-            <CommandBlock label={COPY.addressLabel} text={`${base}/mcp`} />
+            <CommandBlock
+              label={COPY.nameLabel}
+              text={productName}
+              id="nom-connecteur"
+              copy
+              copyWhat="le nom du connecteur"
+            />
+            <CommandBlock
+              label={COPY.addressLabel}
+              text={`${base}/mcp`}
+              id="adresse-connecteur"
+              copy
+              copyWhat="l'adresse du connecteur"
+            />
           </>
         );
         break;
@@ -292,6 +311,9 @@ export function installStepItems(options: InstallStepItemsOptions): StepItem[] {
           <CommandBlock
             label={COPY.questionLabel}
             text={fr(fill(COPY.question, values))}
+            id="question-claude"
+            copy
+            copyWhat="la question à poser à Claude"
           />
         );
         break;
@@ -352,7 +374,13 @@ export function InstallerPage(props: InstallerPageProps) {
         <Steps items={items} />
         <Details summary={fr(COPY.codeSummary)}>
           <p>{fr(COPY.codeIntro)}</p>
-          <CommandBlock label={COPY.codeLabel} text={claudeCodeCommand(env)} />
+          <CommandBlock
+            label={COPY.codeLabel}
+            text={claudeCodeCommand(env)}
+            id="commande-claude-code"
+            copy
+            copyWhat="la commande"
+          />
           <p>{fr(fill(COPY.codeOutro, values))}</p>
         </Details>
         <Details summary={fr(COPY.orgSummary)}>
@@ -367,6 +395,9 @@ export function InstallerPage(props: InstallerPageProps) {
             label={NOTIFY.phraseLabel}
             text={preferencePhrase(productName)}
             hint={NOTIFY.phraseHint}
+            id="phrase-preference"
+            copy
+            copyWhat="la phrase pour vos préférences Claude"
           />
           <p>{fr(NOTIFY.where)}</p>
           <p>{fr(NOTIFY.stop)}</p>
@@ -381,12 +412,23 @@ export function InstallerPage(props: InstallerPageProps) {
             <CommandBlock
               label={NOTIFY.codeRuleLabel}
               text={`"mcp__${connectorSlug(env)}__list_inbox",\n"mcp__${connectorSlug(env)}__open_message"`}
+              id="regle-claude-code"
+              copy
+              copyWhat="la règle à ajouter"
             />
             <p>
               {fr(
                 NOTIFY.codeRuleSend.replace(
                   "{SEND_RULE}",
                   `mcp__${connectorSlug(env)}__send_message`,
+                ),
+              )}
+            </p>
+            <p>
+              {fr(
+                NOTIFY.codeRuleReply.replace(
+                  "{REPLY_RULE}",
+                  `mcp__${connectorSlug(env)}__reply_to_message`,
                 ),
               )}
             </p>

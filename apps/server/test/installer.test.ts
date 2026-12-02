@@ -15,7 +15,7 @@ import {
   REMINDERS_OFF_LINE,
 } from "../src/read/model-text.ts";
 import type { StaticFetcher } from "../src/static-assets.ts";
-import { CSP_PAGE } from "../src/ui/page.tsx";
+import { CSP_COPY } from "../src/ui/page.tsx";
 import { getJson, signInTestUser, TEST_EMAIL } from "./helpers/oauth-flow.ts";
 import { decode, page } from "./helpers/signin.ts";
 
@@ -91,7 +91,7 @@ describe("GET /installer signed out", () => {
   it("answers in the app shell with the exact page headers and the nav item current", async () => {
     const { response, html } = await page("/installer");
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
+    expect(response.headers.get("content-security-policy")).toBe(CSP_COPY);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(html).toContain(
       '<a href="/installer" aria-current="page">Installer</a>',
@@ -181,10 +181,10 @@ describe("GET /installer signed out", () => {
       "Si la fenêtre ne s'ouvre pas, ajoutez le connecteur à la main avec ce nom et cette adresse.",
     );
     expect(text).toContain(
-      `<p class="cmd-label">Nom du connecteur</p><code class="cmd" tabindex="0">${env.PRODUCT_NAME}</code>`,
+      `<p class="cmd-label">Nom du connecteur</p><code class="cmd" tabindex="0" id="nom-connecteur">${env.PRODUCT_NAME}</code>`,
     );
     expect(text).toContain(
-      `<p class="cmd-label">Adresse du connecteur</p><code class="cmd" tabindex="0">${env.PUBLIC_BASE_URL}/mcp</code>`,
+      `<p class="cmd-label">Adresse du connecteur</p><code class="cmd" tabindex="0" id="adresse-connecteur">${env.PUBLIC_BASE_URL}/mcp</code>`,
     );
     expect(text).toContain(
       "Touchez le texte ou cliquez dessus pour le sélectionner, puis copiez-le.",
@@ -194,7 +194,7 @@ describe("GET /installer signed out", () => {
   it("shows the question to ask Claude in step 6", async () => {
     const { text } = await page("/installer");
     expect(text).toContain(
-      `<code class="cmd" tabindex="0">À quel compte ${env.PRODUCT_NAME} suis-je relié ?</code>`,
+      `<code class="cmd" tabindex="0" id="question-claude">À quel compte ${env.PRODUCT_NAME} suis-je relié ?</code>`,
     );
   });
 
@@ -208,7 +208,9 @@ describe("GET /installer signed out", () => {
     const { html } = await page("/installer");
     expect(html).not.toContain("<style");
     expect(html).not.toContain(" style=");
-    expect(html).not.toContain("<script");
+    expect((html.match(/<script[\s\S]*?<\/script>/g) ?? []).join("")).toBe(
+      '<script src="/assets/copier.js" defer=""></script>',
+    );
     const hosts = [...html.matchAll(/(?:href|src)="(https?:\/\/[^"]*)"/g)].map(
       (match) => new URL(decode(match[1] ?? "")).origin,
     );
@@ -338,7 +340,7 @@ describe("Claude Code and organisation sections", () => {
     expect(text).toContain("Vous utilisez Claude Code ?");
     expect(text).toContain("Dans un terminal, lancez cette commande.");
     expect(text).toContain(
-      `<code class="cmd" tabindex="0">claude mcp add --transport http hopbrief ${env.PUBLIC_BASE_URL}/mcp</code>`,
+      `<code class="cmd" tabindex="0" id="commande-claude-code">claude mcp add --transport http hopbrief ${env.PUBLIC_BASE_URL}/mcp</code>`,
     );
     expect(text).toContain(
       `Puis, dans Claude Code, tapez /mcp et choisissez ${env.PRODUCT_NAME} pour vous connecter.`,
@@ -421,12 +423,13 @@ describe("the « Être prévenu d'un nouveau message » section", () => {
   it("renders the phrase exactly in a selectable block with its label and hint", async () => {
     const { html, text } = await page("/installer");
     expect(text).toContain(
-      `<p class="cmd-label">Phrase à copier dans vos préférences Claude</p><code class="cmd" tabindex="0">${PHRASE}</code><p class="cmd-hint">Touchez la phrase ou cliquez dessus pour la sélectionner, puis copiez-la.</p>`,
+      `<p class="cmd-label">Phrase à copier dans vos préférences Claude</p><code class="cmd" tabindex="0" id="phrase-preference">${PHRASE}</code><p class="cmd-hint">Touchez la phrase ou cliquez dessus pour la sélectionner, puis copiez-la.</p>`,
     );
     // Text to paste: plain spaces and ASCII apostrophes, never fr(), never U+00A0 or U+2019.
-    const raw = /<code class="cmd" tabindex="0">(Au début[^<]*)<\/code>/.exec(
-      html,
-    )?.[1];
+    const raw =
+      /<code class="cmd" tabindex="0"(?: id="[a-z-]+")?>(Au début[^<]*)<\/code>/.exec(
+        html,
+      )?.[1];
     expect(raw).toBeDefined();
     expect(raw).not.toContain("\u00a0");
     expect(raw).not.toContain("\u202f");
@@ -482,6 +485,20 @@ describe("the « Être prévenu d'un nouveau message » section", () => {
     );
   });
 
+  it("refuses « Toujours autoriser » for the reply tool as for the send tool, in the connector settings and in Claude Code", async () => {
+    const { text } = await page("/installer");
+    const section = sectionOf(text);
+    expect(section).toContain(
+      "Même consigne pour l'outil « Répondre à un message reçu » : ne choisissez jamais « Toujours autoriser », pour que chaque réponse envoyée en votre nom reste validée par vous.",
+    );
+    expect(section).toContain(
+      "N'ajoutez pas non plus l'outil de réponse « mcp__hopbrief__reply_to_message » : Claude Code doit aussi vous demander avant chaque réponse envoyée.",
+    );
+    // Never offered as a rule to copy: neither egress tool is in a copyable block.
+    expect(section).not.toContain('"mcp__hopbrief__reply_to_message"</code>');
+    expect(section).not.toContain('"mcp__hopbrief__send_message"</code>');
+  });
+
   it("holds the Claude Code disclosure with the memory file, the allow rule and the stop sentence", async () => {
     const { text } = await page("/installer");
     const section = sectionOf(text);
@@ -493,7 +510,7 @@ describe("the « Être prévenu d'un nouveau message » section", () => {
       "Pour que Claude Code liste et lise vos messages sans vous demander l'autorisation, ajoutez ces deux règles :",
     );
     expect(section).toContain(
-      `<p class="cmd-label">Règles à ajouter dans ~/.claude/settings.json, rubrique permissions, liste allow</p><code class="cmd" tabindex="0">"mcp__hopbrief__list_inbox",\n"mcp__hopbrief__open_message"</code>`,
+      `<p class="cmd-label">Règles à ajouter dans ~/.claude/settings.json, rubrique permissions, liste allow</p><code class="cmd" tabindex="0" id="regle-claude-code">"mcp__hopbrief__list_inbox",\n"mcp__hopbrief__open_message"</code>`,
     );
     expect(section).toContain(
       "N'ajoutez jamais l'outil d'envoi « mcp__hopbrief__send_message » à cette liste : Claude Code doit continuer à vous demander avant chaque envoi.",
@@ -523,13 +540,21 @@ describe("the « Être prévenu d'un nouveau message » section", () => {
 
   it("keeps the page contract: common policy, no script, no new primary button, no speed promise", async () => {
     const { response, html, text } = await page("/installer");
-    expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
-    expect(html).not.toContain("<script");
+    expect(response.headers.get("content-security-policy")).toBe(CSP_COPY);
+    expect((html.match(/<script[\s\S]*?<\/script>/g) ?? []).join("")).toBe(
+      '<script src="/assets/copier.js" defer=""></script>',
+    );
     expect(html).not.toContain("<style");
     expect(html).not.toContain(" style=");
     expect(primaryButtons(html)).toBe(1);
     expect(sectionOf(html)).not.toContain("btn--primary");
-    expect(sectionOf(html)).not.toContain("<button");
+    // Only the hidden copy buttons of its blocks (plan 08-07): no other button, no form.
+    expect(
+      sectionOf(html).replace(
+        /<div class="copy-control">[\s\S]*?<\/p><\/div>/g,
+        "",
+      ),
+    ).not.toContain("<button");
     expect(sectionOf(text).replace(/<[^>]*>/g, " ")).not.toMatch(HONESTY);
     expect(sectionOf(text)).not.toMatch(/instantané|en temps réel/i);
     // Heading order stays sequential: h1, the screen-reader h2, step h3s, then this h2 and its h3s.

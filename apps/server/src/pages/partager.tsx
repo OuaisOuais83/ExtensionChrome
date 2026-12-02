@@ -259,7 +259,14 @@ function PendingPage(props: PendingProps) {
             { term: COPY.state, detail: <StateTag state="pending" /> },
           ]}
         />
-        <CommandBlock label={COPY.linkLabel} text={link} hint={COPY.linkHint} />
+        <CommandBlock
+          label={COPY.linkLabel}
+          text={link}
+          hint={COPY.linkHint}
+          id="lien-invitation"
+          copy
+          copyWhat="le lien d'invitation"
+        />
         <section class="flow-section">
           <h2>{COPY.shareHeading}</h2>
           <div class="actions actions--pair">
@@ -280,6 +287,8 @@ function PendingPage(props: PendingProps) {
             value={text}
             hint={COPY.copyHint}
             rows={5}
+            copy
+            copyWhat="le texte à envoyer"
           />
         </section>
         <section class="flow-section">
@@ -289,6 +298,9 @@ function PendingPage(props: PendingProps) {
             label={COPY.backupLabel}
             text={formatCode(props.code)}
             hint={COPY.backupHint}
+            id="code-secours"
+            copy
+            copyWhat="le code de secours"
           />
         </section>
         <section class="consequences">

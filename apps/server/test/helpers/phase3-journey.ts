@@ -74,9 +74,10 @@ export async function invitationOf(
   );
   const ticketPath = created.headers.get("Location") ?? "";
   const shown = await page(ticketPath, inviter.cookie);
-  const link = /<code class="cmd" tabindex="0">([^<]*)<\/code>/.exec(
-    shown.html,
-  )?.[1];
+  const link =
+    /<code class="cmd" tabindex="0"(?: id="[a-z-]+")?>([^<]*)<\/code>/.exec(
+      shown.html,
+    )?.[1];
   if (!link) {
     throw new Error("the one-time page showed no link");
   }

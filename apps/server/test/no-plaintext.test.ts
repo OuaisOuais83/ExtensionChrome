@@ -167,9 +167,10 @@ describe("success criterion 5: no plaintext at rest, in logs, in e-mails or in K
     const location = created.headers.get("Location") ?? "";
     ticket = location.slice("/contacts/invitations/lien/".length);
     const shown = await page(location, alice.cookie);
-    const link = /<code class="cmd" tabindex="0">([^<]*)<\/code>/.exec(
-      shown.html,
-    )?.[1];
+    const link =
+      /<code class="cmd" tabindex="0"(?: id="[a-z-]+")?>([^<]*)<\/code>/.exec(
+        shown.html,
+      )?.[1];
     expect(link).toBeTruthy();
     rawToken = decode(link ?? "").slice(`${BASE}/invitations/`.length);
     expect(rawToken.length).toBeGreaterThan(20);

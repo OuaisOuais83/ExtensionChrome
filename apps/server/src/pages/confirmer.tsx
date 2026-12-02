@@ -613,6 +613,7 @@ function PendingPage(props: {
             label={COPY.technical.label}
             text={view.sha256}
             hint={COPY.technical.hint}
+            copy={false}
           />
           <p>{fr(COPY.technical.sentence)}</p>
         </Details>

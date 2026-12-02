@@ -125,7 +125,10 @@ function ticketOf(response: Response): string {
 
 // The link block of the one-time page: the only code.cmd.
 function shownLink(html: string): string | null {
-  const match = /<code class="cmd" tabindex="0">([^<]*)<\/code>/.exec(html);
+  const match =
+    /<code class="cmd" tabindex="0"(?: id="[a-z-]+")?>([^<]*)<\/code>/.exec(
+      html,
+    );
   return match?.[1] ? decode(match[1]) : null;
 }
 

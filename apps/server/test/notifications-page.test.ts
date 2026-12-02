@@ -1122,13 +1122,7 @@ describe("GET /notifications, the page script and its policy", () => {
 describe("every other page", () => {
   it("keeps the page policy, no script and no hidden attribute", async () => {
     const me = await user("p41-sc-other");
-    for (const path of [
-      "/messages",
-      "/installer",
-      "/securite",
-      "/appareils",
-      "/contacts",
-    ]) {
+    for (const path of ["/messages", "/securite", "/appareils", "/contacts"]) {
       const shown = await show(path, me.cookie);
       expect(shown.response.status, path).toBe(200);
       expect(shown.response.headers.get("Content-Security-Policy"), path).toBe(
@@ -1142,6 +1136,18 @@ describe("every other page", () => {
       CSP_PAGE_HEAD,
     );
     expect(signIn.html).not.toContain("<script");
+  });
+
+  it("gives /installer, which holds copy buttons, the page policy plus script-src 'self' and the one copier script (plan 08-07)", async () => {
+    const me = await user("p41-sc-copy");
+    const shown = await show("/installer", me.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(shown.response.headers.get("Content-Security-Policy")).toBe(
+      `${CSP_PAGE_HEAD}; script-src 'self'`,
+    );
+    expect(
+      (shown.html.match(/<script[\s\S]*?<\/script>/g) ?? []).join(""),
+    ).toBe('<script src="/assets/copier.js" defer=""></script>');
   });
 });
 

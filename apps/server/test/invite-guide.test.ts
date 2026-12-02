@@ -86,6 +86,9 @@ describe("P36 waiting, then released, for an invitee without a Claude", () => {
     expect(text).toContain(
       "Ne choisissez jamais « Toujours autoriser » pour l'outil « Envoyer un brief » : gardez la demande d'autorisation pour valider chaque envoi vous-même.",
     );
+    expect(text).toContain(
+      "Même consigne pour l'outil « Répondre à un message reçu » : ne choisissez jamais « Toujours autoriser »",
+    );
     // A disclosure, closed, never a step: the announced step count stays the data list's.
     expect(html.includes("<details open")).toBe(false);
     expect((html.match(/<li class="step/g) ?? []).length).toBe(STEPS);
@@ -121,7 +124,9 @@ describe("P36 waiting, then released, for an invitee without a Claude", () => {
       "Quand le message sera là, demandez à votre Claude :",
     );
     expect(
-      html.includes(`<code class="cmd" tabindex="0">${PROMPT}</code>`),
+      html.includes(
+        `<code class="cmd" tabindex="0" id="texte-pour-claude">${PROMPT}</code>`,
+      ),
     ).toBe(true);
     expect(text).toContain(
       "Vous avez ouvert ce lien depuis WhatsApp ou une autre application ?",
@@ -211,7 +216,9 @@ describe("P36 waiting, then released, for an invitee without a Claude", () => {
       "Un Claude est déjà relié à votre compte. Demandez-lui :",
     );
     expect(
-      html.includes(`<code class="cmd" tabindex="0">${PROMPT}</code>`),
+      html.includes(
+        `<code class="cmd" tabindex="0" id="texte-pour-claude">${PROMPT}</code>`,
+      ),
     ).toBe(true);
     expect(html.includes('href="/installer"')).toBe(true);
     expect(text).toContain("Relier un autre Claude");
@@ -250,7 +257,9 @@ describe("P36 waiting with a Claude, and the « déjà » flash", () => {
     );
     expect(text.includes("voici les")).toBe(false);
     expect(
-      waiting.html.includes(`<code class="cmd" tabindex="0">${PROMPT}</code>`),
+      waiting.html.includes(
+        `<code class="cmd" tabindex="0" id="texte-pour-claude">${PROMPT}</code>`,
+      ),
     ).toBe(true);
 
     // The two were already contacts before the invitation was confirmed.

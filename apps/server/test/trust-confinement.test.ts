@@ -514,9 +514,10 @@ describe("GET never writes", () => {
       expect(await inviterRows()).toBe(1);
 
       const first = await page(location, owner.cookie);
-      const link = /<code class="cmd" tabindex="0">([^<]*)<\/code>/.exec(
-        first.html,
-      )?.[1];
+      const link =
+        /<code class="cmd" tabindex="0"(?: id="[a-z-]+")?>([^<]*)<\/code>/.exec(
+          first.html,
+        )?.[1];
       expect(link).toBeDefined();
       expect(h1Of(first.html)).not.toBe("Ce lien a déjà été affiché");
 

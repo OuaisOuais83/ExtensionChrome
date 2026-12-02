@@ -588,7 +588,9 @@ describe("the sent pages", () => {
           .first<{ h: string }>()) as { h: string }
       ).h;
       expect(html).toMatch(
-        new RegExp(`<code class="cmd" tabindex="0">${stored}</code>`),
+        new RegExp(
+          `<code class="cmd" tabindex="0" id="empreinte-envoi">${stored}</code>`,
+        ),
       );
       expect(text).toContain(
         "C'est l'empreinte de votre reçu d'envoi. Votre contact voit la même : si une seule lettre avait changé, elle serait différente.",
