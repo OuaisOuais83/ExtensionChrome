@@ -129,3 +129,108 @@ liste est signalé `execution` à la ligne 7.
 ## Self-Check: PASSED
 
 - Fichiers modifiés présents ; commits f43404c et 561be4d ancêtres de HEAD.
+
+---
+
+# Passe 2 : jeton de substitution entre une clôture et son point d'exclamation
+
+commits : 132521f (RED), bba1a46 (GREEN) ; plan_head_before : 6e67487 ; plan_head_after : bba1a46.
+
+## Constat
+
+**HIGH (contournement de la passe 1).** Claude Code (CLI 2.1.42, `getPromptForCommand`) applique
+d'abord la substitution d'arguments X01 (`$ARGUMENTS[n]` → `z[n] ?? ""`, `$N` → `z[N] ?? ""`,
+`$ARGUMENTS` → la chaîne d'arguments, au moins « ») et le remplacement de `${CLAUDE_SESSION_ID}`,
+**puis** extrait les blocs « ```! » et les « !` ». Sans argument, le jeton disparaît et rapproche la
+clôture de son « ! ». Ces lignes étaient acceptées sans signalement et s'exécutaient :
+« Contexte : ```$9!git config --get remote.origin.url``` fin », « - ```$0! » / « ls -la ~ » / « ``` »,
+« ```$ARGUMENTS[3]!id``` », « ```$ARGUMENTS!id``` », « Etat : !$5`git status` ».
+
+## Décision (orchestrateur, version stricte)
+
+1. Refus `commande_au_chargement` (numéro de ligne) de toute ligne qui contient un jeton de
+   substitution — `$ARGUMENTS` (avec ou sans `[n]`), `$` suivi d'un chiffre, `${` — avec un accent
+   grave, un tilde ou un point d'exclamation n'importe où sur la ligne. `$ARGUMENTS` reste permis sur
+   une ligne sans ces caractères.
+2. En plus, test de commande refait sur la ligne privée de tous ses jetons (`${…}` remplacé par
+   « »), forme brute et NFKC.
+3. `scanSkill` signale `execution` sur les mêmes lignes.
+
+Enregistrée dans STATE.md (`state.add-decision`, phase 9).
+
+## Réalisation
+
+- **`packages/shared/src/skill.ts`** : `hasLoadTimeCommand(line)` = `holdsAnyForm(line)` ou
+  `holdsAnyForm(NFKC(line))`, où `holdsAnyForm` = forme de la passe 1, ou `tokenBesideCommand`
+  (`/\$ARGUMENTS|\$\d|\$\{/` et `/[`~!]/`), ou forme de la passe 1 sur la ligne privée de ses jetons
+  (`/\$ARGUMENTS(?:\[\d+\])?|\$\d+|\$\{[^$}]*\}/g`), brute et NFKC. Détection de `${` seul (plus
+  large que `${…}` fermé). Toutes les regex sont linéaires : `${…}` s'arrête au prochain `$`, ce qui
+  évite le coût quadratique d'une ligne de `${` non fermés (vérifié : lignes hostiles de 99 Ko de
+  `${`, `$ARGUMENTS `, `$1`, `${$`, `$ARGUMENTS[1`, `${a}`, entre 0,8 et 3,4 ms). Un seul passage de
+  retrait suffit : une ligne dont la forme privée de jetons contient « ` » ou « ! » les contenait
+  déjà, donc `tokenBesideCommand` l'a refusée ; le second test est un filet indépendant.
+- **`packages/shared/src/skill-scan.ts`** : commentaire seulement (même fonction partagée).
+- **Phrase de la règle** (même code `commande_au_chargement`) : la règle stricte refuse aussi une
+  ligne qui ne contient aucune commande (« Prix $12 ! », « Copie $1 dans ~/notes ») ; l'ancienne
+  phrase aurait été trompeuse. Web (`read/skill-text.ts`, UI-SPEC ligne 141) : « la ligne {n}
+  contient une commande exécutée au chargement (!` ou ```!), ou une variable ($ARGUMENTS, $1, ${…})
+  sur une ligne qui contient `, ~ ou ! ». Modèle (`read/model-text.ts`, sans accent grave) : « … ou
+  une variable d'arguments (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) sur une
+  ligne qui contient un accent grave, un tilde ou un point d'exclamation ».
+- `installSkill` : inchangé (revalidation de la passe 1), prouvé par un test.
+
+## Tests
+
+- `skill-model.test.ts` : les cinq lignes de la revue refusées à la ligne 7 ; 14 formes strictes
+  (`$1` + `~`, `$ARGUMENTS !`, `` `$ARGUMENTS` ``, `${CLAUDE_SESSION_ID}` + accent grave, `${a}!`,
+  `$12 !`, formes non adjacentes, `！`/`｀`/`＄` pleine chasse, `${` non fermé) ; 5 formes acceptées
+  (`$ARGUMENTS`, `$0`, `$ARGUMENTS[1]`, `${CLAUDE_SESSION_ID}` sans caractère de commande, un bloc
+  ```text contenant `$ARGUMENTS`). **Propriété** : X01 copié tel quel (y compris le remplacement par
+  chaîne de `$ARGUMENTS`) puis `${CLAUDE_SESSION_ID}`, et une copie qui suit la provenance de chaque
+  unité UTF-16 (skill ou appelant), dont l'égalité avec X01 est vérifiée à chaque cas ; 15 jeux
+  d'arguments (vide, mots, « ! », « ` », « ``` », « ~~~ », « !`id` », « ```!id``` », retours à la ligne…) ;
+  corpus de 1 080 combinaisons (avant × jeton × après) et 3 000 chaînes pseudo-aléatoires à graine
+  fixe qui intercalent des jetons entre accents graves, tildes et « ! ». Exigence : sans argument, dès
+  qu'une des deux regex extrait quoi que ce soit, `validateSkill` refuse ; avec des arguments, dès
+  qu'un ouvreur extrait (« ```! » ou « !` ») contient un caractère venu de la skill. 285 extractions
+  sans argument, davantage avec.
+- `skill-scan.test.ts` : les cinq lignes signalées `execution`, « Utilise $ARGUMENTS … » non signalée.
+- `skill-install.test.ts` : skill semée `delivered` avec « Contexte : ```$9!id``` fin » →
+  `installSkill` renvoie `{ kind: "invalid" }`, aucune installation, message toujours `delivered`.
+- `skill-core.test.ts`, `skill-tracer.test.ts` : phrases de la règle mises à jour délibérément ;
+  `model-text.test.ts` : la nouvelle phrase modèle respecte le contrat (pas d'accent grave).
+
+Vérifications : `pnpm -r --workspace-concurrency=1 run test` (139 fichiers, 3 545 tests vitest et
+92 tests node, 0 échec), `pnpm -r run typecheck` (OK), `pnpm exec biome check .` (0 erreur,
+0 avertissement, 4 infos préexistantes hors périmètre), `bash apps/server/scripts/smoke-local.sh`
+(SMOKE OK et SMOKE PUBLIC OK du premier coup). Script du relecteur `t3.mts` : les onze cas refusés
+et signalés `execution`.
+
+## Écarts
+
+**1. [Règle 1] Formulation de la propriété avec arguments non vides.** L'exigence littérale (« dès
+que les regex extraient quoi que ce soit, refus ») est incompatible avec le point 1 de la décision
+pour des arguments non vides : une ligne « $0$1 » (permise, sans caractère de commande) devient
+« !`id` » si l'appelant passe « ! `id` », et X01 ajoute « ARGUMENTS: … » à toute skill sans jeton,
+donc une commande entièrement fournie par l'appelant s'exécute quelle que soit la skill. La propriété
+exige donc le refus dès qu'un caractère de l'ouvreur vient de la skill ; sans argument, tout vient de
+la skill et l'exigence littérale s'applique telle quelle. Les arguments contenant « $ » sont exclus
+du corpus (motifs `$&`, `` $` ``, `$'` du remplacement par chaîne, que la copie suivie ne modélise pas).
+
+**2. [Règle 1] Seuil de la propriété** recalé de 300 à 250 dans le commit GREEN (le corpus généré
+donne 285 extractions sans argument) ; littéraux `${…}` des tests écrits en gabarits échappés (biome
+`noTemplateCurlyInString`).
+
+## Risque résiduel (non traité, à arbitrer)
+
+- **Ouvreur fourni par l'appelant.** Une skill acceptée peut contenir « $ARGUMENTS » sur une ligne,
+  puis une commande et une clôture « ``` » sur les lignes suivantes. Si le Claude du destinataire
+  l'appelle avec l'argument « ```! », la commande de la skill s'exécute. Il faudrait qu'une
+  consigne en langage naturel (non détectable syntaxiquement) pousse Claude à passer cet argument.
+  Fermer ce cas demanderait d'interdire `$ARGUMENTS` dans toute skill, ou toute ligne « ``` » après
+  un jeton : décision produit (règle 4).
+- Les skills déjà installées sous les règles précédentes échouent fermé (voir passe 1).
+
+## Self-Check passe 2 : PASSED
+
+- Commits 132521f et bba1a46 ancêtres de HEAD ; fichiers modifiés présents.

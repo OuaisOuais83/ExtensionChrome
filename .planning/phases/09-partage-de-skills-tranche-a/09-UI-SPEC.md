@@ -138,7 +138,7 @@ Log route templates added (S22): `/skills`, `/skills/envoyer`, `/skills/:id`, `/
 | `licence_invalide` | la licence doit faire au plus 200 caractères |
 | `compatibilite_invalide` | le champ compatibility doit faire au plus 500 caractères |
 | `metadata_invalide` | le champ metadata doit contenir au plus 20 paires nom : valeur simples |
-| `commande_au_chargement` | la ligne {n} contient une commande exécutée au chargement (!` ou ```!) |
+| `commande_au_chargement` | la ligne {n} contient une commande exécutée au chargement (!` ou ```!), ou une variable ($ARGUMENTS, $1, ${…}) sur une ligne qui contient `, ~ ou ! |
 | `pas_skill_md` (web only) | déposez le seul fichier SKILL.md : une archive .zip ou un autre fichier n'est pas accepté |
 
 ### Model-facing text (phase-4 contract: no markdown, no imperative, no tool name in answers, plain URLs, ASCII spaces)
