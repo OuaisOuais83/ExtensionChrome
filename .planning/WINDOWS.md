@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 64
+open_count: 66
 waived_count: 1
 fixed_count: 11
-total_count: 76
-last_updated: 2026-12-02T20:51:48.910Z
+total_count: 78
+last_updated: 2026-12-02T21:25:18.635Z
 ---
 
 # Broken Windows Ledger
@@ -91,6 +91,8 @@ last_updated: 2026-12-02T20:51:48.910Z
 | 74 | 9 | deviation | apps/server/src/pages/skill.tsx |  | 09-06: the mark-removed form of /skills/:id posts to /skills/<id>/retiree, a route created in 09-08; until then the form answers 404. The deploy gate of the phase (no deploy before 09-10) covers it. Field names: checkbox name retiree, value oui | fixed |  | 2026-12-02T19:47:15.636Z | 2026-12-02T20:51:48.766Z |
 | 75 | 9 | unrun-verify | apps/server/src/pages/skill.tsx |  | OWNER CHECK PENDING (09-08): at 320 and 768 px in both themes, /skills/<id> with the mark-removed field error (422, summary then checkbox error), /confirmer/<id> carrying the D144 notice (brief, invitation, reply, skill variants, with and without the author line), and the sender's /envois/<id> of an installed skill whose text is erased (« n'en garde plus le texte ») | open |  | 2026-12-02T20:51:48.840Z |  |
 | 76 | 9 | deviation | apps/server/src/pages/confirmer.tsx |  | 09-08: when a brief or invitation is held only because a received skill is installed (no read happened), /confirmer swaps its lead and the line above the text (the phase-8 wording claims « Votre Claude a lu un message reçu »), a copy addition beyond UI-SPEC D144 to keep the page true; also the checkbox ChoiceField gained an error state and set_reminders' skill refusal adds {base}/notifications to the model-text URL allow-list | open |  | 2026-12-02T20:51:48.910Z |  |
+| 77 | 9 | unrun-verify | apps/server/src/pages/message.tsx |  | OWNER CHECK PENDING (09-09): at 320 and 768 px in both themes, the version section of /messages/<id> (diff list with signs and colours, folded runs, the 'Trop de différences' sentence), /skills/<id> replaced, /envois/<id>/retirer (installed and undecided wording), /envois/<id> withdrawable and withdrawn, and the skill_withdrawn e-mail in a real mail client (layout, link, wording). | open |  | 2026-12-02T21:25:18.561Z |  |
+| 78 | 9 | deviation | apps/server/src/pages/envois.tsx |  | 09-09: copy additions beyond UI-SPEC D145 for the owner to review: the withdrawal of a skill nobody decided yet (confirmation body 'Votre contact ne l'a pas encore examinée... n'est pas prévenu par e-mail', flash 'Skill retirée. Votre contact ne peut plus l'ouvrir.', redirect ?msg=retiree-non-installee), the retired-skill sentence that keeps the contact's copy, the 'retrait-impossible' flash, the section above the action on /envois/<id>, and the singular '… 1 ligne inchangée' of the diff gap. | open |  | 2026-12-02T21:25:18.635Z |  |
 
 ````json
 [
@@ -1079,6 +1081,32 @@ last_updated: 2026-12-02T20:51:48.910Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T20:51:48.910Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 77,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/src/pages/message.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (09-09): at 320 and 768 px in both themes, the version section of /messages/<id> (diff list with signs and colours, folded runs, the 'Trop de différences' sentence), /skills/<id> replaced, /envois/<id>/retirer (installed and undecided wording), /envois/<id> withdrawable and withdrawn, and the skill_withdrawn e-mail in a real mail client (layout, link, wording).",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T21:25:18.561Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 78,
+    "kind": "deviation",
+    "phase": "9",
+    "file": "apps/server/src/pages/envois.tsx",
+    "line": null,
+    "description": "09-09: copy additions beyond UI-SPEC D145 for the owner to review: the withdrawal of a skill nobody decided yet (confirmation body 'Votre contact ne l'a pas encore examinée... n'est pas prévenu par e-mail', flash 'Skill retirée. Votre contact ne peut plus l'ouvrir.', redirect ?msg=retiree-non-installee), the retired-skill sentence that keeps the contact's copy, the 'retrait-impossible' flash, the section above the action on /envois/<id>, and the singular '… 1 ligne inchangée' of the diff gap.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T21:25:18.635Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 09
 current_phase_name: Partage de skills, tranche A
 status: executing
-stopped_at: Completed 09-08-PLAN.md
-last_updated: "2026-12-02T20:52:45.227Z"
+stopped_at: Completed 09-09-PLAN.md
+last_updated: "2026-12-02T21:26:16.017Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: 02b15e74542c827983a0569ee9ab7eb92bcd8b17
+state_head: ee6119fcc658a34af4ef58a6d688458a40f860b2
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 18
-  completed_plans: 16
+  completed_plans: 17
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 09 (Partage de skills, tranche A) — EXECUTING
-Plan: 9 of 10
+Plan: 10 of 10
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 09 execution started
 
@@ -74,6 +74,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 09 P06 | 50min | 2 tasks | 12 files |
 | Phase 9 P07 | 45min | 2 tasks | 20 files |
 | Phase 9 P08 | 70min | 2 tasks | 21 files |
+| Phase 9 P09 | 40min | 2 tasks | 22 files |
 
 ## Accumulated Context
 
@@ -117,6 +118,8 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-06: the archive is stamped from installed_at only (I2) and built from the installed copy, never from the message; replaced_at must equal the successor's installed_at (09-09)
 - [Phase 9]: 09-07: generic recall excludes canon_v 3 in SQL and on the page; /skills lists up to 50 installs, name opened from the sealed copy; open_message on a skill goes through the B3 gate
 - [Phase 9]: 09-08: the hold of an installed skill is a second source of readTaint (cause skill, no time limit); only the person's removal or a replacement ends it; marking removed erases the original skill message and its wraps in the same batch (B3)
+- [Phase 9]: 09-09: a version replaces the previous install only inside the person's own install batch (copy purged, original message erased); the sender's withdrawal writes only withdrawn_at and never lifts the hold
+- [Phase 9]: 09-09: skill_withdrawn notification keyed by message id, written only by the batch that set withdrawn_at at that instant; e-mail carries sender address, send date and the install link only
 
 ### Pending Todos
 
@@ -148,8 +151,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T20:52:45.081Z
-Stopped at: Completed 09-08-PLAN.md
+Last session: 2026-12-02T21:26:15.876Z
+Stopped at: Completed 09-09-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
