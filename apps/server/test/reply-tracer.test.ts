@@ -290,6 +290,15 @@ describe("confirmation page", () => {
       expect(decode(title)).toBe(`Confirmer un envoi — ${env.PRODUCT_NAME}`);
     });
 
+    it("says every reply waits for confirmation, never only « after each reading » (quick M1)", () => {
+      const text = strip(shown.html);
+      expect(text).not.toContain("Après chaque lecture");
+      expect(text).not.toContain("après chaque lecture");
+      expect(text).toContain(
+        "C'est pourquoi chaque réponse attend votre confirmation sur cette page.",
+      );
+    });
+
     it("shows the destination, the message answered and the warning in the specified order", () => {
       const text = strip(shown.html);
       const order = [

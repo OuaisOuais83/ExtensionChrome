@@ -235,7 +235,10 @@ const COPY = {
   reply: {
     heading: "Confirmer cette réponse ?",
     lead: (product: string) =>
-      `Votre Claude a lu un message reçu, puis a préparé cette réponse. Après chaque lecture, ${product} attend votre accord : rien ne part tant que vous n'avez pas confirmé.`,
+      `Votre Claude a préparé cette réponse. ${product} attend votre accord pour chaque réponse : rien ne part tant que vous n'avez pas confirmé.`,
+    // Every reply is held (quick fix M1, 2026-12-02), read or not: the « why » text says so.
+    whyBody:
+      "Une réponse part toujours vers l'auteur du message reçu. Si ce message contenait des consignes écrites pour votre Claude, la réponse pourrait les suivre. C'est pourquoi chaque réponse attend votre confirmation sur cette page. Aucun outil du service ne peut la donner à votre place. Un agent qui pilote votre navigateur reste toutefois une limite connue de ce contrôle.",
     destinedTo: "Cette réponse est destinée à",
     inReplyTo: "En réponse à",
     inReplyToFact: (email: string, at: string) =>
@@ -663,7 +666,13 @@ function PendingPage(props: {
           </form>
         </div>
         <Details summary={COPY.why.summary}>
-          <p>{fr(COPY.why.body(fmtDuration(TAINT_TTL_MS)))}</p>
+          <p>
+            {fr(
+              isReply
+                ? COPY.reply.whyBody
+                : COPY.why.body(fmtDuration(TAINT_TTL_MS)),
+            )}
+          </p>
           <p>
             <a href="/securite#limites">{COPY.why.link}</a>
           </p>
