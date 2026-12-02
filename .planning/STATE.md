@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 milestone: v2.0
 milestone_name: Jalon 2
-current_phase: 08
-current_phase_name: Réponse en retour et boutons Copier
-status: verifying
-stopped_at: Completed 08-08-PLAN.md
-last_updated: "2026-12-02T16:58:34.719Z"
+current_phase: 9
+current_phase_name: Partage de skills, tranche A
+status: executing
+stopped_at: Phase 9 planned (10 plans)
+last_updated: "2026-12-02T17:23:41.802Z"
 last_activity: 2026-12-02
-last_activity_desc: Phase 08 execution started
-state_head: 78157be8b8276a5f6c1d28a067344722eeefc80d
+last_activity_desc: Phase 09 planned
+state_head: a1e19a9bef3e0c9a344e8652125628970866bbb1
 progress:
   total_phases: 11
   completed_phases: 0
-  total_plans: 8
+  total_plans: 18
   completed_plans: 8
   percent: 0
 ---
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 ## Current Position
 
-Phase: 08 (Réponse en retour et boutons Copier) — EXECUTING
-Plan: 8 of 8
-Status: Phase complete — ready for verification
-Last activity: 2026-12-02 — Phase 08 execution started
+Phase: 9 (Partage de skills, tranche A) — READY TO EXECUTE
+Plan: 0 of 10
+Status: Ready to execute
+Last activity: 2026-12-02 — Phase 09 planned (10 plans)
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -93,6 +93,8 @@ Recent decisions affecting current work:
 - [Phase 8]: 08-08: smoke reply-delivered matches the thread sentence plus the sender, never the sender alone; /messages may carry the page or the copy policy only
 - [Phase 8]: Quick M1 (2026-12-02): every reply_to_message call is held for the web confirmation (/confirmer/:id), read or not. Declared at the egress layer: each egress tool declares holdPolicy (no default), reply_to_message = always, send_message = after-read (unchanged); the reply tool's commit step fails closed. Copy-page CSP gains worker-src 'none'. Consequence: replies count against the held-request caps (5 per hour, 3 open).
 - [Phase 8]: Phase 8 déployée (commit 78157be, version cd2e32d7) : migration distante 0015 appliquée, reply_to_message en production avec retenue systématique (correctif M1), boutons Copier avec CSP_COPY incluant worker-src 'none' ; SMOKE PUBLIC OK, hopbrief.com 200. — Vérification human_needed sans écart ; revue de sécurité indépendante : aucun CRITICAL/HIGH, M1 corrigé avant déploiement.
+- [Phase 9]: Phase 9 planning 2026-12-02 (orchestrator E1-E12 + delegate S1-S24, see phases/09-*/09-CONTEXT.md): new egress tool share_skill (holdPolicy always, commit fails closed) + web deposit /skills/envoyer, both ending on /confirmer/:id with exact raw text, flags and SHA-256; skill = third content kind (canon_v 3, canonical = normalised SKILL.md, sealed {v:3,text}); strict frontmatter subset parser in packages/shared (power fields and non-standard fields refused with named rule, 100 000 bytes, reserved names, load-time commands); install = web decision only (generic /accepter closed to canon_v 3) writing skill_install with a Vault-sealed copy kept until marked removed/replaced (rewrap covered); .zip written by a dependency-free stored writer (no npm library, so no legitimacy check needed); hold rule = readTaint second source (cause skill: any active install), lifted only by « marquer comme retirée » (checkbox) or replacement, never by sender withdrawal; versions diffed with a shared Myers line diff (reused by BRIEF-01); withdrawal = skill-only recall + skill_withdrawn e-mail (notification table rebuilt in 0016); no new nav item.
+- [Phase 9]: Phase 9 process: no Agent tool in this session; research addendum, UI-SPEC (D133-D150, P71-P84), UI check, 10 plans and plan check done inline by the planning delegate; plan-structure checker green on all 10 plans after one R1 fix; command-path and failure-direction checks ok; anchor re-set to a1e19a9 after the concurrent phase-8 copy fix ae354ae (/confirmer why body per variant, integrated in D143/D144).
 
 ### Pending Todos
 
@@ -130,4 +132,4 @@ Resume file: None
 
 ## Operator Next Steps
 
-- Execute phase 8 with /gsd-execute-phase 8 (8 plans, strictly sequential waves 1-8, main tree)
+- Execute phase 9 with /gsd-execute-phase 9 (10 plans, strictly sequential waves 1-10, main tree, sonnet executor; no deploy, wrangler.jsonc untouched)

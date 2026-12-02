@@ -11,7 +11,7 @@
     {
       "number": "9",
       "name": "Partage de skills, tranche A",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "10",
@@ -61,8 +61,8 @@
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step (verify)",
-    "reason": "Phase 1 of 11 · 0% · ready to verify"
+    "label": "Advance to the next step",
+    "reason": "Phase 2 of 11 · 0% · executing"
   },
-  "updated_at": "2026-12-02T16:19:46.741Z"
+  "updated_at": "2026-12-02T17:23:00.159Z"
 }
