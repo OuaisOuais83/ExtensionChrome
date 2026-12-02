@@ -80,7 +80,7 @@ export function readStoredZip(bytes: Uint8Array): ReadArchive {
   if (centralOffset + centralSize !== endOffset) {
     fail("central directory does not end where the end record starts");
   }
-  const decoder = new TextDecoder("ascii", { fatal: true });
+  const decoder = new TextDecoder("ascii", { fatal: true, ignoreBOM: false });
   const entries: ReadEntry[] = [];
   let cursor = centralOffset;
   for (let index = 0; index < total; index += 1) {
