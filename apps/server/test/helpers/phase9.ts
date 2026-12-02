@@ -2,6 +2,7 @@
 // connected Claude each), a valid SKILL.md, and a skill taken through the real send core: committed
 // or held. Test-only: nothing here is imported by src/. Escape every invisible character of a test
 // text as \uXXXX: the edit tool may write the raw character.
+import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { holdSend } from "../../src/core/policy/egress.ts";
 import {
@@ -9,8 +10,10 @@ import {
   type PreparedSend,
   prepareResolved,
 } from "../../src/core/send-message.ts";
+import { BASE } from "./oauth-flow.ts";
 import type { ClaudeAccount } from "./phase3.ts";
 import { candidateOf, ringOf } from "./phase8.ts";
+import { freshIp } from "./signin.ts";
 
 // A valid skill of the standard subset (name, description, one body line). The name is the only
 // thing a suite usually varies; the text is otherwise stable so its hash is predictable.
@@ -92,4 +95,46 @@ export async function heldSkill(
     throw new Error(`skill not held: ${held.code}`);
   }
   return { prepared, pendingId: held.pendingId };
+}
+
+// A multipart POST of the deposit page (plan 09-05): the body is serialised once so that the request
+// carries an exact Content-Length, like a browser form. `file` is the one file field; `fields` are
+// the plain text fields. The Origin is the public base unless the caller overrides it.
+export async function postMultipart(
+  path: string,
+  parts: {
+    fields?: Record<string, string>;
+    file?: { field: string; name: string; bytes: string | Uint8Array };
+  },
+  options: { cookie?: string; headers?: Record<string, string> } = {},
+): Promise<Response> {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(parts.fields ?? {})) {
+    form.set(key, value);
+  }
+  if (parts.file) {
+    form.set(
+      parts.file.field,
+      new File([parts.file.bytes as BlobPart], parts.file.name, {
+        type: "application/octet-stream",
+      }),
+    );
+  }
+  const serial = new Response(form);
+  const body = new Uint8Array(await serial.arrayBuffer());
+  const headers: Record<string, string> = {
+    "Content-Type": serial.headers.get("content-type") ?? "",
+    "CF-Connecting-IP": freshIp(),
+    Origin: BASE,
+    ...options.headers,
+  };
+  if (options.cookie) {
+    headers.Cookie = options.cookie;
+  }
+  return SELF.fetch(`${BASE}${path}`, {
+    method: "POST",
+    redirect: "manual",
+    headers,
+    body,
+  });
 }

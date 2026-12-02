@@ -187,6 +187,9 @@ export const PHASE9_CSS_CLASSES: readonly string[] = [
   // 09-04: the raw text of a skill as an ordered list, one item per line.
   "skill-source",
   "skill-line",
+  // 09-05: the text area and the file field of the deposit page.
+  "input--area",
+  "input--file",
 ];
 
 // The one definition of the stylesheet class set (single definition since 07-01): the as-built set of
