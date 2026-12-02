@@ -281,7 +281,7 @@ describe("the one-time link page", () => {
     expect(first.html).toMatch(/<div class="alert alert--warn"/);
     expect(body).toContain("Lien à envoyer");
     expect(body).toContain(
-      "Touchez ou cliquez le lien pour le sélectionner, puis copiez-le.",
+      "Touchez le lien ou cliquez dessus pour le sélectionner, puis copiez-le.",
     );
     expect(first.text).toMatch(/<h2[^>]*>Ou l'envoyer directement<\/h2>/);
 

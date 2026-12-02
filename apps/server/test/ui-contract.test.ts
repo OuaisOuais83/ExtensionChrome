@@ -1215,7 +1215,7 @@ describe("components", () => {
 
   it("CommandBlock keeps its default hint and accepts another one", () => {
     expect(render(CommandBlock({ label: "L", text: "T" }))).toContain(
-      "Touchez ou cliquez le texte pour le sélectionner, puis copiez-le.",
+      "Touchez le texte ou cliquez dessus pour le sélectionner, puis copiez-le.",
     );
     expect(
       render(

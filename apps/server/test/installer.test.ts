@@ -187,7 +187,7 @@ describe("GET /installer signed out", () => {
       `<p class="cmd-label">Adresse du connecteur</p><code class="cmd" tabindex="0">${env.PUBLIC_BASE_URL}/mcp</code>`,
     );
     expect(text).toContain(
-      "Touchez ou cliquez le texte pour le sélectionner, puis copiez-le.",
+      "Touchez le texte ou cliquez dessus pour le sélectionner, puis copiez-le.",
     );
   });
 
@@ -421,7 +421,7 @@ describe("the « Être prévenu d'un nouveau message » section", () => {
   it("renders the phrase exactly in a selectable block with its label and hint", async () => {
     const { html, text } = await page("/installer");
     expect(text).toContain(
-      `<p class="cmd-label">Phrase à copier dans vos préférences Claude</p><code class="cmd" tabindex="0">${PHRASE}</code><p class="cmd-hint">Touchez ou cliquez la phrase pour la sélectionner, puis copiez-la.</p>`,
+      `<p class="cmd-label">Phrase à copier dans vos préférences Claude</p><code class="cmd" tabindex="0">${PHRASE}</code><p class="cmd-hint">Touchez la phrase ou cliquez dessus pour la sélectionner, puis copiez-la.</p>`,
     );
     // Text to paste: plain spaces and ASCII apostrophes, never fr(), never U+00A0 or U+2019.
     const raw = /<code class="cmd" tabindex="0">(Au début[^<]*)<\/code>/.exec(

@@ -513,7 +513,7 @@ describe("confirmation page", () => {
       expect(shown.text).toContain("Empreinte SHA-256 du texte");
       expect(shown.html).toContain(seeded.sha256);
       expect(shown.text).toContain(
-        "Touchez ou cliquez l'empreinte pour la sélectionner, puis copiez-la.",
+        "Touchez l'empreinte ou cliquez dessus pour la sélectionner, puis copiez-la.",
       );
       expect(shown.text).toContain(
         "Cette empreinte figurera dans le reçu de l'envoi et sera la même chez votre contact : si une seule lettre change, elle change aussi.",
