@@ -41,8 +41,10 @@ export const CSP_AUTHORIZE =
 export const CSP_NOTIFICATIONS = `${CSP_PAGE}; script-src 'self'; connect-src 'self'; worker-src 'self'`;
 
 // The page policy plus the one same-origin copy script, nothing else (no connect-src: the script
-// makes no request). Never asked for by a route: renderPage picks it from the content.
-export const CSP_COPY = `${CSP_PAGE}; script-src 'self'`;
+// makes no request). worker-src 'none' (quick task M1 hardening): without it worker-src falls back
+// to script-src 'self', so a same-origin script (activer.js, the push sw.js) could register a
+// service worker from a copy page. Never asked for by a route: renderPage picks it from the content.
+export const CSP_COPY = `${CSP_PAGE}; script-src 'self'; worker-src 'none'`;
 
 export const COPY_SCRIPT_TAG =
   '<script src="/assets/copier.js" defer=""></script>';
