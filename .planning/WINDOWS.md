@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 49
+open_count: 51
 waived_count: 1
 fixed_count: 7
-total_count: 57
-last_updated: 2026-12-02T03:23:38.679Z
+total_count: 59
+last_updated: 2026-12-02T15:11:06.131Z
 ---
 
 # Broken Windows Ledger
@@ -72,6 +72,8 @@ last_updated: 2026-12-02T03:23:38.679Z
 | 55 | 7 | deviation | apps/server/src/pages/confirmer.tsx |  | 07 review pass 2 (2026-12-02) OWNER: D27 button order on a phone. Stacked under 40 rem, /confirmer shows [Annuler l'envoi] above [Confirmer l'envoi (primary)] while the message decision page shows [Accepter ce message (primary)] above [Refuser ce message]; the reviewer finds the two stacks inconsistent on mobile. Locked by 04-UI-SPEC D27 (see #49); kept | open |  | 2026-12-02T03:17:48.960Z |  |
 | 56 | 7 | deviation | apps/server/src/ui/components.tsx |  | 07 review pass 2 (2026-12-02) nice-to-have not applied: on /messages/:id the two SHA-256 fingerprint boxes (CommandBlock) share the sunken fill of the untrusted body above them. D100 invariant 2 names CommandBlock in the reserved sunken set (with Untrusted and screenshot frames), and they keep the hairline --color-rule border and the mono face, unlike the Untrusted box (control border, raised label band). Kept; owner to decide whether CommandBlock should leave the reserved set | open |  | 2026-12-02T03:17:49.058Z |  |
 | 57 | 7 | todo | apps/server/src/pages/confirmer.tsx |  | 07 review pass 2 (2026-12-02), seen on the re-render: addresses inside running sentences still break at their hyphen on narrow lines (/installer « Connecté en tant que smoke-/bd038… », the /confirmer decision line « … à smoke-/cf9cb… » even at 1440, « Vous êtes connecté(e) avec … »). EmailAddress now covers the heading-size address of /confirmer and the decision page only; extending it to sentence text needs the copy helpers to return markup | open |  | 2026-12-02T03:23:38.679Z |  |
+| 58 | 8 | todo | apps/server/src/pages/confirmer.tsx |  | 08-04: the decided variants of /confirmer/:id (already confirmed, cancelled, expired) still use the brief wording (« Cet envoi a déjà été confirmé ») for a held reply; UI-SPEC D125 gives reply wording only for the open page, the cap refusal and « ne peut plus partir ». Left as is, owner may ask for reply wording later | open |  | 2026-12-02T15:11:06.060Z |  |
+| 59 | 8 | unrun-verify | apps/server/public/assets/relay.css |  | 08-04: thread list (.thread, .thread-item, .thread-current) and the Réponse tag pair on /messages, /envois, /envois-en-attente not seen in a real browser at 320 and 768 px in both themes (UI-SPEC post-build review gate, owner-pending); design-invariants test and the page tests pass | open |  | 2026-12-02T15:11:06.131Z |  |
 
 ````json
 [
@@ -815,6 +817,32 @@ last_updated: 2026-12-02T03:23:38.679Z
     "recorded_at": "2026-12-02T03:23:38.679Z",
     "resolved_at": null,
     "milestone": null
+  },
+  {
+    "id": 58,
+    "kind": "todo",
+    "phase": "8",
+    "file": "apps/server/src/pages/confirmer.tsx",
+    "line": null,
+    "description": "08-04: the decided variants of /confirmer/:id (already confirmed, cancelled, expired) still use the brief wording (« Cet envoi a déjà été confirmé ») for a held reply; UI-SPEC D125 gives reply wording only for the open page, the cap refusal and « ne peut plus partir ». Left as is, owner may ask for reply wording later",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T15:11:06.060Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 59,
+    "kind": "unrun-verify",
+    "phase": "8",
+    "file": "apps/server/public/assets/relay.css",
+    "line": null,
+    "description": "08-04: thread list (.thread, .thread-item, .thread-current) and the Réponse tag pair on /messages, /envois, /envois-en-attente not seen in a real browser at 320 and 768 px in both themes (UI-SPEC post-build review gate, owner-pending); design-invariants test and the page tests pass",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T15:11:06.131Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
   }
 ]
 ````
