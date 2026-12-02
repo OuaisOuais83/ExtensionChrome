@@ -12,6 +12,7 @@ import { BrandMark } from "./brand.tsx";
 import { Button } from "./components.tsx";
 import { currentConnectedCount, currentPendingCount } from "./nav-context.ts";
 import {
+  currentSiteLinks,
   currentTheme,
   currentThemeSwitch,
   ThemeMeta,
@@ -242,6 +243,10 @@ export function Page(props: PageProps) {
   // The theme form (D114): the app shell only, and only where the request context allows it (a GET
   // that is not a one-time page). The focus shell and any page answering a POST never carry it.
   const themeSwitch = props.shell === "app" ? currentThemeSwitch() : null;
+  // The legal notice link (D108, B7): only while the four publisher values are filled, the same
+  // condition that lets the public site be routed, so the footer never points at a page that does
+  // not answer yet. The base comes from the SITE_BASE_URL variable and nowhere else.
+  const site = currentSiteLinks();
   return (
     <html lang="fr" data-theme={theme}>
       <head>
@@ -276,12 +281,18 @@ export function Page(props: PageProps) {
                   {visibleNavItems(props.nav).map((item) => (
                     <li>
                       {item.method === "post" ? (
-                        <form method="post" action={item.href}>
-                          <Button variant="link">{item.label}</Button>
-                        </form>
+                        <>
+                          <span class="nav-sep" aria-hidden="true" />
+                          <form method="post" action={item.href}>
+                            <Button variant="link">{item.label}</Button>
+                          </form>
+                        </>
                       ) : (
                         <a
                           href={item.href}
+                          class={
+                            item.key === "connexion" ? "nav-cta" : undefined
+                          }
                           aria-current={
                             item.key === props.activeNav ? "page" : undefined
                           }
@@ -306,7 +317,16 @@ export function Page(props: PageProps) {
                 `${productName} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic.`,
               )}
             </p>
-            <a href="/securite">Sécurité et confidentialité</a>
+            <div class="footer-links">
+              <a href="/securite">Sécurité et confidentialité</a>
+              {site?.legalLink ? (
+                <a
+                  href={`${site.siteBaseUrl.replace(/\/+$/, "")}/mentions-legales`}
+                >
+                  Mentions légales
+                </a>
+              ) : null}
+            </div>
             {themeSwitch === null ? null : (
               <ThemeSwitch
                 theme={themeSwitch.theme}

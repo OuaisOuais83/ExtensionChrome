@@ -290,10 +290,10 @@ a {
   align-items: center;
   min-height: var(--control-h);
   padding-inline: var(--space-4);
-  background: var(--color-surface);
+  background: var(--color-raised);
   color: var(--color-ink);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   font-weight: var(--weight-bold);
   text-decoration: none;
 }
@@ -318,7 +318,9 @@ a {
   padding-inline-end: max(var(--space-4), env(safe-area-inset-right));
 }
 
+/* A quiet header: small padding, a hairline, never sticky (D111) */
 .site-header {
+  padding-block: var(--space-2);
   border-bottom: 1px solid var(--color-rule);
 }
 
@@ -372,30 +374,73 @@ a {
 
 .nav {
   flex: 1 0 100%;
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
 }
 
 .nav ul {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   column-gap: var(--space-6);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.nav li {
+  display: flex;
+  align-items: center;
+  column-gap: var(--space-6);
+  min-width: 0;
+}
+
 .nav a {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   min-height: var(--control-h);
   border-bottom: 2px solid transparent;
-  color: var(--color-ink);
+  color: var(--color-muted);
   text-decoration: none;
   white-space: nowrap;
 }
 
 .nav a[aria-current="page"] {
   border-bottom-color: var(--color-accent);
+  color: var(--color-ink);
   font-weight: var(--weight-bold);
+}
+
+/* The one pill of the nav (D111): a 48 px target, a 40 px pill drawn behind the text */
+.nav .nav-cta {
+  position: relative;
+  isolation: isolate;
+  min-height: var(--control-h);
+  padding-inline: var(--space-4);
+  border-bottom: 0;
+  border-radius: var(--radius-pill);
+  color: var(--color-ink);
+  font-weight: var(--weight-bold);
+}
+
+.nav .nav-cta::before {
+  content: "";
+  position: absolute;
+  inset: var(--space-1) 0;
+  z-index: -1;
+  background: var(--color-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+}
+
+.nav .nav-cta:focus-visible {
+  outline-offset: calc(var(--space-1) * -1);
+}
+
+/* The hairline before « Se déconnecter », from 40 rem */
+.nav-sep {
+  display: none;
 }
 
 main {
@@ -416,7 +461,14 @@ main:focus {
 .site-footer .wrap {
   display: grid;
   gap: var(--space-1);
-  padding-block: var(--space-6) var(--space-4);
+  padding-block: var(--space-6) var(--space-8);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-6);
+  min-width: 0;
 }
 
 .site-footer a {
@@ -1438,7 +1490,7 @@ main:focus {
 
 .nav .btn--link {
   min-width: 0;
-  color: var(--color-ink);
+  color: var(--color-muted);
   text-decoration: none;
 }
 
@@ -1450,6 +1502,14 @@ main:focus {
 
   .nav {
     flex: 0 1 auto;
+  }
+
+  .nav-sep {
+    display: block;
+    flex: none;
+    width: 1px;
+    height: var(--space-6);
+    background: var(--color-rule);
   }
 
   .card {
@@ -1505,6 +1565,22 @@ main:focus {
 
   a:hover {
     text-decoration-thickness: 2px;
+  }
+
+  .nav a:hover {
+    color: var(--color-ink);
+  }
+
+  .nav .btn--link:hover {
+    color: var(--color-ink);
+  }
+
+  .nav .nav-cta::before {
+    transition: border-color var(--dur-micro) var(--ease-out);
+  }
+
+  .nav .nav-cta:hover::before {
+    border-color: var(--color-muted);
   }
 
   .btn {
