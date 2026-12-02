@@ -400,7 +400,8 @@ describe("the product in situation (D103, UI-SPEC P55 § 2)", () => {
     const order = [
       '<div class="chat-msg chat-msg--user">Envoie le brief de la refonte du site à Paul.</div>',
       '<div class="chat-tool">',
-      escaped(fr("HopBrief : brief envoyé à paul@atelier-sud.example")),
+      // The address never breaks at its hyphen (review nice-to-have, 2026-12-02).
+      `${escaped(fr("HopBrief : brief envoyé à "))}<span class="nobr">paul@atelier-sud.example</span>`,
       `<div class="chat-msg">${escaped(
         "C'est fait. Paul verra le brief dans ses messages HopBrief et décidera de l'accepter.",
       )}</div>`,
@@ -729,6 +730,16 @@ describe("the three pillars (D104, UI-SPEC P55 § 3)", () => {
     }
   });
 
+  // Review nice-to-have (2026-12-02): stacked on a phone the three figures took about 1000 px; they
+  // stay at 10 rem there and grow back to the 15 rem of .fig from 40 rem.
+  it("keeps the figures at 10 rem on a phone, 15 rem from 40 rem", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".pillar .fig", "max-width")).toBe("10rem");
+    expect(ruleValue(rules, ".pillar .fig", "max-width", FROM_40)).toBe(
+      "15rem",
+    );
+  });
+
   it("puts 24 px between the figure and the title and mutes the paragraph", async () => {
     const { rules } = parse(await stylesheet());
     expect(ruleValue(rules, ".pillar", "display")).toBe("grid");
@@ -804,6 +815,22 @@ describe("how it works (UI-SPEC P55 § 4)", () => {
     expect(
       ruleValue(rules, ".how-steps", "grid-template-columns", FROM_64),
     ).toBe("repeat(3, minmax(0, 1fr))");
+  });
+
+  // Review nice-to-have (2026-12-02): in three columns the first title wrapped onto two lines and
+  // pushed its paragraph below the other two. From 64 rem every title holds two lines, its first
+  // line centred on the 2 rem number.
+  it("gives every step title two lines from 64 rem, the first centred on the number", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".how-step h3", "min-height", FROM_64)).toBe(
+      "calc(2lh + (2rem - 1lh) / 2)",
+    );
+    expect(ruleValue(rules, ".how-step h3", "align-self", FROM_64)).toBe(
+      "start",
+    );
+    expect(
+      ruleValue(rules, ".how-step h3", "padding-block-start", FROM_64),
+    ).toBe("calc((2rem - 1lh) / 2)");
   });
 
   it("draws the number in a 2 rem circle with a hairline, tabular", async () => {
