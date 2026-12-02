@@ -1237,6 +1237,46 @@ main:focus {
   min-width: 0;
 }
 
+/* Isometric line figures (07-06): the empty-tray glyph of the empty states and the landing pillars.
+   Faces are painted with the page colour so that nearer shapes hide farther ones; the hop arc of
+   FigFiable carries fill none in its markup and wins over the inherited face fill. */
+.fig {
+  display: block;
+  width: 100%;
+  max-width: 15rem;
+  height: auto;
+  fill: var(--color-paper);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.fig path {
+  vector-effect: non-scaling-stroke;
+}
+
+.fig-line {
+  stroke: var(--color-muted);
+}
+
+.fig-faint {
+  fill: none;
+  stroke: var(--color-faint);
+  stroke-dasharray: 2 3;
+}
+
+.fig-accent {
+  stroke: var(--color-accent);
+}
+
+.empty-figure {
+  display: block;
+  width: 6rem;
+  height: 4rem;
+  max-width: none;
+  margin-bottom: var(--space-4);
+}
+
 /* Status pages: headline, one or two sentences, one action */
 .status {
   display: grid;

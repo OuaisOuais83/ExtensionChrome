@@ -36,6 +36,7 @@ import {
   Tag,
   UntrustedInline,
 } from "../ui/components.tsx";
+import { FigEmpty } from "../ui/figures.tsx";
 import {
   fmtDay,
   fmtInt,
@@ -450,6 +451,7 @@ export function ContactsPage(props: ContactsPageProps) {
           <h2>{COPY.contactsHeading}</h2>
           {data.contacts.rows.length === 0 ? (
             <section class="empty">
+              <FigEmpty />
               <h3>{fr(COPY.emptyHeading)}</h3>
               <p>{fr(COPY.emptyBody)}</p>
             </section>

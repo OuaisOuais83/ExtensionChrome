@@ -21,6 +21,7 @@ import {
   ListRow,
   Tag,
 } from "../ui/components.tsx";
+import { FigEmpty } from "../ui/figures.tsx";
 import { fr, Page, renderPage, renderStatus } from "../ui/page.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
@@ -148,6 +149,7 @@ export function AppareilsPage(props: AppareilsPageProps) {
         ) : null}
         {claudes.length === 0 ? (
           <section class="empty">
+            <FigEmpty />
             <h2>{COPY.emptyHeading}</h2>
             <p>{fr(withProduct(COPY.emptyBody, productName))}</p>
             <div class="actions">

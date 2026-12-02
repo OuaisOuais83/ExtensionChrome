@@ -18,6 +18,7 @@ import {
   Tag,
   type TagVariant,
 } from "../ui/components.tsx";
+import { FigEmpty } from "../ui/figures.tsx";
 import { OpenInClaude } from "../ui/open-in-claude.tsx";
 import { fmtInt, fr, Page, plural, renderPage } from "../ui/page.tsx";
 import { Moment, requireUser } from "./contacts.tsx";
@@ -205,6 +206,7 @@ export async function messagesGet(c: Ctx): Promise<Response> {
         </section>
         {empty ? (
           <section class="empty">
+            <FigEmpty />
             <h2>{fr(COPY.emptyHeading)}</h2>
             <p>{fr(COPY.emptyBody)}</p>
             {hasContact ? null : <p>{fr(COPY.emptyStart)}</p>}

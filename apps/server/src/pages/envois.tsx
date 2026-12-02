@@ -42,6 +42,7 @@ import {
   UntrustedBlock,
   UntrustedInline,
 } from "../ui/components.tsx";
+import { FigEmpty } from "../ui/figures.tsx";
 import { currentPendingCount } from "../ui/nav-context.ts";
 import {
   fmtDay,
@@ -435,6 +436,7 @@ function ListPage(props: {
         </Details>
         {entries.length === 0 ? (
           <section class="empty">
+            <FigEmpty />
             <h2>{fr(COPY.emptyHeading)}</h2>
             <p>{fr(COPY.emptyBody)}</p>
             {props.hasContact ? null : (

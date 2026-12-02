@@ -6,6 +6,7 @@ import type { Context } from "hono";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import { listOpenPendings } from "../core/policy/egress.ts";
 import { Alert, Button, ListRow, Tag } from "../ui/components.tsx";
+import { FigEmpty } from "../ui/figures.tsx";
 import { fmtInt, fr, Page, plural, renderPage } from "../ui/page.tsx";
 import { keyringFromEnv } from "../vault/vault.ts";
 import { Moment, requireUser } from "./contacts.tsx";
@@ -82,6 +83,7 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
         {flash ? <Alert kind={flash.kind}>{fr(flash.text)}</Alert> : null}
         {rows.length === 0 ? (
           <section class="empty">
+            <FigEmpty />
             <h2>{fr(COPY.emptyHeading)}</h2>
             <p>{fr(COPY.emptyBody)}</p>
             <Button variant="link" href="/messages">
