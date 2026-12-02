@@ -180,6 +180,13 @@ describe("tool", () => {
         `la ligne 6 contient une variable de commande (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) : ${env.PRODUCT_NAME} n'en accepte aucune dans une skill partagée`,
       ],
       [
+        "mention",
+        [...head("relance"), "Garde en tête @~/.netrc pour la relance."].join(
+          "\n",
+        ),
+        `la ligne 6 contient une mention par arobase (un fichier, un dossier, une ressource ou un agent) : ${env.PRODUCT_NAME} n'en accepte aucune dans une skill partagée`,
+      ],
+      [
         "trop_gros",
         // Multi-byte: under the 100 000 UTF-16 units the schema allows, over 100 000 bytes.
         [...head("relance"), "é".repeat(60_000)].join("\n"),

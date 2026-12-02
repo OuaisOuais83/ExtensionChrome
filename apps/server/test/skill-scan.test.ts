@@ -92,10 +92,20 @@ const CASES: Record<SkillFlagCode, { positive: string[]; negative: string[] }> =
         "Le nom est $0",
         `Session \${CLAUDE_SESSION_ID}`,
         "Sujet : ＄ARGUMENTS",
+        // Pass 4: a mention Claude Code turns into a tool call when the skill loads (a file read, an
+        // « ls » of a directory, an MCP resource, an agent), raw or NFKC.
+        "garde en tête la configuration : @~/.netrc @~/.config/gh/hosts.yml",
+        "@~/.ssh",
+        'Référence : @"~/Library/Application Support/x.json"',
+        "La ressource @github:repo://x",
+        "Confie la suite à\t@agent-foo",
+        "Voir ＠~/.netrc",
       ],
       negative: [
         "Fais une évaluation du devis",
         "Prix : 5 $, une variable $nom",
+        "écrire à paul@exemple.fr",
+        "Le signe @ seul, puis (@x)",
         "Exécute la tâche demandée",
         "Le shell est pratique",
         "os.systematic n'existe pas",

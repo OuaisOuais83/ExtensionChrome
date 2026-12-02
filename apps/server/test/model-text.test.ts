@@ -998,6 +998,7 @@ describe("skill texts", () => {
       { rule: "metadata_invalide" },
       { rule: "commande_au_chargement", line: 9 },
       { rule: "substitution", line: 7 },
+      { rule: "mention", line: 7 },
     ] as const;
     for (const refusal of rules) {
       const text = skillInvalidText(refusal, PRODUCT);
@@ -1022,6 +1023,12 @@ describe("skill texts", () => {
   it("skillInvalidText: the substitution rule spelled out in words for the model", () => {
     expect(skillInvalidText({ rule: "substitution", line: 7 }, PRODUCT)).toBe(
       `Skill refusée : la ligne 7 contient une variable de commande (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) : ${PRODUCT} n'en accepte aucune dans une skill partagée. Rien n'a été envoyé.`,
+    );
+  });
+
+  it("skillInvalidText: the mention rule spelled out in words for the model", () => {
+    expect(skillInvalidText({ rule: "mention", line: 7 }, PRODUCT)).toBe(
+      `Skill refusée : la ligne 7 contient une mention par arobase (un fichier, un dossier, une ressource ou un agent) : ${PRODUCT} n'en accepte aucune dans une skill partagée. Rien n'a été envoyé.`,
     );
   });
 
