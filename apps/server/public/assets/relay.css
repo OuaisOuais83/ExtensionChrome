@@ -674,9 +674,13 @@ main:focus {
   color: var(--color-danger);
 }
 
+/* A link-style button starts on the left like every other line of its column (review 2026-12-02). */
 .btn--link {
+  justify-self: start;
+  justify-content: flex-start;
   width: auto;
   padding-inline: 0;
+  text-align: start;
   color: var(--color-accent);
   font-weight: var(--weight-regular);
   text-decoration: underline;
