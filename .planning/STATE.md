@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 09
 current_phase_name: Partage de skills, tranche A
 status: executing
-stopped_at: Completed 09-06-PLAN.md
-last_updated: "2026-12-02T19:48:18.727Z"
+stopped_at: Completed 09-07-PLAN.md
+last_updated: "2026-12-02T20:21:44.253Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: 6e9cb0c38565d4655376b7609251606142c04019
+state_head: 66ef26cef6bfda3ce58d492f8bab1da3118eb32b
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 18
-  completed_plans: 14
+  completed_plans: 15
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 09 (Partage de skills, tranche A) — EXECUTING
-Plan: 7 of 10
+Plan: 8 of 10
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 09 execution started
 
@@ -72,6 +72,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 9 P04 | 20min | 2 tasks | 23 files |
 | Phase 9 P05 | 25min | 2 tasks | 15 files |
 | Phase 09 P06 | 50min | 2 tasks | 12 files |
+| Phase 9 P07 | 45min | 2 tasks | 20 files |
 
 ## Accumulated Context
 
@@ -113,6 +114,7 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-06: the install batch inserts the skill_install row first and accepts the message second; the installed copy is sealed under skl_<install id> (installSubject) and re-hashed at every opening
 - [Phase 09]: 09-06: markTransmitted requires an active install for a skill (B3), so any reading path is gated in one place
 - [Phase 09]: 09-06: the archive is stamped from installed_at only (I2) and built from the installed copy, never from the message; replaced_at must equal the successor's installed_at (09-09)
+- [Phase 9]: 09-07: generic recall excludes canon_v 3 in SQL and on the page; /skills lists up to 50 installs, name opened from the sealed copy; open_message on a skill goes through the B3 gate
 
 ### Pending Todos
 
@@ -144,8 +146,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T19:48:18.579Z
-Stopped at: Completed 09-06-PLAN.md
+Last session: 2026-12-02T20:21:44.117Z
+Stopped at: Completed 09-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

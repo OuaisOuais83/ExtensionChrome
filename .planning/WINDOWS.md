@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 64
+open_count: 63
 waived_count: 1
-fixed_count: 9
+fixed_count: 10
 total_count: 74
-last_updated: 2026-12-02T19:47:15.636Z
+last_updated: 2026-12-02T20:20:46.868Z
 ---
 
 # Broken Windows Ledger
@@ -81,7 +81,7 @@ last_updated: 2026-12-02T19:47:15.636Z
 | 64 | 8 | unrun-verify | apps/server/src/ui/components.tsx |  | OWNER CHECK PENDING (08-08): VoiceOver or TalkBack announce « Copié. » and the button names, keyboard-only copy, 320 px and 200 % zoom, forced colours, light and dark themes on the pages that carry copy buttons. | open |  | 2026-12-02T16:18:51.467Z |  |
 | 65 | 8 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (08-08): the reply confirmation page (« Confirmer cette réponse ? ») read with a screen reader: warning, destination, the answered message and the text of the reply, in reading order, on phone and desktop. | open |  | 2026-12-02T16:18:51.533Z |  |
 | 66 | 9 | unrun-verify | apps/server/migrations/0016_skills.sql |  | 0016 (skill_install, pending_send.canon_v, notification rebuild with skill_withdrawn) verified in local emulation and on a populated scratch copy only; apply to the production D1 at the phase-9 deployment, never before 09-08 holds installs (owner-pending, no remote command was run) | open |  | 2026-12-02T18:14:03.835Z |  |
-| 67 | 9 | stub | apps/server/src/read/content-parts.ts |  | A skill is shown as one raw SKILL.md part and the /confirmer, /envois-en-attente and cannotLeave pages reuse the brief wording for a held skill until the dedicated skill views of 09-04 (confirmation), 09-06/09-07 (recipient and sender pages) replace this interim rendering; no tool or page creates a held skill before 09-04 adds share_skill and 09-05 the web deposit | open |  | 2026-12-02T18:36:12.714Z |  |
+| 67 | 9 | stub | apps/server/src/read/content-parts.ts |  | A skill is shown as one raw SKILL.md part and the /confirmer, /envois-en-attente and cannotLeave pages reuse the brief wording for a held skill until the dedicated skill views of 09-04 (confirmation), 09-06/09-07 (recipient and sender pages) replace this interim rendering; no tool or page creates a held skill before 09-04 adds share_skill and 09-05 the web deposit | fixed |  | 2026-12-02T18:36:12.714Z | 2026-12-02T20:20:46.868Z |
 | 68 | 9 | deviation | apps/server/src/read/model-text.ts |  | 09-04: the model-facing sentence of the load-time command rule spells out its two forms in words (no backtick): the phase-4 rule 'markdown' forbids a backtick in any server-authored text; the web keeps the UI-SPEC sentence with the literal forms (read/skill-text.ts) | open |  | 2026-12-02T18:53:00.901Z |  |
 | 69 | 9 | deviation | apps/server/src/mcp/tools/share-skill.ts |  | 09-04: skill_md has no minimum length (UI-SPEC lists only the 100 000 maximum), so an empty text reaches the validator and is refused as 'le fichier est vide'; a text over 100 000 UTF-16 units is cut by the schema before the rule is named (a larger one with multi-byte characters gets 'le fichier dépasse 100 Ko') | open |  | 2026-12-02T18:53:00.973Z |  |
 | 70 | 9 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (09-04): the /confirmer skill variant (Confirmer l'envoi de cette skill ?) at 320 and 768 px in both themes, and a screen reader pass of the flags list, the numbered source and the manifest, in reading order | open |  | 2026-12-02T18:53:57.376Z |  |
@@ -957,10 +957,10 @@ last_updated: 2026-12-02T19:47:15.636Z
     "file": "apps/server/src/read/content-parts.ts",
     "line": null,
     "description": "A skill is shown as one raw SKILL.md part and the /confirmer, /envois-en-attente and cannotLeave pages reuse the brief wording for a held skill until the dedicated skill views of 09-04 (confirmation), 09-06/09-07 (recipient and sender pages) replace this interim rendering; no tool or page creates a held skill before 09-04 adds share_skill and 09-05 the web deposit",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-02T18:36:12.714Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-02T20:20:46.868Z",
     "milestone": "v2.0"
   },
   {
