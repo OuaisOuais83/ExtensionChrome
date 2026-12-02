@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 60
+open_count: 62
 waived_count: 1
 fixed_count: 9
-total_count: 70
-last_updated: 2026-12-02T18:53:57.376Z
+total_count: 72
+last_updated: 2026-12-02T19:18:32.256Z
 ---
 
 # Broken Windows Ledger
@@ -85,6 +85,8 @@ last_updated: 2026-12-02T18:53:57.376Z
 | 68 | 9 | deviation | apps/server/src/read/model-text.ts |  | 09-04: the model-facing sentence of the load-time command rule spells out its two forms in words (no backtick): the phase-4 rule 'markdown' forbids a backtick in any server-authored text; the web keeps the UI-SPEC sentence with the literal forms (read/skill-text.ts) | open |  | 2026-12-02T18:53:00.901Z |  |
 | 69 | 9 | deviation | apps/server/src/mcp/tools/share-skill.ts |  | 09-04: skill_md has no minimum length (UI-SPEC lists only the 100 000 maximum), so an empty text reaches the validator and is refused as 'le fichier est vide'; a text over 100 000 UTF-16 units is cut by the schema before the rule is named (a larger one with multi-byte characters gets 'le fichier dépasse 100 Ko') | open |  | 2026-12-02T18:53:00.973Z |  |
 | 70 | 9 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (09-04): the /confirmer skill variant (Confirmer l'envoi de cette skill ?) at 320 and 768 px in both themes, and a screen reader pass of the flags list, the numbered source and the manifest, in reading order | open |  | 2026-12-02T18:53:57.376Z |  |
+| 71 | 9 | unrun-verify | apps/server/src/pages/skill-envoyer.tsx |  | OWNER CHECK PENDING (09-05): the /skills/envoyer deposit page and its 422, 413 and 409 re-renders at 320 and 768 px in both themes (radio group, native file control, 16-row text area, refusal list), a keyboard and screen reader pass of the error summary links, and a real browser multipart upload of a SKILL.md and of a .zip | open |  | 2026-12-02T19:18:32.190Z |  |
+| 72 | 9 | deviation | apps/server/src/pages/skill-envoyer.tsx |  | 09-05: a refused hold cap on the web deposit shows the phase-4 model-facing wording (holdRefusalText, with its limite_attentes code) as the plan asks; a person-facing rewording is a later copy decision | open |  | 2026-12-02T19:18:32.256Z |  |
 
 ````json
 [
@@ -995,6 +997,32 @@ last_updated: 2026-12-02T18:53:57.376Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T18:53:57.376Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 71,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/src/pages/skill-envoyer.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (09-05): the /skills/envoyer deposit page and its 422, 413 and 409 re-renders at 320 and 768 px in both themes (radio group, native file control, 16-row text area, refusal list), a keyboard and screen reader pass of the error summary links, and a real browser multipart upload of a SKILL.md and of a .zip",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T19:18:32.190Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 72,
+    "kind": "deviation",
+    "phase": "9",
+    "file": "apps/server/src/pages/skill-envoyer.tsx",
+    "line": null,
+    "description": "09-05: a refused hold cap on the web deposit shows the phase-4 model-facing wording (holdRefusalText, with its limite_attentes code) as the plan asks; a person-facing rewording is a later copy decision",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T19:18:32.256Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }
