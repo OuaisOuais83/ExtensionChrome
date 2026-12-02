@@ -504,6 +504,19 @@ describe("logEvent phase-4 events", () => {
     });
   });
 
+  it("accepts the notifyKind skill_withdrawn (plan 09-09, B2)", () => {
+    logEvent({
+      event: "notification",
+      notifyKind: "skill_withdrawn",
+      notifyOutcome: "queued",
+    });
+    expect(JSON.parse(captured[0] as string)).toEqual({
+      event: "notification",
+      notifyKind: "skill_withdrawn",
+      notifyOutcome: "queued",
+    });
+  });
+
   it("rejects an out-of-enum value without echoing it", () => {
     logEvent({
       event: "tool_outcome",

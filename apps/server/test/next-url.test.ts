@@ -380,3 +380,27 @@ describe("safeNext and the list of received skills", () => {
     expect(safeNext(value)).toBe(FALLBACK);
   });
 });
+
+// Phase 9 (plan 09-09): the withdrawal confirmation of the sender is a destination a sign-in leads
+// back to, on its own exact path: no sub-page, no query, no other action word.
+describe("safeNext and the withdrawal of a skill", () => {
+  const MESSAGE = "msg_AbCdEfGhIjKlMnOpQrStUv";
+
+  it("accepts /envois/<message id>/retirer exactly", () => {
+    expect(safeNext(`/envois/${MESSAGE}/retirer`)).toBe(
+      `/envois/${MESSAGE}/retirer`,
+    );
+  });
+
+  it.each([
+    `/envois/${MESSAGE}/retirer/`,
+    `/envois/${MESSAGE}/retirer?x=1`,
+    `/envois/${MESSAGE}/retirer#x`,
+    `/envois/${MESSAGE}/retirer/x`,
+    `/envois/${MESSAGE}/retirers`,
+    "/envois/msg_short/retirer",
+    `/envois/${MESSAGE}/retirer/../x`,
+  ])("falls back for %s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});

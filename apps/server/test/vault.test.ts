@@ -6,8 +6,13 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { briefDigest } from "@relay/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { sendMessage } from "../src/core/send-message.ts";
+import {
+  installSubject,
+  openInstalledCopy,
+} from "../src/core/skill-install.ts";
 import worker from "../src/index.ts";
 import { rewrapPending, runVaultMaintenance } from "../src/vault/rewrap.ts";
 import {
@@ -348,5 +353,162 @@ describe("the hourly maintenance", () => {
     } finally {
       capture.restore();
     }
+  });
+});
+
+// The installed copy of a received skill (plan 09-09, decision I1, threat T-09-47): its wrap lives on its
+// own row, bound to the subject skl_<install id>, so the message_key walk never sees it. The job moves
+// it to the current key in one conditional in-place UPDATE, and counts it in remaining and orphaned
+// like the other tables, so an old key cannot be removed while a copy is still under it.
+describe("rewrap of the installed copies", () => {
+  const TEXT = [
+    "---",
+    "name: copie-installee",
+    "description: Une skill dont la copie doit survivre à la rotation des clés.",
+    "---",
+    "",
+    "# Corps",
+    "",
+  ].join("\n");
+
+  async function installedCopy(ring: Keyring): Promise<{
+    id: string;
+    userId: string;
+  }> {
+    const user = await plainUser("vault-skill");
+    const id = `sk_${btoa(
+      String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))),
+    )
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "")}`;
+    const sealed = await seal(ring, installSubject(id), TEXT);
+    const wrap = sealed.wraps[0] as KeyWrap;
+    const digest = await briefDigest(TEXT);
+    const messageId = `msg_${id.slice(3)}9999`.slice(0, 26);
+    await env.DB.prepare(
+      `INSERT INTO skill_install
+         (id, user_id, sender_id, message_id, content_sha256, size_bytes, ciphertext, wrap_ref, wrap,
+          installed_at)
+       VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+    )
+      .bind(
+        id,
+        user.id,
+        messageId,
+        digest.sha256,
+        digest.sizeBytes,
+        sealed.ciphertext.buffer.slice(
+          sealed.ciphertext.byteOffset,
+          sealed.ciphertext.byteOffset + sealed.ciphertext.byteLength,
+        ),
+        wrap.keyRef,
+        wrap.wrapped.buffer.slice(
+          wrap.wrapped.byteOffset,
+          wrap.wrapped.byteOffset + wrap.wrapped.byteLength,
+        ),
+        Date.now(),
+      )
+      .run();
+    return { id, userId: user.id };
+  }
+
+  async function copyRow(id: string) {
+    const row = await env.DB.prepare(
+      "SELECT id, content_sha256, size_bytes, ciphertext, wrap_ref, wrap FROM skill_install WHERE id = ?1",
+    )
+      .bind(id)
+      .first<{
+        id: string;
+        content_sha256: string;
+        size_bytes: number;
+        ciphertext: unknown;
+        wrap_ref: string;
+        wrap: unknown;
+      }>();
+    if (!row) {
+      throw new Error("no install row");
+    }
+    return {
+      id: row.id,
+      contentSha256: row.content_sha256,
+      sizeBytes: row.size_bytes,
+      ciphertext: bytes(row.ciphertext),
+      wrapRef: row.wrap_ref,
+      wrap: bytes(row.wrap),
+    };
+  }
+
+  it("moves the wrap to the current key, keeps the bytes, and the archive source still opens once the old key is removed", async () => {
+    const ring1 = await ringOf("k1", "k1");
+    const copy = await installedCopy(ring1);
+    const before = await copyRow(copy.id);
+    expect(before.wrapRef).toBe("k1");
+
+    const ring2 = await ringOf("k2", "k1", "k2");
+    const first = await rewrapPending(env.DB, ring2, 10);
+    expect(first).toEqual({ rewrapped: 1, orphaned: 0, remaining: 0 });
+    const after = await copyRow(copy.id);
+    expect(after.wrapRef).toBe("k2");
+    expect([...after.ciphertext]).toEqual([...before.ciphertext]);
+    expect([...after.wrap]).not.toEqual([...before.wrap]);
+
+    // The old key is gone from the ring: the copy still opens, with the same bytes.
+    const ring3 = await ringOf("k2", "k2");
+    const opened = await openInstalledCopy(ring3, after);
+    expect(opened).toEqual({ ok: true, text: TEXT });
+    // A second run has nothing left to do.
+    expect(await rewrapPending(env.DB, ring3, 10)).toEqual({
+      rewrapped: 0,
+      orphaned: 0,
+      remaining: 0,
+    });
+  });
+
+  it("counts a copy under an unknown key as orphaned and a copy under an old key as remaining, and leaves a purged install alone", async () => {
+    const ring1 = await ringOf("k1", "k1");
+    const stranded = await installedCopy(ring1);
+    // The ring no longer holds k1: the copy fails closed and is counted, never deleted.
+    const ring2only = await ringOf("k2", "k2");
+    const orphan = await rewrapPending(env.DB, ring2only, 10);
+    expect(orphan.rewrapped).toBe(0);
+    expect(orphan.orphaned).toBe(1);
+    expect(orphan.remaining).toBe(1);
+    expect((await copyRow(stranded.id)).wrapRef).toBe("k1");
+
+    // A purged install (marked removed) holds no wrap: it is not counted.
+    await env.DB.prepare(
+      `UPDATE skill_install SET removed_at = ?2, purged_at = ?2, ciphertext = NULL, wrap = NULL,
+              wrap_ref = NULL WHERE id = ?1`,
+    )
+      .bind(stranded.id, Date.now())
+      .run();
+    const ring2 = await ringOf("k2", "k1", "k2");
+    expect(await rewrapPending(env.DB, ring2, 10)).toEqual({
+      rewrapped: 0,
+      orphaned: 0,
+      remaining: 0,
+    });
+  });
+
+  it("does not move a copy whose install was purged between the read and the write", async () => {
+    const ring1 = await ringOf("k1", "k1");
+    const copy = await installedCopy(ring1);
+    await env.DB.prepare(
+      `UPDATE skill_install SET replaced_at = ?2, purged_at = ?2, ciphertext = NULL, wrap = NULL,
+              wrap_ref = NULL WHERE id = ?1`,
+    )
+      .bind(copy.id, Date.now())
+      .run();
+    const ring2 = await ringOf("k2", "k1", "k2");
+    expect((await rewrapPending(env.DB, ring2, 10)).rewrapped).toBe(0);
+    const row = await env.DB.prepare(
+      "SELECT wrap, wrap_ref, ciphertext FROM skill_install WHERE id = ?1",
+    )
+      .bind(copy.id)
+      .first<{ wrap: unknown; wrap_ref: unknown; ciphertext: unknown }>();
+    expect(row?.wrap).toBeNull();
+    expect(row?.wrap_ref).toBeNull();
+    expect(row?.ciphertext).toBeNull();
   });
 });
