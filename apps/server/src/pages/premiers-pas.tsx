@@ -7,9 +7,11 @@
 // a Claude. Released: the brief is a message of theirs, readable here without installing anything.
 // Ended: one neutral text for a refusal, a lapse and a silenced claim alike, so the page never says
 // why. « Connected » is the predicate of /appareils: at least one active Claude grant.
+
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import { openInClaudePhrase } from "../core/claude-link.ts";
 import { INVITE_ID_PATTERN } from "../core/invite/crypto.ts";
 import { type GuideView, getGuideView } from "../core/invite/sender.ts";
 import { listConnectedClaudes } from "../oauth/grants.ts";
@@ -61,7 +63,7 @@ const COPY = {
   releasedPromptConnected:
     "Un Claude est déjà relié à votre compte. Demandez-lui :",
   relink: "Relier un autre Claude",
-  prompt: (product: string) => `Lis mes messages ${product}`,
+  prompt: (product: string) => openInClaudePhrase(product),
   cannotInstallSummary: "Vous ne pouvez pas installer le connecteur ?",
   cannotInstallBody:
     "C'est le cas si votre plan gratuit de Claude a déjà un connecteur personnalisé, ou si votre Claude dépend d'une organisation dont vous n'êtes pas propriétaire. Vous n'avez rien à installer pour lire ce message : lisez-le, copiez-le ou téléchargez-le ici, puis collez-le dans Claude si vous le souhaitez.",

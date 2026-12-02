@@ -7,6 +7,7 @@
 // The chat is deliberately generic (speaker captions only): no Claude colour, typeface, logo or
 // avatar (decision O3). Every address uses the reserved .example domain (RFC 2606), so no real
 // mailbox is ever shown.
+import { openInClaudePhrase } from "../core/claude-link.ts";
 import { BrandMark } from "../ui/brand.tsx";
 import { Card, DefinitionList, Icon, Tag } from "../ui/components.tsx";
 import { fmtInt, fr } from "../ui/page.tsx";
@@ -72,7 +73,7 @@ export function DemoStage(props: { productName: string }) {
           <div class="demo-step">
             <div class="chat">
               <div class="chat-msg chat-msg--user">
-                {fr(`Lis mes messages ${productName}.`)}
+                {fr(openInClaudePhrase(productName))}
               </div>
             </div>
           </div>

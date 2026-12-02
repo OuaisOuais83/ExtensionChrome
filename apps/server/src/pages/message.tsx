@@ -4,9 +4,11 @@
 // The decision is a same-origin POST, then a redirect back to the page. After the acceptance the
 // page shows the canonical Markdown, but only once its SHA-256, recomputed here, equals the one
 // of the sender's receipt.
+
 import type { Context } from "hono";
 import { isSameOriginPost, readSession } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import { openInClaudePhrase } from "../core/claude-link.ts";
 import {
   decideMessage,
   getRecipientView,
@@ -89,8 +91,8 @@ const COPY = {
     { href: "#claude", label: "Le lire dans Claude" },
   ],
   claudeHeading: "Le lire dans Claude",
-  claudeBody:
-    "Dites à votre Claude : « Lis mes messages ». Il reçoit le texte comme écrit par quelqu'un d'autre, sans les images ni les liens, et ses envois suivants attendent votre confirmation.",
+  claudeBody: (product: string) =>
+    `Dites à votre Claude : « ${openInClaudePhrase(product)} » Il reçoit le texte comme écrit par quelqu'un d'autre, sans les images ni les liens, et ses envois suivants attendent votre confirmation.`,
   claudeInstall: "Votre Claude n'est pas encore relié ? Voir l'installation",
   textHeading: "Texte du message",
   textLine:
@@ -414,7 +416,7 @@ function ReadingPage(props: {
         </section>
         <section class="flow-section">
           <h2 id="claude">{COPY.claudeHeading}</h2>
-          <p>{fr(COPY.claudeBody)}</p>
+          <p>{fr(COPY.claudeBody(productName))}</p>
           <Button variant="link" href="/installer">
             {fr(COPY.claudeInstall)}
           </Button>

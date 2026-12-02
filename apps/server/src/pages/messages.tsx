@@ -1,8 +1,10 @@
 // The inbox and the send counter (UI-SPEC P14; plan 03-08). A row carries the verified e-mail of
 // the sender, a state tag, the date and the size, and nothing else: never a title, an excerpt or
 // the display name the sender chose (D13). The counter is the only phase-3 surface for senders.
+
 import type { Context } from "hono";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import { openInClaudePhrase } from "../core/claude-link.ts";
 import { countSends } from "../core/credits.ts";
 import {
   countActiveContacts,
@@ -29,7 +31,8 @@ const COPY = {
   title: "Messages",
   lead: "Les messages envoyés par vos contacts arrivent ici. Vous décidez de chacun avant de pouvoir le lire.",
   // Added to the lead once a message is accepted (UI-SPEC « Deltas to phase-3 pages »).
-  leadClaude: "Pour les lire dans Claude, dites-lui : « Lis mes messages ».",
+  leadClaude: (product: string) =>
+    `Pour les lire dans Claude, dites-lui : « ${openInClaudePhrase(product)} »`,
   counterLabel: "Envois effectués",
   counterHelper:
     "Nombre de briefs envoyés depuis votre Claude. Un brief renvoyé à l'identique n'est compté qu'une fois.",
@@ -192,7 +195,11 @@ export async function messagesGet(c: Ctx): Promise<Response> {
       <div class="flow-page">
         <h1>{COPY.title}</h1>
         <p>
-          {fr(canReadInClaude ? `${COPY.lead} ${COPY.leadClaude}` : COPY.lead)}
+          {fr(
+            canReadInClaude
+              ? `${COPY.lead} ${COPY.leadClaude(c.env.PRODUCT_NAME)}`
+              : COPY.lead,
+          )}
         </p>
         {inbox.pendingCount === 0 ? null : (
           <OpenInClaude productName={c.env.PRODUCT_NAME} />

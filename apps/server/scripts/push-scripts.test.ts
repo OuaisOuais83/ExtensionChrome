@@ -111,7 +111,7 @@ const ARRIVAL = {
   title: "Titre",
   body: "Corps du texte",
 };
-const ASK = "Ouvre mes briefs HopBrief en attente";
+const ASK = "Lis mes messages HopBrief.";
 const CLAUDE_URL = `https://claude.ai/new?q=${encodeURIComponent(ASK)}`;
 const TEST_NOTICE = { v: 1, type: "essai", title: "Essai", body: "Corps" };
 
@@ -1112,7 +1112,10 @@ describe("literal rules", () => {
     // The fixed address and the label are there, and no phrase and no product name.
     assert.ok(literals(SW).includes(SW_CLAUDE_URL));
     assert.ok(literals(SW).includes(SW_CLAUDE_LABEL));
-    assert.equal(/Ouvre mes briefs/.test(SW.replace(/\/\/.*$/gm, "")), false);
+    assert.equal(
+      /Ouvre mes briefs|Lis mes messages/.test(SW.replace(/\/\/.*$/gm, "")),
+      false,
+    );
     assert.equal(/HopBrief/.test(SW.replace(/\/\/.*$/gm, "")), false);
   });
 });

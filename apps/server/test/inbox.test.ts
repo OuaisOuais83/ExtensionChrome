@@ -515,7 +515,9 @@ describe("the inbox with messages handed to Claude", () => {
     );
     const waiting = await page("/messages", onlyDelivered.cookie);
     expect(waiting.text).toContain("À décider (1)");
-    expect(waiting.text).not.toContain("Lis mes messages");
+    // The lead sentence waits for an accepted message; the « Ouvrir dans Claude » copy field of a
+    // waiting message carries the same phrase since review fix 7, so the check names the lead.
+    expect(waiting.text).not.toContain("dites-lui");
     const lonely = await person("seul-transmis");
     const empty = await page("/messages", lonely.cookie);
     expect(empty.text).not.toContain("Lis mes messages");
