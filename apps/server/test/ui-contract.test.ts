@@ -191,11 +191,16 @@ describe("relay.css token rule", () => {
     return (await getAsset("/assets/relay.css")).text();
   }
 
-  // Everything outside the token blocks and the @font-face rules.
+  // Everything outside the token blocks (base, clair, systeme and the light media block of
+  // systeme) and the @font-face rules.
   function outsideTokens(css: string): string {
     return css
       .replace(/@font-face\s*\{[^}]*\}/g, "")
-      .replace(/:root\s*\{[^}]*\}/g, "");
+      .replace(
+        /@media \(prefers-color-scheme: light\)\s*\{\s*:root\[data-theme="systeme"\]\s*\{[^}]*\}\s*\}/g,
+        "",
+      )
+      .replace(/:root(?:\[data-theme="[a-z]+"\])?\s*\{[^}]*\}/g, "");
   }
 
   it("starts with the Hallmark stamp", async () => {
@@ -204,11 +209,64 @@ describe("relay.css token rule", () => {
     expect(css.split("\n")[0]).toContain("tokens: locked */");
   });
 
+  // D118: line 1 is the phase-7 stamp, the prefix and the suffix stay as the tests above pin them.
+  it("carries the D118 stamp on line 1 and the phase-7 line once, after the phase lines", async () => {
+    const css = await stylesheet();
+    const lines = css.split("\n");
+    expect(lines[0]).toBe(
+      "/* Hallmark · genre: modern-minimal · macrostructure: Long Document (prose pages) + Task Form (form pages) + Workbench (landing) · theme: custom teal-195 dark-first (anchor hue 195, dark default + light) · nav: N9 edge-aligned minimal · footer: Ft2 inline single line · pre-emit critique: P4 H4 E4 S4 R4 V4 · contrast: pass (46–50) · tokens: locked */",
+    );
+    const PHASE7 =
+      "/* phase 7: tokens revised (D96) · theme by data-theme (D95) · classes added: see 07-UI-SPEC · landing page */";
+    expect(css.split(PHASE7)).toHaveLength(2);
+    const phaseLines = lines
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => /^\/\* phase /.test(line));
+    expect(phaseLines.at(-1)?.line).toBe(PHASE7);
+  });
+
   it("defines both palettes with the exact accent of each theme", async () => {
     const css = await stylesheet();
     expect(css).toContain("--color-accent: oklch(45% 0.077 195)");
     expect(css).toContain("--color-accent: oklch(78% 0.100 195)");
-    expect(css).toContain("@media (prefers-color-scheme: dark)");
+    expect(css).toContain(':root[data-theme="clair"]');
+    expect(css).toContain("@media (prefers-color-scheme: light)");
+    expect(css).not.toContain("@media (prefers-color-scheme: dark)");
+    expect(css).toContain("--color-paper: oklch(14% 0.006 195)");
+  });
+
+  it("declares the revised non-colour tokens once, in the base block", async () => {
+    const css = await stylesheet();
+    const base = /^:root\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+    const EXPECTED: Record<string, string> = {
+      "--text-display": "clamp(2.5rem, 4vw + 1.25rem, 4.5rem)",
+      "--lh-hero": "1.05",
+      "--space-24": "6rem",
+      "--space-32": "8rem",
+      "--w-site": "72rem",
+      "--measure-lead": "46ch",
+      "--logo-size": "1.5rem",
+      "--radius": "0.5rem",
+      "--radius-sm": "0.25rem",
+      "--radius-lg": "0.75rem",
+      "--radius-pill": "999px",
+      "--shadow-edge": "inset 0 1px 0 0 var(--color-highlight)",
+      "--shadow-raised":
+        "inset 0 1px 0 0 var(--color-highlight), 0 24px 48px -24px var(--color-shadow)",
+      "--ease-out": "cubic-bezier(0.16, 1, 0.3, 1)",
+      "--ease-in-out": "cubic-bezier(0.65, 0, 0.35, 1)",
+      "--dur-micro": "120ms",
+      "--dur-short": "200ms",
+      "--dur-arrive": "400ms",
+      "--control-h": "3rem",
+      "--w-page": "40rem",
+      "--w-form": "28rem",
+    };
+    for (const [name, value] of Object.entries(EXPECTED)) {
+      const found = new RegExp(`${name}:\\s*([^;]+);`).exec(base);
+      expect(found?.[1]?.replace(/\s+/g, " ").trim(), name).toBe(value);
+      expect(css.split(`${name}:`).length - 1, `${name} declared once`).toBe(1);
+    }
   });
 
   it("has no colour literal outside the token blocks", async () => {
@@ -491,15 +549,50 @@ describe("contrast of the token pairs", () => {
     return tokens;
   }
 
+  const CLAIR_BLOCK = /:root\[data-theme="clair"\]\s*\{([^}]*)\}/;
+  const SYSTEME_LIGHT_BLOCK =
+    /@media \(prefers-color-scheme: light\)\s*\{\s*:root\[data-theme="systeme"\]\s*\{([^}]*)\}\s*\}/;
+
+  // The colour declarations of a block as written, in order: « --color-x: value ».
+  function colourLines(block: string): string[] {
+    return [...block.matchAll(/--color-[a-z-]+:\s*[^;]+;/g)].map((match) =>
+      match[0].replace(/\s+/g, " "),
+    );
+  }
+
+  // Dark = the base :root block (the default); light = dark overridden by the clair block.
   async function themes(): Promise<{ light: Tokens; dark: Tokens }> {
     const css = await (await getAsset("/assets/relay.css")).text();
-    const blocks = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map(
-      (match) => match[1] ?? "",
-    );
-    expect(blocks).toHaveLength(2);
-    const light = declarations(blocks[0] ?? "");
-    return { light, dark: { ...light, ...declarations(blocks[1] ?? "") } };
+    const roots = [...css.matchAll(/^:root\s*\{([^}]*)\}/gm)];
+    expect(roots).toHaveLength(1);
+    const clair = CLAIR_BLOCK.exec(css)?.[1];
+    expect(clair, "the clair block").toBeDefined();
+    const dark = declarations(roots[0]?.[1] ?? "");
+    return { dark, light: { ...dark, ...declarations(clair ?? "") } };
   }
+
+  it("keeps the systeme light block identical to the clair block", async () => {
+    const css = await (await getAsset("/assets/relay.css")).text();
+    const clair = CLAIR_BLOCK.exec(css)?.[1] ?? "";
+    const systeme = SYSTEME_LIGHT_BLOCK.exec(css)?.[1] ?? "";
+    expect(colourLines(clair).length).toBeGreaterThan(20);
+    expect(colourLines(systeme)).toEqual(colourLines(clair));
+    expect(clair).toMatch(/color-scheme:\s*light;/);
+    expect(systeme).toMatch(/color-scheme:\s*light;/);
+    expect(css).toMatch(
+      /:root\[data-theme="systeme"\]\s*\{\s*color-scheme:\s*light dark;\s*\}/,
+    );
+    expect(/^:root\s*\{\s*color-scheme:\s*dark;/m.test(css)).toBe(true);
+  });
+
+  it("gives every colour token to the clair block", async () => {
+    const css = await (await getAsset("/assets/relay.css")).text();
+    const base = /^:root\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+    const clair = CLAIR_BLOCK.exec(css)?.[1] ?? "";
+    expect(Object.keys(declarations(clair)).sort()).toEqual(
+      Object.keys(declarations(base)).sort(),
+    );
+  });
 
   function linear(value: string): [number, number, number] {
     const match = /^oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)\)$/.exec(value);
@@ -566,6 +659,17 @@ describe("contrast of the token pairs", () => {
     ["ink", "danger-surface", 4.5],
     ["accent", "paper", 3],
     ["accent", "surface", 3],
+    // Phase 7: the raised fill and the faint text role.
+    ["ink", "raised", 4.5],
+    ["muted", "raised", 4.5],
+    ["faint", "paper", 4.5],
+    ["faint", "surface", 4.5],
+    ["faint", "raised", 4.5],
+    ["accent", "raised", 4.5],
+    ["border", "raised", 3],
+    ["ok", "raised", 4.5],
+    ["warn", "raised", 4.5],
+    ["danger", "raised", 4.5],
   ];
 
   it.each(["light", "dark"] as const)(
@@ -589,20 +693,20 @@ describe("contrast of the token pairs", () => {
   it("reproduces the ratios computed in the UI-SPEC (guards the algorithm itself)", async () => {
     const { light, dark } = await themes();
     expect(ratio(light.ink as string, light.paper as string)).toBeCloseTo(
-      16.58,
-      0,
+      16.82,
+      1,
     );
     expect(ratio(light.accent as string, light.paper as string)).toBeCloseTo(
-      6.57,
-      0,
+      6.67,
+      1,
     );
     expect(ratio(dark.ink as string, dark.paper as string)).toBeCloseTo(
-      16.51,
-      0,
+      17.73,
+      1,
     );
     expect(ratio(dark.accent as string, dark.paper as string)).toBeCloseTo(
-      10.22,
-      0,
+      10.35,
+      1,
     );
   });
 });
