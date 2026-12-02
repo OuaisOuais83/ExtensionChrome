@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 milestone: v2.0
 milestone_name: Jalon 2
-current_phase: 09
-current_phase_name: Partage de skills, tranche A
-status: verifying
-stopped_at: Completed 09-10-PLAN.md
-last_updated: "2026-12-02T23:14:43.314Z"
+current_phase: 10
+current_phase_name: Confort des briefs
+status: executing
+stopped_at: Phase 10 planned (12 plans, not executed)
+last_updated: "2026-12-02T23:42:45.151Z"
 last_activity: 2026-12-02
-last_activity_desc: Phase 09 execution started
-state_head: ada83308e772ae1ad355f4963bcef500e2247319
+last_activity_desc: Phase 10 planned
+state_head: 528e6468fdd9fe186b08b10bf691f64dd57f9c3d
 progress:
   total_phases: 11
   completed_phases: 0
-  total_plans: 18
+  total_plans: 30
   completed_plans: 18
   percent: 0
 ---
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-02)
 
 **Core value:** Un brief envoyé par le Claude de A arrive, intact et lisible, dans le Claude de B en moins d'une minute et sans aucune manipulation technique — sans jamais devenir un vecteur d'attaque contre le Claude de B.
-**Current focus:** Phase 09 — Partage de skills, tranche A
+**Current focus:** Phase 10 — Confort des briefs
 
 ## Current Position
 
-Phase: 09 (Partage de skills, tranche A) — EXECUTING
-Plan: 10 of 10
-Status: Phase complete — ready for verification
-Last activity: 2026-12-02 — Phase 09 execution started
+Phase: 10 (Confort des briefs) — READY TO EXECUTE
+Plan: 0 of 12
+Status: Ready to execute
+Last activity: 2026-12-02 — Phase 10 planned (CONTEXT, RESEARCH, UI-SPEC, 12 plans, VALIDATION)
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -129,6 +129,9 @@ Recent decisions affecting current work:
 - [Phase 9]: Passe 5 (quick 2026-12-02-skill-bang-fence) : Claude Code 2.1.42 ferme l'en-tête au premier « --- », même en milieu de ligne (bj). Correction structurelle : aucune ligne d'en-tête d'une skill partagée ne contient « --- » (brut ou NFKC, entete_non_supporte avec la ligne) ; les règles commande_au_chargement, substitution et mention s'appliquent aussi à la vue de Claude Code (copie linéaire de bj + ligne Base directory, échec fermé) ; la mention couvre « ---@ » ; scanSkill signale ces lignes.
 - [Phase 9]: Phase 9 déployée (commit ada8330, version ec8a8125) : migration distante 0016 appliquée (base sans message réel ; bookmark time-travel 00000089-00000000-00005135-2576927bb3f9c3b443279fafce623b3e pris avant), partage de skills en production avec règles commande_au_chargement, substitution, mention et alignement de la coupure d'en-tête ; SMOKE PUBLIC OK. — Revue de sécurité indépendante : 1 HIGH initial puis 3 contournements successifs, tous corrigés (passes 1 à 5), contre-vérification finale sans contournement sur 300 000 textes ; vérification human_needed 5/5.
 
+- [Phase 10 planning 2026-12-02, orchestrator F1-F14 + delegate G1-G36, see phases/10-*/10-CONTEXT.md]: versions = new messages in the same thread through a new egress tool `send_brief_version` (after-read, fixed recipient, previous re-checked in the INSERT), recipient sees a line diff (SkillDiff reused) before deciding, only the latest open version reaches Claude (one `latestOpenClause` in markTransmitted, accept, list_inbox, open_message, AWAITING_DECISION), earlier texts erased in the batch that accepts a newer version; lists = `send_list` / `send_list_member` (confirmed contacts, 20 lists, 10 members), never shown to Claude or members, new egress tool `send_to_list` holdPolicy always, `/confirmer` list variant shows every member's verified address with a members digest re-checked at POST, capacity pre-check, claim then one `admitAndCommit` per member (`message.list_send_id`); actions = content (canonical v4 « brief avec actions », 10 × 300 code points) + bitmask columns, progress and consent web-only, sender sees progress only under consent; read-once = column, consumed by one conditional UPDATE that erases ciphertext and wraps (`read_at IS NULL`), web read by POST only (no-store), sender never re-reads, recall/expiry/reminders unchanged, forbidden with actions, versions, replies, skills, invitations; templates = three server-defined heading sets checked at the start of lines, `send_message` optional `template` / `read_once` / `actions`, read-only tool `get_brief_template`; web composer `/briefs/nouveau` always ends on `/confirmer`; migration 0017 rebuilds pending_send (canon_v 4, list rows); no nav item, no notification kind, no CSS class, no npm dependency.
+- [Phase 10 planning 2026-12-02, process]: no Agent tool in this session; research (light), UI-SPEC (D151-D168, P85-P98) with inline UI check, 12 plans and plan check done inline by the planning delegate; plan-structure checker green on all 12 plans after two R1 fixes (an exact count, a « = 4 » inside a grep pattern) and one planner-discipline allow marker; command-path and failure-direction checks ok; every plan lists the existing tests it turns red (tools, migrations, schema DDL, hold-policy maps, LIMITS, copy-csp rows, log samples, /securite sequence, goldens) with a grep-before-RED rule (lesson of phases 8 and 9).
+
 ### Pending Todos
 
 None yet.
@@ -161,9 +164,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-02T21:51:58.618Z
-Stopped at: Completed 09-10-PLAN.md
+Stopped at: Phase 10 planned (12 plans, not executed)
 Resume file: None
 
 ## Operator Next Steps
 
-- Execute phase 9 with /gsd-execute-phase 9 (10 plans, strictly sequential waves 1-10, main tree, sonnet executor; no deploy, wrangler.jsonc untouched)
+- Execute phase 10 with /gsd-execute-phase 10 (12 plans, strictly sequential waves 1-12, main tree, sonnet executor, TDD; no deploy, no remote command, wrangler.jsonc untouched; anchor 528e646)
+- Owner, at the next deploy after phase 10: apply migration 0017 remotely after a time-travel bookmark (pending_send rebuild), then the public smoke
