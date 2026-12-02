@@ -497,7 +497,7 @@ describe("the state lists the phase reads, from sqlite_master", () => {
     );
     const notification = await tableSql("notification");
     expect(notification).toContain(
-      "kind IN ('message_received', 'contact_request', 'contact_confirmed', 'send_pending')",
+      "kind IN ('message_received', 'contact_request', 'contact_confirmed', 'send_pending', 'skill_withdrawn')",
     );
     expect(notification).toContain(
       "state IN ('pending', 'sending', 'sent', 'failed', 'suppressed')",
@@ -514,16 +514,17 @@ describe("the state lists the phase reads, from sqlite_master", () => {
 describe("migration 0012_lifecycle", () => {
   it("is the twelfth migration, after 0011_notifications of phase 04.1 and before 0013_invitations of phase 6", () => {
     // Phase 6 (06-01) adds 0013_invitations after it and 06-09 adds 0014_pending_send_invitee,
-    // phase 8 (08-01) adds 0015_reply_thread: this test pins the position of 0012 to 0015 and the
-    // count, deliberately updated (the highest file is pinned by phase5-interfaces.test.ts and
-    // phase8-interfaces.test.ts).
+    // phase 8 (08-01) adds 0015_reply_thread, phase 9 (09-02) adds 0016_skills: this test pins the
+    // position of 0012 to 0016 and the count, deliberately updated (the highest file is pinned by
+    // phase5-interfaces.test.ts, phase8-interfaces.test.ts and phase9-interfaces.test.ts).
     const names = migrations().map((migration) => migration.name);
     expect(names.slice(0, 12).at(-1)).toMatch(/^0012_lifecycle/);
     expect(names.slice(0, 12).at(-2)).toMatch(/^0011_notifications/);
     expect(names[12]).toMatch(/^0013_invitations/);
     expect(names[13]).toMatch(/^0014_pending_send_invitee/);
     expect(names[14]).toMatch(/^0015_reply_thread/);
-    expect(names).toHaveLength(15);
+    expect(names[15]).toMatch(/^0016_skills/);
+    expect(names).toHaveLength(16);
   });
 
   it("adds a nullable status_at to contact and a nullable silenced_at to contact_invitation", async () => {

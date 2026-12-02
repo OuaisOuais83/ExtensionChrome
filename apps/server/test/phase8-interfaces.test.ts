@@ -206,12 +206,13 @@ async function columnsOf(table: string): Promise<ColumnRow[]> {
 }
 
 describe("migration 0015_reply_thread", () => {
-  it("is the highest migration and follows 0014_pending_send_invitee", () => {
+  it("follows 0014_pending_send_invitee and is followed by 0016_skills of phase 9", () => {
     const names = (
       env as unknown as { TEST_MIGRATIONS: { name: string }[] }
     ).TEST_MIGRATIONS.map((migration) => migration.name).sort();
-    expect(names.at(-1)).toMatch(/^0015_reply_thread/);
-    expect(names.at(-2)).toMatch(/^0014_pending_send_invitee/);
+    expect(names.at(-1)).toMatch(/^0016_skills/);
+    expect(names.at(-2)).toMatch(/^0015_reply_thread/);
+    expect(names.at(-3)).toMatch(/^0014_pending_send_invitee/);
   });
 
   it("adds nullable reply_to_id and thread_id to message without a default", async () => {

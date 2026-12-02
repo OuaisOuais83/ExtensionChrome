@@ -310,7 +310,7 @@ describe("the closed state lists phase 6 extends, from sqlite_master", () => {
     );
     const notification = await tableSql("notification");
     expect(notification).toContain(
-      "kind IN ('message_received', 'contact_request', 'contact_confirmed', 'send_pending')",
+      "kind IN ('message_received', 'contact_request', 'contact_confirmed', 'send_pending', 'skill_withdrawn')",
     );
     expect(notification).toContain(
       "state IN ('pending', 'sending', 'sent', 'failed', 'suppressed')",
@@ -577,14 +577,15 @@ describe("migration numbering seen from phase 6", () => {
         TEST_MIGRATIONS: { name: string; queries: string[] }[];
       }
     ).TEST_MIGRATIONS.map((migration) => migration.name).sort();
-    // Phase 8 (08-01) adds 0015_reply_thread after them: the order of the four is pinned from the
-    // end of the list, shifted by one.
-    expect(migrations).toHaveLength(15);
-    expect(migrations.at(-1)).toMatch(/^0015_reply_thread/);
-    expect(migrations.at(-2)).toMatch(/^0014_pending_send_invitee/);
-    expect(migrations.at(-3)).toMatch(/^0013_invitations/);
-    expect(migrations.at(-4)).toMatch(/^0012_lifecycle/);
-    expect(migrations.at(-5)).toMatch(/^0011_notifications/);
+    // Phase 8 (08-01) adds 0015_reply_thread and phase 9 (09-02) adds 0016_skills after them: the
+    // order of the four is pinned from the end of the list, shifted by two.
+    expect(migrations).toHaveLength(16);
+    expect(migrations.at(-1)).toMatch(/^0016_skills/);
+    expect(migrations.at(-2)).toMatch(/^0015_reply_thread/);
+    expect(migrations.at(-3)).toMatch(/^0014_pending_send_invitee/);
+    expect(migrations.at(-4)).toMatch(/^0013_invitations/);
+    expect(migrations.at(-5)).toMatch(/^0012_lifecycle/);
+    expect(migrations.at(-6)).toMatch(/^0011_notifications/);
   });
 });
 
