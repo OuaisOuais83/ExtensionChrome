@@ -983,8 +983,12 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+/* The inline badge does not clip (an inline-block whose overflow is not visible takes its bottom
+   margin edge as its baseline and floats above the text): only the block frame clips. */
 .untrusted--inline {
   display: inline-block;
+  overflow: visible;
+  vertical-align: baseline;
   max-width: 100%;
   min-width: 0;
   padding: var(--space-1) var(--space-2);
@@ -1253,6 +1257,14 @@ main:focus {
 
 .row-action {
   min-width: 0;
+}
+
+/* In a list row the declared-name badge takes its own line under its label, at every width, so
+   the label never breaks before « vérifié ». */
+.row-meta .untrusted--inline {
+  display: block;
+  width: fit-content;
+  margin-block-start: var(--space-1);
 }
 
 .empty {
