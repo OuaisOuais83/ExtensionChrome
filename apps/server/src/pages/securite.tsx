@@ -18,6 +18,10 @@
 // object. [À VALIDER PAR UN JURISTE] (UI-SPEC D69): the whole section is held for a legal review
 // before the public launch; the marker is a contract note, never rendered, and the flag stays off
 // in production until that review is done (owner decision).
+// Phase 9 delivers the sharing of skills (a received skill is read raw on the web, installed only by
+// its recipient, held while installed, kept as a sealed copy until the person marks it removed, and
+// withdrawable by its sender): the section « Skills reçues » (id skills) is therefore in the present
+// tense, always rendered, and says in its last paragraphs what none of this covers.
 // No sentence of this page may promise that an attack is impossible (UI-SPEC D31, D35).
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import {
@@ -69,6 +73,32 @@ function invitationsSection(env: SecuriteEnv): Section {
       "Quand vous indiquez votre adresse et demandez un code, nous vous envoyons ce code par notre prestataire d'e-mail. Si vous le saisissez, votre compte est créé. Si vous acceptez l'invitation, l'expéditeur voit votre adresse et le nom que vous avez choisi, puis confirme le contact.",
       `Vous pouvez refuser une invitation depuis la page du lien sans créer de compte. Pour ne plus recevoir aucune invitation, vous pouvez le demander après avoir prouvé votre adresse, ou en écrivant à ${contactRgpd} ; nous gardons alors une empreinte de votre adresse pour respecter ce choix, jusqu'à ce que vous nous demandiez le contraire. Vous pouvez aussi exercer vos droits d'accès, d'effacement et d'opposition auprès de ${contactRgpd}, et adresser une réclamation à la CNIL.`,
       "Ces données sont hébergées dans l'Union européenne.",
+    ].map(fr),
+  };
+}
+
+// The received skills (plan 09-10, decision S23, UI-SPEC « /securite new section »). Every sentence is
+// a mechanism the code delivers, proved by the suites of plans 09-04 to 09-09, or a limit it cannot
+// remove. The validity of a message is the runtime constant. No sentence says a skill is safe.
+function skillsSection(env: SecuriteEnv): Section {
+  const product = env.PRODUCT_NAME;
+  const lifetime = fmtDuration(MESSAGE_TTL_MS);
+  return {
+    title: "Skills reçues",
+    id: "skills",
+    paragraphs: [
+      `Une skill est un fichier d'instructions, SKILL.md, que votre Claude peut suivre dans vos conversations sans vous redemander. Un contact confirmé peut vous en envoyer une ; ${product} ne l'installe jamais à votre place.`,
+      `Avant toute installation, vous lisez le texte de la skill tel qu'il est écrit, en texte brut, sur une page web de ce service, avec l'adresse e-mail vérifiée de l'expéditeur et l'empreinte du fichier. ${product} n'affiche pas la skill mise en forme et n'exécute rien de ce qu'elle contient. Avant l'installation, votre Claude ne voit que des informations produites par le service (l'adresse e-mail vérifiée de l'expéditeur, la date et la taille) et le nom que l'expéditeur a lui-même choisi, présenté comme non vérifié, jamais le texte de la skill. Aucun outil du service ne permet d'installer, d'activer ou d'accepter une skill : vous l'installez vous-même sur le web, puis vous importez le fichier .zip dans votre Claude.`,
+      `Chaque envoi d'une skill est confirmé par son expéditeur sur une page web avant de partir : il y voit le texte exact et l'empreinte SHA-256 du fichier, calculée par ${product}.`,
+      "Tant qu'une skill reçue est installée sur votre compte, chaque envoi demandé par votre Claude (brief, réponse, invitation, skill) reste en attente jusqu'à ce que vous le confirmiez sur une page web de ce service, à toute heure et sans limite de durée. Aucun outil du service ne peut donner cette confirmation. Cette règle prend fin quand vous avez marqué chaque skill reçue comme retirée de votre Claude, sur la page de la skill ; le retrait par l'expéditeur ne la lève pas.",
+      `Quand vous installez une skill, nous gardons une copie chiffrée de son texte, avec une clé propre, pour que vous puissiez télécharger de nouveau le fichier .zip et comparer une nouvelle version, même après les ${lifetime} de validité du message. Cette copie est effacée, avec le message d'origine de la skill, quand vous marquez la skill comme retirée de votre Claude ou quand vous installez une version qui la remplace. Elle disparaît aussi avec votre compte s'il est supprimé.`,
+      "L'expéditeur peut retirer une skill qu'il a envoyée, même installée ou lue. Son message est alors effacé chez nous immédiatement. Si vous l'aviez installée, vous recevez un e-mail qui ne contient que son adresse e-mail vérifiée, la date d'envoi et un lien vers la page de la skill. Nous gardons votre copie jusqu'à ce que vous la marquiez retirée de votre Claude, pour vous montrer laquelle désactiver ; le téléchargement du fichier est alors coupé.",
+      "Ce que ces règles ne couvrent pas, pour une skill :",
+      `Une skill peut rester active dans votre Claude après son retrait chez nous : ${product} ne peut pas retirer une skill de votre Claude, ni de ses copies en cache. Seule sa désactivation par vous, dans Claude, l'arrête.`,
+      `Une skill peut faire agir votre Claude par vos autres connecteurs, par exemple une messagerie, des documents ou un navigateur. ${product} ne contrôle que son propre canal.`,
+      `L'analyse automatique repère des motifs courants (liens, commandes de téléchargement ou d'exécution, secrets, formules de dissimulation, caractères invisibles) et les signale sur la page. Elle ne prouve rien : une skill sans signalement peut être dangereuse, et ${product} n'indique jamais qu'une skill est fiable.`,
+      `Dans Claude Code, en mode automatique, une skill peut se charger sans vous demander. Dans cette version, ${product} ne sert aucune skill à votre Claude : c'est vous qui importez le fichier, et une skill installée ne peut être relue par votre Claude que comme un message reçu, présentée comme une donnée. Nous ne pouvons pas imposer à votre Claude Code de vous demander son accord.`,
+      `L'intégrité est attestée par ${product}, elle n'est pas signée par l'expéditeur : l'empreinte SHA-256 est calculée par le service, et le même fichier se retrouve dans le .zip. Une signature de l'expéditeur n'existe pas encore.`,
     ].map(fr),
   };
 }
@@ -148,6 +178,8 @@ function sections(env: SecuriteEnv): Section[] {
     // After the phase-5 sections, before the places the data lives; absent while invitations are
     // closed, so a flag-off deployment shows the page exactly as before.
     ...(invitationsOpen(env) ? [invitationsSection(env)] : []),
+    // Phase 9: after the invitations, before the places the data lives; always rendered.
+    skillsSection(env),
     {
       title: "Où sont vos données",
       paragraphs: [

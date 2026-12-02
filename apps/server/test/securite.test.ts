@@ -503,7 +503,7 @@ describe("brand safety", () => {
   });
 });
 
-// The notice of the invited person (plan 06-06, UI-SPEC D69): rendered only while invitations are
+// The notice of the invited person (plan 06-06, UI-SPEC D69; ends where the phase-9 section starts): rendered only while invitations are
 // open, with the controller and the contact taken from configuration.
 describe.each(["/securite", "/security"])(
   "the invitees' notice on %s",
@@ -526,9 +526,7 @@ describe.each(["/securite", "/security"])(
     it("carries the seven paragraphs exact, with the controller, the contact and the two durations from configuration", async () => {
       const { html, text } = await getPage(path);
       const section = flatten(
-        decodeEntities(
-          sectionsHtml(html, INVITATIONS_TITLE, "Où sont vos données"),
-        ),
+        decodeEntities(sectionsHtml(html, INVITATIONS_TITLE, SKILLS_TITLE)),
       );
       const paragraphs = [...section.matchAll(/<p>(.*?)<\/p>/gs)].map(
         (match) => match[1],
@@ -551,9 +549,7 @@ describe.each(["/securite", "/security"])(
     it("keeps end-to-end wording, promises and any claim that the service writes to the invitee out of the notice", async () => {
       const { html } = await getPage(path);
       const section = flatten(
-        decodeEntities(
-          sectionsHtml(html, INVITATIONS_TITLE, "Où sont vos données"),
-        ),
+        decodeEntities(sectionsHtml(html, INVITATIONS_TITLE, SKILLS_TITLE)),
       );
       expect(section.length).toBeGreaterThan(1200);
       expect(section).not.toMatch(FORBIDDEN_WORDING);
