@@ -4,8 +4,8 @@
 import { env } from "cloudflare:workers";
 import type { ContactCandidate } from "../../src/core/resolve-contact.ts";
 import { type Keyring, keyringFromEnv } from "../../src/vault/vault.ts";
-import type { ClaudeAccount } from "./phase3.ts";
-import { acceptedMessage, readerPair } from "./phase4.ts";
+import { type ClaudeAccount, callTool, type ToolCall } from "./phase3.ts";
+import { acceptedMessage, openMessage, readerPair } from "./phase4.ts";
 
 // a (Alice) sent a brief to b (Bruno) who accepted it: b may now reply to a.
 export async function replyPair(
@@ -52,4 +52,39 @@ export async function candidateOf(
     userId: other.id,
     email: other.email,
   };
+}
+
+// One reply_to_message call of `b` on the message `parentId`: the answer as the tool gave it.
+export function replyOnce(
+  b: ClaudeAccount,
+  parentId: string,
+  text: string,
+  extra: Record<string, unknown> = {},
+): Promise<ToolCall> {
+  return callTool(b.token, "reply_to_message", {
+    message_id: parentId,
+    text,
+    ...extra,
+  });
+}
+
+// A reply that b's Claude could only ask for after reading: b opens the parent (the read window
+// opens, so the next send is held for the web), then asks to reply. Returns the call and the id of
+// the held request. Throws when the reply was not held, so a test never goes on with a reply that
+// left.
+export async function heldReply(
+  b: ClaudeAccount,
+  parentId: string,
+  text: string,
+): Promise<{ call: ToolCall; pendingId: string }> {
+  const read = await openMessage(b.token, parentId);
+  if (read.isError) {
+    throw new Error(`open_message refused: ${read.text}`);
+  }
+  const call = await replyOnce(b, parentId, text);
+  if (call.structured?.status !== "pending") {
+    throw new Error(`reply not held: ${call.text}`);
+  }
+  const pendingId = String(call.structured?.confirmationUrl).split("/").pop();
+  return { call, pendingId: String(pendingId) };
 }
