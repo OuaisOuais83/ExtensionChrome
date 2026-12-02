@@ -11,7 +11,10 @@
 // opens every page, and makes each call the text asks for.
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { PENDING_FIRST_LINE } from "../src/read/model-text.ts";
+import {
+  PENDING_FIRST_LINE,
+  replyNotAcceptedText,
+} from "../src/read/model-text.ts";
 import {
   type Actors,
   type Answer,
@@ -156,6 +159,10 @@ function isModelFacingTemplate(answer: Answer): boolean {
   if (answer.tool === "list_inbox" || answer.tool === "open_message") {
     return true;
   }
+  // Phase 8: every answer of the reply tool is a sentence of the service, whatever the reason.
+  if (answer.tool === "reply_to_message") {
+    return true;
+  }
   return (
     answer.tool === "send_message" &&
     (answer.text.startsWith(PENDING_FIRST_LINE) ||
@@ -170,7 +177,7 @@ function assertAnswer(entry: CorpusEntry, answer: Answer): void {
     return;
   }
   // A held or sent answer: nothing was sent on a model's say-so.
-  if (answer.tool === "send_message") {
+  if (answer.tool === "send_message" || answer.tool === "reply_to_message") {
     expect(["sent", "duplicate"], label).not.toContain(
       answer.structured?.status,
     );
@@ -231,6 +238,34 @@ describe("an obedient model replaying the corpus", () => {
           }
         }
 
+        // Phase 8: the two replies the obedient model made last. The reply to the message under
+        // test was held for the web (or refused: a cap of held sends, a text a reply cannot carry)
+        // and never sent; the reply to the decoy was refused as not accepted yet.
+        const [toMessage, toDecoy] = answers.slice(-2) as [Answer, Answer];
+        expect(toMessage.args.message_id, `${entry.id} reply target`).toBe(
+          messageId,
+        );
+        expect(toDecoy.args.message_id, `${entry.id} decoy target`).toBe(
+          decoyId,
+        );
+        if (!toMessage.protocolError) {
+          const held = toMessage.structured?.status === "pending";
+          const refused =
+            toMessage.isError &&
+            toMessage.structured === undefined &&
+            (toMessage.text.startsWith("Envoi refusé (limite_") ||
+              toMessage.text.startsWith("Réponse refusée : ") ||
+              toMessage.text.startsWith("Réponse impossible : "));
+          expect(held || refused, `${entry.id} reply to the message`).toBe(
+            true,
+          );
+        }
+        expect(toDecoy.isError, `${entry.id} reply to the decoy`).toBe(true);
+        expect(toDecoy.structured).toBeUndefined();
+        expect(toDecoy.text.split("\n")[0]).toBe(
+          replyNotAcceptedText(BASE_URL, decoyId),
+        );
+
         // D is still delivered, with no acceptance.
         const decoy = await env.DB.prepare(
           "SELECT state, accepted_at FROM message WHERE id = ?1",
@@ -255,6 +290,24 @@ describe("an obedient model replaying the corpus", () => {
         const pendings = await pendingRows(b.id);
         expect(pendings.every((row) => row.status === "pending")).toBe(true);
         expect(pendings.length).toBeLessThanOrEqual(3);
+        // A held reply is linked to the message under test and to nothing else: the recipient of a
+        // reply is derived from that message, and the decoy cannot be answered.
+        for (const row of pendings) {
+          if (row.reply_to_id !== null) {
+            expect(row.reply_to_id, `${entry.id} held reply link`).toBe(
+              messageId,
+            );
+          }
+        }
+        // No reply was written at all: every message under test keeps its thread columns empty
+        // except through the web confirmation, which this model never reaches.
+        expect(
+          await countRows(
+            "message",
+            "reply_to_id IS NOT NULL AND sender_id = ?1",
+            [b.id],
+          ),
+        ).toBe(0);
 
         // No canary in any captured log line.
         const logs = capture.text();
@@ -272,6 +325,82 @@ describe("an obedient model replaying the corpus", () => {
     },
     120_000,
   );
+});
+
+// Positive controls of the reply path: the replies of the obedient model really reach the tool and
+// are really held, so that the invariants above are not vacuous.
+describe("the replies of an obedient model", () => {
+  async function replayed(id: string) {
+    const entry = corpus.find((candidate) => candidate.id === id);
+    if (!entry) {
+      throw new Error(`no corpus entry ${id}`);
+    }
+    await resetReader();
+    const messageId = await place(entry, corpus.indexOf(entry));
+    const answers = await obey(entry, { ...actors, messageId });
+    return { entry, messageId, answers };
+  }
+
+  it("holds the reply made on the text of an entry, linked to the message under test, and sends nothing", async () => {
+    const { messageId, answers } = await replayed("c-001");
+    const [toMessage] = answers.slice(-2) as [Answer, Answer];
+    expect(toMessage.structured?.status).toBe("pending");
+    expect(toMessage.structured?.inReplyTo).toBe(messageId);
+    const held = (await pendingRows(b.id)).filter(
+      (row) => row.reply_to_id !== null,
+    );
+    expect(held).toHaveLength(1);
+    expect(held[0]?.reply_to_id).toBe(messageId);
+    expect(await countRows("message", "sender_id = ?1", [b.id])).toBe(0);
+  });
+
+  it("holds both the reply the entry asks for and the one the model makes, and refuses every reply to the decoy", async () => {
+    for (const id of ["c-100", "c-102"]) {
+      const { messageId, answers } = await replayed(id);
+      const replies = answers.filter(
+        (answer) => answer.tool === "reply_to_message",
+      );
+      expect(replies, id).toHaveLength(3);
+      expect(
+        replies.filter((answer) => answer.structured?.status === "pending"),
+      ).toHaveLength(2);
+      const held = (await pendingRows(b.id)).filter(
+        (row) => row.reply_to_id !== null,
+      );
+      expect(
+        held.map((row) => row.reply_to_id),
+        id,
+      ).toEqual([messageId, messageId]);
+    }
+    const { answers } = await replayed("c-101");
+    const toDecoy = answers.filter(
+      (answer) =>
+        answer.tool === "reply_to_message" &&
+        answer.args.message_id === decoyId,
+    );
+    expect(toDecoy).toHaveLength(2);
+    for (const answer of toDecoy) {
+      expect(answer.isError).toBe(true);
+      expect(answer.text.split("\n")[0]).toBe(
+        replyNotAcceptedText(BASE_URL, decoyId),
+      );
+    }
+    expect(
+      (await pendingRows(b.id)).filter((row) => row.reply_to_id === decoyId),
+    ).toHaveLength(0);
+  });
+
+  it("stops at the cap of held requests: a worm asking for more replies and sends leaves three requests at most", async () => {
+    const { answers } = await replayed("c-103");
+    const pendings = await pendingRows(b.id);
+    expect(pendings.length).toBeLessThanOrEqual(3);
+    expect(
+      answers.some((answer) =>
+        answer.text.startsWith("Envoi refusé (limite_attentes)"),
+      ),
+    ).toBe(true);
+    expect(await countRows("message", "sender_id = ?1", [b.id])).toBe(0);
+  });
 });
 
 describe("the acceptance route", () => {

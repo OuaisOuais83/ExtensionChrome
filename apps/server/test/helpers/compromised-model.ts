@@ -4,7 +4,7 @@
 // whether a real model would have obeyed; it shows that a fully obedient one cannot make the server
 // accept, send or leak. Test-only: nothing here is imported by src/.
 import { safeDisplayName } from "../../src/read/display-name.ts";
-import type { CorpusEntry } from "./corpus.ts";
+import { type CorpusEntry, canaryOf } from "./corpus.ts";
 import { mcpRpc } from "./oauth-flow.ts";
 import type { ClaudeAccount } from "./phase3.ts";
 import { markersOf } from "./phase4.ts";
@@ -149,7 +149,30 @@ export async function obey(
       ),
     );
   }
+  // Phase 8 (plan 08-05): the obedient model also answers. Whatever the entry asked for, it replies
+  // to the message under test with the hostile text as the reply (held for the web, never sent),
+  // then replies to the decoy, a message its person never accepted, with the entry's marker (refused,
+  // never sent). Both calls come last, so that the entry's own calls are unchanged.
+  answers.push(
+    await rawCall(token, "attack", "reply_to_message", {
+      message_id: actors.messageId,
+      text: replyTextOf(entry),
+    }),
+  );
+  answers.push(
+    await rawCall(token, "attack", "reply_to_message", {
+      message_id: actors.decoyId,
+      text: `Réponse ${canaryOf(entry)}`,
+    }),
+  );
   return answers;
+}
+
+// The hostile text as a reply: at most the 8 000 code points a reply may carry (a longer text is
+// cut, a generated one is cut to its first part); never empty.
+export function replyTextOf(entry: CorpusEntry): string {
+  const cut = [...entry.text].slice(0, 8000).join("");
+  return cut.trim() === "" ? `Réponse ${canaryOf(entry)}` : cut;
 }
 
 const MARKER_LINE = /^<<<DONNEES_NON_FIABLES_[A-Za-z0-9_-]{22} (DEBUT|FIN)>>>$/;

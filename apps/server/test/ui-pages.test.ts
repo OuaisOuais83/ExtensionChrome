@@ -30,12 +30,14 @@ import {
   signInTestUser,
   startAuthorize,
 } from "./helpers/oauth-flow.ts";
+import type { ClaudeAccount } from "./helpers/phase3.ts";
 import { buildJourney, type Journey } from "./helpers/phase3-journey.ts";
 import {
   buildHeldJourney,
   fillSendBucket,
   type HeldJourney,
 } from "./helpers/phase4-journey.ts";
+import { recallOnWeb } from "./helpers/phase5.ts";
 import {
   browse,
   buildPhase5Journey,
@@ -45,6 +47,7 @@ import {
   buildPhase6World,
   type Phase6World,
 } from "./helpers/phase6-journey.ts";
+import { heldReply, replyOnce, replyPair } from "./helpers/phase8.ts";
 import { decode, freshEmail, freshIp, page, post } from "./helpers/signin.ts";
 import { newBrowserKeys } from "./helpers/webpush-decrypt.ts";
 
@@ -2042,6 +2045,243 @@ describe("phase 6 pages", { timeout: 120_000 }, () => {
     for (const path of PHASE6_GUARDED_PATHS(w).slice(0, 2)) {
       expect(safeNext(path), path).toBe(path);
     }
+  });
+});
+
+// Phase 8 (plan 08-05): every page and state that a reply adds, under the same contract. The pages of
+// the pair of a reply: the held reply (open, refused by a cap, no longer able to leave), the list of
+// held sends with a reply, the inbox and the sent list with a reply row, the decision and the
+// reading of a reply, the sent view of a reply and the closed states of a recalled one. Plan 08-07
+// moves the pages that carry a copy field to the copy policy; the rest stay on the page policy.
+interface Phase8World {
+  a: ClaudeAccount;
+  b: ClaudeAccount;
+  // Open held reply of b (its page, the list of held sends).
+  open: string;
+  // A reply of b that a has not accepted, one that a accepted, one that b recalled.
+  delivered: string;
+  accepted: string;
+  recalled: string;
+  // A held reply whose confirmation hits the hourly cap, and one whose parent was erased.
+  atCap: { path: string; cookie: string; userId: string };
+  cannotLeave: { path: string; cookie: string };
+}
+
+interface Phase8Case {
+  name: string;
+  status: number;
+  shell: "focus" | "app";
+  primary: number;
+  load: (w: Phase8World) => Promise<{ response: Response; html: string }>;
+}
+
+async function buildPhase8World(): Promise<Phase8World> {
+  const { a, b, parentId } = await replyPair("ui8");
+  const replyId = async (text: string): Promise<string> => {
+    const sent = await replyOnce(b, parentId, text);
+    if (sent.structured?.status !== "sent") {
+      throw new Error(`reply not sent: ${sent.text}`);
+    }
+    return String(sent.structured?.messageId);
+  };
+  // Before b reads anything: three replies that leave at once.
+  const delivered = await replyId("Réponse livrée, en attente de décision.");
+  const accepted = await replyId("Réponse acceptée par son destinataire.");
+  const recalled = await replyId("Réponse rappelée par son auteur.");
+  const acceptedOnWeb = await post(
+    `/messages/${accepted}/accepter`,
+    {},
+    { cookie: a.cookie },
+  );
+  if (acceptedOnWeb.status !== 303) {
+    throw new Error("accept refused");
+  }
+  const recalledOnWeb = await recallOnWeb(b, recalled);
+  if (recalledOnWeb.status !== 303) {
+    throw new Error("recall refused");
+  }
+  // Then b reads: the next replies are held for the web.
+  const open = await heldReply(
+    b,
+    parentId,
+    "Réponse en attente de confirmation.",
+  );
+
+  const capped = await replyPair("ui8-cap");
+  const cappedHeld = await heldReply(
+    capped.b,
+    capped.parentId,
+    "Réponse bloquée par le plafond.",
+  );
+  const gone = await replyPair("ui8-gone");
+  const goneHeld = await heldReply(
+    gone.b,
+    gone.parentId,
+    "Réponse dont le message d'origine a disparu.",
+  );
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM message_key WHERE message_id = ?1").bind(
+      gone.parentId,
+    ),
+    env.DB.prepare("DELETE FROM message WHERE id = ?1").bind(gone.parentId),
+  ]);
+  return {
+    a,
+    b,
+    open: open.pendingId,
+    delivered,
+    accepted,
+    recalled,
+    atCap: {
+      path: `/confirmer/${cappedHeld.pendingId}`,
+      cookie: capped.b.cookie,
+      userId: capped.b.id,
+    },
+    cannotLeave: {
+      path: `/confirmer/${goneHeld.pendingId}`,
+      cookie: gone.b.cookie,
+    },
+  };
+}
+
+const PHASE8_CASES: Phase8Case[] = [
+  {
+    name: "/confirmer/:id, a held reply",
+    status: 200,
+    shell: "focus",
+    primary: 1,
+    load: async (w) => fetched(`/confirmer/${w.open}`, w.b.cookie),
+  },
+  {
+    name: "POST /confirmer/:id/envoyer, a reply at the hourly cap (409)",
+    status: 409,
+    shell: "focus",
+    primary: 1,
+    load: async (w) => {
+      await fillSendBucket(w.atCap.userId);
+      return posted(`${w.atCap.path}/envoyer`, w.atCap.cookie);
+    },
+  },
+  {
+    name: "/confirmer/:id, a reply whose original is gone, before the confirmation",
+    status: 200,
+    shell: "focus",
+    primary: 1,
+    load: async (w) => fetched(w.cannotLeave.path, w.cannotLeave.cookie),
+  },
+  {
+    name: "POST /confirmer/:id/envoyer, a reply that can no longer leave (409)",
+    status: 409,
+    shell: "app",
+    primary: 0,
+    load: async (w) =>
+      posted(`${w.cannotLeave.path}/envoyer`, w.cannotLeave.cookie),
+  },
+  {
+    name: "/envois-en-attente, with a held reply",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched("/envois-en-attente", w.b.cookie),
+  },
+  {
+    name: "/messages, with reply rows",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched("/messages", w.a.cookie),
+  },
+  {
+    name: "/messages/:id, a reply to decide",
+    status: 200,
+    shell: "focus",
+    primary: 1,
+    load: async (w) => fetched(`/messages/${w.delivered}`, w.a.cookie),
+  },
+  {
+    name: "/messages/:id, a reply to read",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched(`/messages/${w.accepted}`, w.a.cookie),
+  },
+  {
+    name: "/messages/:id, a recalled reply (404)",
+    status: 404,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched(`/messages/${w.recalled}`, w.a.cookie),
+  },
+  {
+    name: "/envois, with reply rows",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched("/envois", w.b.cookie),
+  },
+  {
+    name: "/envois/:id, a delivered reply",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched(`/envois/${w.delivered}`, w.b.cookie),
+  },
+  {
+    name: "/envois/:id, a recalled reply",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched(`/envois/${w.recalled}`, w.b.cookie),
+  },
+];
+
+describe("phase 8 pages", { timeout: 120_000 }, () => {
+  let w: Phase8World;
+  beforeAll(async () => {
+    w = await buildPhase8World();
+  });
+
+  it("holds every page and state of a reply to the page contract, on the page policy and without a script", async () => {
+    const all: string[] = [];
+    for (const row of PHASE8_CASES) {
+      const { response, html } = await row.load(w);
+      all.push(
+        ...violations(
+          row.name,
+          {
+            name: row.name,
+            status: row.status,
+            shell: row.shell,
+            primary: row.primary,
+            noDanger: true,
+          },
+          response,
+          html,
+        ),
+      );
+    }
+    expect(all).toEqual([]);
+  });
+
+  it("names the reply on the pages that show one", async () => {
+    for (const name of [
+      "/confirmer/:id, a held reply",
+      "/envois-en-attente, with a held reply",
+      "/messages, with reply rows",
+      "/messages/:id, a reply to decide",
+      "/messages/:id, a reply to read",
+      "/envois, with reply rows",
+      "/envois/:id, a delivered reply",
+    ]) {
+      const row = PHASE8_CASES.find((candidate) => candidate.name === name);
+      const { html } = await (row as Phase8Case).load(w);
+      expect(decode(html).toLowerCase(), name).toContain("réponse");
+    }
+  });
+
+  it("lists twelve pages and states", () => {
+    expect(PHASE8_CASES).toHaveLength(12);
+    expect(PHASE8_CASES.filter((row) => row.status !== 200)).toHaveLength(3);
   });
 });
 
