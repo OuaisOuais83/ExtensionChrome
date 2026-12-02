@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 31
+open_count: 35
 waived_count: 1
 fixed_count: 6
-total_count: 38
-last_updated: 2026-12-02T01:56:22.729Z
+total_count: 42
+last_updated: 2026-12-02T02:23:36.361Z
 ---
 
 # Broken Windows Ledger
@@ -53,6 +53,10 @@ last_updated: 2026-12-02T01:56:22.729Z
 | 36 | 7 | unrun-verify | apps/server/wrangler.jsonc |  | 07-09 OWNER ACTION PENDING (blocks publishing hopbrief.com, D107): fill LEGAL_PUBLISHER (name or company and legal form), LEGAL_ADDRESS (postal address), LEGAL_DIRECTOR (publication director) and LEGAL_CONTACT_EMAIL (a read address, shown as a mailto link) in apps/server/wrangler.jsonc vars, never invented by the executor; a value counts as filled only when non-empty without { or [À. Until then the committed config keeps them empty and no apex/www route; node apps/server/scripts/check-site-config.ts refuses the routes (site config: legal values unresolved) and check-site.ts --publish refuses a legal page that still shows [À COMPLÉTER. Then follow 07-USER-SETUP.md section 2 (site-local.sh must end with publish gate passes filled values, add the apex and www routes, deploy, check-site.ts https://hopbrief.com --publish --www https://www.hopbrief.com prints SITE OK) | open |  | 2026-12-02T01:55:29.472Z |  |
 | 37 | 7 | unrun-verify | apps/server/src/site/legal.tsx |  | 07-09 OWNER CHECK PENDING (publication): check the host block of /mentions-legales (constant HOST_FR: Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, États-Unis) against Cloudflare's current legal notice and correct it if it changed; owner approves the look and wording of /mentions-legales in both themes on a real browser; the www to apex 301 and the full site check run on production only (the local preview rewrites the host, so site-local.sh cannot check www) | open |  | 2026-12-02T01:55:29.534Z |  |
 | 38 | 7 | deviation | apps/server/src/site/legal.tsx |  | 07-09: the UI-SPEC gives a meta description for the landing only; the legal page uses a neutral one written by the executor (Éditeur, directeur de la publication, hébergeur et contact de {productName}.), also used as og:description; owner to ratify or amend. Status pages of the apex also lose the landing class on main (spec), so they gain the standard main top padding | open |  | 2026-12-02T01:56:22.729Z |  |
+| 39 | 7 | unrun-verify | apps/server/public/assets/relay.css |  | 07-10 owner visual approval of the new identity (landing, legal notice, app pages, both themes) not given: screenshots in the session scratchpad p7-shots/ (Léa/Paul demo, teal, large type, three figures, the favicon in a real tab); executor scores are not the owner's approval (human-check of 07-10) | open |  | 2026-12-02T02:23:36.172Z |  |
+| 40 | 7 | unrun-verify | apps/server/src/site/landing.tsx |  | 07-10 end-of-phase manual checklist not run: landing on a real phone, keyboard only, VoiceOver or TalkBack (the demo is one sentence, not navigable), reduced motion on a device, 200 % zoom, Windows forced colours, theme round trip on both hosts | open |  | 2026-12-02T02:23:36.237Z |  |
+| 41 | 7 | unrun-verify | apps/server/scripts/check-site.ts |  | 07-10 deployed-host checks wait for the 07-USER-SETUP.md deploy step and the four LEGAL_* values: check-site.ts https://hopbrief.com --publish --www https://www.hopbrief.com prints SITE OK, /mcp answers 404 on the apex, www redirects, the app connector still works from Claude, landing on a real phone | open |  | 2026-12-02T02:23:36.300Z |  |
+| 42 | 7 | todo | apps/server/src/ui/page.tsx |  | 07-10 review quick-wins, not defects: the hairline before « Se déconnecter » hangs at the start of the second nav row from 40 rem when the nav wraps; the favicon arch has a small kink at the right stem at 64 px; installer primary button « Ouvrir Claude et préparer le connecteur » wraps to two lines up to 414 px (locked copy); demo stage left column is empty under the chat on desktop | open |  | 2026-12-02T02:23:36.361Z |  |
 
 ````json
 [
@@ -547,6 +551,58 @@ last_updated: 2026-12-02T01:56:22.729Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T01:56:22.729Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 39,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": "apps/server/public/assets/relay.css",
+    "line": null,
+    "description": "07-10 owner visual approval of the new identity (landing, legal notice, app pages, both themes) not given: screenshots in the session scratchpad p7-shots/ (Léa/Paul demo, teal, large type, three figures, the favicon in a real tab); executor scores are not the owner's approval (human-check of 07-10)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:23:36.172Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 40,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": "apps/server/src/site/landing.tsx",
+    "line": null,
+    "description": "07-10 end-of-phase manual checklist not run: landing on a real phone, keyboard only, VoiceOver or TalkBack (the demo is one sentence, not navigable), reduced motion on a device, 200 % zoom, Windows forced colours, theme round trip on both hosts",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:23:36.237Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 41,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": "apps/server/scripts/check-site.ts",
+    "line": null,
+    "description": "07-10 deployed-host checks wait for the 07-USER-SETUP.md deploy step and the four LEGAL_* values: check-site.ts https://hopbrief.com --publish --www https://www.hopbrief.com prints SITE OK, /mcp answers 404 on the apex, www redirects, the app connector still works from Claude, landing on a real phone",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:23:36.300Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 42,
+    "kind": "todo",
+    "phase": "7",
+    "file": "apps/server/src/ui/page.tsx",
+    "line": null,
+    "description": "07-10 review quick-wins, not defects: the hairline before « Se déconnecter » hangs at the start of the second nav row from 40 rem when the nav wraps; the favicon arch has a small kink at the right stem at 64 px; installer primary button « Ouvrir Claude et préparer le connecteur » wraps to two lines up to 414 px (locked copy); demo stage left column is empty under the chat on desktop",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:23:36.361Z",
     "resolved_at": null,
     "milestone": null
   }

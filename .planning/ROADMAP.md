@@ -363,7 +363,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
   2. La page d'accueil `hopbrief.com` (et `www`) présente le produit (promesse, démonstration en situation d'un brief envoyé puis reçu, trois piliers illustrés au trait, appel à l'action vers `app.hopbrief.com`), sans script tiers ni police ou image distante, avec la mention « fonctionne avec Claude, non affilié à Anthropic »
   3. Les contraintes de sécurité restent intactes : CSP stricte, aucun script sur les pages de lecture, contenu tiers confiné dans les encadrés « non vérifié »
   4. Une revue Critique de chaque page clé atteint au moins 7 sur chaque dimension
-**Plans:** 9/10 plans executed
+**Plans:** 10/10 plans executed
 
 Plans:
 **Wave 1** *(blocked on phases 5 and 6 completion: every 05-* and 06-*-SUMMARY.md)*
@@ -394,7 +394,7 @@ Plans:
 - [x] 07-09-PLAN.md — Mentions légales avec emplacements à compléter, référencement des deux pages publiques, contrôle HTTP de l'apex en aperçu local, étapes de déploiement (07-USER-SETUP.md) (vague 9)
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 07-10-PLAN.md — Clôture : balayage du contrat des pages de l'apex, fumée sur les deux hôtes, captures sombre et clair de 320 à 1440 px, revues Hallmark, accessibilité et Critique ≥ 7, approbation visuelle du porteur (vague 10)
+- [x] 07-10-PLAN.md — Clôture : balayage du contrat des pages de l'apex, fumée sur les deux hôtes, captures sombre et clair de 320 à 1440 px, revues Hallmark, accessibilité et Critique ≥ 7, approbation visuelle du porteur (vague 10)
 
 **Clôture de la phase 7 :** le code est terminé après 07-10 ; aucune route de production n'est modifiée par un plan. La mise en ligne de hopbrief.com et www est une étape de déploiement de l'orchestrateur (07-USER-SETUP.md), possible seulement quand le porteur a fourni les quatre valeurs des mentions légales ; l'app restylée peut être déployée avant, le lien « Mentions légales » restant masqué tant que ces valeurs sont vides.
 **UI hint**: yes

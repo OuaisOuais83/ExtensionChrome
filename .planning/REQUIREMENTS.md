@@ -65,8 +65,8 @@ Jalon 1 : cœur de valeur sur toutes les surfaces (claude.ai web, mobile, Deskto
 
 ### Identité visuelle
 
-- [ ] **BRAND-01**: L'application porte une identité visuelle HopBrief (logo, thème sombre par défaut et clair, typographie et hiérarchie inspirées de Linear, couleur teal) sur toutes ses pages
-- [ ] **BRAND-02**: Une page d'accueil `hopbrief.com` présente le produit et mène à l'application, sans ressource distante ni script tiers
+- [x] **BRAND-01**: L'application porte une identité visuelle HopBrief (logo, thème sombre par défaut et clair, typographie et hiérarchie inspirées de Linear, couleur teal) sur toutes ses pages
+- [x] **BRAND-02**: Une page d'accueil `hopbrief.com` présente le produit et mène à l'application, sans ressource distante ni script tiers
 
 ### Crédits
 
@@ -196,8 +196,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CRED-01 | Phase 3 | Complete |
 | NOTIF-01 | Phase 04.1 | Complete |
 | NOTIF-02 | Phase 04.1 | Complete |
-| BRAND-01 | Phase 7 | Pending |
-| BRAND-02 | Phase 7 | Pending |
+| BRAND-01 | Phase 7 | Complete |
+| BRAND-02 | Phase 7 | Complete |
 
 **Coverage:**
 - v1 requirements: 35 total
