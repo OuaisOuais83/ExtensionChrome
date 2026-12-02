@@ -98,6 +98,7 @@ import {
 } from "./pages/partager.tsx";
 import { premiersPasGet } from "./pages/premiers-pas.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
+import { skillGet, skillZipGet } from "./pages/skill.tsx";
 import { skillEnvoyerGet, skillEnvoyerPost } from "./pages/skill-envoyer.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -316,6 +317,8 @@ app.post("/envois/:id/rappeler", rappelerPost);
 // confirms on /confirmer/:id. Registered before any /skills/:id route (the literal segment wins).
 app.get("/skills/envoyer", skillEnvoyerGet);
 app.post("/skills/envoyer", skillEnvoyerPost);
+app.get("/skills/:id", skillGet);
+app.get("/skills/:id/telecharger", skillZipGet);
 // Public confidentiality page; both paths serve the same page, no redirect.
 app.get("/securite", async (c) => renderSecuritePage(c.env, await navFor(c)));
 app.get("/security", async (c) => renderSecuritePage(c.env, await navFor(c)));
