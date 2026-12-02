@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 25
+open_count: 26
 waived_count: 1
 fixed_count: 6
-total_count: 32
-last_updated: 2026-12-02T00:53:58.712Z
+total_count: 33
+last_updated: 2026-12-02T01:05:53.207Z
 ---
 
 # Broken Windows Ledger
@@ -47,6 +47,7 @@ last_updated: 2026-12-02T00:53:58.712Z
 | 30 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-03-PLAN.md |  | 07-03 OWNER CHECK PENDING (visual approval): dark-by-default palette, light and device themes and the footer theme form (Sombre / Clair / Comme l'appareil) were checked by computed contrast and by a scratch screenshot at 320 and 1024 px only; the owner confirms the look of the app pages in both themes on a real browser and device (the 320 px footer group wraps on two rows, restyled by 07-05) | open |  | 2026-12-02T00:30:10.390Z |  |
 | 31 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-04-PLAN.md |  | 07-04 OWNER CHECK PENDING (visual approval): the hop-h mark beside the wordmark, the new favicon in a real browser tab, the quiet nav with the Se connecter pill, the sign-out separator and the footer links row were checked by scratch screenshots at 320 and 1024 px in both themes only; the owner confirms the look on a real browser and device, and the Mentions legales link once the four LEGAL_* values are filled | open |  | 2026-12-02T00:45:19.625Z |  |
 | 32 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-05-PLAN.md |  | 07-05 OWNER CHECK PENDING (visual approval): the component restyle (pill buttons and tags, 12 px cards with the lit edge, hairline alerts, two-toned Untrusted label strip) was checked by scratch screenshots of one component sample in both themes only; the owner confirms the look on the real pages (messages, message reading, contacts, installer) in a real browser, dark and light, and the Windows high-contrast mode (forced colours) on a real device | open |  | 2026-12-02T00:53:58.712Z |  |
+| 33 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-06-PLAN.md |  | 07-06 OWNER CHECK PENDING (visual approval): the empty-tray glyph (96 x 64, dashed ghost sheet on the tray) above the five empty states and the three pillar figures (FigSimple, FigFiable, FigSur) were checked by scratch screenshots of a standalone sample in both themes only; the owner confirms the look on the real empty pages (/messages, /envois, /contacts, /appareils, /envois-en-attente) in dark, light and system themes, and in Windows high-contrast mode (forced colours). | open |  | 2026-12-02T01:05:53.207Z |  |
 
 ````json
 [
@@ -463,6 +464,19 @@ last_updated: 2026-12-02T00:53:58.712Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T00:53:58.712Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 33,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": ".planning/phases/07-identite-visuelle-et-page-d-accueil/07-06-PLAN.md",
+    "line": null,
+    "description": "07-06 OWNER CHECK PENDING (visual approval): the empty-tray glyph (96 x 64, dashed ghost sheet on the tray) above the five empty states and the three pillar figures (FigSimple, FigFiable, FigSur) were checked by scratch screenshots of a standalone sample in both themes only; the owner confirms the look on the real empty pages (/messages, /envois, /contacts, /appareils, /envois-en-attente) in dark, light and system themes, and in Windows high-contrast mode (forced colours).",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T01:05:53.207Z",
     "resolved_at": null,
     "milestone": null
   }
