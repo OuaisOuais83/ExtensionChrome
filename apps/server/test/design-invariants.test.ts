@@ -379,6 +379,30 @@ describe("D100 invariant 3c: the inline name badge sits on the line", () => {
   });
 });
 
+// Review pass 2 nice-to-have (2026-12-02): at 375 px the second line of « Écrit par …, contenu non
+// vérifié » wrapped under the icon. The band hangs the icon: every line of the text starts after it.
+describe("the label band hangs its icon", () => {
+  it("indents the band by the icon and its gap, and pulls the first line back over the icon", async () => {
+    const rules = rulesOf(await stylesheet());
+    const HANG = "var(--icon-size) + var(--space-2)";
+    expect(lastValue(rules, ".untrusted-label", "text-indent")).toBe(
+      `calc((${HANG}) * -1)`,
+    );
+    const starts = rules
+      .filter((rule) => rule.selectors.includes(".untrusted-label"))
+      .flatMap((rule) => declarations(rule.body))
+      .filter(({ property }) => property === "padding-inline-start")
+      .map(({ value }) => value);
+    expect(starts).toEqual([
+      `calc(var(--space-4) + ${HANG})`,
+      `calc(var(--space-6) + ${HANG})`,
+    ]);
+    expect(
+      lastValue(rules, ".untrusted-label .icon", "margin-inline-end"),
+    ).toBe("var(--space-2)");
+  });
+});
+
 // Review pass 2 nice-to-have (2026-12-02): the address of the sender or recipient (security text)
 // broke at its hyphen at 375 px. Each half is a box that wraps inside only when it is wider than the
 // line, and never hyphenates.
