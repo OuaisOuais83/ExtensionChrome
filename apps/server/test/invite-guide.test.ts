@@ -32,7 +32,7 @@ import { decode, h1Of, page, post } from "./helpers/signin.ts";
 const PRODUCT = env.PRODUCT_NAME;
 const CANARY = "CANARI-GUIDE-BRIEF";
 const STEPS = INSTALL_STEPS.length;
-const PROMPT = `Lis mes messages ${PRODUCT}`;
+const PROMPT = `Lis mes messages ${PRODUCT}.`;
 
 function visible(html: string): string {
   return decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");

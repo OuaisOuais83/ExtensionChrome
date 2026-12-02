@@ -10,6 +10,10 @@ import {
   openInClaudeUrl,
 } from "../src/core/claude-link.ts";
 import { arrivalPayload } from "../src/core/push.ts";
+import messageSource from "../src/pages/message.tsx?raw";
+import messagesSource from "../src/pages/messages.tsx?raw";
+import premiersPasSource from "../src/pages/premiers-pas.tsx?raw";
+import demoSource from "../src/site/demo.tsx?raw";
 import {
   accountWithClaude,
   type ClaudeAccount,
@@ -23,7 +27,8 @@ const PRODUCT = env.PRODUCT_NAME;
 const NAME_CANARY = "CANARY-OIC-NAME";
 const SUBJECT_CANARY = "CANARY-OIC-SUBJECT";
 const LABEL = "Ouvrir dans Claude";
-const PHRASE = `Ouvre mes briefs ${PRODUCT} en attente`;
+// Review fix 7 (orchestrator decision 2026-12-02): one phrase everywhere, « Lis mes messages HopBrief. »
+const PHRASE = `Lis mes messages ${PRODUCT}.`;
 const HREF = `https://claude.ai/new?q=${encodeURIComponent(PHRASE)}`;
 
 const LINK =
@@ -32,12 +37,10 @@ const LINK =
 describe("the fixed phrase", () => {
   it("is built from the product name only", () => {
     expect(openInClaudePhrase(PRODUCT)).toBe(PHRASE);
-    expect(openInClaudePhrase("Autre")).toBe(
-      "Ouvre mes briefs Autre en attente",
-    );
+    expect(openInClaudePhrase("Autre")).toBe("Lis mes messages Autre.");
     expect(CLAUDE_NEW_URL).toBe("https://claude.ai/new?q=");
     expect(openInClaudeUrl(PRODUCT)).toBe(HREF);
-    expect(PHRASE).toBe("Ouvre mes briefs HopBrief en attente");
+    expect(PHRASE).toBe("Lis mes messages HopBrief.");
   });
 
   it("rides in the push arrival payload, with nothing else added", () => {
@@ -46,6 +49,23 @@ describe("the fixed phrase", () => {
     expect(Object.keys(payload).sort()).toEqual(
       ["ask", "body", "id", "title", "type", "v"].sort(),
     );
+  });
+});
+
+// Review fix 7: the landing demo, the inbox lead, the reading page, the newcomer's guide, the button,
+// its copy field and the push payload all say the same phrase, and only claude-link.ts writes it.
+describe("one phrase, one source", () => {
+  it("leaves no literal phrase in the pages that quote it", () => {
+    for (const [name, source] of [
+      ["message.tsx", messageSource],
+      ["messages.tsx", messagesSource],
+      ["premiers-pas.tsx", premiersPasSource],
+      ["demo.tsx", demoSource],
+    ] as const) {
+      expect(source.includes("Lis mes messages"), name).toBe(false);
+      expect(source.includes("Ouvre mes briefs"), name).toBe(false);
+      expect(source.includes("openInClaudePhrase"), name).toBe(true);
+    }
   });
 });
 

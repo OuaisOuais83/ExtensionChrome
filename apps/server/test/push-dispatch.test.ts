@@ -232,7 +232,7 @@ describe("tracer", () => {
     expect(payload).toEqual({
       v: 1,
       type: "arrivee",
-      ask: `Ouvre mes briefs ${env.PRODUCT_NAME} en attente`,
+      ask: `Lis mes messages ${env.PRODUCT_NAME}.`,
       id: sent.messageId,
       title: `Nouveau message sur ${env.PRODUCT_NAME}`,
       body: `De ${a.email} (adresse vérifiée par ${env.PRODUCT_NAME}).`,
@@ -1141,7 +1141,7 @@ describe("confirmation site", () => {
     expect(payload).toEqual({
       v: 1,
       type: "arrivee",
-      ask: `Ouvre mes briefs ${env.PRODUCT_NAME} en attente`,
+      ask: `Lis mes messages ${env.PRODUCT_NAME}.`,
       id: sent?.id,
       title: `Nouveau message sur ${env.PRODUCT_NAME}`,
       body: `De ${b.email} (adresse vérifiée par ${env.PRODUCT_NAME}).`,

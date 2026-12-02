@@ -447,8 +447,7 @@ describe("limits and figures", () => {
 // Plan 04-10 (UI-SPEC D32): a message that Claude has read is « Transmis à Claude », never « lu »,
 // and the lead says how to read in Claude only once a message is accepted.
 describe("the inbox with messages handed to Claude", () => {
-  const LEAD_SENTENCE =
-    "Pour les lire dans Claude, dites-lui : « Lis mes messages ». ";
+  const LEAD_SENTENCE = `Pour les lire dans Claude, dites-lui : « Lis mes messages ${env.PRODUCT_NAME}. » `;
   let sender: Person;
   let reader: Person;
   let onlyDelivered: Person;

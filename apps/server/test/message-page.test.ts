@@ -922,7 +922,7 @@ describe("the reading page of a message handed to Claude", () => {
       const section = html.indexOf('<h2 id="claude">Le lire dans Claude</h2>');
       expect(section).toBeGreaterThan(-1);
       expect(text).toContain(
-        "Dites à votre Claude : « Lis mes messages ». Il reçoit le texte comme écrit par quelqu'un d'autre, sans les images ni les liens, et ses envois suivants attendent votre confirmation.",
+        `Dites à votre Claude : « Lis mes messages ${env.PRODUCT_NAME}. » Il reçoit le texte comme écrit par quelqu'un d'autre, sans les images ni les liens, et ses envois suivants attendent votre confirmation.`,
       );
       const link = html.indexOf('<a class="btn btn--link" href="/installer">');
       expect(
