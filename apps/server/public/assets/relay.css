@@ -1387,6 +1387,13 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+/* The two halves of an address (EmailAddress): each wraps inside only when wider than the line. */
+.addr-part {
+  display: inline-block;
+  max-width: 100%;
+  hyphens: none;
+}
+
 .account-email {
   min-width: 0;
   overflow-wrap: anywhere;

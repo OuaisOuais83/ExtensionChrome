@@ -49,6 +49,7 @@ import {
   countInvisible,
   DefinitionList,
   Details,
+  EmailAddress,
   UntrustedBlock,
   UntrustedInline,
 } from "../ui/components.tsx";
@@ -477,7 +478,12 @@ function PendingPage(props: {
         <Card>
           <p class="caption">{COPY.destinedTo}</p>
           <p class="account-name">
-            {invitation ? invitation.address : contact?.recipient.email}
+            <EmailAddress
+              value={
+                (invitation ? invitation.address : contact?.recipient.email) ??
+                ""
+              }
+            />
           </p>
           <p class="caption">
             {invitation

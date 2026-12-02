@@ -11,7 +11,14 @@ import {
   mcpRpc,
   signInTestUser,
 } from "./helpers/oauth-flow.ts";
-import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
+import {
+  addressHtml,
+  decode,
+  freshEmail,
+  h1Of,
+  page,
+  post,
+} from "./helpers/signin.ts";
 
 const CANARY = "CANARY-03-TRACER";
 
@@ -292,7 +299,7 @@ describe("send_message then the web decision", () => {
     const { response, html, text } = await page(path, recipient.cookie);
     expect(response.status).toBe(200);
     expect(h1Of(html)).toBe("Vous avez reçu un message");
-    expect(text).toContain(sender.email);
+    expect(text).toContain(addressHtml(sender.email));
     expect(text).toContain(`${receipt.sizeChars} caractères`);
     expect(text).toContain(
       "Le texte du message ne s'affiche pas avant votre décision.",

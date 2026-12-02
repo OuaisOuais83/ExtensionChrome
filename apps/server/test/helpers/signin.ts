@@ -73,6 +73,13 @@ export async function page(path: string, cookie?: string) {
   return { response, html, text: decode(html) };
 }
 
+// The markup of an address shown at heading size (EmailAddress, review pass 2): the local part and
+// « @domain » in two boxes with a break opportunity before « @ ».
+export function addressHtml(email: string): string {
+  const at = email.lastIndexOf("@");
+  return `<span class="addr-part">${email.slice(0, at)}</span><wbr/><span class="addr-part">${email.slice(at)}</span>`;
+}
+
 export function h1Of(html: string): string {
   return decode(/<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1] ?? "");
 }

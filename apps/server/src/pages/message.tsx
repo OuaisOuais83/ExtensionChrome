@@ -27,6 +27,7 @@ import {
   countInvisible,
   DefinitionList,
   Details,
+  EmailAddress,
   Icon,
   JumpLinks,
   UntrustedBlock,
@@ -219,7 +220,9 @@ function DecisionPage(props: {
         <h1>{COPY.decisionHeading}</h1>
         <Card>
           <p class="caption">{COPY.sentBy}</p>
-          <p class="account-name">{meta.senderEmail}</p>
+          <p class="account-name">
+            <EmailAddress value={meta.senderEmail} />
+          </p>
           <p class="caption">{fr(COPY.verifiedBy(productName))}</p>
           <DefinitionList
             items={[

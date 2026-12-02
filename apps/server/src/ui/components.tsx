@@ -612,6 +612,21 @@ export function JumpLinks(props: {
   );
 }
 
+// An e-mail address shown at heading size (security text): the local part and « @domain » are two
+// boxes that wrap inside only when wider than the line, with a break opportunity before « @ », so
+// a narrow screen never breaks the address at a hyphen (review pass 2). Copying gives the same text.
+export function EmailAddress(props: { value: string }) {
+  const at = props.value.lastIndexOf("@");
+  if (at <= 0) return <>{props.value}</>;
+  return (
+    <>
+      <span class="addr-part">{props.value.slice(0, at)}</span>
+      <wbr />
+      <span class="addr-part">{props.value.slice(at)}</span>
+    </>
+  );
+}
+
 // The second half of a metadata line, « · {text} »: the separator travels with what follows it, so
 // a wrapped line never ends on a dangling « · » (review pass 2). The leading space stays breakable.
 export function MetaTail(props: { children: Child }) {

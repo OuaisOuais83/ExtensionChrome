@@ -26,7 +26,14 @@ import {
   openMessage,
   seedAcceptedMessage,
 } from "./helpers/phase4.ts";
-import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
+import {
+  addressHtml,
+  decode,
+  freshEmail,
+  h1Of,
+  page,
+  post,
+} from "./helpers/signin.ts";
 
 const PRODUCT = env.PRODUCT_NAME;
 const CANARY = "CANARY-03-08";
@@ -148,12 +155,10 @@ describe("the decision page and the decisions", () => {
     expect(h1Of(html)).toBe("Vous avez reçu un message");
     expect(hasNav(html)).toBe(false);
     expect(text).toContain("Message envoyé par");
-    expect(text).toContain(alice.email);
     // Review pass 2: at 375 px the address broke at its hyphen. Local part and « @domain » are two
     // wrapping boxes with a break opportunity between them.
-    const at = alice.email.lastIndexOf("@");
     expect(html).toContain(
-      `<p class="account-name"><span class="addr-part">${alice.email.slice(0, at)}</span><wbr/><span class="addr-part">${alice.email.slice(at)}</span></p>`,
+      `<p class="account-name">${addressHtml(alice.email)}</p>`,
     );
     expect(text).toContain(`Adresse vérifiée par ${PRODUCT}`);
     // The chosen name sits in the inline box, beside its label.
@@ -237,7 +242,7 @@ describe("the decision page and the decisions", () => {
       const { response, text } = await page(sent.path, bruno.cookie);
       expect(response.status).toBe(200);
       expect(text).not.toContain("Nom choisi par l'expéditeur");
-      expect(text).toContain(alice.email);
+      expect(text).toContain(addressHtml(alice.email));
     } finally {
       await env.DB.prepare('UPDATE "user" SET "name" = ?2 WHERE "id" = ?1')
         .bind(alice.id, alice.name)

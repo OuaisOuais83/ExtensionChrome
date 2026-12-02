@@ -924,7 +924,8 @@ describe("the suspension and the global breaker read alike (B3)", () => {
     const unifiedPages = (html: string): string =>
       row(html)
         .replace(/Alice|Suzanne Suspendue|Basile Plafonné/g, "{NAME}")
-        .replace(/p6g-(?:held|susp|brk)-[\w-]+@relay\.invalid/g, "{ADDRESS}");
+        // The heading-size address is two boxes (EmailAddress): visible() puts a space between.
+        .replace(/p6g-(?:held|susp|brk)-[\w-]+ ?@relay\.invalid/g, "{ADDRESS}");
     expectSame(
       "/confirmer row",
       unifiedPages(suspendedPage),

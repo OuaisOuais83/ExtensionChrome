@@ -40,6 +40,7 @@ import {
   tableSnapshot,
 } from "./helpers/phase4.ts";
 import {
+  addressHtml,
   decode,
   freshEmail,
   h1Of,
@@ -353,7 +354,7 @@ describe("confirmation page", () => {
         "Confirmer cet envoi ?",
         `Après chaque lecture, ${PRODUCT} attend votre accord`,
         "Cet envoi est destiné à",
-        a.email,
+        addressHtml(a.email),
         `Adresse vérifiée par ${PRODUCT}`,
         "Nom choisi par ce contact, non vérifié",
         "Dans vos contacts depuis le",
