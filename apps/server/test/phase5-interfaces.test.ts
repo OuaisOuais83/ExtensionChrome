@@ -577,11 +577,14 @@ describe("migration numbering seen from phase 6", () => {
         TEST_MIGRATIONS: { name: string; queries: string[] }[];
       }
     ).TEST_MIGRATIONS.map((migration) => migration.name).sort();
-    expect(migrations).toHaveLength(14);
-    expect(migrations.at(-1)).toMatch(/^0014_pending_send_invitee/);
-    expect(migrations.at(-2)).toMatch(/^0013_invitations/);
-    expect(migrations.at(-3)).toMatch(/^0012_lifecycle/);
-    expect(migrations.at(-4)).toMatch(/^0011_notifications/);
+    // Phase 8 (08-01) adds 0015_reply_thread after them: the order of the four is pinned from the
+    // end of the list, shifted by one.
+    expect(migrations).toHaveLength(15);
+    expect(migrations.at(-1)).toMatch(/^0015_reply_thread/);
+    expect(migrations.at(-2)).toMatch(/^0014_pending_send_invitee/);
+    expect(migrations.at(-3)).toMatch(/^0013_invitations/);
+    expect(migrations.at(-4)).toMatch(/^0012_lifecycle/);
+    expect(migrations.at(-5)).toMatch(/^0011_notifications/);
   });
 });
 
