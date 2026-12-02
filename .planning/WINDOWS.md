@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 66
+open_count: 73
 waived_count: 1
 fixed_count: 11
-total_count: 78
-last_updated: 2026-12-02T21:25:18.635Z
+total_count: 85
+last_updated: 2026-12-02T21:47:35.303Z
 ---
 
 # Broken Windows Ledger
@@ -93,6 +93,13 @@ last_updated: 2026-12-02T21:25:18.635Z
 | 76 | 9 | deviation | apps/server/src/pages/confirmer.tsx |  | 09-08: when a brief or invitation is held only because a received skill is installed (no read happened), /confirmer swaps its lead and the line above the text (the phase-8 wording claims « Votre Claude a lu un message reçu »), a copy addition beyond UI-SPEC D144 to keep the page true; also the checkbox ChoiceField gained an error state and set_reminders' skill refusal adds {base}/notifications to the model-text URL allow-list | open |  | 2026-12-02T20:51:48.910Z |  |
 | 77 | 9 | unrun-verify | apps/server/src/pages/message.tsx |  | OWNER CHECK PENDING (09-09): at 320 and 768 px in both themes, the version section of /messages/<id> (diff list with signs and colours, folded runs, the 'Trop de différences' sentence), /skills/<id> replaced, /envois/<id>/retirer (installed and undecided wording), /envois/<id> withdrawable and withdrawn, and the skill_withdrawn e-mail in a real mail client (layout, link, wording). | open |  | 2026-12-02T21:25:18.561Z |  |
 | 78 | 9 | deviation | apps/server/src/pages/envois.tsx |  | 09-09: copy additions beyond UI-SPEC D145 for the owner to review: the withdrawal of a skill nobody decided yet (confirmation body 'Votre contact ne l'a pas encore examinée... n'est pas prévenu par e-mail', flash 'Skill retirée. Votre contact ne peut plus l'ouvrir.', redirect ?msg=retiree-non-installee), the retired-skill sentence that keeps the contact's copy, the 'retrait-impossible' flash, the section above the action on /envois/<id>, and the singular '… 1 ligne inchangée' of the diff gap. | open |  | 2026-12-02T21:25:18.635Z |  |
+| 79 | 9 | unrun-verify | apps/server/src/pages/skill.tsx |  | OWNER CHECK PENDING (1): real import of a downloaded .zip on claude.ai web and on Desktop with a computer account. Count the real steps and write the exact labels of the menus (Personnaliser, Skills, +, Créer une skill, Importer une skill, activation), take screenshots for the guide, then check that the skill is visible in Claude Code connected to the same account (sync). Correct GUIDE_STEPS in skill.tsx and the claudeCode note if the real count or labels differ. Not run: no real account in this session. | open |  | 2026-12-02T21:47:34.849Z |  |
+| 80 | 9 | unrun-verify | apps/server/src/pages/skill.tsx |  | OWNER CHECK PENDING (2): Free plan. Can a Free claude.ai account import a skill (two official pages disagree)? Test with a real Free account; if it cannot, add the sentence to the import guide and to the refused-import details on /skills/<id>. Not run: no Free account in this session. | open |  | 2026-12-02T21:47:34.930Z |  |
+| 81 | 9 | unrun-verify | .planning/research/SKILLS-SHARING.md |  | OWNER CHECK PENDING (3): add the 2.F / 1.G question on user-to-user skills (skills sent by one person to another through a connector, installed by the recipient) to the planned e-mail to mcp-review@anthropic.com, with the directory-policy questions already listed. Not run: no e-mail is sent from this session. | open |  | 2026-12-02T21:47:35.001Z |  |
+| 82 | 9 | unrun-verify | apps/server/src/mcp/tools/share-skill.ts |  | OWNER CHECK PENDING (4): a real share from claude.ai. Can Claude copy a 20 000-character SKILL.md faithfully into share_skill? Compare the empreinte SHA-256 shown on /confirmer/<id> with the one of the original file (shasum -a 256). If they differ, say so on the confirmation page and in the tool description. Not run: no real Claude session in this session. | open |  | 2026-12-02T21:47:35.079Z |  |
+| 83 | 9 | unrun-verify | apps/server/src/pages/skill.tsx |  | OWNER CHECK PENDING (5): the preview (/messages/<skill id>), the installed page (/skills/<id>) and the sender confirmation (/confirmer/<id>) with VoiceOver or TalkBack, keyboard only, at 320 px width, at 200 % zoom, in forced-colors mode and in both themes (light and dark). Not run: no screen reader and no real device in this session. | open |  | 2026-12-02T21:47:35.153Z |  |
+| 84 | 9 | unrun-verify | apps/server/src/email/notifications.ts |  | OWNER CHECK PENDING (6): the withdrawal e-mail (« Une skill reçue de <adresse> a été retirée ») in real inboxes (Gmail and Outlook): subject, rendering, and the link to /skills/<id> opening the installed page after sign-in. Not run: the transport of this session is the test transport and nothing is sent by Resend. | open |  | 2026-12-02T21:47:35.228Z |  |
+| 85 | 9 | unrun-verify | apps/server/src/pages/skill.tsx |  | OWNER CHECK PENDING (7): a phone (iOS and Android) opening /skills/<id> sees the note « Sur un téléphone : ouvrez cette page sur un ordinateur pour importer la skill. » and the download link still works. Not run: no real phone in this session. | open |  | 2026-12-02T21:47:35.303Z |  |
 
 ````json
 [
@@ -1107,6 +1114,97 @@ last_updated: 2026-12-02T21:25:18.635Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T21:25:18.635Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 79,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/src/pages/skill.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (1): real import of a downloaded .zip on claude.ai web and on Desktop with a computer account. Count the real steps and write the exact labels of the menus (Personnaliser, Skills, +, Créer une skill, Importer une skill, activation), take screenshots for the guide, then check that the skill is visible in Claude Code connected to the same account (sync). Correct GUIDE_STEPS in skill.tsx and the claudeCode note if the real count or labels differ. Not run: no real account in this session.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T21:47:34.849Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 80,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/src/pages/skill.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (2): Free plan. Can a Free claude.ai account import a skill (two official pages disagree)? Test with a real Free account; if it cannot, add the sentence to the import guide and to the refused-import details on /skills/<id>. Not run: no Free account in this session.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T21:47:34.930Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 81,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": ".planning/research/SKILLS-SHARING.md",
+    "line": null,
+    "description": "OWNER CHECK PENDING (3): add the 2.F / 1.G question on user-to-user skills (skills sent by one person to another through a connector, installed by the recipient) to the planned e-mail to mcp-review@anthropic.com, with the directory-policy questions already listed. Not run: no e-mail is sent from this session.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T21:47:35.001Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 82,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/src/mcp/tools/share-skill.ts",
+    "line": null,
+    "description": "OWNER CHECK PENDING (4): a real share from claude.ai. Can Claude copy a 20 000-character SKILL.md faithfully into share_skill? Compare the empreinte SHA-256 shown on /confirmer/<id> with the one of the original file (shasum -a 256). If they differ, say so on the confirmation page and in the tool description. Not run: no real Claude session in this session.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T21:47:35.079Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 83,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/src/pages/skill.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (5): the preview (/messages/<skill id>), the installed page (/skills/<id>) and the sender confirmation (/confirmer/<id>) with VoiceOver or TalkBack, keyboard only, at 320 px width, at 200 % zoom, in forced-colors mode and in both themes (light and dark). Not run: no screen reader and no real device in this session.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T21:47:35.153Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 84,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/src/email/notifications.ts",
+    "line": null,
+    "description": "OWNER CHECK PENDING (6): the withdrawal e-mail (« Une skill reçue de <adresse> a été retirée ») in real inboxes (Gmail and Outlook): subject, rendering, and the link to /skills/<id> opening the installed page after sign-in. Not run: the transport of this session is the test transport and nothing is sent by Resend.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T21:47:35.228Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 85,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/src/pages/skill.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (7): a phone (iOS and Android) opening /skills/<id> sees the note « Sur un téléphone : ouvrez cette page sur un ordinateur pour importer la skill. » and the download link still works. Not run: no real phone in this session.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T21:47:35.303Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

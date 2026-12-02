@@ -4,17 +4,17 @@ milestone: v2.0
 milestone_name: Jalon 2
 current_phase: 09
 current_phase_name: Partage de skills, tranche A
-status: executing
-stopped_at: Completed 09-09-PLAN.md
-last_updated: "2026-12-02T21:26:16.017Z"
+status: verifying
+stopped_at: Completed 09-10-PLAN.md
+last_updated: "2026-12-02T21:51:58.761Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: ee6119fcc658a34af4ef58a6d688458a40f860b2
+state_head: 05fe581032acac2fc422894953761ec684a14677
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 18
-  completed_plans: 17
+  completed_plans: 18
   percent: 0
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 Phase: 09 (Partage de skills, tranche A) — EXECUTING
 Plan: 10 of 10
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-02 — Phase 09 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -75,6 +75,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 9 P07 | 45min | 2 tasks | 20 files |
 | Phase 9 P08 | 70min | 2 tasks | 21 files |
 | Phase 9 P09 | 40min | 2 tasks | 22 files |
+| Phase 09 P10 | 27 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -120,6 +121,7 @@ Recent decisions affecting current work:
 - [Phase 9]: 09-08: the hold of an installed skill is a second source of readTaint (cause skill, no time limit); only the person's removal or a replacement ends it; marking removed erases the original skill message and its wraps in the same batch (B3)
 - [Phase 9]: 09-09: a version replaces the previous install only inside the person's own install batch (copy purged, original message erased); the sender's withdrawal writes only withdrawn_at and never lifts the hold
 - [Phase 9]: 09-09: skill_withdrawn notification keyed by message id, written only by the batch that set withdrawn_at at that instant; e-mail carries sender address, send date and the install link only
+- [Phase 09]: 09-10: /securite says « ne prouve rien » (never « garantit ») and never « bout en bout »; the hold ends only when every received skill is marked removed; tool-name check (not answers) for install/activ/enable/apply
 
 ### Pending Todos
 
@@ -151,8 +153,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T21:26:15.876Z
-Stopped at: Completed 09-09-PLAN.md
+Last session: 2026-12-02T21:51:58.618Z
+Stopped at: Completed 09-10-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

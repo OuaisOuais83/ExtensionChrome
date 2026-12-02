@@ -17,7 +17,7 @@ Jalon 2 : HopBrief devient un échange à double sens utilisable au quotidien pa
 
 ### Partage de skills
 
-- [ ] **SKILL-01**: Un utilisateur envoie une skill d'un seul fichier (`SKILL.md`) à un contact confirmé, depuis son Claude ou une page de dépôt, après confirmation web du texte exact et de son empreinte ; le serveur refuse tout fichier hors format, hors plafonds, avec un nom réservé ou des champs donnant des pouvoirs (`allowed-tools`, `hooks`, `shell`…), en nommant la règle ; le destinataire voit sur le web l'expéditeur vérifié, le texte brut non rendu, les caractères invisibles marqués, les signalements heuristiques (« ne garantit rien ») et un avertissement simple, puis installe ou refuse ; l'installation donne un `.zip` généré par le serveur et un guide d'import ; aucun outil ne peut installer une skill ; une nouvelle version arrive comme un nouveau message avec un diff ; l'expéditeur peut la retirer ; tant qu'une skill reçue est installée et non marquée retirée, chaque envoi HopBrief du destinataire exige une confirmation web (tranche A de `research/SKILLS-SHARING.md`)
+- [x] **SKILL-01**: Un utilisateur envoie une skill d'un seul fichier (`SKILL.md`) à un contact confirmé, depuis son Claude ou une page de dépôt, après confirmation web du texte exact et de son empreinte ; le serveur refuse tout fichier hors format, hors plafonds, avec un nom réservé ou des champs donnant des pouvoirs (`allowed-tools`, `hooks`, `shell`…), en nommant la règle ; le destinataire voit sur le web l'expéditeur vérifié, le texte brut non rendu, les caractères invisibles marqués, les signalements heuristiques (« ne garantit rien ») et un avertissement simple, puis installe ou refuse ; l'installation donne un `.zip` généré par le serveur et un guide d'import ; aucun outil ne peut installer une skill ; une nouvelle version arrive comme un nouveau message avec un diff ; l'expéditeur peut la retirer ; tant qu'une skill reçue est installée et non marquée retirée, chaque envoi HopBrief du destinataire exige une confirmation web (tranche A de `research/SKILLS-SHARING.md`)
 
 ### Confort des briefs
 
@@ -117,7 +117,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 |-------------|-------|--------|
 | REPLY-01 | Phase 8 | Complete |
 | COPY-01 | Phase 8 | Complete |
-| SKILL-01 | Phase 9 | Pending |
+| SKILL-01 | Phase 9 | Complete |
 | BRIEF-01 | Phase 10 | Pending |
 | BRIEF-02 | Phase 10 | Pending |
 | BRIEF-03 | Phase 10 | Pending |

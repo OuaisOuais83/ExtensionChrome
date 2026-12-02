@@ -89,7 +89,7 @@ Détail complet : `milestones/v1.0-ROADMAP.md` ; exigences : `milestones/v1.0-RE
   4. Tant que Paul a une skill reçue installée et non marquée « retirée de mon Claude », chaque envoi HopBrief de Paul est retenu et confirmé sur le web, ce qu'un test prouve à l'horloge simulée.
   5. Une nouvelle version arrive comme un nouveau message avec un diff et doit être réinstallée (jamais de mise à jour automatique) ; Léa peut retirer sa skill, Paul est prévenu avec les étapes pour la désactiver, et la page dit honnêtement ce que HopBrief ne peut pas retirer.
 **Owner-dependent**: import réel du `.zip` sur claude.ai et Claude Code (captures du guide) ; ajouter la question 2.F / 1.G sur les skills au courriel Anthropic.
-**Plans:** 9/10 plans executed (strictly sequential waves 1-10)
+**Plans:** 10/10 plans executed (strictly sequential waves 1-10)
 - [x] 09-01-PLAN.md — Wave 0 : interfaces prouvées, modèle de skill partagé (règles nommées, forme canonique v3), journal
 - [x] 09-02-PLAN.md — Outils purs (signalements, diff de lignes, écrivain .zip « stored ») et migration 0016
 - [x] 09-03-PLAN.md — La skill comme type de contenu dans le cœur d'envoi, `prepareSkill`, acceptation générique fermée aux skills
@@ -99,7 +99,7 @@ Détail complet : `milestones/v1.0-ROADMAP.md` ; exigences : `milestones/v1.0-RE
 - [x] 09-07-PLAN.md — Lectures et listes : `list_inbox`, `list_sent`, `open_message`, `/messages`, `/envois`, `/skills`
 - [x] 09-08-PLAN.md — Retenue de chaque envoi tant qu'une skill reçue est installée, « marquer comme retirée », preuve à l'horloge simulée
 - [x] 09-09-PLAN.md — Versions avec diff, remplacement à l'installation, retrait par l'expéditeur et e-mail, rotation des clés
-- [ ] 09-10-PLAN.md — Clôture : corpus rejoué, canari, `/securite`, smoke local, contrôles porteur
+- [x] 09-10-PLAN.md — Clôture : corpus rejoué, canari, `/securite`, smoke local, contrôles porteur
 **UI hint**: yes
 **Research flag**: faite (`research/SKILLS-SHARING.md`, tranche A) ; contrôle de légitimité npm d'une bibliothèque `.zip` « stored » seulement si nécessaire.
 
@@ -259,7 +259,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14 → 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 8. Réponse en retour et boutons Copier | v2.0 | 8/8 | In Progress | - |
-| 9. Partage de skills, tranche A | v2.0 | 9/10 | In Progress | - |
+| 9. Partage de skills, tranche A | v2.0 | 10/10 | In Progress | - |
 | 10. Confort des briefs | v2.0 | 0/TBD | Not started | - |
 | 11. Autres IA | v2.0 | 0/TBD | Not started | - |
 | 12. Espace équipe | v2.0 | 0/TBD | Not started | - |
