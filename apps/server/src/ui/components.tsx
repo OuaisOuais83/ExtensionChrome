@@ -612,6 +612,17 @@ export function JumpLinks(props: {
   );
 }
 
+// The second half of a metadata line, « · {text} »: the separator travels with what follows it, so
+// a wrapped line never ends on a dangling « · » (review pass 2). The leading space stays breakable.
+export function MetaTail(props: { children: Child }) {
+  return (
+    <>
+      {" "}
+      <span class="nobr">· {props.children}</span>
+    </>
+  );
+}
+
 // One row of a list inside <ul class="rows"> (UI-SPEC "ListRow"): title, optional tag, metadata
 // lines, and an action area below the text on mobile, to its right from 40 rem. One row is one
 // region; the action's accessible name must carry the row subject (sr-only suffix).

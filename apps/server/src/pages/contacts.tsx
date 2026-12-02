@@ -33,6 +33,7 @@ import {
   Button,
   CommandBlock,
   ListRow,
+  MetaTail,
   Tag,
   UntrustedInline,
 } from "../ui/components.tsx";
@@ -295,8 +296,8 @@ function InvitationRowItem(props: { row: SenderInvitationRow }) {
       meta={
         <>
           <p>
-            {COPY.invitationSent} <Moment at={row.createdAt} withTime /> ·{" "}
-            {characters(row.sizeChars)}
+            {COPY.invitationSent} <Moment at={row.createdAt} withTime />
+            <MetaTail>{characters(row.sizeChars)}</MetaTail>
           </p>
           {row.state === "pending" ? (
             <p>

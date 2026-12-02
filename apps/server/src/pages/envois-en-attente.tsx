@@ -5,7 +5,7 @@
 import type { Context } from "hono";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import { listOpenPendings } from "../core/policy/egress.ts";
-import { Alert, Button, ListRow, Tag } from "../ui/components.tsx";
+import { Alert, Button, ListRow, MetaTail, Tag } from "../ui/components.tsx";
 import { FigEmpty } from "../ui/figures.tsx";
 import { fmtInt, fr, Page, plural, renderPage } from "../ui/page.tsx";
 import { keyringFromEnv } from "../vault/vault.ts";
@@ -106,7 +106,7 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
                     <>
                       <p>
                         {COPY.preparedOn} <Moment at={row.createdAt} withTime />
-                        {` · ${characters(row.sizeChars)}`}
+                        <MetaTail>{characters(row.sizeChars)}</MetaTail>
                       </p>
                       {row.kind === "invitation" ? (
                         <p>{fr(COPY.invitationMeta)}</p>

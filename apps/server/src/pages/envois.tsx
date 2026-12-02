@@ -37,6 +37,7 @@ import {
   type IconName,
   JumpLinks,
   ListRow,
+  MetaTail,
   Tag,
   type TagVariant,
   UntrustedBlock,
@@ -349,7 +350,7 @@ function InvitationListRow(props: { row: SentInvitationRow }) {
         <>
           <p>
             {COPY.sentOn} <Moment at={row.createdAt} withTime />
-            {` · ${characters(row.sizeChars)}`}
+            <MetaTail>{characters(row.sizeChars)}</MetaTail>
           </p>
           {fact === undefined ? null : (
             <p>
@@ -466,7 +467,7 @@ function ListPage(props: {
                       <>
                         <p>
                           {COPY.sentOn} <Moment at={row.createdAt} withTime />
-                          {` · ${characters(row.sizeChars)}`}
+                          <MetaTail>{characters(row.sizeChars)}</MetaTail>
                         </p>
                         <p>
                           {fact.term}{" "}

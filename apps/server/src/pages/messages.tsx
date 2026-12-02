@@ -17,6 +17,7 @@ import {
   DefinitionList,
   type IconName,
   ListRow,
+  MetaTail,
   Tag,
   type TagVariant,
 } from "../ui/components.tsx";
@@ -129,7 +130,7 @@ function MessageRow(props: { row: InboxRow }) {
         <>
           <p>
             {COPY.receivedOn} <Moment at={row.createdAt} withTime />
-            {` · ${characters(row.sizeChars)}`}
+            <MetaTail>{characters(row.sizeChars)}</MetaTail>
           </p>
           {tag.closedOn === undefined || row.closedAt === null ? null : (
             <p>
