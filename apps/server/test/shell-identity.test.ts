@@ -73,6 +73,31 @@ function ruleBody(css: string, selector: string): string | null {
   return match ? (match[1] ?? "") : null;
 }
 
+// The body of `selector` inside the @media blocks whose condition contains `condition`.
+function mediaRuleBody(
+  css: string,
+  condition: string,
+  selector: string,
+): string | null {
+  const source = withoutComments(css);
+  const at = /@media\s*\(([^)]*)\)\s*\{/g;
+  for (let found = at.exec(source); found; found = at.exec(source)) {
+    if (!(found[1] ?? "").replace(/\s+/g, " ").includes(condition)) continue;
+    let depth = 1;
+    let close = at.lastIndex;
+    for (; close < source.length && depth > 0; close++) {
+      if (source[close] === "{") depth++;
+      if (source[close] === "}") depth--;
+    }
+    const body = ruleBody(
+      `}${source.slice(at.lastIndex, close - 1)}`,
+      selector,
+    );
+    if (body !== null) return body;
+  }
+  return null;
+}
+
 function has(body: string | null, declaration: string): boolean {
   const squash = (text: string) => text.replace(/\s+/g, " ");
   return body !== null && squash(body).includes(squash(declaration));
@@ -299,15 +324,31 @@ describe("one header frame, one row of items (review fix 3)", () => {
     });
   }
 
-  it("never wraps the items: the nav sizes to its content, shrinks and scrolls", () => {
+  // Review pass 2, fix 2 (2026-12-02): at 375 px the one scrolling row hid « Contacts »,
+  // « Sécurité », « Se déconnecter » and the held-sends counter with no hint, and clipped the last
+  // visible label. Under 40 rem the items wrap onto as many rows as they need (the hairline is
+  // hidden there, so no row starts with it); from 40 rem they keep one row that never wraps.
+  it("wraps the items under 40 rem and keeps one row that never wraps from 40 rem", () => {
     const nav = ruleBody(stylesheet, ".nav");
     expect(has(nav, "flex: 0 1 auto")).toBe(true);
     expect(has(nav, "min-width: 0")).toBe(true);
-    expect(has(nav, "overflow-x: auto")).toBe(true);
+    expect(has(nav, "overflow-x: visible")).toBe(true);
     expect(has(nav, "100%")).toBe(false);
     const list = ruleBody(stylesheet, ".nav ul");
-    expect(has(list, "flex-wrap: nowrap")).toBe(true);
-    expect(has(list, "flex-wrap: wrap")).toBe(false);
+    expect(has(list, "flex-wrap: wrap")).toBe(true);
+    expect(has(list, "row-gap: 0")).toBe(true);
+    expect(has(list, "flex-wrap: nowrap")).toBe(false);
+    // From 40 rem: one row, scrolling sideways only if even that row is too narrow.
+    const wide = mediaRuleBody(stylesheet, "min-width: 40rem", ".nav");
+    expect(has(wide, "overflow-x: auto")).toBe(true);
+    expect(
+      has(
+        mediaRuleBody(stylesheet, "min-width: 40rem", ".nav ul"),
+        "flex-wrap: nowrap",
+      ),
+    ).toBe(true);
+    // The hairline before « Se déconnecter » exists from 40 rem only.
+    expect(has(ruleBody(stylesheet, ".nav-sep"), "display: none")).toBe(true);
     // Text 24 px apart: 8 px of gap plus 8 px of padding on each side of every item.
     expect(has(list, "column-gap: var(--space-2)")).toBe(true);
     expect(
@@ -318,6 +359,10 @@ describe("one header frame, one row of items (review fix 3)", () => {
         ruleBody(stylesheet, ".nav .btn--link"),
         "padding-inline: var(--space-2)",
       ),
+    ).toBe(true);
+    // 48 px targets on every row.
+    expect(
+      has(ruleBody(stylesheet, ".nav a"), "min-height: var(--control-h)"),
     ).toBe(true);
   });
 
