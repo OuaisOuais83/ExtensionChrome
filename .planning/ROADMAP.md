@@ -363,7 +363,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
   2. La page d'accueil `hopbrief.com` (et `www`) présente le produit (promesse, démonstration en situation d'un brief envoyé puis reçu, trois piliers illustrés au trait, appel à l'action vers `app.hopbrief.com`), sans script tiers ni police ou image distante, avec la mention « fonctionne avec Claude, non affilié à Anthropic »
   3. Les contraintes de sécurité restent intactes : CSP stricte, aucun script sur les pages de lecture, contenu tiers confiné dans les encadrés « non vérifié »
   4. Une revue Critique de chaque page clé atteint au moins 7 sur chaque dimension
-**Plans:** 6/10 plans executed
+**Plans:** 7/10 plans executed
 
 Plans:
 **Wave 1** *(blocked on phases 5 and 6 completion: every 05-* and 06-*-SUMMARY.md)*
@@ -385,7 +385,7 @@ Plans:
 - [x] 07-06-PLAN.md — Illustrations isométriques au trait régénérées par un test, glyphe du bac vide sur chaque état vide (vague 6)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 07-07-PLAN.md — Page d'accueil : en-tête, grand titre, appel à l'action, produit en situation (Léa → Paul) avec son unique animation d'arrivée (vague 7)
+- [x] 07-07-PLAN.md — Page d'accueil : en-tête, grand titre, appel à l'action, produit en situation (Léa → Paul) avec son unique animation d'arrivée (vague 7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 07-08-PLAN.md — Page d'accueil : trois piliers illustrés, « Comment ça marche », sécurité, questions fréquentes selon les drapeaux, clôture, pied de page, règles d'honnêteté du texte (vague 8)
