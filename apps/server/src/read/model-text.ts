@@ -713,17 +713,22 @@ export function skillDuplicateText(input: {
   return `Skill déjà envoyée à ${input.email} — identifiant ${input.messageId}, ${input.sizeBytes} octets, empreinte SHA-256 ${input.sha256}.`;
 }
 
-// The rule sentence of the shared table (read/skill-text.ts), with one adaptation for the model:
+// The rule sentence of the shared table (read/skill-text.ts), with two adaptations for the model:
 // the load-time command rule names its two forms with backticks on the web, and the model-facing
-// contract forbids backticks (no markdown), so the forms are spelled out in words here.
+// contract forbids backticks (no markdown), so the forms are spelled out in words here; the
+// substitution rule spells out its tokens the same way, so that the model reads one convention.
 export function skillInvalidText(
   refusal: SkillRefusal,
   productName: string,
 ): string {
+  const where =
+    refusal.line === undefined ? "une ligne" : `la ligne ${refusal.line}`;
   const sentence =
     refusal.rule === "commande_au_chargement"
-      ? `${refusal.line === undefined ? "une ligne" : `la ligne ${refusal.line}`} contient une commande exécutée au chargement (point d'exclamation suivi d'un accent grave, ou bloc de code ouvert par un point d'exclamation), ou une variable d'arguments (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) sur une ligne qui contient un accent grave, un tilde ou un point d'exclamation`
-      : skillRuleSentence(refusal, productName);
+      ? `${where} contient une commande exécutée au chargement (point d'exclamation suivi d'un accent grave, ou bloc de code ouvert par un point d'exclamation), ou une variable d'arguments (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) sur une ligne qui contient un accent grave, un tilde ou un point d'exclamation`
+      : refusal.rule === "substitution"
+        ? `${where} contient une variable de commande (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) : ${productName} n'en accepte aucune dans une skill partagée`
+        : skillRuleSentence(refusal, productName);
   return `Skill refusée : ${sentence}. ${REPLY_NOT_SENT}`;
 }
 

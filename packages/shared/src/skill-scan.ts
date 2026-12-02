@@ -9,7 +9,7 @@
 // pattern below is linear or bounded (no nested unbounded repetition), a line is folded once, and
 // a (line, code) pair is reported once so the work stops at the first match of a pattern.
 import { splitLines } from "./line-diff.ts";
-import { hasLoadTimeCommand } from "./skill.ts";
+import { hasLoadTimeCommand, hasSubstitutionToken } from "./skill.ts";
 
 // The closed list of codes, in the order flags of one line are reported. The labels shown to the
 // reader are in the page copy (09-UI-SPEC « Flag labels »), one per code.
@@ -184,7 +184,9 @@ export function scanSkill(text: string): SkillFlag[] {
     // one, or an argument token such as $9 beside a backtick, a tilde or a bang): the same test as
     // the load-time command rule of validateSkill, on the raw line. Defence in depth for the
     // preview, since validateSkill refuses such a text before any page shows it.
-    if (hasLoadTimeCommand(line)) {
+    // Any substitution token ($ARGUMENTS, $1, ${…}), raw or NFKC: the caller of the skill decides
+    // what it becomes, a load-time command included (the substitution rule of validateSkill).
+    if (hasLoadTimeCommand(line) || hasSubstitutionToken(line)) {
       found.add("execution");
     }
     if (line.length >= 3) {

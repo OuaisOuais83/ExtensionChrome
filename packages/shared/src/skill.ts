@@ -94,6 +94,7 @@ export const SKILL_RULES = [
   "compatibilite_invalide",
   "metadata_invalide",
   "commande_au_chargement",
+  "substitution",
 ] as const;
 
 export type SkillRule = (typeof SKILL_RULES)[number];
@@ -439,10 +440,28 @@ export function hasLoadTimeCommand(line: string): boolean {
   return folded !== line && holdsAnyForm(folded);
 }
 
+// Pass 3 (orchestrator decision of 2026-12-02, security first): a skill shared through the service
+// may not use Claude Code's argument or variable substitution at all. The caller can make a token
+// become anything, « ```! » included, so a token alone on a line ahead of a command and a closing
+// fence builds an executable block no check of the token's own line can see. Any « $ARGUMENTS »
+// (with or without [n]), « $ » followed by a digit, or « ${ » (closed or not, every ${…} variable of
+// Claude Code) on a line refuses the skill, on the line and on its NFKC form (« ＄ARGUMENTS »,
+// « $１ », « ＄｛ »). Case-sensitive like Claude Code's own replacement. Linear: one regex without
+// repetition, on the line and once on its NFKC form. Shared with scanSkill (flag execution).
+export function hasSubstitutionToken(line: string): boolean {
+  if (HAS_TOKEN.test(line)) {
+    return true;
+  }
+  const folded = line.normalize("NFKC");
+  return folded !== line && HAS_TOKEN.test(folded);
+}
+
 // The first failing rule wins, in this order: encodage, trop_gros, controle, vide, entete_absent,
 // then each header line in file order (champ_de_pouvoir, champ_non_standard, champ_double,
 // entete_non_supporte), then nom_invalide, nom_reserve, description_invalide, licence_invalide,
-// compatibilite_invalide, metadata_invalide, and last commande_au_chargement over the whole file.
+// compatibilite_invalide, metadata_invalide, then commande_au_chargement over the whole file, and
+// last substitution over the whole file (a line with a token and a backtick, a tilde or a bang is a
+// load-time command first: the pass-2 rule, now redundant, stays).
 export function validateSkill(input: string): SkillValidation {
   const text = canonicalSkillMarkdown(input);
 
@@ -685,6 +704,13 @@ export function validateSkill(input: string): SkillValidation {
     const line = lines[index] as string;
     if (hasLoadTimeCommand(line)) {
       return refuse("commande_au_chargement", index + 1);
+    }
+  }
+  // 9. A substitution token anywhere in the file (header and body alike).
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] as string;
+    if (hasSubstitutionToken(line)) {
+      return refuse("substitution", index + 1);
     }
   }
 
