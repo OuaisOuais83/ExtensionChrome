@@ -85,6 +85,18 @@ export async function installSkill(
     return { kind: "failed" };
   }
 
+  // The previous version of this skill, by the same sender and with the same validated name (S14):
+  // it is replaced in the very batch that installs this one. A text that does not validate has no
+  // name to compare; it is installed as it always was and replaces nothing.
+  const checked = validateSkill(opened.canonical);
+  const previous = checked.ok
+    ? await findPreviousInstall(db, ring, {
+        recipientId,
+        messageId,
+        name: checked.skill.name,
+      })
+    : null;
+
   const installId = newInstallId();
   try {
     const sealed = await seal(
@@ -129,6 +141,12 @@ export async function installSkill(
                              AND i.user_id = ?3)`,
         )
         .bind(now, messageId, recipientId, installId),
+      ...replacementStatements(db, {
+        previous: previous?.install ?? null,
+        recipientId,
+        newInstallId: installId,
+        now,
+      }),
     ]);
     const inserted = results[0]?.meta.changes ?? 0;
     const accepted = results[1]?.meta.changes ?? 0;
@@ -426,6 +444,99 @@ export function skillMessageErasure(
             AND ${closedHere}`,
       )
       .bind(input.installId, input.userId, input.at),
+  ];
+}
+
+// How many of the person's active installs from one sender are opened to look for a name. A person
+// has a handful at most; the bound keeps a page view cheap whatever the data.
+const PREVIOUS_SCAN_LIMIT = 20;
+
+// The previous version of the skill a delivered message carries (plan 09-09, decision S14, threats
+// T-09-44 and T-09-48): the recipient's own install, from the SAME sender as that message and with the
+// SAME validated name, still holding its copy (active or withdrawn: neither marked removed nor
+// replaced). The sender is read from the message row of this recipient, so no caller can ask about
+// another person's messages or installs; no clear name is stored or queried, the copies of that one
+// sender are opened with the keyring and compared. The newest match wins, or null.
+export async function findPreviousInstall(
+  db: D1Database,
+  ring: Keyring,
+  input: { recipientId: string; messageId: string; name: string },
+): Promise<{ install: InstallRow; text: string } | null> {
+  const list = await db
+    .prepare(
+      `SELECT ${INSTALL_COLUMNS}
+         FROM skill_install i LEFT JOIN "user" u ON u."id" = i.sender_id
+        WHERE i.user_id = ?1 AND i.removed_at IS NULL AND i.replaced_at IS NULL
+          AND i.ciphertext IS NOT NULL AND i.message_id <> ?2
+          AND i.sender_id = (SELECT m.sender_id FROM message m
+                              WHERE m."id" = ?2 AND m.recipient_id = ?1 AND m.canon_v = 3)
+        ORDER BY i.installed_at DESC, i."id" DESC
+        LIMIT ${PREVIOUS_SCAN_LIMIT}`,
+    )
+    .bind(input.recipientId, input.messageId)
+    .all<InstallDbRow>();
+  for (const raw of list.results) {
+    const install = toInstallRow(raw);
+    const opened = await openInstalledCopy(ring, install);
+    if (!opened.ok) {
+      continue;
+    }
+    const checked = validateSkill(opened.text);
+    if (
+      checked.ok &&
+      checked.skill.text === opened.text &&
+      checked.skill.name === input.name
+    ) {
+      return { install, text: opened.text };
+    }
+  }
+  return null;
+}
+
+// The statements that close the previous version in the batch of the install of the next one (S14,
+// B3): the previous install is marked replaced at the very instant of the new install (replaced_at
+// equals the new installed_at), its sealed copy is purged, and the original message of that version is
+// erased like at « marquer comme retirée » (skillMessageErasure). The close acts only while that
+// install is still neither removed nor replaced AND the new install row exists in this very batch, so
+// a lost race, a stale request or a foreign id changes nothing. Nothing is written when there is no
+// previous version.
+function replacementStatements(
+  db: D1Database,
+  input: {
+    previous: InstallRow | null;
+    recipientId: string;
+    newInstallId: string;
+    now: number;
+  },
+): D1PreparedStatement[] {
+  const { previous } = input;
+  if (previous === null) {
+    return [];
+  }
+  return [
+    db
+      .prepare(
+        `UPDATE skill_install
+            SET replaced_at = ?1, purged_at = ?1, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+          WHERE "id" = ?2 AND user_id = ?3 AND sender_id IS ?5
+            AND removed_at IS NULL AND replaced_at IS NULL
+            AND EXISTS (SELECT 1 FROM skill_install n
+                         WHERE n."id" = ?4 AND n.user_id = ?3 AND n.sender_id IS ?5
+                           AND n.installed_at = ?1)`,
+      )
+      .bind(
+        input.now,
+        previous.id,
+        input.recipientId,
+        input.newInstallId,
+        previous.senderId,
+      ),
+    ...skillMessageErasure(db, {
+      installId: previous.id,
+      userId: input.recipientId,
+      column: "replaced_at",
+      at: input.now,
+    }),
   ];
 }
 

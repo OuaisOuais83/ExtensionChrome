@@ -46,6 +46,8 @@ import { heldReply, replyPair, sentReply } from "./helpers/phase8.ts";
 import {
   deliveredSkill,
   installedSkillPair,
+  installOnWeb,
+  sampleSkill,
   skillPair,
 } from "./helpers/phase9.ts";
 import { freshEmail, freshIp, post } from "./helpers/signin.ts";
@@ -96,6 +98,10 @@ interface World {
     removed: string;
     // The held send of the owner of an active install (plan 09-08): the /confirmer notice of D144.
     heldNotice: string;
+    // Plan 09-09: a new version waiting for its reader (cookie|message id), and an install replaced by
+    // a newer version (cookie|install id).
+    version: string;
+    replaced: string;
   };
 }
 
@@ -523,6 +529,26 @@ function rows(): Row[] {
     ),
   );
   add(
+    "/messages/:id",
+    "a new version of an installed skill",
+    "copy",
+    200,
+    get(
+      (w) => `/messages/${w.skill.version.split("|")[1]}`,
+      (w) => w.skill.version.split("|")[0],
+    ),
+  );
+  add(
+    "/skills/:id",
+    "replaced by a newer version",
+    "page",
+    200,
+    get(
+      (w) => `/skills/${w.skill.replaced.split("|")[1]}`,
+      (w) => w.skill.replaced.split("|")[0],
+    ),
+  );
+  add(
     "/skills/:id",
     "marked removed",
     "page",
@@ -893,6 +919,23 @@ beforeAll(async () => {
   const skillDelivered = await deliveredSkill(skills);
   const skillInstalled = await installedSkillPair("cc9-i");
   const skillRemoved = await installedSkillPair("cc9-r");
+  const skillVersioned = await installedSkillPair(
+    "cc9-v",
+    sampleSkill("cc9-version"),
+  );
+  const versionNext = await deliveredSkill(
+    skillVersioned,
+    `${sampleSkill("cc9-version")}\nUne ligne de plus.\n`,
+  );
+  const skillReplaced = await installedSkillPair(
+    "cc9-p",
+    sampleSkill("cc9-remplacee"),
+  );
+  const replacedNext = await deliveredSkill(
+    skillReplaced,
+    `${sampleSkill("cc9-remplacee")}\nUne ligne de plus.\n`,
+  );
+  await installOnWeb(skillReplaced.b, replacedNext.messageId);
   await env.DB.prepare(
     `UPDATE skill_install SET removed_at = ?1, purged_at = ?1, ciphertext = NULL, wrap = NULL,
             wrap_ref = NULL WHERE id = ?2`,
@@ -933,6 +976,8 @@ beforeAll(async () => {
       installed: `${skillInstalled.b.cookie}|${skillInstalled.installId}`,
       removed: `${skillRemoved.b.cookie}|${skillRemoved.installId}`,
       heldNotice: `${skillInstalled.b.cookie}|${noticeId}`,
+      version: `${skillVersioned.b.cookie}|${versionNext.messageId}`,
+      replaced: `${skillReplaced.b.cookie}|${skillReplaced.installId}`,
     },
   };
   table = rows();

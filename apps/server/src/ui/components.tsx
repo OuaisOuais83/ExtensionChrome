@@ -1,7 +1,13 @@
 // Shared hono/jsx components of the design system (UI-SPEC "Shared Components"). Class names
 // match public/assets/relay.css. Every string is escaped by hono/jsx; no component ever
 // accepts a style prop, because the pages run under a CSP without inline styles.
-import { type SkillFlag, scanSkill, splitLines } from "@relay/shared";
+import {
+  type DiffOp,
+  type DiffResult,
+  type SkillFlag,
+  scanSkill,
+  splitLines,
+} from "@relay/shared";
 import type { Child } from "hono/jsx";
 import { SKILL_FLAG_LABELS } from "../read/skill-text.ts";
 import { fr } from "./typography.ts";
@@ -950,6 +956,98 @@ export function SkillSource(props: {
             {markInvisible(line)}
           </li>
         ))}
+      </ol>
+    </div>
+  );
+}
+
+// Lines of context kept around a change in the diff of a new version (D140).
+const DIFF_CONTEXT = 2;
+
+type DiffItem =
+  | { kind: "add" | "del" | "same"; text: string }
+  | { kind: "gap"; count: number };
+
+// The items of the diff list: every change, DIFF_CONTEXT unchanged lines around each of them, and one
+// gap item for every other run of unchanged lines (« … n lignes inchangées »).
+function foldDiff(ops: readonly DiffOp[]): DiffItem[] {
+  const shown = ops.map(() => false);
+  ops.forEach((op, index) => {
+    if (op.op === "same") {
+      return;
+    }
+    const from = Math.max(0, index - DIFF_CONTEXT);
+    const to = Math.min(ops.length - 1, index + DIFF_CONTEXT);
+    for (let at = from; at <= to; at += 1) {
+      shown[at] = true;
+    }
+  });
+  const items: DiffItem[] = [];
+  let hidden = 0;
+  ops.forEach((op, index) => {
+    if (!shown[index]) {
+      hidden += 1;
+      return;
+    }
+    if (hidden > 0) {
+      items.push({ kind: "gap", count: hidden });
+      hidden = 0;
+    }
+    items.push({ kind: op.op, text: op.text });
+  });
+  if (hidden > 0) {
+    items.push({ kind: "gap", count: hidden });
+  }
+  return items;
+}
+
+// What a new version of an installed skill changes (plan 09-09, UI-SPEC D140, D150, decision S6): a
+// line diff in the Untrusted frame, one list item per line. The sign « + » or « − » is visible and its
+// words « ajoutée » or « retirée » are spoken, so the colour only reinforces them. Lines are escaped
+// text with the invisible characters marked, never Markdown or HTML. Above the bound of the diff, one
+// sentence sends the person to the full text.
+export function SkillDiff(props: { result: DiffResult; label: string }) {
+  const { result } = props;
+  if (!result.ok) {
+    return (
+      <p>
+        {fr(
+          "Trop de différences pour un affichage ligne à ligne : relisez le texte complet ci-dessous.",
+        )}
+      </p>
+    );
+  }
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: UI-SPEC "Untrusted": a labelled group around text, not a form control set
+    <div role="group" aria-label={props.label} class="untrusted">
+      <p class="untrusted-label">
+        <Icon name="user" />
+        {props.label}
+      </p>
+      <ol class="skill-diff">
+        {foldDiff(result.ops).map((item) => {
+          if (item.kind === "gap") {
+            const word =
+              item.count === 1 ? "ligne inchangée" : "lignes inchangées";
+            return <li class="diff-gap">{`… ${item.count} ${word}`}</li>;
+          }
+          if (item.kind === "same") {
+            return (
+              <li>
+                <span aria-hidden="true">{"  "}</span>
+                {markInvisible(item.text)}
+              </li>
+            );
+          }
+          const add = item.kind === "add";
+          return (
+            <li class={add ? "diff-add" : "diff-del"}>
+              <span aria-hidden="true">{add ? "+ " : "\u2212 "}</span>
+              {markInvisible(item.text)}
+              <span class="sr-only">{add ? " (ajoutée)" : " (retirée)"}</span>
+            </li>
+          );
+        })}
       </ol>
     </div>
   );

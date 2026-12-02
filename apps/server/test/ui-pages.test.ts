@@ -56,6 +56,7 @@ import { heldReply, replyPair, sentReply } from "./helpers/phase8.ts";
 import {
   deliveredSkill,
   installedSkillPair,
+  installOnWeb,
   postMultipart,
   sampleSkill,
   skillPair,
@@ -2387,6 +2388,12 @@ interface Phase9World {
   removedReader: ClaudeAccount;
   // Plan 09-07: the sender of the delivered skill (its page and the list), and a person with no install.
   senderSkillId: string;
+  // Plan 09-09: a new version waiting for the reader who installed the previous one, and an install
+  // that a newer version replaced.
+  versionMessage: string;
+  versionReader: ClaudeAccount;
+  replacedId: string;
+  replacedReader: ClaudeAccount;
 }
 
 async function contactOf(owner: string, other: string): Promise<string> {
@@ -2432,6 +2439,14 @@ async function buildPhase9World(): Promise<Phase9World> {
   )
     .bind(Date.now(), removed.installId)
     .run();
+  const next = (name: string) => `${sampleSkill(name)}\nUne ligne de plus.\n`;
+  const versioned = await installedSkillPair("ui9-ver", sampleSkill("ui9-ver"));
+  const versionDelivered = await deliveredSkill(versioned, next("ui9-ver"));
+  const replaced = await installedSkillPair("ui9-rpl", sampleSkill("ui9-rpl"));
+  const replacedNext = await deliveredSkill(replaced, next("ui9-rpl"));
+  if ((await installOnWeb(replaced.b, replacedNext.messageId)).status !== 303) {
+    throw new Error("replacement install refused");
+  }
   return {
     a: pair.a,
     contact: await contactOf(pair.a.id, pair.b.id),
@@ -2448,6 +2463,10 @@ async function buildPhase9World(): Promise<Phase9World> {
     withdrawnReader: withdrawn.b,
     removedReader: removed.b,
     senderSkillId: delivered.messageId,
+    versionMessage: versionDelivered.messageId,
+    versionReader: versioned.b,
+    replacedId: replaced.installId,
+    replacedReader: replaced.b,
   };
 }
 
@@ -2585,6 +2604,23 @@ const PHASE9_CASES: Phase9Case[] = [
       fetched(`/skills/${w.withdrawnId}`, w.withdrawnReader.cookie),
   },
   {
+    name: "/messages/:id, a new version of an installed skill",
+    status: 200,
+    shell: "focus",
+    primary: 1,
+    csp: "copy",
+    load: async (w) =>
+      fetched(`/messages/${w.versionMessage}`, w.versionReader.cookie),
+  },
+  {
+    name: "/skills/:id, replaced by a newer version",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) =>
+      fetched(`/skills/${w.replacedId}`, w.replacedReader.cookie),
+  },
+  {
     name: "/skills/:id, marked removed",
     status: 200,
     shell: "app",
@@ -2652,8 +2688,8 @@ describe("phase 9 pages", { timeout: 120_000 }, () => {
     expect(all).toEqual([]);
   });
 
-  it("lists sixteen pages and states, six of them refusals", () => {
-    expect(PHASE9_CASES).toHaveLength(16);
+  it("lists eighteen pages and states, six of them refusals", () => {
+    expect(PHASE9_CASES).toHaveLength(18);
     expect(PHASE9_CASES.filter((row) => row.status !== 200)).toHaveLength(6);
   });
 

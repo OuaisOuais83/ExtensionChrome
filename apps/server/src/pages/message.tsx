@@ -5,7 +5,7 @@
 // page shows the canonical Markdown, but only once its SHA-256, recomputed here, equals the one
 // of the sender's receipt.
 
-import { scanSkill, validateSkill } from "@relay/shared";
+import { diffLines, scanSkill, validateSkill } from "@relay/shared";
 import type { Context } from "hono";
 import { isSameOriginPost, readSession } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
@@ -18,7 +18,11 @@ import {
   readAccepted,
 } from "../core/messages.ts";
 import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
-import { getInstallByMessage, installSkill } from "../core/skill-install.ts";
+import {
+  findPreviousInstall,
+  getInstallByMessage,
+  installSkill,
+} from "../core/skill-install.ts";
 import { type ThreadItem, threadFor } from "../core/thread.ts";
 import { logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
@@ -35,6 +39,7 @@ import {
   Icon,
   JumpLinks,
   MetaTail,
+  SkillDiff,
   SkillFlags,
   SkillManifest,
   SkillSource,
@@ -217,6 +222,15 @@ const SKILL_COPY = {
   },
   hold: (product: string) =>
     `Tant qu'une skill reçue est installée, chaque envoi ${product} depuis votre Claude vous sera demandé en confirmation sur le web.`,
+  // A new version of a skill the person already installed (plan 09-09, UI-SPEC D140): what changes, and
+  // the fact that nothing is applied before their own install.
+  version: {
+    heading: "Nouvelle version d'une skill installée",
+    lead: (email: string, day: string, product: string) =>
+      `${email} vous a déjà envoyé une skill de ce nom, installée le ${day}. Rien ne se met à jour tout seul : si vous installez cette version, elle remplace l'ancienne sur ${product}, puis vous l'importez à nouveau dans Claude.`,
+    diffLabel: (email: string) =>
+      `Différences avec la version installée, écrites par ${email}, non vérifiées`,
+  },
   announcedHeading: "Ce que la skill annonce",
   descriptionLabel: "Description",
   textHeading: "Texte de la skill",
@@ -364,8 +378,10 @@ function SkillPreviewPage(props: {
   meta: MessageMeta;
   action: string;
   skill: { name: string; description: string; text: string };
+  // The version this one replaces when installed: the installed date and the text to diff against.
+  previous: { installedAt: number; text: string } | null;
 }) {
-  const { productName, meta, action, skill } = props;
+  const { productName, meta, action, skill, previous } = props;
   const flags = scanSkill(skill.text);
   return (
     <Page title={PAGE_TITLE} productName={productName} shell="focus">
@@ -400,6 +416,24 @@ function SkillPreviewPage(props: {
           {fr(SKILL_COPY.warn.body(meta.senderEmail, productName))}
         </Alert>
         <Alert kind="info">{fr(SKILL_COPY.hold(productName))}</Alert>
+        {previous === null ? null : (
+          <section class="flow-section">
+            <h2>{SKILL_COPY.version.heading}</h2>
+            <p>
+              {fr(
+                SKILL_COPY.version.lead(
+                  meta.senderEmail,
+                  fmtDay(previous.installedAt),
+                  productName,
+                ),
+              )}
+            </p>
+            <SkillDiff
+              result={diffLines(previous.text, skill.text)}
+              label={SKILL_COPY.version.diffLabel(meta.senderEmail)}
+            />
+          </section>
+        )}
         <section class="flow-section">
           <h2>{SKILL_COPY.announcedHeading}</h2>
           <UntrustedBlock
@@ -835,7 +869,7 @@ export async function messageGet(c: Ctx): Promise<Response> {
   const { meta } = view;
   if (view.kind === "delivered") {
     if (meta.isSkill) {
-      return skillPreview(c, id, meta);
+      return skillPreview(c, id, meta, user.id);
     }
     return renderPage(
       <DecisionPage productName={productName} meta={meta} action={path} />,
@@ -893,6 +927,7 @@ async function skillPreview(
   c: Ctx,
   id: string,
   meta: MessageMeta,
+  recipientId: string,
 ): Promise<Response> {
   const ring = await keyringFromEnv(c.env).catch(() => null);
   if (ring === null) {
@@ -910,6 +945,13 @@ async function skillPreview(
   if (!checked.ok || checked.skill.text !== opened.canonical) {
     return corrupted(c);
   }
+  // The version this skill would replace, if the person installed one from the same sender with the
+  // same name (S14): shown as a diff, never applied here (GET writes nothing).
+  const previous = await findPreviousInstall(c.env.DB, ring, {
+    recipientId,
+    messageId: id,
+    name: checked.skill.name,
+  });
   return renderPage(
     <SkillPreviewPage
       productName={c.env.PRODUCT_NAME}
@@ -920,6 +962,11 @@ async function skillPreview(
         description: checked.skill.description,
         text: checked.skill.text,
       }}
+      previous={
+        previous === null
+          ? null
+          : { installedAt: previous.install.installedAt, text: previous.text }
+      }
     />,
   );
 }
