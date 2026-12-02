@@ -333,6 +333,30 @@ describe("D100 invariant 3: the Untrusted box is two-toned", () => {
   });
 });
 
+// Review fix 1 (2026-12-02): on /messages/:id and /confirmer/:id the label band stopped 7 px short
+// of the right border, because the global `p { max-width: var(--measure) }` capped it, and it
+// drew its own top corners. The band spans the whole inner width on every surface; the outer
+// frame alone owns the radius and clips what it holds.
+describe("D100 invariant 3b: the label band spans the frame", () => {
+  it("lifts the measure cap of the label paragraph and lets the frame clip its corners", async () => {
+    const rules = rulesOf(await stylesheet());
+    expect(lastValue(rules, ".untrusted-label", "max-width")).toBe("none");
+    expect(lastValue(rules, ".untrusted", "overflow")).toBe("hidden");
+    for (const property of [
+      "border-radius",
+      "border-start-start-radius",
+      "border-start-end-radius",
+      "border-top-left-radius",
+      "border-top-right-radius",
+    ]) {
+      expect(
+        lastValue(rules, ".untrusted-label", property),
+        property,
+      ).toBeUndefined();
+    }
+  });
+});
+
 describe("D100 invariant 4: nothing on the Untrusted family is decorated", () => {
   it("sets no shadow, pill radius, accent colour, gradient, filter or text shadow on a selector that involves .untrusted*", async () => {
     const css = await stylesheet();
