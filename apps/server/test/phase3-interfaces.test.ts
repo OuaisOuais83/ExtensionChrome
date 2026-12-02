@@ -203,7 +203,7 @@ describe("phase-3 interfaces named in the reconciliation table", () => {
     );
   });
 
-  it("lists the three phase-3 notification kinds and the fourth of plan 04-09", async () => {
+  it("lists the three phase-3 notification kinds, the fourth of plan 04-09 and the fifth of plan 09-02", async () => {
     const sql = await tableSql("notification");
     const kinds = /kind IN \(([^)]*)\)/.exec(sql)?.[1] ?? "";
     expect(
@@ -217,6 +217,7 @@ describe("phase-3 interfaces named in the reconciliation table", () => {
         "contact_request",
         "message_received",
         "send_pending",
+        "skill_withdrawn",
       ].sort(),
     );
     const typed: NotificationKind = "message_received";

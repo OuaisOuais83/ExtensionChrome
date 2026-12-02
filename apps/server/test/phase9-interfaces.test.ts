@@ -484,7 +484,8 @@ describe("migration 0016_skills: skill_install", () => {
     expect(
       columns.map((column) => [column.name, column.type, column.not_null]),
     ).toEqual([
-      ["id", "TEXT", 0],
+      // A STRICT table makes its primary key NOT NULL.
+      ["id", "TEXT", 1],
       ["user_id", "TEXT", 1],
       ["sender_id", "TEXT", 0],
       ["message_id", "TEXT", 1],
@@ -800,9 +801,15 @@ describe("migration 0016_skills: the notification rebuild", () => {
 // in every state of every kind. The as-built table is the one of 0010 (proved untouched since).
 describe("migration 0016_skills: the notification rebuild preserves a populated table", () => {
   const SCRATCH = "scratch_ntf";
-  const rename = (sql: string) =>
+  // The 0010 statements build the base copy (notification_new becomes the scratch table itself);
+  // the 0016 statements are replayed as they are, notification_new becoming scratch_ntf_new.
+  const renameBase = (sql: string) =>
     sql
       .replaceAll("notification_new", SCRATCH)
+      .replaceAll("notification", SCRATCH);
+  const renameRebuild = (sql: string) =>
+    sql
+      .replaceAll("notification_new", `${SCRATCH}_new`)
       .replaceAll("notification", SCRATCH);
   const COLUMNS = [
     "id",
@@ -889,8 +896,8 @@ describe("migration 0016_skills: the notification rebuild preserves a populated 
     );
     expect(create).toBeDefined();
     expect(index).toBeDefined();
-    await env.DB.prepare(rename(create as string)).run();
-    await env.DB.prepare(rename(index as string)).run();
+    await env.DB.prepare(renameBase(create as string)).run();
+    await env.DB.prepare(renameBase(index as string)).run();
 
     const kinds = [
       "message_received",
@@ -965,17 +972,15 @@ describe("migration 0016_skills: the notification rebuild preserves a populated 
     const statements = statementsOf("0016_skills").filter((query) =>
       /\bnotification(_new)?\b/.test(query),
     );
-    expect(
-      statements.map((query) => query.split("\n")[0]?.slice(0, 40)),
-    ).toEqual([
+    expect(statements.map((query) => query.split("\n")[0])).toEqual([
       "CREATE TABLE notification_new (",
       "INSERT INTO notification_new",
       "DROP TABLE notification",
       "ALTER TABLE notification_new RENAME TO notification",
-      "CREATE INDEX notification_pair_idx ON notificat",
+      "CREATE INDEX notification_pair_idx ON notification(user_id, actor_id, created_at)",
     ]);
     for (const statement of statements) {
-      await env.DB.prepare(rename(statement)).run();
+      await env.DB.prepare(renameRebuild(statement)).run();
     }
 
     expect(await digest()).toEqual(rowsBefore);
