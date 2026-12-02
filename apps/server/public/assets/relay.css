@@ -375,26 +375,27 @@ a {
   stroke-linecap: round;
 }
 
-/* One row of items that never wraps (review fix 3): beside the logo when it fits, on its own row
-   under it otherwise (the header wraps, the nav does not), scrolling sideways when even that row is
-   too narrow. A row that cannot wrap cannot leave the hairline at the start of a row. */
+/* Under 40 rem the items wrap under the logo onto as many 48 px rows as they need, so every item
+   and the held-sends counter stay visible (review pass 2, fix 2; the hairline is hidden there).
+   From 40 rem: one row that never wraps (review fix 3), beside the logo when it fits, scrolling
+   sideways when even that row is too narrow, so the hairline never starts a row. */
 .nav {
   flex: 0 1 auto;
   min-width: 0;
   /* The 8 px item padding hangs outside the column, so the first and last labels line up with
      the logo and the content edge. */
   margin-inline: calc(var(--space-2) * -1);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  overflow-x: visible;
   font-size: var(--text-sm);
   line-height: var(--lh-label);
 }
 
 .nav ul {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   column-gap: var(--space-2);
+  row-gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -419,7 +420,7 @@ a {
   white-space: nowrap;
 }
 
-/* The nav scrolls, so it clips: the ring is drawn inside each item. */
+/* From 40 rem the nav scrolls, so it clips: the ring is drawn inside each item. */
 .nav a:focus-visible,
 .nav .btn--link:focus-visible {
   outline-offset: calc(var(--ring-w) * -1);
@@ -1599,6 +1600,15 @@ main:focus {
   .wrap {
     padding-inline-start: max(var(--space-8), env(safe-area-inset-left));
     padding-inline-end: max(var(--space-8), env(safe-area-inset-right));
+  }
+
+  .nav {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .nav ul {
+    flex-wrap: nowrap;
   }
 
   .nav-sep {
