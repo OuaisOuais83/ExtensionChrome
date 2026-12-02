@@ -4,15 +4,16 @@ milestone: v2.0
 milestone_name: Jalon 2
 current_phase: 8
 current_phase_name: Réponse en retour et boutons Copier
-status: planning
-stopped_at: Milestone v1.0 archived and milestone v2.0 roadmap created
-last_updated: "2026-12-02T13:30:09.617Z"
+status: executing
+stopped_at: Phase 8 planned (8 plans, 8 sequential waves)
+last_updated: "2026-12-02T13:50:19.505Z"
 last_activity: 2026-12-02
-state_head: 2d49655bff471053b3be6e1147f0c535d7e46304
+last_activity_desc: Phase 8 planning complete
+state_head: c08f37526539a08a8264c3971a6860f569d0425f
 progress:
   total_phases: 11
   completed_phases: 0
-  total_plans: 0
+  total_plans: 8
   completed_plans: 0
   percent: 0
 ---
@@ -28,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 ## Current Position
 
-Phase: 8 (Réponse en retour et boutons Copier) — READY TO PLAN
+Phase: 8 (Réponse en retour et boutons Copier) — READY TO EXECUTE
 Plan: Not started
-Status: Ready to plan
-Last activity: 2026-12-02
+Status: Ready to execute
+Last activity: 2026-12-02 — Phase 8 planning complete
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -66,6 +67,9 @@ Recent decisions affecting current work:
 - [Owner 2026-12-01]: TEAM-05 — the admin of a team space never sees brief content (no page, export or tool).
 - [Owner 2026-12-02]: hopbrief.com published under `SITE_LEGAL_WAIVER` until the four `LEGAL_*` values are filled; `INVITATIONS_ENABLED` stays false until legal review.
 - [Milestone v2.0 start 2026-12-02]: phases 8-18 in the orchestrator's order (briefs comfort before other AIs and team); COPY-01 added to phase 8; SKILL-01 = tranche A with « confirm every send while a received skill is installed » (research option recommended); FILE-03 and skill tranches B/C kept as future requirements; TEAM-01 counts seats in phase 12, Stripe seat billing lands with PAY-03 in phase 16; milestone-level parallel research skipped (scope already validated, each phase keeps its own research flag; MULTI research is the first deliverable of phase 11); roadmap written inline by the orchestrator delegate (no subagent spawn available).
+- [Phase 8 planning 2026-12-02, orchestrator D1-D5 + delegate C1-C15, see phases/08-*/08-CONTEXT.md]: reply = new egress tool `reply_to_message` (message_id + free text 1-8000 code points, no recipient input; send_message byte-identical); canonical v2 `# Réponse au message <id>` binds the parent into the SHA-256; migration 0015 adds nullable message.reply_to_id / thread_id and pending_send.reply_to_id (no FK); eligibility: caller is the parent's recipient, parent accepted or read and open, both contact rows active; one uniform refusal except « pas encore accepté »; replies to replies allowed (thread id = root); same caps and credit row; notifications unchanged; held reply text adds « Ouvrir dans le navigateur pour confirmer : <URL> »; /confirmer reply variant with an exfiltration warning, safe option first, one click.
+- [Phase 8 planning 2026-12-02, COPY-01]: copy button server-rendered hidden, revealed by `/assets/copier.js` only with the Clipboard API, no text and no HTML sink in the script, no execCommand; the CSP follows the content (`renderPage` serves CSP_COPY + one deferred script exactly when a copy button is rendered); /confirmer keeps the milestone-1 policy (no copy button); script source is a TS string constant because `wrangler.jsonc` lists the push scripts by exact path and stays untouched; route-by-route test enumerates `app.routes`.
+- [Phase 8 planning 2026-12-02, process]: no Agent tool in this session: research, UI-SPEC, UI check, planning and plan check were done inline by the planning delegate (precedent: v2.0 roadmap); plan-structure checker green on all 8 plans after fixing two criteria findings (R1 exact grep count, R4 piped git).
 
 ### Pending Todos
 
@@ -92,9 +96,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-02
-Stopped at: Milestone v1.0 archived and milestone v2.0 roadmap created
+Stopped at: Phase 8 planned (8 plans)
 Resume file: None
 
 ## Operator Next Steps
 
-- Plan phase 8 with /gsd-discuss-phase 8 (or /gsd-plan-phase 8)
+- Execute phase 8 with /gsd-execute-phase 8 (8 plans, strictly sequential waves 1-8, main tree)
