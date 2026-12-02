@@ -223,6 +223,7 @@ h3 {
 h1 {
   font-size: var(--text-xl);
   line-height: var(--lh-display);
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 
@@ -292,8 +293,9 @@ a {
   padding-inline: var(--space-4);
   background: var(--color-raised);
   color: var(--color-ink);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-rule);
   border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-edge);
   font-weight: var(--weight-bold);
   text-decoration: none;
 }
@@ -307,6 +309,7 @@ a {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+  box-shadow: none;
 }
 
 /* Shell */
@@ -570,13 +573,15 @@ main:focus {
   gap: var(--space-6);
 }
 
-/* Card: flat surface, never nested in another card */
+/* Card: a surface with a hairline and a lit top edge (D99: 12 px), never nested in another card.
+   The hairline is --color-rule: the control border token is for controls and the Untrusted box (D100). */
 .card {
   min-width: 0;
   padding: var(--space-4);
   background: var(--color-surface);
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-edge);
 }
 
 .card > * + * {
@@ -593,7 +598,7 @@ main:focus {
   text-wrap: pretty;
 }
 
-/* Buttons: 48px, one border width in every state, ring as outline */
+/* Buttons: a 48px pill (D99), one border width in every state, ring as outline (it follows the pill) */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -603,7 +608,7 @@ main:focus {
   min-height: var(--control-h);
   padding-inline: var(--space-6);
   border: 1px solid transparent;
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--color-ink);
   font: inherit;
@@ -637,6 +642,7 @@ main:focus {
 }
 
 .btn--secondary {
+  background: var(--color-raised);
   border-color: var(--color-border);
   color: var(--color-ink);
 }
@@ -786,7 +792,7 @@ main:focus {
   min-height: var(--control-h);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
   color: var(--color-ink);
   cursor: pointer;
@@ -824,15 +830,17 @@ main:focus {
   line-height: var(--lh-label);
 }
 
-/* Alerts: filled surface, 1px border, icon and lead word; never a coloured side stripe */
+/* Alerts: a 12 px surface, a 1px hairline, icon and lead word; never a coloured side stripe. The
+   control border token is not for alerts (D100): info and success sit on the surface, warn and error
+   keep their semantic fills and borders. */
 .alert {
   display: flex;
   gap: var(--space-2);
   align-items: flex-start;
   min-width: 0;
   padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
   color: var(--color-ink);
 }
@@ -856,7 +864,7 @@ main:focus {
 }
 
 .alert--info {
-  background: var(--color-sunken);
+  background: var(--color-surface);
 }
 
 .alert--success {
@@ -928,10 +936,10 @@ main:focus {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-3);
   border: 1px solid transparent;
-  background: var(--color-sunken);
-  border-radius: var(--radius-sm);
+  background: var(--color-raised);
+  border-radius: var(--radius-pill);
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
   line-height: var(--lh-label);
@@ -964,10 +972,15 @@ main:focus {
 
 /* Message reading box (plan 03-08): the text of a message written by another person. Our fixed
    words are 14px bold; the sender's name and every part are body size, weight 400, ink. */
+/* The strip sits on --color-raised above a hairline, so the box is two-toned (D100): its top corners
+   follow the inner curve of the 8 px outline (8 px minus the 1px border). */
 .untrusted-label {
   margin: 0;
   padding: var(--space-3) var(--space-4);
+  background: var(--color-raised);
   border-bottom: 1px solid var(--color-rule);
+  border-start-start-radius: calc(var(--radius) - 1px);
+  border-start-end-radius: calc(var(--radius) - 1px);
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
@@ -1442,7 +1455,8 @@ main:focus {
   min-width: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-edge);
 }
 
 .details summary {
@@ -1606,8 +1620,12 @@ main:focus {
     border-color: var(--color-accent-hover);
   }
 
+  /* The fill is already --color-raised (light: the same value as --color-surface, so the border
+     darkens to show the hover; dark: the lit top edge shows). Hover fills never use the sunken token,
+     which belongs to the Untrusted box (D100). */
   .btn--secondary:hover {
-    background: var(--color-sunken);
+    border-color: var(--color-muted);
+    box-shadow: var(--shadow-edge);
   }
 
   .btn--danger:hover {
@@ -1630,7 +1648,7 @@ main:focus {
   }
 
   .input:hover:not(:disabled) {
-    background: var(--color-sunken);
+    background: var(--color-raised);
   }
 
   .copyfield {
@@ -1640,7 +1658,7 @@ main:focus {
   }
 
   .copyfield:hover {
-    background: var(--color-sunken);
+    background: var(--color-raised);
   }
 
   .choice {
@@ -1650,7 +1668,7 @@ main:focus {
   }
 
   .choice:hover {
-    background: var(--color-sunken);
+    background: var(--color-raised);
   }
 
   .jump a:hover {
@@ -1682,7 +1700,8 @@ main:focus {
   .tag,
   .cmd,
   .details,
-  .step-marker {
+  .step-marker,
+  .theme-switch > div {
     border: 1px solid CanvasText;
   }
 
