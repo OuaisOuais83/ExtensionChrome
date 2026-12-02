@@ -1,0 +1,95 @@
+// Shared helpers of the phase-9 suites (plan 09-03): a skill pair (two confirmed contacts with a
+// connected Claude each), a valid SKILL.md, and a skill taken through the real send core: committed
+// or held. Test-only: nothing here is imported by src/. Escape every invisible character of a test
+// text as \uXXXX: the edit tool may write the raw character.
+import { env } from "cloudflare:workers";
+import { holdSend } from "../../src/core/policy/egress.ts";
+import {
+  commitSend,
+  type PreparedSend,
+  prepareResolved,
+} from "../../src/core/send-message.ts";
+import type { ClaudeAccount } from "./phase3.ts";
+import { candidateOf, ringOf } from "./phase8.ts";
+
+// A valid skill of the standard subset (name, description, one body line). The name is the only
+// thing a suite usually varies; the text is otherwise stable so its hash is predictable.
+export function sampleSkill(name = "relance-clients"): string {
+  return [
+    "---",
+    `name: ${name}`,
+    "description: Relance les clients dont la facture est en retard, sur un ton courtois.",
+    "---",
+    "",
+    "# Relance de facture",
+    "",
+    "Quand l'utilisateur demande une relance, rédige un court message poli.",
+    "",
+  ].join("\n");
+}
+
+// Two accounts with a connected Claude and an active contact pair: a is the sender, b the reader.
+export { readerPair as skillPair } from "./phase4.ts";
+
+// A skill prepared by the send core for `to`, with nothing written (the content kind alone: the
+// rule checks and the recipient resolution of prepareSkill are exercised by their own tests).
+export async function preparedSkill(
+  from: ClaudeAccount,
+  to: ClaudeAccount,
+  text: string,
+  idempotencyKey?: string,
+): Promise<PreparedSend> {
+  const result = await prepareResolved(
+    { db: env.DB, ring: await ringOf(), senderId: from.id },
+    await candidateOf(from, to),
+    { kind: "skill", skill: { text } },
+    idempotencyKey,
+    null,
+  );
+  if (!result.ok) {
+    throw new Error(`prepareResolved refused: ${result.reason}`);
+  }
+  return result.prepared;
+}
+
+// A skill that left: committed straight through commitSend. Returns the prepared send (its
+// message id and digest) and the commit result.
+export async function commitSkill(
+  from: ClaudeAccount,
+  to: ClaudeAccount,
+  text: string = sampleSkill(),
+): Promise<{ prepared: PreparedSend; messageId: string; sha256: string }> {
+  const prepared = await preparedSkill(from, to, text);
+  const result = await commitSend(
+    { db: env.DB, ring: await ringOf(), senderId: from.id },
+    prepared,
+  );
+  if (!result.ok) {
+    throw new Error(`commitSend refused: ${result.reason}`);
+  }
+  return {
+    prepared,
+    messageId: prepared.messageId,
+    sha256: prepared.digest.sha256,
+  };
+}
+
+// A skill held for the web: the request id of the held send.
+export async function heldSkill(
+  from: ClaudeAccount,
+  to: ClaudeAccount,
+  text: string = sampleSkill(),
+): Promise<{ prepared: PreparedSend; pendingId: string }> {
+  const prepared = await preparedSkill(from, to, text);
+  const held = await holdSend(
+    env.DB,
+    await ringOf(),
+    prepared,
+    null,
+    Date.now(),
+  );
+  if (held.kind !== "held") {
+    throw new Error(`skill not held: ${held.code}`);
+  }
+  return { prepared, pendingId: held.pendingId };
+}
