@@ -1277,6 +1277,12 @@ main:focus {
   margin-bottom: var(--space-4);
 }
 
+/* The ghost sheet of the empty tray sits on the tray top: an unfilled tray lets its dashed outline
+   show instead of being painted over by the tray faces. */
+.empty-figure .fig-line {
+  fill: none;
+}
+
 /* Status pages: headline, one or two sentences, one action */
 .status {
   display: grid;
