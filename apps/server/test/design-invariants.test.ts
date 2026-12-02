@@ -357,6 +357,28 @@ describe("D100 invariant 3b: the label band spans the frame", () => {
   });
 });
 
+// Review pass 2, fix 1 (2026-12-02): on /contacts at 1440 the declared-name badge floated above the
+// text baseline. `.untrusted { overflow: hidden }` (pass 1) also reached the inline badge, and an
+// inline-block whose overflow is not visible takes its bottom margin edge as its baseline. The
+// frame keeps its clipping; the inline badge does not clip, sits on the baseline, and in a list row
+// it takes its own line under the label (as on a phone), so the label never breaks before « vérifié ».
+describe("D100 invariant 3c: the inline name badge sits on the line", () => {
+  it("does not clip the inline badge, aligns it on the baseline and gives it its own line in a list row", async () => {
+    const rules = rulesOf(await stylesheet());
+    expect(lastValue(rules, ".untrusted", "overflow")).toBe("hidden");
+    expect(lastValue(rules, ".untrusted--inline", "overflow")).toBe("visible");
+    expect(lastValue(rules, ".untrusted--inline", "vertical-align")).toBe(
+      "baseline",
+    );
+    expect(lastValue(rules, ".row-meta .untrusted--inline", "display")).toBe(
+      "block",
+    );
+    expect(lastValue(rules, ".row-meta .untrusted--inline", "width")).toBe(
+      "fit-content",
+    );
+  });
+});
+
 // Review nice-to-have (2026-12-02): a link-style button (« Retour aux messages », « Voir
 // l'installation ») sat centred in the reading column while every other line starts on the left.
 describe("link-style buttons start on the left of their column", () => {
