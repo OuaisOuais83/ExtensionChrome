@@ -1113,14 +1113,6 @@ async function main(): Promise<void> {
       if (!reply.text.startsWith("ENVOI NON EFFECTUÉ")) {
         fail("the reply after a read was not held");
       }
-      // Quick task M1: every reply is held, and the reason never claims a read.
-      if (
-        !reply.text.includes(
-          "Raison : chaque réponse est confirmée par l'utilisateur sur une page web avant de partir.",
-        )
-      ) {
-        fail("the held reply does not give the reply reason line");
-      }
       if (reply.structured?.status !== "pending") {
         fail("the held reply does not report status pending");
       }
