@@ -834,20 +834,23 @@ describe("how it works (UI-SPEC P55 § 4)", () => {
     ).toBe("repeat(3, minmax(0, 1fr))");
   });
 
-  // Review nice-to-have (2026-12-02): in three columns the first title wrapped onto two lines and
-  // pushed its paragraph below the other two. From 64 rem every title holds two lines, its first
-  // line centred on the 2 rem number.
-  it("gives every step title two lines from 64 rem, the first centred on the number", async () => {
+  // Review pass 2 nice-to-have (2026-12-02): pass 1 reserved two lines for every title from 64 rem,
+  // so a one-line title left a blank line before its text. Now the number spans the title and the
+  // text rows at the top, each title is balanced and its first line centred on the number, and the
+  // text follows the end of its own title at the same 8 px gap in every column and at every width.
+  it("puts the text right after its title, the number spanning both rows, titles balanced", async () => {
     const { rules } = parse(await stylesheet());
-    expect(ruleValue(rules, ".how-step h3", "min-height", FROM_64)).toBe(
-      "calc(2lh + (2rem - 1lh) / 2)",
+    expect(ruleValue(rules, ".how-num", "grid-row")).toBe("1 / span 2");
+    expect(ruleValue(rules, ".how-num", "align-self")).toBe("start");
+    expect(ruleValue(rules, ".how-step h3", "text-wrap")).toBe("balance");
+    expect(ruleValue(rules, ".how-step h3", "align-self")).toBe("start");
+    expect(ruleValue(rules, ".how-step h3", "padding-block-start")).toBe(
+      "calc((2rem - 1lh) / 2)",
     );
-    expect(ruleValue(rules, ".how-step h3", "align-self", FROM_64)).toBe(
-      "start",
-    );
+    expect(ruleValue(rules, ".how-step", "row-gap")).toBe("var(--space-2)");
     expect(
-      ruleValue(rules, ".how-step h3", "padding-block-start", FROM_64),
-    ).toBe("calc((2rem - 1lh) / 2)");
+      ruleValue(rules, ".how-step h3", "min-height", FROM_64),
+    ).toBeUndefined();
   });
 
   it("draws the number in a 2 rem circle with a hairline, tabular", async () => {
