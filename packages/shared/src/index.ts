@@ -27,6 +27,24 @@ export {
   sealedPayloadOf,
   validateReply,
 } from "./reply.ts";
+export type {
+  ParsedSkill,
+  PowerField,
+  SkillRefusal,
+  SkillRule,
+  SkillValidation,
+} from "./skill.ts";
+export {
+  canonicalSkillMarkdown,
+  POWER_FIELDS,
+  RESERVED_SKILL_NAMES,
+  RESERVED_SKILL_PREFIXES,
+  SKILL_CANON_VERSION,
+  SKILL_LIMITS,
+  SKILL_RULES,
+  STANDARD_FIELDS,
+  validateSkill,
+} from "./skill.ts";
 export {
   findLastMarker,
   generateSpikeCorpus,

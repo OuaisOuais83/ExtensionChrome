@@ -1,6 +1,7 @@
 // The ONLY module allowed to call console. Everything that leaves the Worker as a log line
 // goes through logEvent(), which accepts a strict whitelist of metadata fields and nothing
 // else: no content, no query string, no identifier, no secret.
+import { SKILL_RULES } from "@relay/shared";
 import { z } from "zod";
 import { emitAllowed } from "./console-guard.ts";
 
@@ -31,6 +32,13 @@ import { emitAllowed } from "./console-guard.ts";
 // Phase 8 (plan 08-01) adds the reply to the send event: sendKind (brief | reply) and two refusal
 // outcomes (refused_reply_unavailable, refused_reply_not_accepted). Closed enums only, never an
 // id, a size or any text; the thread link and the reply text never reach a log line.
+//
+// Phase 9 (plan 09-01) adds the seam of the skill sharing: sendKind gains skill, five events
+// (skill_share, skill_install, skill_zip, skill_withdraw, skill_removed), a closed skillRule enum
+// (the rule codes of the validator and the web-only pas_skill_md), closed outcomes for each event,
+// a surface (tool | web) and four route templates (/skills, /skills/envoyer, /skills/:id,
+// /skills/:id/:action). Never a skill name, description, text, size, hash, install id or sender: a
+// rule code says which rule refused, never which text.
 export const ROUTE_TEMPLATES = [
   "/",
   "/authorize",
@@ -85,6 +93,10 @@ export const ROUTE_TEMPLATES = [
   "/apparence",
   "/mentions-legales",
   "/robots.txt",
+  "/skills",
+  "/skills/envoyer",
+  "/skills/:id",
+  "/skills/:id/:action",
   "other",
 ] as const;
 
@@ -122,6 +134,11 @@ export const LogEventSchema = z.strictObject({
     "invitation_step",
     "invitation_maintenance",
     "invitation_config",
+    "skill_share",
+    "skill_install",
+    "skill_zip",
+    "skill_withdraw",
+    "skill_removed",
   ]),
   method: z
     .enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
@@ -212,7 +229,7 @@ export const LogEventSchema = z.strictObject({
     .optional(),
   // Phase 8 (plan 08-01): which kind of message a message_send event is about. Closed enum: never
   // an id, a size or any text.
-  sendKind: z.enum(["brief", "reply"]).optional(),
+  sendKind: z.enum(["brief", "reply", "skill"]).optional(),
   messageDecision: z
     .enum(["accepted", "refused", "already_decided"])
     .optional(),
@@ -382,6 +399,26 @@ export const LogEventSchema = z.strictObject({
   erasedInvitations: z.number().int().nonnegative().optional(),
   purgedInvitations: z.number().int().nonnegative().optional(),
   purgedReports: z.number().int().nonnegative().optional(),
+  // Phase 9 (closed enums only; never a skill name, text, size, hash, id or address).
+  skillRule: z.enum([...SKILL_RULES, "pas_skill_md"]).optional(),
+  skillShareOutcome: z
+    .enum([
+      "held",
+      "refused_rule",
+      "refused_contact",
+      "refused_cap",
+      "duplicate",
+      "failed",
+    ])
+    .optional(),
+  skillInstallOutcome: z
+    .enum(["installed", "refused", "already_decided", "not_found", "failed"])
+    .optional(),
+  skillZipOutcome: z.enum(["served", "refused"]).optional(),
+  skillWithdrawOutcome: z
+    .enum(["withdrawn", "already_closed", "not_found"])
+    .optional(),
+  surface: z.enum(["tool", "web"]).optional(),
   consoleLevel: z
     .enum(["log", "info", "warn", "error", "debug", "trace", "dir", "table"])
     .optional(),
@@ -429,6 +466,8 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/apparence",
   "/mentions-legales",
   "/robots.txt",
+  "/skills",
+  "/skills/envoyer",
 ]);
 
 const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
@@ -473,6 +512,10 @@ const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
     [/^\/premiers-pas\/[0-9a-f]{32}$/, "/premiers-pas/:id"],
     [/^\/partager\/[0-9a-f]{32}\/retirer$/, "/partager/:id/retirer"],
     [/^\/partager\/[0-9a-f]{32}$/, "/partager/:id"],
+    // Phase 9: an installed skill is sk_ and 22 base64url characters; /skills/envoyer is a static
+    // template and never matches the id form, and the action form comes first.
+    [/^\/skills\/sk_[A-Za-z0-9_-]{22}\/[^/]+$/, "/skills/:id/:action"],
+    [/^\/skills\/sk_[A-Za-z0-9_-]{22}$/, "/skills/:id"],
   ];
 
 // Receives the pathname only (never a query string) and returns a member of ROUTE_TEMPLATES.
