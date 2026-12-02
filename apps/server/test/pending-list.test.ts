@@ -293,6 +293,8 @@ describe("the list of held sends", () => {
       expect(strip(shown.html)).toContain(
         `Préparé le ${moment(newer.createdAt)} · ${plain(size)}`,
       );
+      // Review pass 2: the « · » travels with the size, never dangling at the end of a line.
+      expect(shown.html).toContain('</time> <span class="nobr">· ');
       expect(strip(shown.html)).toContain(
         `Valable jusqu'au ${moment(newer.expiresAt)}`,
       );

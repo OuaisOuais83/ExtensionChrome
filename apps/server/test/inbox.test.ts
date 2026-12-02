@@ -189,7 +189,8 @@ describe("the inbox page", () => {
     for (const row of [...rowsOf(pending), ...rowsOf(done)]) {
       expect(row).toMatch(/<h3 class="row-title">[^<]*@relay\.invalid<\/h3>/);
       expect(decode(row)).toMatch(
-        /Reçu le [^·]+ à \d{2}:\d{2}<\/time> · \d+ caractères/,
+        // Review pass 2: the « · » travels with what follows it (never dangling at a line end).
+        /Reçu le [^·]+ à \d{2}:\d{2}<\/time> <span class="nobr">· \d+ caractères<\/span>/,
       );
     }
     expect(text).toContain("Heures de Paris.");
@@ -437,7 +438,9 @@ describe("limits and figures", () => {
     );
     // Newest first: the singular for 1, a no-break space for the thousands.
     expect(rows[0]).toContain(`href="/messages/msg_${prefix}0000"`);
-    expect(decode(rows[0] ?? "")).toContain(" · 1 caractère<");
+    expect(decode(rows[0] ?? "")).toContain(
+      ' <span class="nobr">· 1 caractère</span><',
+    );
     expect(rows[1]).toContain("1 234 caractères");
     expect(html).not.toContain(`msg_${prefix}0050`);
     expect(html).not.toContain("Déjà traités");

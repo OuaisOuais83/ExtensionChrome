@@ -253,6 +253,10 @@ describe("the section « Invitations avec un message »", {
     expect(rows[6]?.html).toContain(`href="/partager/${confirmedRow.id}"`);
     // Meta lines.
     expect(rows[8]?.text).toMatch(/Envoyée le .* · 321 caractères/);
+    // Review pass 2: the « · » travels with the size, never dangling at the end of a line.
+    expect(rows[8]?.html).toContain(
+      '</time> <span class="nobr">· 321 caractères</span>',
+    );
     // Review nice-to-have (2026-12-02): two masked invitations to the same hint told apart by the
     // time of their creation.
     expect(rows[8]?.text).toContain(
