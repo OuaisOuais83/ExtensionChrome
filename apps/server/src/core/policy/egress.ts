@@ -11,8 +11,10 @@ import {
   briefDigest,
   CANON_VERSION,
   canonicalContent,
+  canonVersionOf,
   type MessageContent,
   REPLY_CANON_VERSION,
+  SKILL_CANON_VERSION,
   sealedPayloadOf,
 } from "@relay/shared";
 import { z } from "zod";
@@ -356,8 +358,8 @@ export async function holdSend(
         `INSERT OR IGNORE INTO pending_send
            (id, user_id, recipient_id, recipient_contact_id, content_sha256, size_chars, idem_key,
             ciphertext, wrap_ref, wrap, created_at, expires_at, status, source_sender_id,
-            invitee_hmac, reply_to_id)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?15, ?16
+            invitee_hmac, reply_to_id, canon_v)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?15, ?16, ?17
           WHERE (SELECT COUNT(*) FROM pending_send
                   WHERE user_id = ?2 AND status = 'pending' AND expires_at > ?11) < ?14`,
       )
@@ -380,6 +382,11 @@ export async function holdSend(
         isInvitationHold(prepared)
           ? null
           : (prepared.replyTo?.parentId ?? null),
+        // The version of the held payload (plan 09-03, T-09-13): 1 brief or invitation, 2 reply,
+        // 3 skill. openPending refuses a payload whose sealed version disagrees.
+        isInvitationHold(prepared)
+          ? CANON_VERSION
+          : canonVersionOf(prepared.content),
       );
     const [inserted] = await db.batch([
       insert,
@@ -453,6 +460,9 @@ export interface PendingRow {
   sourceSenderId: string | null;
   // The id of the message a held reply answers; null for a brief.
   replyToId: string | null;
+  // The canonical-form version of the held payload (1 brief, 2 reply, 3 skill); null on a row held
+  // before migration 0016.
+  canonV: number | null;
 }
 
 interface PendingDbRow {
@@ -475,6 +485,7 @@ interface PendingDbRow {
   message_id: string | null;
   source_sender_id: string | null;
   reply_to_id: string | null;
+  canon_v: number | null;
 }
 
 // The owner is part of the WHERE: an unknown id, a malformed id and another user's id all give
@@ -492,7 +503,7 @@ export async function getPendingForOwner(
       `SELECT p.id, p.user_id, p.recipient_id, p.recipient_contact_id, u."email" AS recipient_email,
               p.invitee_hmac, p.content_sha256, p.size_chars, p.idem_key, p.ciphertext, p.wrap_ref,
               p.wrap, p.created_at, p.expires_at, p.status, p.decided_at, p.message_id,
-              p.source_sender_id, p.reply_to_id
+              p.source_sender_id, p.reply_to_id, p.canon_v
          FROM pending_send p LEFT JOIN "user" u ON u."id" = p.recipient_id
         WHERE p.id = ?1 AND p.user_id = ?2`,
     )
@@ -521,6 +532,7 @@ export async function getPendingForOwner(
     messageId: row.message_id,
     sourceSenderId: row.source_sender_id,
     replyToId: row.reply_to_id,
+    canonV: row.canon_v,
   };
 }
 
@@ -552,7 +564,7 @@ export async function cancelPending(
 // the exact typed address: its sealed envelope is opened here, and only its address is kept.
 export interface OpenPending {
   id: string;
-  kind: "contact" | "invitation" | "reply";
+  kind: "contact" | "invitation" | "reply" | "skill";
   // The verified e-mail of a contact request; the typed address of a held invitation, or null when
   // its envelope cannot be opened (the row stays listed so that the person can still close it).
   recipientEmail: string | null;
@@ -575,6 +587,7 @@ export async function listOpenPendings(
       `SELECT p.id AS id, u."email" AS recipient_email, p.size_chars AS size_chars,
               p.created_at AS created_at, p.expires_at AS expires_at,
               p.invitee_hmac AS invitee_hmac, p.reply_to_id AS reply_to_id,
+              p.canon_v AS canon_v,
               CASE WHEN p.invitee_hmac IS NULL THEN NULL ELSE p.ciphertext END AS ciphertext,
               CASE WHEN p.invitee_hmac IS NULL THEN NULL ELSE p.wrap_ref END AS wrap_ref,
               CASE WHEN p.invitee_hmac IS NULL THEN NULL ELSE p.wrap END AS wrap
@@ -591,6 +604,7 @@ export async function listOpenPendings(
       expires_at: number;
       invitee_hmac: string | null;
       reply_to_id: string | null;
+      canon_v: number | null;
       ciphertext: unknown;
       wrap_ref: string | null;
       wrap: unknown;
@@ -616,9 +630,11 @@ export async function listOpenPendings(
       kind:
         row.invitee_hmac !== null
           ? "invitation"
-          : row.reply_to_id !== null
-            ? "reply"
-            : "contact",
+          : row.canon_v === SKILL_CANON_VERSION
+            ? "skill"
+            : row.reply_to_id !== null
+              ? "reply"
+              : "contact",
       recipientEmail,
       sizeChars: row.size_chars,
       createdAt: row.created_at,
@@ -662,6 +678,12 @@ const SealedReplySchema = z.strictObject({
   text: z.string(),
 });
 
+// The payload of a held skill (plan 09-03): the same shape the message seals.
+const SealedSkillSchema = z.strictObject({
+  v: z.literal(SKILL_CANON_VERSION),
+  text: z.string(),
+});
+
 // The envelope of a held invitation (plan 06-09): the typed address and the six brief fields.
 const SealedInvitationSchema = z.strictObject({
   v: z.literal(INVITATION_ENVELOPE_V),
@@ -671,6 +693,22 @@ const SealedInvitationSchema = z.strictObject({
 
 function toBytes(value: unknown): Uint8Array {
   return new Uint8Array(value as ArrayBuffer | number[]);
+}
+
+// A stored canon_v must agree with the other columns of the held row before its payload is parsed:
+// a skill has no reply link and no invitee, a reply has a link, a brief has no link (T-09-13).
+function pendingCanonAgrees(
+  canonV: number,
+  row: { inviteeHmac?: string | null },
+  replyToId: string | null,
+): boolean {
+  if (canonV === SKILL_CANON_VERSION) {
+    return replyToId === null && !row.inviteeHmac;
+  }
+  if (canonV === REPLY_CANON_VERSION) {
+    return replyToId !== null && !row.inviteeHmac;
+  }
+  return canonV === CANON_VERSION && replyToId === null;
 }
 
 export type OpenedPending =
@@ -694,6 +732,10 @@ export async function openPending(
     // The stored reply_to_id column: a sealed reply is opened only when its replyTo is this id, and
     // a sealed brief only when there is none.
     replyToId?: string | null;
+    // The stored canon_v column (plan 09-03): 3 opens a skill and nothing else, with no reply link
+    // and no invitee; 2 a reply, 1 a brief or an invitation; absent (a row held before migration
+    // 0016) opens as a brief or a reply by its reply link, as it always did.
+    canonV?: number | null;
   },
 ): Promise<OpenedPending> {
   try {
@@ -713,7 +755,16 @@ export async function openPending(
     let content: MessageContent;
     let address: string | undefined;
     const replyToId = row.replyToId ?? null;
-    if (row.inviteeHmac) {
+    const canonV = row.canonV ?? null;
+    if (canonV !== null && !pendingCanonAgrees(canonV, row, replyToId)) {
+      return { ok: false };
+    }
+    if (canonV === SKILL_CANON_VERSION) {
+      content = {
+        kind: "skill",
+        skill: { text: SealedSkillSchema.parse(parsed).text },
+      };
+    } else if (row.inviteeHmac) {
       const envelope = SealedInvitationSchema.parse(parsed);
       content = { kind: "brief", brief: envelope.brief };
       address = envelope.address;
@@ -830,6 +881,7 @@ interface PendingViewRow {
   source_email: string | null;
   sent_at: number | null;
   reply_to_id: string | null;
+  canon_v: number | null;
   parent_sender_email: string | null;
   parent_received_at: number | null;
 }
@@ -855,7 +907,7 @@ export async function getPendingView(
               p.expires_at, p.status, p.decided_at, p.source_sender_id,
               r."email" AS recipient_email, r."name" AS recipient_name,
               ct.created_at AS contact_since, s."email" AS source_email,
-              m.created_at AS sent_at, p.reply_to_id AS reply_to_id,
+              m.created_at AS sent_at, p.reply_to_id AS reply_to_id, p.canon_v AS canon_v,
               ps."email" AS parent_sender_email, pm.created_at AS parent_received_at
          FROM pending_send p
          LEFT JOIN "user" r ON r."id" = p.recipient_id
@@ -912,6 +964,7 @@ export async function getPendingView(
     wrap: row.wrap,
     inviteeHmac: row.invitee_hmac,
     replyToId: row.reply_to_id,
+    canonV: row.canon_v,
   });
   if (!opened.ok || opened.sha256 !== row.content_sha256) {
     return { kind: "unreadable" };

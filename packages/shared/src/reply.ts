@@ -1,8 +1,9 @@
-// Content model of a reply (plan 08-01, decisions C2 and C3). A message is either a brief of six
-// fields (canonical form version 1, brief.ts) or a reply: free text of 1 to 8 000 code points
-// whose canonical form (version 2) embeds the id of the message it answers, so that the SHA-256
-// receipt both sides show covers the link to the parent. The brief rules, canonical form and
-// version are untouched: every stored hash stays valid. Erasable TypeScript only (no enum,
+// Content model of a message (plan 08-01, decisions C2 and C3; plan 09-03, decision S2). A message
+// is either a brief of six fields (canonical form version 1, brief.ts), or a reply: free text of 1
+// to 8 000 code points whose canonical form (version 2) embeds the id of the message it answers, so
+// that the SHA-256 receipt both sides show covers the link to the parent, or, since phase 9, a skill:
+// the SKILL.md text itself (canonical form version 3, skill.ts). The brief rules, canonical form
+// and version are untouched: every stored hash stays valid. Erasable TypeScript only (no enum,
 // namespace or parameter property): Node type-stripping runs the shared package directly.
 import {
   type Brief,
@@ -13,6 +14,7 @@ import {
   hasControlCharacter,
   normaliseNewlines,
 } from "./brief.ts";
+import { canonicalSkillMarkdown, SKILL_CANON_VERSION } from "./skill.ts";
 
 // Bounds of a reply, in Unicode code points (an emoji counts once). Below the context field of a
 // brief (12 000): a reply is short by nature and fits two pages of open_message.
@@ -28,9 +30,15 @@ export interface ReplyContent {
   text: string;
 }
 
+// The text of a skill, as validateSkill accepted it (already canonical).
+export interface SkillContent {
+  text: string;
+}
+
 export type MessageContent =
   | { kind: "brief"; brief: Brief }
-  | { kind: "reply"; reply: ReplyContent };
+  | { kind: "reply"; reply: ReplyContent }
+  | { kind: "skill"; skill: SkillContent };
 
 export type ReplyRefusal = {
   reason: Exclude<BriefRefusal["reason"], "multiline">;
@@ -70,24 +78,43 @@ export function canonicalReplyMarkdown(content: ReplyContent): string {
 }
 
 export function canonicalContent(content: MessageContent): string {
-  return content.kind === "brief"
-    ? canonicalBriefMarkdown(content.brief)
-    : canonicalReplyMarkdown(content.reply);
-}
-
-export function canonVersionOf(content: MessageContent): 1 | 2 {
-  return content.kind === "brief" ? CANON_VERSION : REPLY_CANON_VERSION;
-}
-
-// The JSON a message seals under its id: today's brief payload byte for byte, or the reply
-// payload { v: 2, replyTo, text }.
-export function sealedPayloadOf(content: MessageContent): string {
-  if (content.kind === "brief") {
-    return JSON.stringify({ v: CANON_VERSION, ...content.brief });
+  switch (content.kind) {
+    case "brief":
+      return canonicalBriefMarkdown(content.brief);
+    case "reply":
+      return canonicalReplyMarkdown(content.reply);
+    case "skill":
+      return canonicalSkillMarkdown(content.skill.text);
   }
-  return JSON.stringify({
-    v: REPLY_CANON_VERSION,
-    replyTo: content.reply.replyTo,
-    text: content.reply.text,
-  });
+}
+
+export function canonVersionOf(content: MessageContent): 1 | 2 | 3 {
+  switch (content.kind) {
+    case "brief":
+      return CANON_VERSION;
+    case "reply":
+      return REPLY_CANON_VERSION;
+    case "skill":
+      return SKILL_CANON_VERSION;
+  }
+}
+
+// The JSON a message seals under its id: today's brief payload byte for byte, the reply payload
+// { v: 2, replyTo, text }, or the skill payload { v: 3, text }.
+export function sealedPayloadOf(content: MessageContent): string {
+  switch (content.kind) {
+    case "brief":
+      return JSON.stringify({ v: CANON_VERSION, ...content.brief });
+    case "reply":
+      return JSON.stringify({
+        v: REPLY_CANON_VERSION,
+        replyTo: content.reply.replyTo,
+        text: content.reply.text,
+      });
+    case "skill":
+      return JSON.stringify({
+        v: SKILL_CANON_VERSION,
+        text: content.skill.text,
+      });
+  }
 }

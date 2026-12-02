@@ -837,6 +837,10 @@ function contactCapRefusal(
   };
 }
 
+// A held skill is not released yet: its web confirmation arrives in the next step of plan 09-03.
+// Fail closed meanwhile: the request is closed and nothing leaves.
+const SKILL_NOT_RELEASED = { ok: false, reason: "unknown_recipient" } as const;
+
 export async function confirmerSendPost(c: Ctx): Promise<Response> {
   const gated = await gate(c);
   if ("response" in gated) {
@@ -858,18 +862,21 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   // A held reply is prepared again from its parent (every rule of prepareReply: the parent open,
   // both directed contacts active); a held brief goes through prepareSend as in phase 4. The hash
   // proof below is the same for both.
+  const { content } = view;
   const prepared =
-    view.content.kind === "reply"
+    content.kind === "reply"
       ? await prepareReply(deps, {
-          parentId: view.content.reply.replyTo,
-          text: view.content.reply.text,
+          parentId: content.reply.replyTo,
+          text: content.reply.text,
           idempotencyKey: view.idemKey ?? undefined,
         })
-      : await prepareSend(deps, {
-          to: view.recipientContactId,
-          brief: view.content.brief,
-          idempotencyKey: view.idemKey ?? undefined,
-        });
+      : content.kind === "skill"
+        ? SKILL_NOT_RELEASED
+        : await prepareSend(deps, {
+            to: view.recipientContactId,
+            brief: content.brief,
+            idempotencyKey: view.idemKey ?? undefined,
+          });
   if (!prepared.ok) {
     // The recipient is no longer one of the user's contacts, the send can no longer be made, or
     // the message a reply answers is no longer open:

@@ -8,6 +8,7 @@ import {
   canonicalContent,
   type MessageContent,
   REPLY_CANON_VERSION,
+  SKILL_CANON_VERSION,
 } from "@relay/shared";
 import { z } from "zod";
 import { type Keyring, type KeyWrap, open } from "../vault/vault.ts";
@@ -245,6 +246,12 @@ const SealedReplySchema = z.strictObject({
   text: z.string(),
 });
 
+// The sealed payload of a skill: the same object the send core seals (plan 09-03).
+const SealedSkillSchema = z.strictObject({
+  v: z.literal(SKILL_CANON_VERSION),
+  text: z.string(),
+});
+
 export type OpenedMessage =
   | {
       ok: true;
@@ -255,9 +262,10 @@ export type OpenedMessage =
     }
   | { ok: false };
 
-// Opens the sealed content (a brief, or a reply) and recomputes its SHA-256. A brief is read only
-// from a row without a reply link; a reply only when its sealed replyTo is the stored reply_to_id
-// (fail closed otherwise). The caller compares the digest with the
+// Opens the sealed content (a brief, a reply or a skill) and recomputes its SHA-256. The kind is
+// decided from the stored (canon_v, reply link) pair BEFORE anything is parsed: 1 and no link is a
+// brief, 2 and a link a reply, 3 and no link a skill, anything else fails closed. A reply is read
+// only when its sealed replyTo is the stored reply_to_id. The caller compares the digest with the
 // stored receipt hash before rendering anything. Any failure is { ok: false }: the callers show
 // a page that carries nothing from the message.
 export async function readAccepted(
@@ -279,11 +287,17 @@ export async function readAccepted(
     if (!stored) {
       return { ok: false };
     }
-    // The stored version and the link must agree before anything is opened.
-    if (
-      stored.canon_v !==
-      (stored.reply_to_id === null ? CANON_VERSION : REPLY_CANON_VERSION)
-    ) {
+    // The stored version and the link must agree before anything is opened (T-09-13).
+    const hasLink = stored.reply_to_id !== null;
+    const kind =
+      stored.canon_v === CANON_VERSION && !hasLink
+        ? "brief"
+        : stored.canon_v === REPLY_CANON_VERSION && hasLink
+          ? "reply"
+          : stored.canon_v === SKILL_CANON_VERSION && !hasLink
+            ? "skill"
+            : null;
+    if (kind === null) {
       return { ok: false };
     }
     const keys = await db
@@ -300,9 +314,14 @@ export async function readAccepted(
     const clear = await open(ring, id, toBytes(stored.ciphertext), wraps);
     const parsed: unknown = JSON.parse(clear);
     let content: MessageContent;
-    if (stored.reply_to_id === null) {
+    if (kind === "brief") {
       const { v: _version, ...brief } = SealedBriefSchema.parse(parsed);
       content = { kind: "brief", brief };
+    } else if (kind === "skill") {
+      content = {
+        kind: "skill",
+        skill: { text: SealedSkillSchema.parse(parsed).text },
+      };
     } else {
       const sealedReply = SealedReplySchema.parse(parsed);
       if (sealedReply.replyTo !== stored.reply_to_id) {

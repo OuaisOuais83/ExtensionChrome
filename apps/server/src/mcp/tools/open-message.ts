@@ -177,6 +177,12 @@ export async function openMessageStep(
   if (!opened.ok || opened.recomputedSha256 !== meta.contentSha256) {
     return failure(NOT_FOUND_TEXT, "failed");
   }
+  // A skill is never handed to Claude by this step yet: only an install on the web will open it
+  // (plans 09-08 and 09-09). Acceptance is closed to skills (S10), so no skill reaches here; this
+  // keeps it that way if a row is forced into an open state.
+  if (opened.content.kind === "skill") {
+    return failure(NOT_FOUND_TEXT, "failed");
+  }
   // A reply has no title: its envelope prints no « Titre : » line and carries one header sentence
   // naming the message of the reader that it answers (ids and dates only, plan 08-04). The parent
   // is read before the mark, so a failed lookup marks nothing and returns nothing.

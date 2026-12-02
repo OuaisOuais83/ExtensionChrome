@@ -19,6 +19,7 @@ export type {
   MessageContent,
   ReplyContent,
   ReplyRefusal,
+  SkillContent,
 } from "./reply.ts";
 export {
   canonicalContent,

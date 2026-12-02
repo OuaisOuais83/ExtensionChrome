@@ -23,7 +23,7 @@ import { prepareReply } from "../src/core/reply.ts";
 import { commitSend, prepareSend } from "../src/core/send-message.ts";
 import { seal } from "../src/vault/vault.ts";
 import { countRows } from "./helpers/phase3.ts";
-import { pendingRows } from "./helpers/phase4.ts";
+import { openMessage, pendingRows } from "./helpers/phase4.ts";
 import { messageThreadRow, replyPair, ringOf } from "./helpers/phase8.ts";
 import {
   commitSkill,
@@ -346,5 +346,27 @@ describe("content kind: preparation", () => {
       canonicalSkillMarkdown(sampleSkill("prep-none")),
     );
     expect(await countRows("message")).toBe(before);
+  });
+});
+
+describe("content kind: open_message", () => {
+  it("never hands a skill to Claude, even when its row is forced into an accepted state", async () => {
+    const { a, b } = await skillPair("so-forced");
+    const { messageId } = await commitSkill(a, b, sampleSkill("forced-open"));
+    await env.DB.prepare(
+      "UPDATE message SET state = 'accepted', accepted_at = ?1 WHERE id = ?2",
+    )
+      .bind(Date.now(), messageId)
+      .run();
+    const call = await openMessage(b.token, messageId);
+    expect(call.isError).toBe(true);
+    expect(call.text).not.toContain("relance-clients");
+    expect(call.text).not.toContain("Relance de facture");
+    const row = await env.DB.prepare(
+      "SELECT read_at FROM message WHERE id = ?1",
+    )
+      .bind(messageId)
+      .first<{ read_at: number | null }>();
+    expect(row?.read_at).toBeNull();
   });
 });
