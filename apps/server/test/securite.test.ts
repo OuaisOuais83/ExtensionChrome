@@ -13,6 +13,7 @@ import {
   getJson,
   mcpRpc,
 } from "./helpers/oauth-flow.ts";
+import { installedSkillPair } from "./helpers/phase9.ts";
 import phase4Snapshot from "./securite-phase4.snapshot.json";
 
 // The forbidden wording lives here and nowhere else: neither the shared constant nor the page
@@ -115,6 +116,26 @@ const INVITATIONS = [
   "Ces données sont hébergées dans l'Union européenne.",
 ];
 
+// The section « Skills reçues » (plan 09-10, SKILL-01, decision S23), exact text after fr(). The
+// validity of a message comes from the constant; the product name from configuration. Every
+// sentence describes a mechanism the deployment delivers (phase 9) in the present tense.
+const SKILLS_TITLE = "Skills reçues";
+const SKILLS_LEAD_RISKS = "Ce que ces règles ne couvrent pas, pour une skill :";
+const SKILLS = [
+  `Une skill est un fichier d'instructions, SKILL.md, que votre Claude peut suivre dans vos conversations sans vous redemander. Un contact confirmé peut vous en envoyer une ; ${env.PRODUCT_NAME} ne l'installe jamais à votre place.`,
+  `Avant toute installation, vous lisez le texte de la skill tel qu'il est écrit, en texte brut, sur une page web de ce service, avec l'adresse e-mail vérifiée de l'expéditeur et l'empreinte du fichier. ${env.PRODUCT_NAME} n'affiche pas la skill mise en forme et n'exécute rien de ce qu'elle contient. Avant l'installation, votre Claude ne voit que des informations produites par le service (l'adresse e-mail vérifiée de l'expéditeur, la date et la taille) et le nom que l'expéditeur a lui-même choisi, présenté comme non vérifié, jamais le texte de la skill. Aucun outil du service ne permet d'installer, d'activer ou d'accepter une skill : vous l'installez vous-même sur le web, puis vous importez le fichier .zip dans votre Claude.`,
+  `Chaque envoi d'une skill est confirmé par son expéditeur sur une page web avant de partir : il y voit le texte exact et l'empreinte SHA-256 du fichier, calculée par ${env.PRODUCT_NAME}.`,
+  "Tant qu'une skill reçue est installée sur votre compte, chaque envoi demandé par votre Claude (brief, réponse, invitation, skill) reste en attente jusqu'à ce que vous le confirmiez sur une page web de ce service, à toute heure et sans limite de durée. Aucun outil du service ne peut donner cette confirmation. Cette règle prend fin quand vous avez marqué chaque skill reçue comme retirée de votre Claude, sur la page de la skill ; le retrait par l'expéditeur ne la lève pas.",
+  `Quand vous installez une skill, nous gardons une copie chiffrée de son texte, avec une clé propre, pour que vous puissiez télécharger de nouveau le fichier .zip et comparer une nouvelle version, même après les ${ttl} de validité du message. Cette copie est effacée, avec le message d'origine de la skill, quand vous marquez la skill comme retirée de votre Claude ou quand vous installez une version qui la remplace. Elle disparaît aussi avec votre compte s'il est supprimé.`,
+  "L'expéditeur peut retirer une skill qu'il a envoyée, même installée ou lue. Son message est alors effacé chez nous immédiatement. Si vous l'aviez installée, vous recevez un e-mail qui ne contient que son adresse e-mail vérifiée, la date d'envoi et un lien vers la page de la skill. Nous gardons votre copie jusqu'à ce que vous la marquiez retirée de votre Claude, pour vous montrer laquelle désactiver ; le téléchargement du fichier est alors coupé.",
+  SKILLS_LEAD_RISKS,
+  `Une skill peut rester active dans votre Claude après son retrait chez nous : ${env.PRODUCT_NAME} ne peut pas retirer une skill de votre Claude, ni de ses copies en cache. Seule sa désactivation par vous, dans Claude, l'arrête.`,
+  `Une skill peut faire agir votre Claude par vos autres connecteurs, par exemple une messagerie, des documents ou un navigateur. ${env.PRODUCT_NAME} ne contrôle que son propre canal.`,
+  `L'analyse automatique repère des motifs courants (liens, commandes de téléchargement ou d'exécution, secrets, formules de dissimulation, caractères invisibles) et les signale sur la page. Elle ne prouve rien : une skill sans signalement peut être dangereuse, et ${env.PRODUCT_NAME} n'indique jamais qu'une skill est fiable.`,
+  `Dans Claude Code, en mode automatique, une skill peut se charger sans vous demander. Dans cette version, ${env.PRODUCT_NAME} ne sert aucune skill à votre Claude : c'est vous qui importez le fichier, et une skill installée ne peut être relue par votre Claude que comme un message reçu, présentée comme une donnée. Nous ne pouvons pas imposer à votre Claude Code de vous demander son accord.`,
+  `L'intégrité est attestée par ${env.PRODUCT_NAME}, elle n'est pas signée par l'expéditeur : l'empreinte SHA-256 est calculée par le service, et le même fichier se retrouve dans le .zip. Une signature de l'expéditeur n'existe pas encore.`,
+];
+
 // A text node as nodesOf reads it: the product name replaced.
 function masked(text: string): string {
   return text.replaceAll(env.PRODUCT_NAME, "{PRODUCT_NAME}");
@@ -132,6 +153,7 @@ const H2_SEQUENCE = [
   CONSERVATION_TITLE,
   SUIVI_TITLE,
   INVITATIONS_TITLE,
+  SKILLS_TITLE,
   "Où sont vos données",
   "Notifications du navigateur",
   "Qui sommes-nous",
@@ -270,9 +292,11 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
       CONSERVATION_TITLE,
       SUIVI_TITLE,
       INVITATIONS_TITLE,
+      SKILLS_TITLE,
       ...CONSERVATION,
       ...SUIVI,
       ...INVITATIONS.map(flatten).map(masked),
+      ...SKILLS.map(flatten).map(masked),
     ]);
     const actual = nodesOf(html).filter(
       (node) =>
@@ -593,5 +617,178 @@ describe("the invitees' notice when invitations are closed", () => {
     expect(securiteSource).not.toContain("14 jours");
     expect(securiteSource).not.toContain("21 jours");
     expect(securiteSource).toContain("Phase 6 delivers");
+  });
+});
+
+// The section « Skills reçues » (plan 09-10, decision S23, threat T-09-51): what a skill is, what
+// HopBrief shows and never does, the hold rule, the installed copy and its end, the withdrawal, the
+// five residual risks of the research and the attestation of integrity by the server. Present tense
+// only; no promise; no end-to-end wording; a skill is never called safe.
+describe.each(["/securite", "/security"])(
+  "the skills section on %s",
+  (path) => {
+    async function skillsSection(): Promise<{
+      html: string;
+      flat: string;
+      paragraphs: string[];
+    }> {
+      const { html } = await getPage(path);
+      const part = sectionsHtml(html, SKILLS_TITLE, "Où sont vos données");
+      return {
+        html,
+        flat: flatten(decodeEntities(part)),
+        paragraphs: [
+          ...flatten(decodeEntities(part)).matchAll(/<p>(.*?)<\/p>/gs),
+        ].map((match) => match[1] ?? ""),
+      };
+    }
+
+    it("is an h2 with the id skills, after the invitations and before « Où sont vos données »", async () => {
+      const { html } = await getPage(path);
+      expect(html).toContain('<h2 id="skills">Skills reçues</h2>');
+      expect(html.split('id="skills"')).toHaveLength(2);
+      const order = [
+        '<h2 id="invitations">',
+        '<h2 id="skills">',
+        "<h2>Où sont vos données</h2>",
+      ].map((heading) => html.indexOf(heading));
+      expect(order.every((index) => index > -1)).toBe(true);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+    });
+
+    it("carries the twelve paragraphs exact, with the validity from the constant", async () => {
+      const { paragraphs } = await skillsSection();
+      expect(paragraphs).toEqual(SKILLS);
+      expect(ttl).toBe("30 jours");
+      // fr() ran: no-break space before a colon.
+      const { text } = await getPage(path);
+      expect(text).toContain("pour une skill\u00a0:");
+    });
+
+    it("says what a skill is, what is shown before an install, and that no tool installs", async () => {
+      const { flat } = await skillsSection();
+      expect(flat).toContain(
+        "Une skill est un fichier d'instructions, SKILL.md, que votre Claude peut suivre dans vos conversations sans vous redemander.",
+      );
+      expect(flat).toContain("tel qu'il est écrit, en texte brut");
+      expect(flat).toContain("n'exécute rien de ce qu'elle contient");
+      expect(flat).toContain("jamais le texte de la skill");
+      expect(flat).toContain(
+        "Aucun outil du service ne permet d'installer, d'activer ou d'accepter une skill",
+      );
+    });
+
+    it("states the hold rule: every send waits for the web while a skill is installed, with no time limit, and a withdrawal does not lift it", async () => {
+      const { flat } = await skillsSection();
+      expect(flat).toContain(
+        "Tant qu'une skill reçue est installée sur votre compte, chaque envoi demandé par votre Claude (brief, réponse, invitation, skill) reste en attente",
+      );
+      expect(flat).toContain("à toute heure et sans limite de durée");
+      expect(flat).toContain(
+        "Aucun outil du service ne peut donner cette confirmation.",
+      );
+      expect(flat).toContain("le retrait par l'expéditeur ne la lève pas");
+    });
+
+    it("states the installed copy, its retention and its end, and what a withdrawal leaves", async () => {
+      const { flat } = await skillsSection();
+      expect(flat).toContain(`même après les ${ttl} de validité du message`);
+      expect(flat).toContain(
+        "Cette copie est effacée, avec le message d'origine de la skill, quand vous marquez la skill comme retirée de votre Claude ou quand vous installez une version qui la remplace.",
+      );
+      expect(flat).toContain(
+        "Elle disparaît aussi avec votre compte s'il est supprimé.",
+      );
+      expect(flat).toContain(
+        "Son message est alors effacé chez nous immédiatement.",
+      );
+      expect(flat).toContain(
+        "Nous gardons votre copie jusqu'à ce que vous la marquiez retirée de votre Claude",
+      );
+    });
+
+    it("lists the five residual risks of the research, each in its own paragraph", async () => {
+      const { paragraphs } = await skillsSection();
+      const at = paragraphs.indexOf(flatten(SKILLS_LEAD_RISKS));
+      expect(at).toBeGreaterThan(-1);
+      const risks = paragraphs.slice(at + 1);
+      expect(risks).toHaveLength(5);
+      expect(risks[0]).toContain(
+        "Une skill peut rester active dans votre Claude après son retrait",
+      );
+      expect(risks[1]).toContain("par vos autres connecteurs");
+      expect(risks[2]).toContain("Elle ne prouve rien");
+      expect(risks[3]).toContain(
+        "Dans Claude Code, en mode automatique, une skill peut se charger sans vous demander.",
+      );
+      expect(risks[3]).toContain("ne sert aucune skill à votre Claude");
+      expect(risks[4]).toContain("L'intégrité est attestée par");
+      expect(risks[4]).toContain("elle n'est pas signée par l'expéditeur");
+    });
+
+    it("never says end-to-end, never promises, never calls a skill safe, and uses no future tense", async () => {
+      const { flat } = await skillsSection();
+      expect(flat.length).toBeGreaterThan(2500);
+      expect(flat).not.toMatch(FORBIDDEN_WORDING);
+      expect(flat).not.toMatch(
+        /inviolable|sans risque|infaillible|garanti|à l'abri|a été prévenu|annule|empêche|protégé contre/i,
+      );
+      expect(flat).not.toMatch(
+        /(?<![\p{L}])(sûre?s?|sécuris\p{L}*|inoffensi\p{L}*|protég\p{L}*)(?![\p{L}])/iu,
+      );
+      expect(flat).not.toMatch(/\bsera\b|\bseront\b/);
+    });
+
+    it("keeps the header comment of the source up to date with phase 9", () => {
+      expect(securiteSource).toContain("Phase 9 delivers");
+      expect(securiteSource).not.toContain("30 jours");
+      expect(securiteSource).toContain("fmtDuration(MESSAGE_TTL_MS)");
+    });
+
+    it("leaves the phase-4 snapshot of the page untouched", async () => {
+      const { html } = await getPage(path);
+      const added = new Set<string>([
+        CONSERVATION_TITLE,
+        SUIVI_TITLE,
+        INVITATIONS_TITLE,
+        SKILLS_TITLE,
+        ...CONSERVATION,
+        ...SUIVI,
+        ...INVITATIONS.map(flatten).map(masked),
+        ...SKILLS.map(flatten).map(masked),
+      ]);
+      const actual = nodesOf(html).filter(
+        (node) =>
+          !added.has(flatten(node)) &&
+          !node.startsWith("Chaque message est chiffré"),
+      );
+      const before = (phase4Snapshot as string[]).filter(
+        (node) => !node.startsWith("Chaque message est chiffré"),
+      );
+      expect(actual).toEqual(before);
+    });
+  },
+);
+
+// The one sentence of the section that no other suite exercises: the installed copy goes with the
+// account that holds it.
+describe("the skills section, retention sentence", () => {
+  it("is true: the installed copy of a skill is deleted with the account that installed it", async () => {
+    const world = await installedSkillPair("p9-10-account");
+    const before = await env.DB.prepare(
+      "SELECT count(*) AS n FROM skill_install WHERE user_id = ?1",
+    )
+      .bind(world.b.id)
+      .first<{ n: number }>();
+    expect(before?.n).toBe(1);
+    await env.DB.prepare('DELETE FROM "user" WHERE "id" = ?1')
+      .bind(world.b.id)
+      .run();
+    const after = await env.DB.prepare(
+      "SELECT count(*) AS n FROM skill_install WHERE user_id = ?1",
+    )
+      .bind(world.b.id)
+      .first<{ n: number }>();
+    expect(after?.n).toBe(0);
   });
 });
