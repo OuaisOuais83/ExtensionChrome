@@ -1165,6 +1165,129 @@ async function main(): Promise<void> {
     });
   });
 
+  // 7k2. Phase 8, reply-hold: B's Claude (still tainted by the read) answers A's brief with
+  // reply_to_message. The recipient is never named by the caller; the reply is held for B's web
+  // confirmation. The text of the reply is never printed.
+  const REPLY_TEXT = "Bien reçu, première version vendredi.";
+  const heldReply = await step("reply-hold", async () =>
+    withClaude(base, tokenB, async (claude) => {
+      const reply = await callText(claude, "reply_to_message", {
+        message_id: sent.messageId,
+        text: REPLY_TEXT,
+      });
+      if (!reply.text.startsWith("ENVOI NON EFFECTUÉ")) {
+        fail("the reply after a read was not held");
+      }
+      if (reply.structured?.status !== "pending") {
+        fail("the held reply does not report status pending");
+      }
+      if (reply.structured?.inReplyTo !== sent.messageId) {
+        fail("the held reply does not point at the brief it answers");
+      }
+      const path = new URL(String(reply.structured?.confirmationUrl ?? ""))
+        .pathname;
+      if (!/^\/confirmer\/[0-9a-f]{32}$/.test(path)) {
+        fail("the held reply carries no confirmation link");
+      }
+      return path;
+    }),
+  );
+
+  // 7k3. Phase 8, reply-confirm: B opens the confirmation page of the reply and sends on the web.
+  await step("reply-confirm", async () => {
+    const confirmation = await pageAs(base, heldReply, recipient.cookie);
+    if (confirmation.status !== 200) {
+      fail(`the reply confirmation page answered ${confirmation.status}`);
+    }
+    // The page writes its French typography with a no-break space before the question mark.
+    if (
+      !confirmation.html
+        .replaceAll("\u00a0", " ")
+        .includes("Confirmer cette réponse ?")
+    ) {
+      fail("the confirmation page is not the reply variant");
+    }
+    const sentOnWeb = await formPost(
+      base,
+      `${heldReply}/envoyer`,
+      {},
+      recipient.cookie,
+    );
+    if (sentOnWeb.status !== 303) {
+      fail(`confirming the reply answered ${sentOnWeb.status}`);
+    }
+    if (sentOnWeb.headers.get("location") !== "/envois-en-attente?msg=envoye") {
+      fail("the reply confirmation did not return to the pending list");
+    }
+  });
+
+  // 7k4. Phase 8, reply-delivered: A's Claude lists the reply with its thread sentence. The line is
+  // matched on the sentence itself, not on the sender: the held reply of step 7k comes from the
+  // same contact and sits in the same list.
+  await step("reply-delivered", async () => {
+    await withClaude(base, accessToken, async (claude) => {
+      const listed = await callText(claude, "list_inbox", {});
+      if (listed.isError) {
+        fail("list_inbox returned an error for the first account");
+      }
+      const sentence = `Réponse à votre message ${sent.messageId}`;
+      const line = listed.text
+        .split("\n")
+        .find(
+          (candidate) =>
+            candidate.includes(sentence) &&
+            candidate.includes(recipient.address),
+        );
+      if (!line) {
+        fail("the reply is not listed with its thread sentence");
+      }
+      if (listed.text.includes(REPLY_TEXT)) {
+        fail("list_inbox shows the text of a reply");
+      }
+    });
+  });
+
+  // 7k5. Phase 8, copy-asset: the copier script is served on the app host, the page that carries a
+  // copy button gets the copy policy (script-src 'self' only), a page without one keeps the page
+  // policy with no script. The policies are written out, not imported from the server.
+  await step("copy-asset", async () => {
+    const asset = await fetch(`${base}/assets/copier.js`, {
+      redirect: "manual",
+    });
+    await asset.text();
+    if (asset.status !== 200) {
+      fail(`/assets/copier.js answered ${asset.status}`);
+    }
+    if (
+      !(asset.headers.get("content-type") ?? "").startsWith("text/javascript")
+    ) {
+      fail("/assets/copier.js is not served as text/javascript");
+    }
+    const installer = await fetch(`${base}/installer`, { redirect: "manual" });
+    const installerHtml = await installer.text();
+    const installerPolicy = installer.headers.get("content-security-policy");
+    if (installerPolicy !== `${EXPECTED_PAGE_CSP}; script-src 'self'`) {
+      fail("/installer does not carry the copy policy");
+    }
+    if (
+      !installerHtml.includes(
+        '<script src="/assets/copier.js" defer=""></script>',
+      )
+    ) {
+      fail("/installer does not load the copier script");
+    }
+    const securite = await fetch(`${base}/securite`, { redirect: "manual" });
+    const securiteHtml = await securite.text();
+    const securitePolicy =
+      securite.headers.get("content-security-policy") ?? "";
+    if (securitePolicy.includes("script-src")) {
+      fail("/securite carries a script policy");
+    }
+    if (securiteHtml.includes("<script")) {
+      fail("/securite carries a script element");
+    }
+  });
+
   // 7l. Phase 04.1, reminder-line: A's Claude sends B a new brief; B's next tool answer ends with
   // the count line, and the answer after it does not (once per message). Text is never printed.
   const COUNT_LINE =
@@ -1301,12 +1424,16 @@ async function main(): Promise<void> {
     if (messages.status !== 200) {
       fail(`/messages answered ${messages.status}`);
     }
+    // Since phase 8 the page may carry the copy policy (the « Ouvrir dans Claude » field has a copy
+    // button): the page policy, or the page policy plus script-src 'self' and nothing wider.
+    const messagesPolicy = messages.headers.get("content-security-policy");
     if (
-      (messages.headers.get("content-security-policy") ?? "").includes(
-        "script-src",
-      )
+      messagesPolicy !== EXPECTED_PAGE_CSP &&
+      messagesPolicy !== `${EXPECTED_PAGE_CSP}; script-src 'self'`
     ) {
-      fail("/messages carries a script policy");
+      fail(
+        "/messages carries a policy that is neither the page nor the copy policy",
+      );
     }
   });
 
