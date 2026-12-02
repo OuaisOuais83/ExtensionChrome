@@ -113,13 +113,17 @@ describe.each(["/securite", "/security"])(
     });
 
     it("titles the page « {page} — {product} » and shows the product wordmark", async () => {
-      const { text } = await getPage(path);
+      const { html, text } = await getPage(path);
       expect(text).toContain(
         `<title>Sécurité et confidentialité — ${env.PRODUCT_NAME}</title>`,
       );
-      expect(text).toContain(
-        `<a class="wordmark" href="/">${env.PRODUCT_NAME}</a>`,
-      );
+      // Since 07-04 (D98) the anchor holds the decorative hop-h mark, then the product name.
+      expect(
+        /<a class="wordmark" href="\/"><svg class="brand-mark"[^>]*aria-hidden="true"[\s\S]*?<\/svg><span>/.test(
+          html,
+        ),
+      ).toBe(true);
+      expect(html).toContain(`</svg><span>${env.PRODUCT_NAME}</span></a>`);
     });
 
     it("has the skip link, landmarks, active navigation item and footer", async () => {

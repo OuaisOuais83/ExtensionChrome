@@ -108,6 +108,11 @@ export const PHASE6_CSS_CLASSES = [
 // plan of the phase that adds a class to /assets/relay.css appends it to this list in the same commit.
 // A class added to the stylesheet without being declared here, or dropped, fails every interface test.
 export const PHASE7_CSS_CLASSES: readonly string[] = [
+  // 07-04: the hop-h mark of the wordmark (three shapes drawn from tokens).
+  "brand-ink",
+  "brand-mark",
+  "brand-stroke",
+  "brand-tile",
   // 07-03: the theme form of the app footer (and, from 07-02, the landing footer).
   "theme-option",
   "theme-switch",
