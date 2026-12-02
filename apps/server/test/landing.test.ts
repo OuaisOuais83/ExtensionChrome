@@ -2,9 +2,13 @@
 // D97, D103, D105, D106, B16): the quiet header, the display headline with its one accent button,
 // the product shown in situation and its arrival motion. Markup is read from the apex answer,
 // rules from /assets/relay.css; large HTML is compared as booleans, never as a diff.
+
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { describe, expect, it } from "vitest";
+import { fmtDuration, TAINT_TTL_MS } from "../src/core/policy/egress.ts";
+import { FIG_PATHS } from "../src/ui/figures.tsx";
 import { fr } from "../src/ui/page.tsx";
 
 const APEX = "https://hopbrief.com";
@@ -611,5 +615,270 @@ describe("the frame, the chat and the arrival motion (D103, D105)", () => {
           /\.untrusted/.test(selector),
       );
     expect(offenders).toEqual([]);
+  });
+});
+
+// The sections of the page, in DOM order (sections are never nested on the landing).
+function sectionsOf(html: string): string[] {
+  return [...html.matchAll(/<section [^>]*>[\s\S]*?<\/section>/g)].map(
+    (match) => match[0],
+  );
+}
+
+const PRODUCT = env.PRODUCT_NAME;
+
+const PILLARS: { title: string; body: string; figure: string }[] = [
+  {
+    title: "Simple",
+    body: "Dites « envoie ce brief à Paul » à votre Claude. Pas de fichier à exporter, pas de lien à copier.",
+    figure: FIG_PATHS.simple.line,
+  },
+  {
+    title: "Fiable",
+    body: "Paul reçoit exactement le texte envoyé, avec une empreinte pour le vérifier. Vous voyez s'il est livré, accepté, puis transmis à son Claude.",
+    figure: FIG_PATHS.fiable.line,
+  },
+  {
+    title: "Sûr",
+    body: `Paul voit qui l'envoie avant de l'ouvrir. ${PRODUCT} remet le brief à son Claude étiqueté « contenu non vérifié », et retient tout envoi demandé depuis son compte après cette lecture jusqu'à sa confirmation.`,
+    figure: FIG_PATHS.sur.line,
+  },
+];
+
+describe("the three pillars (D104, UI-SPEC P55 § 3)", () => {
+  it("follows the demo with the section heading and three figure-led articles in order", async () => {
+    const html = await landing();
+    const sections = sectionsOf(html);
+    expect(sections[1]?.includes('aria-labelledby="demo-legende"')).toBe(true);
+    const pillars = sections[2] ?? "";
+    expect(
+      /^<section class="section pillars" aria-labelledby="piliers-titre">/.test(
+        pillars,
+      ),
+    ).toBe(true);
+    expect(
+      pillars.includes(
+        `<div class="section-head"><h2 id="piliers-titre">${fr("Simple à envoyer, fiable à l&#39;arrivée, sûr à ouvrir")}</h2></div>`,
+      ),
+    ).toBe(true);
+    const articles = [
+      ...pillars.matchAll(/<article class="pillar">[\s\S]*?<\/article>/g),
+    ].map((match) => match[0]);
+    expect(articles).toHaveLength(3);
+    PILLARS.forEach((pillar, index) => {
+      const article = articles[index] ?? "";
+      const svg = article.indexOf('<svg class="fig"');
+      const title = article.indexOf("<h3>");
+      const body = article.indexOf("<p>");
+      expect(svg).toBeGreaterThan(-1);
+      expect(title).toBeGreaterThan(svg);
+      expect(body).toBeGreaterThan(title);
+      expect(article.includes(`<h3>${pillar.title}</h3>`)).toBe(true);
+      expect(article.includes(`<p>${escaped(fr(pillar.body))}</p>`)).toBe(true);
+      expect(article.includes(pillar.figure)).toBe(true);
+    });
+  });
+
+  it("draws a different figure in each pillar", async () => {
+    const html = await landing();
+    const pillars = sectionsOf(html)[2] ?? "";
+    const distinct = new Set(
+      PILLARS.map((pillar) => pillars.includes(pillar.figure)),
+    );
+    expect([...distinct]).toEqual([true]);
+    expect(new Set(PILLARS.map((pillar) => pillar.figure)).size).toBe(3);
+  });
+
+  it("lays the pillars out in one column, two from 40 rem and three from 64 rem, without cards", async () => {
+    const { rules } = parse(await stylesheet());
+    const group = ".pillars .section-head + div";
+    expect(ruleValue(rules, group, "display")).toBe("grid");
+    expect(ruleValue(rules, group, "grid-template-columns")).toBe(
+      "minmax(0, 1fr)",
+    );
+    expect(ruleValue(rules, group, "gap")).toBe("var(--space-16)");
+    expect(ruleValue(rules, group, "grid-template-columns", FROM_40)).toBe(
+      "repeat(2, minmax(0, 1fr))",
+    );
+    expect(ruleValue(rules, group, "grid-template-columns", FROM_64)).toBe(
+      "repeat(3, minmax(0, 1fr))",
+    );
+    expect(
+      ruleValue(rules, ".pillar + .pillar", "border-inline-start", FROM_64),
+    ).toBe("1px solid var(--color-rule)");
+    expect(
+      ruleValue(rules, ".pillar + .pillar", "padding-inline", FROM_64),
+    ).toBe("var(--space-8)");
+    // D104: no box and no fill around a pillar.
+    for (const property of [
+      "background",
+      "border",
+      "box-shadow",
+      "border-radius",
+    ]) {
+      expect(ruleValue(rules, ".pillar", property)).toBeUndefined();
+    }
+  });
+
+  it("puts 24 px between the figure and the title and mutes the paragraph", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".pillar", "display")).toBe("grid");
+    expect(ruleValue(rules, ".pillar", "gap")).toBe("var(--space-3)");
+    expect(ruleValue(rules, ".pillar .fig", "margin-block-end")).toBe(
+      "var(--space-3)",
+    );
+    expect(ruleValue(rules, ".pillar p", "color")).toBe("var(--color-muted)");
+  });
+});
+
+const STEPS: { title: string; body: string }[] = [
+  {
+    title: "Créez votre compte et reliez votre Claude",
+    body: "Un compte sans mot de passe, puis le connecteur à ajouter dans Claude. Le guide d'installation montre chaque étape.",
+  },
+  {
+    title: "Ajoutez vos contacts",
+    body: "Vous envoyez un lien d'invitation, la personne l'accepte, vous confirmez. Seuls les contacts confirmés des deux côtés échangent des briefs.",
+  },
+  {
+    title: "Demandez à votre Claude d'envoyer",
+    body: "« Envoie ce brief à Paul. » Paul voit le message arriver, l'accepte, puis demande à son Claude de le lire.",
+  },
+];
+
+describe("how it works (UI-SPEC P55 § 4)", () => {
+  it("carries the anchor the hero links to, with three steps titled by their verb", async () => {
+    const html = await landing();
+    const how = sectionsOf(html)[3] ?? "";
+    expect(
+      /^<section class="section" id="comment-ca-marche" aria-labelledby="comment-titre">/.test(
+        how,
+      ),
+    ).toBe(true);
+    expect(how.includes('<h2 id="comment-titre">Comment ça marche</h2>')).toBe(
+      true,
+    );
+    const items = [...how.matchAll(/<li class="how-step">[\s\S]*?<\/li>/g)].map(
+      (match) => match[0],
+    );
+    expect(items).toHaveLength(3);
+    expect(how.includes('<ol class="how-steps">')).toBe(true);
+    STEPS.forEach((step, index) => {
+      const item = items[index] ?? "";
+      expect(
+        item.startsWith(
+          `<li class="how-step"><span class="how-num">${index + 1}</span>`,
+        ),
+      ).toBe(true);
+      expect(item.includes(`<h3>${escaped(fr(step.title))}</h3>`)).toBe(true);
+      expect(item.includes(`<p>${escaped(fr(step.body))}</p>`)).toBe(true);
+    });
+  });
+
+  it("then links to the install guide of the application", async () => {
+    const html = await landing();
+    const how = sectionsOf(html)[3] ?? "";
+    const base = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+    expect(
+      how.includes(
+        `<p><a href="${base}/installer">Lire le guide d&#39;installation</a></p>`,
+      ),
+    ).toBe(true);
+  });
+
+  it("lists the steps without markers, stacked then in three columns from 64 rem", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".how-steps", "list-style")).toBe("none");
+    expect(ruleValue(rules, ".how-steps", "grid-template-columns")).toBe(
+      "minmax(0, 1fr)",
+    );
+    expect(
+      ruleValue(rules, ".how-steps", "grid-template-columns", FROM_64),
+    ).toBe("repeat(3, minmax(0, 1fr))");
+  });
+
+  it("draws the number in a 2 rem circle with a hairline, tabular", async () => {
+    const { rules } = parse(await stylesheet());
+    const num = (property: string) => ruleValue(rules, ".how-num", property);
+    expect(num("width")).toBe("2rem");
+    expect(num("height")).toBe("2rem");
+    expect(num("border")).toBe("1px solid var(--color-rule)");
+    expect(num("border-radius")).toBe("50%");
+    expect(num("font-variant-numeric")).toBe("tabular-nums");
+  });
+});
+
+const TRUST_FIXED = [
+  "Seuls les contacts confirmés des deux côtés peuvent vous écrire.",
+  "Avant d'accepter, vous voyez l'adresse vérifiée de l'expéditeur et la taille du message, jamais le texte.",
+  `${PRODUCT} remet chaque brief à votre Claude encadré et étiqueté comme contenu non vérifié, séparé de vos propres demandes.`,
+];
+
+describe("what protects the recipient (D110, UI-SPEC P55 § 5)", () => {
+  it("names the section and leads with the product name from the environment", async () => {
+    const html = await landing();
+    const trust = sectionsOf(html)[4] ?? "";
+    expect(
+      /^<section class="section trust" id="securite" aria-labelledby="securite-titre">/.test(
+        trust,
+      ),
+    ).toBe(true);
+    expect(
+      trust.includes(
+        `<div class="section-head"><h2 id="securite-titre">Ce qui protège le Claude de Paul</h2><p>${escaped(fr(`Un brief vient de quelqu'un d'autre. ${PRODUCT} le traite comme tel, de l'envoi à la lecture.`))}</p></div>`,
+      ),
+    ).toBe(true);
+  });
+
+  it("lists five protections, each opened by the check icon, built from the real constants", async () => {
+    const html = await landing();
+    const trust = sectionsOf(html)[4] ?? "";
+    const list =
+      /<ul class="trust-list">([\s\S]*?)<\/ul>/.exec(trust)?.[1] ?? "";
+    const items = [...list.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(items).toHaveLength(5);
+    for (const item of items) {
+      expect(item.startsWith('<svg class="icon"')).toBe(true);
+    }
+    const texts = items.map((item) => item.replace(/<[^>]*>/g, ""));
+    expect(texts.slice(0, 3)).toEqual(
+      TRUST_FIXED.map((text) => escaped(fr(text))),
+    );
+    // The fourth is computed from the imported constant, never typed as « 2 heures ».
+    expect(texts[3]).toBe(
+      escaped(
+        fr(
+          `Pendant ${fmtDuration(TAINT_TTL_MS)} après la lecture d'un brief, ${PRODUCT} retient tout envoi demandé depuis votre compte jusqu'à votre confirmation sur une page de ${PRODUCT}.`,
+        ),
+      ),
+    );
+    // The fifth is the confidentiality statement of the service, word for word.
+    expect(texts[4]).toBe(escaped(CONFIDENTIALITY_STATEMENT_FR));
+  });
+
+  it("then links to the security page of the application", async () => {
+    const html = await landing();
+    const trust = sectionsOf(html)[4] ?? "";
+    const base = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+    expect(
+      trust.includes(
+        `<p><a href="${base}/securite">Tout lire sur la page Sécurité</a></p>`,
+      ),
+    ).toBe(true);
+  });
+
+  it("makes each item a row with the icon in the ok colour, and splits head and list from 64 rem", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".trust-list", "list-style")).toBe("none");
+    expect(ruleValue(rules, ".trust-list li", "display")).toBe("flex");
+    expect(ruleValue(rules, ".trust-list li", "gap")).toBe("var(--space-3)");
+    expect(ruleValue(rules, ".trust-list .icon", "color")).toBe(
+      "var(--color-ok)",
+    );
+    expect(ruleValue(rules, ".trust", "grid-template-columns", FROM_64)).toBe(
+      "minmax(0, 5fr) minmax(0, 7fr)",
+    );
   });
 });
