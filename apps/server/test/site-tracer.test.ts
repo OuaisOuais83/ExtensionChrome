@@ -76,7 +76,7 @@ describe("the apex landing (D95, D98, D106)", () => {
     expect(
       /<a class="btn btn--primary"[^>]*>Créer un compte<\/a>/.test(html),
     ).toBe(true);
-    expect(html.includes("Non affilié à Anthropic.")).toBe(true);
+    expect(html.includes("n&#39;est pas affilié à Anthropic.")).toBe(true);
     // The theme form: no JavaScript, one pressed button.
     expect(html.includes('<form method="post" action="/apparence"')).toBe(true);
     expect(html.includes('name="retour" value="/"')).toBe(true);

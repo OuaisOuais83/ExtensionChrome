@@ -1165,8 +1165,10 @@ describe("the footer (Ft2, UI-SPEC P55 § 8)", () => {
     const footer =
       /<footer class="site-footer">([\s\S]*?)<\/footer>/.exec(html)?.[1] ?? "";
     const wordmark = footer.indexOf('<a class="wordmark" href="/">');
+    // Review nice-to-have (2026-12-02): one wording of the non-affiliation sentence, the locked
+    // app footer sentence, on the landing too.
     const sentence = footer.indexOf(
-      "<p>Fonctionne avec Claude. Non affilié à Anthropic.</p>",
+      `<p>${escaped(fr(`${PRODUCT} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic.`))}</p>`,
     );
     const links = footer.indexOf('<div class="footer-links">');
     const form = footer.indexOf('<form method="post" action="/apparence"');
