@@ -285,6 +285,9 @@ export function assertServerAuthoredText(
     new RegExp(
       `^${escapeRegExp(options.base)}/messages/msg_[A-Za-z0-9_-]{22}$`,
     ),
+    // Phase 9 (plan 09-08, UI-SPEC « Hold cause lines »): the whole page of the reminder setting, in
+    // the set_reminders refusal caused by an installed skill only. Never a query, never an id.
+    `${options.base}/notifications`,
   ] as const;
   const invitationForms = options.invitation
     ? ([
@@ -299,6 +302,7 @@ export function assertServerAuthoredText(
       allowed[1].test(url) ||
       url === allowed[2] ||
       allowed[3].test(url) ||
+      url === allowed[4] ||
       invitationForms.some((form) =>
         typeof form === "string" ? url === form : form.test(url),
       );

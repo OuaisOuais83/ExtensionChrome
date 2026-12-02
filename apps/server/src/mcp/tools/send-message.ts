@@ -32,6 +32,7 @@ import {
   PENDING_TTL_MS,
   readTaint,
   TAINT_TTL_MS,
+  type TaintCause,
 } from "../../core/policy/egress.ts";
 import {
   admitAndCommit,
@@ -353,6 +354,7 @@ async function addressStep(
       brief,
       open,
       sourceSenderId: taint.sourceSenderId,
+      cause: taint.cause,
     });
   }
   const canonical = canonicalBriefMarkdown(brief);
@@ -492,6 +494,8 @@ async function heldAddressStep(
     brief: Brief;
     open: Awaited<ReturnType<typeof openForPair>>;
     sourceSenderId: string | null;
+    // Why the session is held (plan 09-08): the reason line names a read or an installed skill.
+    cause: TaintCause | null;
   },
 ): Promise<ToolStep> {
   const { env } = ctx;
@@ -553,6 +557,7 @@ async function heldAddressStep(
               recipientEmail: "",
               existing: hold.existing,
               sameSender: false,
+              ...(input.cause === null ? {} : { cause: input.cause }),
               sizeChars: digest.sizeChars,
               base,
               pendingId: hold.pendingId,
@@ -758,6 +763,7 @@ export function registerSendMessageTool(
               recipientName: prepared.recipient.name,
               existing: hold.existing,
               sameSender: hold.sameSender,
+              ...(hold.cause === undefined ? {} : { cause: hold.cause }),
               sizeChars: prepared.digest.sizeChars,
               base,
               pendingId: hold.pendingId,

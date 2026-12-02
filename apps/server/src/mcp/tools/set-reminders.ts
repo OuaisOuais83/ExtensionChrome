@@ -24,6 +24,7 @@ import {
   REMINDERS_REFUSED_UNREADABLE_TEXT,
   remindersOnText,
   remindersRefusedReadText,
+  remindersRefusedSkillText,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../../read/model-text.ts";
 import {
@@ -93,17 +94,23 @@ export function registerSetRemindersTool(
       }
       const now = Date.now();
       if (!enabled) {
-        let tainted: boolean;
+        let taint: Awaited<ReturnType<typeof readTaint>>;
         try {
-          tainted = (await readTaint(env.DB, account.userId, now)).tainted;
+          taint = await readTaint(env.DB, account.userId, now);
         } catch {
           logChange("off_refused_unreadable");
           return failure(REMINDERS_REFUSED_UNREADABLE_TEXT, "taint_failed");
         }
-        if (tainted) {
+        if (taint.tainted) {
           logChange("off_refused_tainted");
+          // The cause words the refusal (plan 09-08, P4): a received skill that is installed holds the
+          // setting with no time limit, and the text never speaks of a read window then.
           return failure(
-            remindersRefusedReadText(fmtDuration(TAINT_TTL_MS)),
+            taint.cause === "skill"
+              ? remindersRefusedSkillText(
+                  env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
+                )
+              : remindersRefusedReadText(fmtDuration(TAINT_TTL_MS)),
             "refused",
           );
         }

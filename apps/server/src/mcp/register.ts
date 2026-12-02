@@ -27,6 +27,7 @@ import type { AccountProps } from "../auth/account.ts";
 import { dispatchNotification } from "../core/notify.ts";
 import {
   type HeldRequest,
+  type HoldCause,
   holdSend,
   readTaint,
 } from "../core/policy/egress.ts";
@@ -264,6 +265,8 @@ async function runEgress<Schema extends z.ZodType | undefined>(
     return { result: failure(def.failureText), outcome: "taint_failed" };
   }
   if (taint.tainted || def.holdPolicy === "always") {
+    // The cause of the hold, for the reason the held answer gives (plan 09-08, S11).
+    const cause: HoldCause = taint.cause ?? "always";
     const hold = await holdSend(
       ctx.env.DB,
       ready.ring,
@@ -279,7 +282,7 @@ async function runEgress<Schema extends z.ZodType | undefined>(
     }
     announceHeldSend(ctx, hold);
     return {
-      result: await def.held(ready, hold, ctx),
+      result: await def.held(ready, { ...hold, cause }, ctx),
       outcome: hold.existing ? "held_existing" : "held",
     };
   }

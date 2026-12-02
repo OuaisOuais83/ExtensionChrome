@@ -97,21 +97,54 @@ export async function markTainted(
     .run();
 }
 
+// Why a user's sends are held (decision S11, plan 09-08): "read" while the 2 h window of an
+// open_message is open (its source sender kept), else "skill" while the user has at least one
+// received skill installed and neither marked removed nor replaced (decision E10: no time limit, only
+// the person's act or a newer install ends it; a withdrawal by the sender does not). null when
+// nothing holds. The read comes first: its sentence is true while it lasts, and it is the one that
+// carries the source sender of the « même expéditeur » line.
+export type TaintCause = "read" | "skill";
+
+// One statement for both sources, so the answer is one consistent snapshot. Throws on any failure:
+// every caller answers without content (fail closed, T-09-42).
 export async function readTaint(
   db: D1Database,
   userId: string,
   now: number,
-): Promise<{ tainted: boolean; sourceSenderId: string | null }> {
+): Promise<{
+  tainted: boolean;
+  sourceSenderId: string | null;
+  cause: TaintCause | null;
+}> {
   const row = await db
     .prepare(
-      "SELECT tainted_until, source_sender_id FROM read_taint WHERE user_id = ?1",
+      `SELECT
+         (SELECT tainted_until FROM read_taint WHERE user_id = ?1) AS tainted_until,
+         (SELECT source_sender_id FROM read_taint WHERE user_id = ?1) AS source_sender_id,
+         EXISTS (SELECT 1 FROM skill_install
+                  WHERE user_id = ?1 AND removed_at IS NULL AND replaced_at IS NULL) AS skill_active`,
     )
     .bind(userId)
-    .first<{ tainted_until: number; source_sender_id: string | null }>();
-  if (!row || row.tainted_until <= now) {
-    return { tainted: false, sourceSenderId: null };
+    .first<{
+      tainted_until: number | null;
+      source_sender_id: string | null;
+      skill_active: number;
+    }>();
+  if (!row) {
+    // The statement always returns one row: anything else is a failure, never « not held ».
+    throw new Error("taint_unreadable");
   }
-  return { tainted: true, sourceSenderId: row.source_sender_id };
+  if (row.tainted_until !== null && row.tainted_until > now) {
+    return {
+      tainted: true,
+      sourceSenderId: row.source_sender_id,
+      cause: "read",
+    };
+  }
+  if (row.skill_active === 1) {
+    return { tainted: true, sourceSenderId: null, cause: "skill" };
+  }
+  return { tainted: false, sourceSenderId: null, cause: null };
 }
 
 function randomHex32(): string {
@@ -143,7 +176,13 @@ export interface HeldRequest {
   // that already existed and when the row could not be read back. The caller dispatches it when
   // its state is pending.
   notification: NotificationRef | null;
+  // Why the send was held (plan 09-08): set by the egress wrapper, never by holdSend. Held steps
+  // that word the reason read it; a held step that ignores it keeps its phase-4 text.
+  cause?: HoldCause;
 }
+
+// "always" is a tool declared holdPolicy "always" (reply_to_message, share_skill).
+export type HoldCause = TaintCause | "always";
 
 export type Held = HeldRequest;
 

@@ -80,6 +80,11 @@ export function remindersRefusedReadText(window: string): string {
   return `Réglage non modifié : un message reçu a été lu dans les dernières ${window}. Pendant ce délai, la désactivation des rappels se fait sur la page Notifications du site.`;
 }
 
+// The cause is a received skill that is installed (plan 09-08, T-09-38): the refusal claims no read.
+export function remindersRefusedSkillText(base: string): string {
+  return `Les rappels ne se désactivent pas depuis Claude tant qu'une skill reçue est installée sur ce compte. Ce réglage se fait sur ${base}/notifications.`;
+}
+
 // The taint could not be read: the refusal claims no read.
 export const REMINDERS_REFUSED_UNREADABLE_TEXT =
   "Réglage non modifié : l'état de lecture n'a pas pu être vérifié. La désactivation des rappels reste possible sur la page Notifications du site.";
@@ -499,7 +504,15 @@ export interface PendingResultInput {
   existing?: boolean;
   // The recipient is the sender of the message read.
   sameSender?: boolean;
+  // Why the send was held (plan 09-08, S11): "skill" words the reason after an installed skill;
+  // "read" or no cause keeps the phase-4 reason byte for byte.
+  cause?: "read" | "skill" | "always";
 }
+
+// The reason of a send held because a received skill is installed (plan 09-08, UI-SPEC « Hold cause
+// lines »): the reason never claims a read that did not happen. It names no skill, sender or tool.
+export const SKILL_HOLD_REASON_LINE =
+  "Raison : une skill reçue est installée sur ce compte ; chaque envoi est confirmé par l'utilisateur sur une page web tant qu'elle n'est pas marquée retirée.";
 
 export const PENDING_DUPLICATE_LINE =
   "Une demande identique est déjà en attente.";
@@ -554,7 +567,10 @@ export function pendingResultLines(
   return {
     first: PENDING_FIRST_LINE,
     duplicate: input.existing ? PENDING_DUPLICATE_LINE : null,
-    reason: `Raison : un message reçu a été lu dans les dernières ${input.taintWindow}. Après une lecture, chaque envoi est confirmé par l'utilisateur sur une page web.`,
+    reason:
+      input.cause === "skill"
+        ? SKILL_HOLD_REASON_LINE
+        : `Raison : un message reçu a été lu dans les dernières ${input.taintWindow}. Après une lecture, chaque envoi est confirmé par l'utilisateur sur une page web.`,
     recipient: `${recipient} Taille : ${input.sizeChars} caractères.`,
     sameSender: input.sameSender ? PENDING_SAME_SENDER_LINE : null,
     confirm: `Pour que l'envoi parte, l'utilisateur doit ouvrir cette page et le confirmer : ${input.base}/confirmer/${input.pendingId}`,
