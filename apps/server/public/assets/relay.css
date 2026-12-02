@@ -1860,7 +1860,9 @@ main:focus {
   min-width: 0;
 }
 
+/* Stacked on a phone the figures stay small (review: three 15 rem figures took ~1000 px). */
 .pillar .fig {
+  max-width: 10rem;
   margin-block-end: var(--space-3);
 }
 
@@ -2046,6 +2048,10 @@ main:focus {
     padding: var(--space-6);
   }
 
+  .pillar .fig {
+    max-width: 15rem;
+  }
+
   .pillars .section-head + div {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: var(--space-8);
@@ -2110,6 +2116,14 @@ main:focus {
   .how-steps {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-8);
+  }
+
+  /* Every title holds two lines, so the three paragraphs start on one line; the first line of the
+     title stays centred on the 2 rem number. */
+  .how-step h3 {
+    align-self: start;
+    min-height: calc(2lh + (2rem - 1lh) / 2);
+    padding-block-start: calc((2rem - 1lh) / 2);
   }
 
   .trust {

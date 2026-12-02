@@ -28,7 +28,8 @@ export function DemoStage(props: { productName: string }) {
             <div class="chat-tool">
               <BrandMark size={16} />
               <span>
-                {fr(`${productName} : brief envoyé à paul@atelier-sud.example`)}
+                {fr(`${productName} : brief envoyé à `)}
+                <span class="nobr">paul@atelier-sud.example</span>
               </span>
             </div>
             <div class="chat-msg">
