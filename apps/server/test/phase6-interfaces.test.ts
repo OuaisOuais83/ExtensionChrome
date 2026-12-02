@@ -53,6 +53,7 @@ import {
   PHASE6_CSS_CLASSES,
   PHASE7_CSS_CLASSES,
   PHASE8_CSS_CLASSES,
+  PHASE9_CSS_CLASSES,
 } from "./helpers/css-classes.ts";
 import { BASE } from "./helpers/oauth-flow.ts";
 
@@ -177,6 +178,7 @@ describe("the stylesheet class set has one definition", () => {
           ...PHASE6_CSS_CLASSES,
           ...PHASE7_CSS_CLASSES,
           ...PHASE8_CSS_CLASSES,
+          ...PHASE9_CSS_CLASSES,
         ]),
       ].sort(),
     );

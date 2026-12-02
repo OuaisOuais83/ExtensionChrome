@@ -499,6 +499,20 @@ describe("the « Être prévenu d'un nouveau message » section", () => {
     expect(section).not.toContain('"mcp__hopbrief__send_message"</code>');
   });
 
+  // Plan 09-04 (S24, UI-SPEC D133): the skill-sharing tool also sends in the person's name, so it gets
+  // the same refusal in the connector settings and in the Claude Code rule list.
+  it("refuses « Toujours autoriser » for the skill tool, in the connector settings and in Claude Code", async () => {
+    const { text } = await page("/installer");
+    const section = sectionOf(text);
+    expect(section).toContain(
+      "Même consigne pour l'outil « Partager une skill avec un contact » : ne choisissez jamais « Toujours autoriser », pour qu'aucune skill ne parte en votre nom sans votre confirmation.",
+    );
+    expect(section).toContain(
+      "N'ajoutez pas non plus l'outil de partage de skill « mcp__hopbrief__share_skill » : Claude Code doit aussi vous demander avant chaque partage.",
+    );
+    expect(section).not.toContain('"mcp__hopbrief__share_skill"</code>');
+  });
+
   it("holds the Claude Code disclosure with the memory file, the allow rule and the stop sentence", async () => {
     const { text } = await page("/installer");
     const section = sectionOf(text);

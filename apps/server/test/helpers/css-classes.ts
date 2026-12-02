@@ -180,14 +180,24 @@ export const PHASE8_CSS_CLASSES: readonly string[] = [
   "copy-control",
 ];
 
+// Phase 9 (skills) adds its classes here, on purpose (UI-SPEC D150): plan 09-04 declares the source of
+// a skill (an ordered list of its lines); the diff and field classes come with their plans. A class
+// added to the stylesheet without being declared here, or dropped, fails every interface test.
+export const PHASE9_CSS_CLASSES: readonly string[] = [
+  // 09-04: the raw text of a skill as an ordered list, one item per line.
+  "skill-source",
+  "skill-line",
+];
+
 // The one definition of the stylesheet class set (single definition since 07-01): the as-built set of
-// phases 2 to 6 plus what phases 7 and 8 declare. Every interface and guard test compares the stylesheet
+// phases 2 to 6 plus what phases 7, 8 and 9 declare. Every interface and guard test compares the stylesheet
 // with this constant and with nothing else.
 export const CURRENT_CSS_CLASSES: readonly string[] = [
   ...new Set([
     ...PHASE6_CSS_CLASSES,
     ...PHASE7_CSS_CLASSES,
     ...PHASE8_CSS_CLASSES,
+    ...PHASE9_CSS_CLASSES,
   ]),
 ].sort();
 

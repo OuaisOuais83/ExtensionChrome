@@ -22,7 +22,8 @@ import { keyringFromEnv, seal } from "../src/vault/vault.ts";
 import { BASE, signInTestUser } from "./helpers/oauth-flow.ts";
 import { insertContactPair } from "./helpers/phase3.ts";
 import { setDisplayName } from "./helpers/phase4.ts";
-import { decode, freshEmail, post } from "./helpers/signin.ts";
+import { heldSkill, sampleSkill, skillPair } from "./helpers/phase9.ts";
+import { decode, freshEmail, page, post } from "./helpers/signin.ts";
 
 const NBSP = String.fromCharCode(0xa0);
 const CANARY = "CANARY-04-LIST";
@@ -582,5 +583,23 @@ describe("the list of held sends", () => {
         "/connexion?next=%2Fenvois-en-attente",
       );
     });
+  });
+});
+
+// Plan 09-04 (UI-SPEC D134): a held skill is listed with the plain Skill tag after the status tag, and
+// nothing of the skill (name, description, text) reaches the list.
+describe("a held skill in the list", () => {
+  it("carries the Skill tag after the status tag and shows no text of the skill", async () => {
+    const { a, b } = await skillPair("p9-list");
+    await heldSkill(a, b, sampleSkill("liste-skill"));
+    const list = await page("/envois-en-attente", a.cookie);
+    expect(list.response.status).toBe(200);
+    const row = list.html.slice(list.html.indexOf(b.email));
+    expect(row).toContain('<span class="tag">Skill</span>');
+    expect(row.indexOf("À confirmer")).toBeLessThan(
+      row.indexOf('<span class="tag">Skill</span>'),
+    );
+    expect(list.html).not.toContain("liste-skill");
+    expect(list.html).not.toContain("Relance les clients");
   });
 });
