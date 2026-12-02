@@ -594,6 +594,15 @@ describe("the reading page after the acceptance", () => {
     expect(html).not.toContain("btn--primary");
   });
 
+  // Review fix 6 (2026-12-02): a SHA-256 fingerprint is computed from the text, it is not a
+  // signature (nothing proves who wrote it); the page never calls it one.
+  it("explains the fingerprint without calling it a signature", () => {
+    expect(text).toContain(
+      "L'empreinte SHA-256 est calculée à partir du texte : si une seule lettre change, elle change aussi.",
+    );
+    expect(text.toLowerCase()).not.toContain("signature");
+  });
+
   it("puts the text in a labelled, unverified box with our headings only", () => {
     const box = untrustedBox(html);
     expect(box).not.toBe("");
