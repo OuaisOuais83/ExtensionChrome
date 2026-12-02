@@ -8,6 +8,7 @@ import fontLicence from "../public/assets/fonts/OFL.txt";
 import activerScript from "../public/assets/push/activer.js";
 import swScript from "../public/assets/push/sw.js";
 import stylesheet from "../public/assets/relay.css";
+import robots from "../public/robots.txt";
 
 interface StaticFile {
   body: string | ArrayBuffer;
@@ -70,29 +71,55 @@ const FILES: ReadonlyMap<string, StaticFile> = new Map([
 
 export const STATIC_PATHS: readonly string[] = [...FILES.keys()];
 
-// Fetcher-like: exact paths only, GET and HEAD only, anything else is a 404 / 405.
-export const staticAssets = {
-  async fetch(
-    input: Request | string | URL,
-    init?: RequestInit,
-  ): Promise<Response> {
-    const request = new Request(input, init);
-    const method = request.method.toUpperCase();
-    const file = FILES.get(new URL(request.url).pathname);
-    if (method !== "GET" && method !== "HEAD") {
-      return new Response("Method Not Allowed", {
-        status: 405,
-        headers: { Allow: "GET, HEAD" },
+// What only the public site serves (plan 07-02, UI-SPEC D102 and P61): robots.txt. The application
+// host keeps its 404 for it, so this map is kept apart from FILES and never joins STATIC_PATHS.
+const SITE_FILES: ReadonlyMap<string, StaticFile> = new Map([
+  [
+    "/robots.txt",
+    {
+      body: robots,
+      headers: { "Content-Type": "text/plain; charset=utf-8", ...REVALIDATE },
+    },
+  ],
+]);
+
+export const SITE_STATIC_PATHS: readonly string[] = [...SITE_FILES.keys()];
+
+// The files the public site shares with the application: the stylesheet, the favicon, the fonts
+// and the font licence. The two push scripts belong to /notifications and are not served there.
+export const SITE_SHARED_PATHS: readonly string[] = STATIC_PATHS.filter(
+  (path) => !path.startsWith("/assets/push/"),
+);
+
+function fetcherOf(files: ReadonlyMap<string, StaticFile>) {
+  return {
+    // Fetcher-like: exact paths only, GET and HEAD only, anything else is a 404 / 405.
+    async fetch(
+      input: Request | string | URL,
+      init?: RequestInit,
+    ): Promise<Response> {
+      const request = new Request(input, init);
+      const method = request.method.toUpperCase();
+      const file = files.get(new URL(request.url).pathname);
+      if (method !== "GET" && method !== "HEAD") {
+        return new Response("Method Not Allowed", {
+          status: 405,
+          headers: { Allow: "GET, HEAD" },
+        });
+      }
+      if (!file) {
+        return new Response("Not found", { status: 404 });
+      }
+      return new Response(method === "HEAD" ? null : file.body, {
+        status: 200,
+        headers: file.headers,
       });
-    }
-    if (!file) {
-      return new Response("Not found", { status: 404 });
-    }
-    return new Response(method === "HEAD" ? null : file.body, {
-      status: 200,
-      headers: file.headers,
-    });
-  },
-};
+    },
+  };
+}
+
+export const staticAssets = fetcherOf(FILES);
+
+export const siteStaticAssets = fetcherOf(SITE_FILES);
 
 export type StaticFetcher = Pick<typeof staticAssets, "fetch">;

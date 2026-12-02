@@ -16,6 +16,8 @@ export interface SitePageProps {
   // The whole document title.
   title: string;
   robots: "index, follow" | "noindex";
+  // The path the theme form sends the person back to, when it must not be the current path.
+  retour?: string;
   productName: string;
   publicBaseUrl: string;
   children?: Child;
@@ -82,7 +84,10 @@ export function SitePage(props: SitePageProps) {
           <div class="wrap wrap--wide">
             <p>{fr("Fonctionne avec Claude. Non affilié à Anthropic.")}</p>
             {switcher === null ? null : (
-              <ThemeSwitch theme={switcher.theme} retour={switcher.retour} />
+              <ThemeSwitch
+                theme={switcher.theme}
+                retour={props.retour ?? switcher.retour}
+              />
             )}
           </div>
         </footer>
@@ -113,6 +118,7 @@ export function SiteStatusPage(props: {
     <SitePage
       title={fr(`${copy.heading} — ${props.productName}`)}
       robots="noindex"
+      retour="/"
       productName={props.productName}
       publicBaseUrl={props.publicBaseUrl}
     >

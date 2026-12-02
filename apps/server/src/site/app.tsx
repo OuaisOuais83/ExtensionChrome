@@ -6,6 +6,12 @@
 // (threat T-07-03). Every path that is not listed here is a 404, /mcp and the OAuth endpoints
 // included.
 import { type Context, Hono } from "hono";
+import {
+  SITE_SHARED_PATHS,
+  SITE_STATIC_PATHS,
+  siteStaticAssets,
+  staticAssets,
+} from "../static-assets.ts";
 import { handleApparence, themeMiddleware } from "../ui/theme.tsx";
 import { siteHostKind } from "./config.ts";
 import { landingGet } from "./landing.tsx";
@@ -54,6 +60,19 @@ function statusPage(c: SiteContext, status: 403 | 404): Promise<Response> {
 }
 
 siteApp.get("/", landingGet);
+
+// Exact paths only: anything else under /assets falls through to the 404.
+siteApp.get("/assets/*", (c, next) =>
+  SITE_SHARED_PATHS.includes(new URL(c.req.url).pathname)
+    ? staticAssets.fetch(c.req.raw)
+    : next(),
+);
+
+siteApp.get("/robots.txt", (c, next) =>
+  SITE_STATIC_PATHS.includes(new URL(c.req.url).pathname)
+    ? siteStaticAssets.fetch(c.req.raw)
+    : next(),
+);
 
 siteApp.post("/apparence", (c) =>
   handleApparence(c.req.raw, c.env.SITE_BASE_URL, () => statusPage(c, 403)),
