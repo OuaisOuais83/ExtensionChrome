@@ -8,6 +8,7 @@
 // under CSP_NOTIFICATIONS. The prop's type is that one literal, there is no inline code and no
 // nonce, and every other page keeps CSP_PAGE and carries no script element.
 import type { Child } from "hono/jsx";
+import { BrandMark } from "./brand.tsx";
 import { Button } from "./components.tsx";
 import { currentConnectedCount, currentPendingCount } from "./nav-context.ts";
 import {
@@ -266,7 +267,8 @@ export function Page(props: PageProps) {
         <header class="site-header">
           <div class="wrap">
             <a class="wordmark" href="/">
-              {productName}
+              <BrandMark />
+              <span>{productName}</span>
             </a>
             {props.shell === "app" ? (
               <nav class="nav" aria-label="Navigation principale">

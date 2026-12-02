@@ -330,17 +330,44 @@ a {
   column-gap: var(--space-6);
 }
 
+/* The mark and the name side by side: 16 px, 700 on every surface (D97), the mark from tokens (D98) */
 .wordmark {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: var(--control-h);
   color: var(--color-ink);
-  font-size: var(--text-lg);
+  font-size: var(--text-base);
   font-weight: var(--weight-bold);
   letter-spacing: -0.01em;
   line-height: var(--lh-heading);
   text-decoration: none;
   overflow-wrap: anywhere;
+}
+
+.wordmark span {
+  min-width: 0;
+}
+
+.brand-mark {
+  flex: none;
+  width: var(--logo-size);
+  height: var(--logo-size);
+}
+
+.brand-tile {
+  fill: var(--color-accent);
+}
+
+.brand-ink {
+  fill: var(--color-accent-ink);
+}
+
+.brand-stroke {
+  fill: none;
+  stroke: var(--color-accent-ink);
+  stroke-width: 3;
+  stroke-linecap: round;
 }
 
 .nav {

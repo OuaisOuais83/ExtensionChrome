@@ -41,10 +41,8 @@ function ruleBody(css: string, selector: string): string | null {
 }
 
 function has(body: string | null, declaration: string): boolean {
-  return (
-    body !== null &&
-    body.replace(/\s+/g, " ").includes(declaration.replace(/\s+/g, " "))
-  );
+  const squash = (text: string) => text.replace(/\s+/g, " ");
+  return body !== null && squash(body).includes(squash(declaration));
 }
 
 let stylesheet = "";
@@ -82,13 +80,15 @@ describe("the wordmark carries the hop-h mark (D97, D98)", () => {
     expect(/<(circle|ellipse|line|polygon|polyline|g|use)[ >]/.test(svg)).toBe(
       false,
     );
-    expect(svg.includes('<rect class="brand-tile" width="32" height="32" rx="9"')).toBe(
-      true,
-    );
+    expect(
+      svg.includes('<rect class="brand-tile" width="32" height="32" rx="9"'),
+    ).toBe(true);
     expect(svg.match(/class="brand-ink"/g)).toHaveLength(2);
-    expect(svg.includes('<path class="brand-stroke" d="M10.5 16.5C13 9 19 8 23.25 12"')).toBe(
-      true,
-    );
+    expect(
+      svg.includes(
+        '<path class="brand-stroke" d="M10.5 16.5C13 9 19 8 23.25 12"',
+      ),
+    ).toBe(true);
     expect(/ (fill|stroke|style)=/.test(svg)).toBe(false);
   });
 });
@@ -103,9 +103,9 @@ describe("the favicon (D98, O3, T-07-13)", () => {
 
   it("holds no terracotta, no radiating shape and no asterisk", async () => {
     const body = await (await SELF.fetch(`${BASE}/assets/favicon.svg`)).text();
-    expect(/<(circle|ellipse|line|polygon|polyline|g|use|text)[ >]/.test(body)).toBe(
-      false,
-    );
+    expect(
+      /<(circle|ellipse|line|polygon|polyline|g|use|text)[ >]/.test(body),
+    ).toBe(false);
     expect(body.includes("*")).toBe(false);
     expect(/#(c15f3c|d97757|cc785c)/i.test(body)).toBe(false);
   });
@@ -113,12 +113,12 @@ describe("the favicon (D98, O3, T-07-13)", () => {
 
 describe("the brand rules of the stylesheet (D97, D98)", () => {
   it("fills the three shapes from tokens", () => {
-    expect(has(ruleBody(stylesheet, ".brand-tile"), "fill: var(--color-accent)")).toBe(
-      true,
-    );
-    expect(has(ruleBody(stylesheet, ".brand-ink"), "fill: var(--color-accent-ink)")).toBe(
-      true,
-    );
+    expect(
+      has(ruleBody(stylesheet, ".brand-tile"), "fill: var(--color-accent)"),
+    ).toBe(true);
+    expect(
+      has(ruleBody(stylesheet, ".brand-ink"), "fill: var(--color-accent-ink)"),
+    ).toBe(true);
     const stroke = ruleBody(stylesheet, ".brand-stroke");
     expect(has(stroke, "fill: none")).toBe(true);
     expect(has(stroke, "stroke: var(--color-accent-ink)")).toBe(true);
