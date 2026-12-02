@@ -44,6 +44,11 @@ const COPY = {
   replyTag: "Réponse",
   replyTo: "En réponse à votre envoi du",
   replyGone: "En réponse à un message qui n'est plus disponible",
+  // A skill (plan 09-07, UI-SPEC D134, D148): a plain tag after the status tag, an action worded for a
+  // skill, and the entry to the skills the person installed, always shown.
+  skillTag: "Skill",
+  skillsLink: "Vos skills reçues",
+  skillAction: { decide: "Examiner la skill", other: "Voir la skill" },
   limit: "Les 50 messages les plus récents sont affichés.",
   timezone: "Heures de Paris.",
   emptyHeading: "Aucun message pour le moment.",
@@ -121,12 +126,21 @@ function characters(count: number): string {
 function MessageRow(props: { row: InboxRow }) {
   const { row } = props;
   const tag = TAGS[row.tag];
+  const isSkill = row.isSkill === true;
+  // The kind comes after the state: a reply, or a skill (a message is never both).
+  const kind =
+    row.replyToId !== null ? COPY.replyTag : isSkill ? COPY.skillTag : null;
+  const action = isSkill
+    ? row.tag === "decide"
+      ? COPY.skillAction.decide
+      : COPY.skillAction.other
+    : tag.action;
   return (
     <ListRow
       headingLevel={3}
       title={row.senderEmail}
       tag={
-        row.replyToId === null ? (
+        kind === null ? (
           <Tag variant={tag.variant} icon={tag.icon}>
             {tag.label}
           </Tag>
@@ -135,7 +149,7 @@ function MessageRow(props: { row: InboxRow }) {
             <Tag variant={tag.variant} icon={tag.icon}>
               {tag.label}
             </Tag>{" "}
-            <Tag>{COPY.replyTag}</Tag>
+            <Tag>{kind}</Tag>
           </div>
         )
       }
@@ -161,7 +175,7 @@ function MessageRow(props: { row: InboxRow }) {
       }
       action={
         <Button variant="secondary" href={`/messages/${row.id}`}>
-          {tag.action}
+          {action}
           <span class="sr-only"> de {row.senderEmail}</span>
         </Button>
       }
@@ -225,6 +239,11 @@ export async function messagesGet(c: Ctx): Promise<Response> {
         {inbox.pendingCount === 0 ? null : (
           <OpenInClaude productName={c.env.PRODUCT_NAME} />
         )}
+        <div class="actions">
+          <Button variant="link" href="/skills">
+            {COPY.skillsLink}
+          </Button>
+        </div>
         <section class="flow-section">
           <DefinitionList
             variant="figure"

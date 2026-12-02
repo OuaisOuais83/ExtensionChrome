@@ -7,7 +7,7 @@
 //
 // Nothing here is reachable by Claude: the callers are web routes behind a session and a same-origin
 // POST (E9). The recipient is in every WHERE: a stranger, the sender and an unknown id match no row.
-import { briefDigest } from "@relay/shared";
+import { briefDigest, validateSkill } from "@relay/shared";
 import { type Keyring, type KeyWrap, open, seal } from "../vault/vault.ts";
 import { getRecipientView, readAccepted } from "./messages.ts";
 
@@ -306,4 +306,86 @@ export async function openInstalledCopy(
   } catch {
     return { ok: false };
   }
+}
+
+// The most recent installs are listed; a person rarely has more, and each one opens its copy for the name.
+export const INSTALL_LIST_SIZE = 50;
+
+export interface ListedInstall
+  extends Omit<InstallRow, "ciphertext" | "wrapRef" | "wrap"> {
+  // The name written in the installed copy (validated: a-z, digits, hyphens), opened and re-hashed
+  // here; null when it cannot be shown. nameState says why: the copy is gone (marked removed,
+  // replaced, account erased) or it could not be opened or proven intact.
+  name: string | null;
+  nameState: "ok" | "erased" | "unreadable";
+}
+
+export interface InstallListing {
+  rows: ListedInstall[];
+  // Every install of the person, listed or not.
+  total: number;
+  // Installs neither marked removed nor replaced: they hold the sends of the person (S11). A
+  // withdrawal by the sender does not end one.
+  activeCount: number;
+}
+
+// Every install of this user, active and past, newest first (plan 09-07, UI-SPEC D141). The owner is
+// in both WHERE clauses: another person's installs never appear. The name comes from the sealed
+// installed copy, opened with the keyring; without a keyring (null) no name is shown and none is
+// invented. Nothing else of the copy leaves this function.
+export async function listInstalls(
+  db: D1Database,
+  ring: Keyring | null,
+  userId: string,
+): Promise<InstallListing> {
+  const [list, active] = await Promise.all([
+    db
+      .prepare(
+        `SELECT ${INSTALL_COLUMNS}, COUNT(*) OVER () AS total
+           FROM skill_install i LEFT JOIN "user" u ON u."id" = i.sender_id
+          WHERE i.user_id = ?1
+          ORDER BY i.installed_at DESC, i."id" DESC
+          LIMIT ?2`,
+      )
+      .bind(userId, INSTALL_LIST_SIZE)
+      .all<InstallDbRow & { total: number }>(),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM skill_install
+          WHERE user_id = ?1 AND removed_at IS NULL AND replaced_at IS NULL`,
+      )
+      .bind(userId)
+      .first<{ n: number }>(),
+  ]);
+  const rows: ListedInstall[] = [];
+  for (const raw of list.results) {
+    const { ciphertext, wrapRef, wrap, ...install } = toInstallRow(raw);
+    let name: string | null = null;
+    let nameState: ListedInstall["nameState"] = "erased";
+    if (ciphertext !== null) {
+      nameState = "unreadable";
+      const opened =
+        ring === null
+          ? null
+          : await openInstalledCopy(ring, {
+              id: install.id,
+              contentSha256: install.contentSha256,
+              sizeBytes: install.sizeBytes,
+              ciphertext,
+              wrapRef,
+              wrap,
+            });
+      const checked = opened?.ok ? validateSkill(opened.text) : null;
+      if (opened?.ok && checked?.ok && checked.skill.text === opened.text) {
+        name = checked.skill.name;
+        nameState = "ok";
+      }
+    }
+    rows.push({ ...install, name, nameState });
+  }
+  return {
+    rows,
+    total: list.results[0]?.total ?? 0,
+    activeCount: active?.n ?? 0,
+  };
 }

@@ -40,6 +40,8 @@ import {
   JumpLinks,
   ListRow,
   MetaTail,
+  SkillManifest,
+  SkillSource,
   Tag,
   type TagVariant,
   UntrustedBlock,
@@ -164,6 +166,29 @@ const COPY = {
       body: "Il ne correspond pas à l'empreinte enregistrée, donc rien n'est affiché. Le rappel reste possible si l'état le permet.",
     },
   },
+  // A skill sent (plan 09-07, UI-SPEC D134, D145): the plain tag, the status words of a skill and the
+  // wording of a text that is a file. There is no recall: the withdrawal is its own page (plan 09-09).
+  skill: {
+    tag: "Skill",
+    title: "Skill envoyée",
+    sentTo: "Skill envoyée à",
+    installedOn: "Installée le",
+    refusedOn: "Refusée le",
+    retiredOn: "Retirée le",
+    expiredOn: "Expirée le",
+    textHeading: "Texte envoyé",
+    textLine:
+      "Voici le texte exact que votre contact examine, avec son empreinte. Les liens ne sont pas cliquables et les images ne sont pas chargées.",
+    sourceLabel: "Texte brut de SKILL.md, contenu non vérifié",
+    unavailableRefused:
+      "Votre contact a refusé cette skill sans l'installer. Le texte n'est plus disponible ici.",
+    unavailableRetired: (product: string) =>
+      `Vous avez retiré cette skill. Le texte a été effacé de ${product}.`,
+    unavailableExpired: (product: string) =>
+      `Cette skill n'est plus disponible : sa durée de validité est passée, ou le contact a pris fin avant que le destinataire la décide. Le texte est effacé de ${product}.`,
+    corruptedBody:
+      "Il ne correspond pas à l'empreinte enregistrée, donc rien n'est affiché.",
+  },
   // An invitation whose brief is held for a person who is not yet a contact (plan 06-11, UI-SPEC
   // « /envois » deltas). The words of the state are the D74 ones, shared with the share page.
   invitation: {
@@ -239,8 +264,25 @@ const TAGS: Record<
   expired: { variant: "neutral", icon: "clock", label: "Expiré" },
 };
 
-function StateTag(props: { state: SentState }) {
-  const tag = TAGS[props.state];
+// The status words of a skill (D145): the decision of a skill is its install on the web.
+const SKILL_TAGS: Record<
+  SentState,
+  { variant: TagVariant; icon: IconName; label: string }
+> = {
+  delivered: {
+    variant: "neutral",
+    icon: "mail",
+    label: "En attente de décision",
+  },
+  accepted: { variant: "ok", icon: "check", label: "Installée" },
+  read: { variant: "ok", icon: "check", label: "Installée" },
+  refused: { variant: "neutral", icon: "x", label: "Refusée" },
+  recalled: { variant: "neutral", icon: "undo-2", label: "Retirée" },
+  expired: { variant: "neutral", icon: "clock", label: "Expirée" },
+};
+
+function StateTag(props: { state: SentState; skill?: boolean }) {
+  const tag = (props.skill === true ? SKILL_TAGS : TAGS)[props.state];
   return (
     <Tag variant={tag.variant} icon={tag.icon}>
       {tag.label}
@@ -264,6 +306,9 @@ function isFlashKey(
 
 // The dated fact of a state, by the word of the state.
 function dated(row: SentRow): { term: string; at: number; withTime: boolean } {
+  if (row.isSkill) {
+    return datedSkill(row);
+  }
   switch (row.state) {
     case "delivered":
       return {
@@ -298,6 +343,44 @@ function dated(row: SentRow): { term: string; at: number; withTime: boolean } {
     case "expired":
       return {
         term: COPY.detail.expiredOn,
+        at: row.expiresAt,
+        withTime: false,
+      };
+  }
+}
+
+// The dated fact of a skill, by the status word of a skill: the install is the decision, and the
+// moment its Claude read it is not a fact the sender is shown.
+function datedSkill(row: SentRow): {
+  term: string;
+  at: number;
+  withTime: boolean;
+} {
+  switch (row.state) {
+    case "accepted":
+    case "read":
+      return {
+        term: COPY.skill.installedOn,
+        at: row.acceptedAt ?? row.createdAt,
+        withTime: true,
+      };
+    case "refused":
+      return {
+        term: COPY.skill.refusedOn,
+        at: row.refusedAt ?? row.createdAt,
+        withTime: true,
+      };
+    case "recalled":
+      return {
+        term: COPY.skill.retiredOn,
+        at: row.recalledAt ?? row.createdAt,
+        withTime: true,
+      };
+    case "expired":
+      return { term: COPY.skill.expiredOn, at: row.expiresAt, withTime: false };
+    default:
+      return {
+        term: COPY.detail.readableUntil,
         at: row.expiresAt,
         withTime: false,
       };
@@ -480,12 +563,14 @@ function ListPage(props: {
                     headingLevel={2}
                     title={row.recipientEmail}
                     tag={
-                      row.replyToId === null ? (
+                      row.replyToId === null && !row.isSkill ? (
                         <StateTag state={row.state} />
                       ) : (
                         <div>
-                          <StateTag state={row.state} />{" "}
-                          <Tag>{COPY.replyTag}</Tag>
+                          <StateTag state={row.state} skill={row.isSkill} />{" "}
+                          <Tag>
+                            {row.isSkill ? COPY.skill.tag : COPY.replyTag}
+                          </Tag>
                         </div>
                       )
                     }
@@ -557,6 +642,10 @@ export async function envoisGet(c: Ctx): Promise<Response> {
 function RecallSection(props: { row: SentRow }) {
   const { row } = props;
   const copy = COPY.detail;
+  // A skill has no recall: its withdrawal is its own act (decision S15, plan 09-09).
+  if (row.isSkill) {
+    return null;
+  }
   if (row.recallable) {
     return (
       <section class="flow-section">
@@ -600,6 +689,7 @@ type Opened = Extract<OpenedMessage, { ok: true }>;
 function IdentityFacts(props: { row: SentRow }) {
   const { row } = props;
   const copy = COPY.detail;
+  const skill = row.isSkill;
   const name = row.recipientName?.trim() ?? "";
   const open =
     row.state === "delivered" ||
@@ -618,17 +708,21 @@ function IdentityFacts(props: { row: SentRow }) {
       term: COPY.sentOn,
       detail: <Moment at={row.createdAt} withTime />,
     },
-    { term: copy.size, detail: characters(row.sizeChars) },
-    { term: copy.state, detail: <StateTag state={row.state} /> },
+    // The size of a skill is in its manifest, in bytes.
+    ...(skill ? [] : [{ term: copy.size, detail: characters(row.sizeChars) }]),
+    {
+      term: copy.state,
+      detail: <StateTag state={row.state} skill={skill} />,
+    },
     ...(row.state === "accepted" || row.state === "read"
       ? [
           {
-            term: copy.acceptedOn,
+            term: skill ? COPY.skill.installedOn : copy.acceptedOn,
             detail: <Moment at={row.acceptedAt ?? row.createdAt} withTime />,
           },
         ]
       : []),
-    ...(row.state === "read"
+    ...(row.state === "read" && !skill
       ? [
           {
             term: copy.handedOn,
@@ -639,7 +733,7 @@ function IdentityFacts(props: { row: SentRow }) {
     ...(row.state === "refused"
       ? [
           {
-            term: copy.refusedOn,
+            term: skill ? COPY.skill.refusedOn : copy.refusedOn,
             detail: <Moment at={row.refusedAt ?? row.createdAt} withTime />,
           },
         ]
@@ -647,7 +741,7 @@ function IdentityFacts(props: { row: SentRow }) {
     ...(row.state === "recalled"
       ? [
           {
-            term: copy.recalledOn,
+            term: skill ? COPY.skill.retiredOn : copy.recalledOn,
             detail: <Moment at={row.recalledAt ?? row.createdAt} withTime />,
           },
         ]
@@ -666,7 +760,9 @@ function IdentityCard(props: { row: SentRow; productName: string }) {
   const { row, productName } = props;
   return (
     <Card>
-      <p class="caption">{COPY.detail.sentTo}</p>
+      <p class="caption">
+        {row.isSkill ? COPY.skill.sentTo : COPY.detail.sentTo}
+      </p>
       <p class="account-name">{row.recipientEmail}</p>
       <p class="caption">{fr(COPY.detail.verifiedBy(productName))}</p>
       <IdentityFacts row={row} />
@@ -682,8 +778,13 @@ function TextSection(props: {
   const { row, productName, opened } = props;
   const copy = COPY.detail;
   if (opened === null) {
-    const sentence =
-      row.state === "refused"
+    const sentence = row.isSkill
+      ? row.state === "refused"
+        ? COPY.skill.unavailableRefused
+        : row.state === "recalled"
+          ? COPY.skill.unavailableRetired(productName)
+          : COPY.skill.unavailableExpired(productName)
+      : row.state === "refused"
         ? copy.unavailableRefused
         : row.state === "recalled"
           ? copy.unavailableRecalled(productName)
@@ -693,6 +794,32 @@ function TextSection(props: {
         <h2 id="texte">{copy.textHeading}</h2>
         <p>{fr(sentence)}</p>
       </section>
+    );
+  }
+  if (opened.content.kind === "skill") {
+    // A skill is a file: its manifest (the SHA-256 the server computed, with the one copy button) and
+    // its numbered raw text, worded for its own sender. Nothing is rendered or followed.
+    const text = opened.content.skill.text;
+    const invisibleInSkill = countInvisible(text);
+    return (
+      <>
+        {invisibleInSkill === 0 ? null : (
+          <Alert kind="warn" lead={fr(copy.invisibleLead(invisibleInSkill))}>
+            {fr(copy.invisibleBody)}
+          </Alert>
+        )}
+        <section class="flow-section">
+          <h2 id="texte">{COPY.skill.textHeading}</h2>
+          <p>{fr(COPY.skill.textLine)}</p>
+          <SkillManifest
+            sizeBytes={opened.sizeBytes}
+            sha256={row.contentSha256}
+            productName={productName}
+            copyId="empreinte-envoi"
+          />
+          <SkillSource text={text} label={COPY.skill.sourceLabel} />
+        </section>
+      </>
     );
   }
   const parts = contentParts(opened.content, {
@@ -749,6 +876,9 @@ function DetailPage(props: {
   const { row, productName, opened } = props;
   const copy = COPY.detail;
   const flash = isFlashKey(props.flash) ? COPY.flash[props.flash] : undefined;
+  // A skill's manifest and text share one section; its page is short enough to need no jump links.
+  const skillShown = row.isSkill && opened !== null;
+  const title = row.isSkill ? COPY.skill.title : copy.title;
   const jumpLinks = [
     ...(row.recallable ? [{ href: "#rappel", label: copy.jumpRecall }] : []),
     { href: "#texte", label: copy.jumpText },
@@ -756,14 +886,14 @@ function DetailPage(props: {
   ];
   return (
     <Page
-      title={copy.title}
+      title={title}
       productName={productName}
       shell="app"
       nav={SIGNED_IN}
       activeNav="envoyes"
     >
       <div class="flow-page">
-        <h1>{copy.title}</h1>
+        <h1>{title}</h1>
         {flash ? (
           <Alert kind={flash.kind}>{fr(flash.text(productName))}</Alert>
         ) : null}
@@ -775,9 +905,11 @@ function DetailPage(props: {
           items={props.thread}
         />
         <RecallSection row={row} />
-        {opened === null ? null : <JumpLinks links={jumpLinks} />}
+        {opened === null || row.isSkill ? null : (
+          <JumpLinks links={jumpLinks} />
+        )}
         <TextSection row={row} productName={productName} opened={opened} />
-        <HashSection row={row} />
+        {skillShown ? null : <HashSection row={row} />}
         <div class="actions">
           <Button variant="link" href="/envois">
             {copy.back}
@@ -804,7 +936,9 @@ function CorruptedPage(props: { productName: string; row: SentRow }) {
     >
       <div class="flow-page">
         <h1>{fr(copy.corrupted.heading)}</h1>
-        <p>{fr(copy.corrupted.body)}</p>
+        <p>
+          {fr(row.isSkill ? COPY.skill.corruptedBody : copy.corrupted.body)}
+        </p>
         <IdentityCard row={row} productName={productName} />
         <RecallSection row={row} />
         <HashSection row={row} />

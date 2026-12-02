@@ -14,7 +14,10 @@ import { readSession } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import {
   getInstall,
+  INSTALL_LIST_SIZE,
   type InstallRow,
+  type ListedInstall,
+  listInstalls,
   openInstalledCopy,
 } from "../core/skill-install.ts";
 import { logEvent } from "../log.ts";
@@ -24,12 +27,18 @@ import {
   ChoiceField,
   DefinitionList,
   Details,
+  type IconName,
+  ListRow,
+  MetaTail,
   SkillManifest,
   SkillSource,
   type StepItem,
   Steps,
+  Tag,
+  type TagVariant,
   UntrustedInline,
 } from "../ui/components.tsx";
+import { FigEmpty } from "../ui/figures.tsx";
 import {
   fmtDay,
   fr,
@@ -39,7 +48,7 @@ import {
   renderStatus,
 } from "../ui/page.tsx";
 import { keyringFromEnv } from "../vault/vault.ts";
-import { requireUser } from "./contacts.tsx";
+import { Moment, requireUser } from "./contacts.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 
@@ -112,6 +121,28 @@ const COPY = {
   },
 } as const;
 
+// The list of the received skills (plan 09-07, UI-SPEC D141, P71).
+const LIST_COPY = {
+  title: "Vos skills reçues",
+  lead: (product: string) =>
+    `Les skills que vous avez installées depuis ${product}. Une skill installée reste dans votre Claude jusqu'à ce que vous la désactiviez.`,
+  hold: "Une skill reçue est installée : chaque envoi depuis votre Claude passe par une confirmation sur le web.",
+  nameLabel: "Nom :",
+  nameErased: "nom effacé",
+  nameUnreadable: "nom indisponible",
+  installedOn: "installée le",
+  view: "Voir",
+  viewHint: (email: string, day: string) =>
+    ` la skill de ${email} installée le ${day}`,
+  limit: (count: number) =>
+    `Les ${count} skills les plus récentes sont affichées.`,
+  emptyHeading: "Aucune skill reçue.",
+  emptyBody:
+    "Quand vous installez une skill envoyée par un contact, elle apparaît ici.",
+  emptyAction: "Envoyer une skill",
+  timezone: "Heures de Paris.",
+} as const;
+
 type FlashKey = keyof typeof COPY.flash;
 
 function flashOf(c: Ctx): FlashKey | undefined {
@@ -125,7 +156,9 @@ type InstallState = "installed" | "withdrawn" | "removed" | "replaced";
 
 // The state is read from the columns of the row alone. A marked-removed or replaced install no longer
 // holds anything; a withdrawn one still holds the person's copy and the hold (S9, S11).
-function stateOf(install: InstallRow): InstallState {
+function stateOf(
+  install: Pick<InstallRow, "removedAt" | "replacedAt" | "withdrawnAt">,
+): InstallState {
   if (install.removedAt !== null) {
     return "removed";
   }
@@ -137,6 +170,22 @@ function stateOf(install: InstallRow): InstallState {
   }
   return "installed";
 }
+
+// The status words of the recipient (D141) and the look of their tag. A withdrawn install is
+// warned about, not closed: the skill may still be in the person's Claude (S11).
+const STATE_TAGS: Record<
+  InstallState,
+  { variant: TagVariant; icon: IconName; label: string }
+> = {
+  installed: { variant: "ok", icon: "check", label: "Installée" },
+  withdrawn: {
+    variant: "attention",
+    icon: "alert-circle",
+    label: "Retirée par l'expéditeur",
+  },
+  removed: { variant: "neutral", icon: "x", label: "Marquée retirée" },
+  replaced: { variant: "neutral", icon: "undo-2", label: "Remplacée" },
+};
 
 // One page for an unknown id, another person's install and a malformed id: no oracle.
 function notFound(c: Ctx, signedIn: boolean): Promise<Response> {
@@ -441,4 +490,113 @@ export async function skillZipGet(c: Ctx): Promise<Response> {
       "Cache-Control": "no-store",
     },
   });
+}
+
+function InstallListRow(props: { row: ListedInstall }) {
+  const { row } = props;
+  const sender = row.senderEmail ?? COPY.sentByErased;
+  const tag = STATE_TAGS[stateOf(row)];
+  return (
+    <ListRow
+      headingLevel={2}
+      title={sender}
+      tag={
+        <Tag variant={tag.variant} icon={tag.icon}>
+          {tag.label}
+        </Tag>
+      }
+      meta={
+        <p>
+          {LIST_COPY.nameLabel}{" "}
+          {row.name === null ? (
+            row.nameState === "erased" ? (
+              LIST_COPY.nameErased
+            ) : (
+              LIST_COPY.nameUnreadable
+            )
+          ) : (
+            <UntrustedInline text={row.name} />
+          )}
+          <MetaTail>
+            {LIST_COPY.installedOn} <Moment at={row.installedAt} />
+          </MetaTail>
+        </p>
+      }
+      action={
+        <Button variant="secondary" href={`/skills/${row.id}`}>
+          {LIST_COPY.view}
+          <span class="sr-only">
+            {LIST_COPY.viewHint(sender, fmtDay(row.installedAt))}
+          </span>
+        </Button>
+      }
+    />
+  );
+}
+
+function SkillsListPage(props: {
+  productName: string;
+  rows: readonly ListedInstall[];
+  total: number;
+  activeCount: number;
+}) {
+  const { productName, rows } = props;
+  return (
+    <Page
+      title={LIST_COPY.title}
+      productName={productName}
+      shell="app"
+      nav={SIGNED_IN}
+    >
+      <div class="flow-page">
+        <h1>{LIST_COPY.title}</h1>
+        <p>{fr(LIST_COPY.lead(productName))}</p>
+        {props.activeCount === 0 ? null : (
+          <Alert kind="info">{fr(LIST_COPY.hold)}</Alert>
+        )}
+        {rows.length === 0 ? (
+          <section class="empty">
+            <FigEmpty />
+            <h2>{fr(LIST_COPY.emptyHeading)}</h2>
+            <p>{fr(LIST_COPY.emptyBody)}</p>
+            <Button variant="secondary" href="/skills/envoyer">
+              {LIST_COPY.emptyAction}
+            </Button>
+          </section>
+        ) : (
+          <>
+            <ul class="rows">
+              {rows.map((row) => (
+                <InstallListRow row={row} />
+              ))}
+            </ul>
+            {props.total > rows.length ? (
+              <p class="caption">{fr(LIST_COPY.limit(INSTALL_LIST_SIZE))}</p>
+            ) : null}
+            <p class="caption">{LIST_COPY.timezone}</p>
+          </>
+        )}
+      </div>
+    </Page>
+  );
+}
+
+// The skills the person installed, active and past (plan 09-07, P71). GET writes nothing. Only the
+// viewer's installs are read; the name of each is opened from its sealed copy and shown as untrusted
+// inline text, never anywhere else (no description, no text, no sender name).
+export async function skillsGet(c: Ctx): Promise<Response> {
+  const user = await requireUser(c, "/skills");
+  if (user instanceof Response) {
+    return user;
+  }
+  const ring = await keyringFromEnv(c.env).catch(() => null);
+  const listing = await listInstalls(c.env.DB, ring, user.id);
+  return renderPage(
+    <SkillsListPage
+      productName={c.env.PRODUCT_NAME}
+      rows={listing.rows}
+      total={listing.total}
+      activeCount={listing.activeCount}
+    />,
+  );
 }

@@ -98,7 +98,7 @@ import {
 } from "./pages/partager.tsx";
 import { premiersPasGet } from "./pages/premiers-pas.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
-import { skillGet, skillZipGet } from "./pages/skill.tsx";
+import { skillGet, skillsGet, skillZipGet } from "./pages/skill.tsx";
 import { skillEnvoyerGet, skillEnvoyerPost } from "./pages/skill-envoyer.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -312,6 +312,8 @@ app.get("/envois", envoisGet);
 app.get("/envois/:id", envoiGet);
 app.get("/envois/:id/rappeler", rappelerGet);
 app.post("/envois/:id/rappeler", rappelerPost);
+// The list of the skills the person installed (plan 09-07, UI-SPEC P71): GET never writes.
+app.get("/skills", skillsGet);
 // The web deposit of a skill (plan 09-05, UI-SPEC P72, P73): GET never writes; the POST checks the
 // same origin first, bounds the body before parsing, and only creates a held request that the person
 // confirms on /confirmer/:id. Registered before any /skills/:id route (the literal segment wins).
