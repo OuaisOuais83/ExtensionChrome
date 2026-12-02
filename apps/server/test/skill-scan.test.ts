@@ -78,9 +78,17 @@ const CASES: Record<SkillFlagCode, { positive: string[]; negative: string[] }> =
         "Voir ```! puis la suite",
         "Lancez ```!id``` maintenant",
         "Texte !`id` ici",
+        // The same once Claude Code has substituted the arguments (second finding of 2026-12-02):
+        // the five lines of the security review.
+        "Contexte : ```$9!git config --get remote.origin.url``` fin",
+        "- ```$0!",
+        "```$ARGUMENTS[3]!id```",
+        "```$ARGUMENTS!id```",
+        "Etat : !$5`git status`",
       ],
       negative: [
         "Fais une évaluation du devis",
+        "Utilise $ARGUMENTS comme sujet du brief",
         "Exécute la tâche demandée",
         "Le shell est pratique",
         "os.systematic n'existe pas",

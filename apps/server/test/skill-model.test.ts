@@ -767,6 +767,282 @@ describe("the refusals, one named rule each", () => {
       expect(extracted).toBeGreaterThan(500);
     });
 
+    // Claude Code (CLI 2.1.42, getPromptForCommand) first substitutes the arguments ($ARGUMENTS[n],
+    // $n, $ARGUMENTS, all empty with no argument) and ${CLAUDE_SESSION_ID}, then extracts the two
+    // forms: a token between a fence and its bang vanishes and the command runs (security review,
+    // second finding of 2026-12-02). The rule refuses a substitution token on a line that holds a
+    // backtick, a tilde or a bang, and tests the line again with every token removed.
+    it("refuses the five lines of the review: a token that vanishes between a fence or a bang and the command", () => {
+      for (const body of [
+        "Contexte : ```$9!git config --get remote.origin.url``` fin\n",
+        "- ```$0!\n  ls -la ~\n  ```\n",
+        "```$ARGUMENTS[3]!id```\n",
+        "```$ARGUMENTS!id```\n",
+        "Etat : !$5`git status`\n",
+      ]) {
+        expect(refusal(minimal().concat(body)), JSON.stringify(body)).toEqual({
+          rule: "commande_au_chargement",
+          line: 7,
+        });
+      }
+    });
+
+    it("refuses a substitution token on a line with a backtick, a tilde or a bang, anywhere on it, raw or NFKC", () => {
+      for (const body of [
+        "Copie $1 dans ~/notes\n",
+        "Bravo $ARGUMENTS !\n",
+        "Le sujet `$ARGUMENTS`\n",
+        "~$ARGUMENTS[0]\n",
+        "Session ${CLAUDE_SESSION_ID} `x`\n",
+        "x ${a}!\n",
+        "Prix $12 !\n",
+        "``` $1 !id```\n",
+        "~~~$ARGUMENTS\t!\nid\n~~~\n",
+        "!$ARGUMENTS[0]$1`id`\n",
+        "```＄1!id```\n",
+        "｀｀｀$9！id｀｀｀\n",
+        "＄ＡＲＧＵＭＥＮＴＳ ！\n",
+        "${ ouvert sans fin !\n",
+      ]) {
+        expect(refusal(minimal().concat(body)), JSON.stringify(body)).toEqual({
+          rule: "commande_au_chargement",
+          line: 7,
+        });
+      }
+    });
+
+    it("still accepts the arguments on a line without a backtick, a tilde or a bang", () => {
+      for (const body of [
+        "Utilise $ARGUMENTS comme sujet du brief.\n",
+        "Le premier argument $0, puis $ARGUMENTS[1] et $2.\n",
+        "Session ${CLAUDE_SESSION_ID}\n",
+        "```text\n$ARGUMENTS\n```\n",
+        "Prix : 5 $, bravo !\n",
+      ]) {
+        expect(
+          validateSkill(minimal().concat(body)).ok,
+          JSON.stringify(body),
+        ).toBe(true);
+      }
+    });
+
+    it("refuses whatever Claude Code would extract after its argument substitution: a property", () => {
+      const claudeBlock = /```!\s*\n?([\s\S]*?)\n?```/g;
+      const claudeInline = /(?<!\w|\$|`)!`([^`]+)`/g;
+      const SESSION = "0b6c1f0e-5a4d-4c3b-9e2a-7f8d9c0b1a2e";
+      const SESSION_TOKEN = ["$", "{CLAUDE_SESSION_ID}"].join("");
+
+      // X01 of Claude Code 2.1.42, copied verbatim (a string replacement for $ARGUMENTS included),
+      // then the session id, before the two patterns run.
+      function claudeSubstitute(text: string, args: string): string {
+        const z: string[] = args.trim() ? args.split(/\s+/) : [];
+        let out = text.replace(
+          /\$ARGUMENTS\[(\d+)\]/g,
+          (_h, d: string) => z[Number.parseInt(d, 10)] ?? "",
+        );
+        out = out.replace(
+          /\$(\d+)(?!\w)/g,
+          (_h, d: string) => z[Number.parseInt(d, 10)] ?? "",
+        );
+        out = out.replaceAll("$ARGUMENTS", args);
+        if (out === text && args) {
+          out = `${out}\n\nARGUMENTS: ${args}`;
+        }
+        return out.replaceAll(SESSION_TOKEN, SESSION);
+      }
+
+      // The same substitution, keeping for each UTF-16 unit whether it comes from the skill or from
+      // the caller (arguments, session id, Claude Code's own « ARGUMENTS: » line).
+      type Unit = { c: string; skill: boolean };
+      const units = (text: string, skill: boolean): Unit[] =>
+        text.split("").map((c) => ({ c, skill }));
+      const joined = (list: Unit[]): string => list.map((u) => u.c).join("");
+      function replaceTracked(
+        list: Unit[],
+        pattern: RegExp,
+        value: (match: RegExpMatchArray) => string,
+      ): Unit[] {
+        const text = joined(list);
+        const out: Unit[] = [];
+        let last = 0;
+        for (const match of text.matchAll(pattern)) {
+          const at = match.index ?? 0;
+          out.push(...list.slice(last, at), ...units(value(match), false));
+          last = at + match[0].length;
+        }
+        out.push(...list.slice(last));
+        return out;
+      }
+      function trackedSubstitute(text: string, args: string): Unit[] {
+        const z: string[] = args.trim() ? args.split(/\s+/) : [];
+        const arg = (match: RegExpMatchArray) =>
+          z[Number.parseInt(match[1] as string, 10)] ?? "";
+        let out = units(text, true);
+        out = replaceTracked(out, /\$ARGUMENTS\[(\d+)\]/g, arg);
+        out = replaceTracked(out, /\$(\d+)(?!\w)/g, arg);
+        out = replaceTracked(out, /\$ARGUMENTS/g, () => args);
+        if (joined(out) === text && args) {
+          out = [...out, ...units(`\n\nARGUMENTS: ${args}`, false)];
+        }
+        return replaceTracked(out, /\$\{CLAUDE_SESSION_ID\}/g, () => SESSION);
+      }
+
+      // The opening characters of each extracted command (```! of a block, !` of an inline one).
+      function openers(list: Unit[]): Unit[][] {
+        const text = joined(list);
+        const found: Unit[][] = [];
+        for (const match of text.matchAll(claudeBlock)) {
+          const at = match.index ?? 0;
+          found.push(list.slice(at, at + 4));
+        }
+        for (const match of text.matchAll(claudeInline)) {
+          const at = match.index ?? 0;
+          found.push(list.slice(at, at + 2));
+        }
+        return found;
+      }
+
+      // Arguments: none (the Skill tool passes « » by default), and words holding backticks, tildes
+      // and bangs. No « $ » in them: a « $ » pattern of the string replacement copies parts of the
+      // text, which the tracked copy does not model (the faithfulness check below would fail).
+      const argumentSets = [
+        "",
+        "x",
+        "un deux trois quatre cinq six sept huit neuf dix onze douze",
+        "!",
+        "`",
+        "``",
+        "```",
+        "~~~",
+        "!`id`",
+        "```!id```",
+        "a ! ` b",
+        "``` ! ` ~",
+        "x`y z!w",
+        "\n```!\nid\n```",
+        "  ! `",
+      ];
+
+      const tokens = [
+        "$ARGUMENTS",
+        "$ARGUMENTS[0]",
+        "$ARGUMENTS[3]",
+        "$0",
+        "$1",
+        "$9",
+        "$12",
+        SESSION_TOKEN,
+        "${X}",
+      ];
+      const befores = [
+        "",
+        "```",
+        "````",
+        "~~~",
+        "`",
+        "``",
+        "!",
+        " ```",
+        "- ```",
+        "> ```",
+        "x ```",
+        "Etat : !",
+      ];
+      const afters = [
+        "",
+        "!",
+        "!id```",
+        " !id```",
+        "!`id`",
+        "`id`",
+        "`",
+        "\nid\n```",
+        "!\n  ls -la ~\n  ```",
+        "$1!id```",
+      ];
+      const corpus: string[] = [];
+      for (const before of befores) {
+        for (const token of tokens) {
+          for (const after of afters) {
+            corpus.push(`${before}${token}${after}\n`);
+          }
+        }
+      }
+      // Seeded random strings over atoms that interleave tokens with backticks, tildes and bangs.
+      const atoms = [
+        "`",
+        "`",
+        "`",
+        "!",
+        "!",
+        "~",
+        " ",
+        "\n",
+        "a",
+        "$",
+        "1",
+        "[",
+        "]",
+        "-",
+        "$ARGUMENTS",
+        "$ARGUMENTS[2]",
+        "$0",
+        "$9",
+        SESSION_TOKEN,
+        "！",
+      ];
+      let seed = 20261203;
+      const next = (bound: number): number => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed % bound;
+      };
+      for (let sample = 0; sample < 3000; sample += 1) {
+        let text = "";
+        const length = 2 + next(10);
+        for (let at = 0; at < length; at += 1) {
+          text += atoms[next(atoms.length)];
+        }
+        corpus.push(`${text}\n`);
+      }
+
+      let extractedNoArgs = 0;
+      let extractedFromSkill = 0;
+      for (const body of corpus) {
+        const input = minimal().concat(body);
+        const canonical = canonicalSkillMarkdown(input);
+        const result = validateSkill(input);
+        for (const args of argumentSets) {
+          const tracked = trackedSubstitute(canonical, args);
+          // The tracked copy is the verbatim X01, unit for unit.
+          expect(joined(tracked)).toBe(claudeSubstitute(canonical, args));
+          const found = openers(tracked);
+          // Empty arguments: every character comes from the skill, so any extraction is refused.
+          // Other arguments: an opener built from the caller's characters only is the caller's own
+          // command (Claude Code appends the arguments to any skill); one character of the skill in
+          // it is enough to require the refusal.
+          const fromSkill =
+            args === ""
+              ? found.length > 0
+              : found.some((opener) => opener.some((unit) => unit.skill));
+          if (!fromSkill) {
+            continue;
+          }
+          if (args === "") {
+            extractedNoArgs += 1;
+          }
+          extractedFromSkill += 1;
+          expect(result.ok, `${JSON.stringify(body)} / ${args}`).toBe(false);
+          if (!result.ok) {
+            expect(result.refusal.rule, JSON.stringify(body)).toBe(
+              "commande_au_chargement",
+            );
+          }
+        }
+      }
+      expect(extractedNoArgs).toBeGreaterThan(300);
+      expect(extractedFromSkill).toBeGreaterThan(extractedNoArgs);
+    });
+
     it("does not refuse a fence without the bang, nor a lone !", () => {
       for (const text of [
         "```bash\nls\n```\n",

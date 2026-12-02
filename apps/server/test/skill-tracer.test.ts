@@ -172,7 +172,7 @@ describe("tool", () => {
       [
         "commande_au_chargement",
         [...head("relance"), "Lancer !`ls` maintenant."].join("\n"),
-        "la ligne 6 contient une commande exécutée au chargement (point d'exclamation suivi d'un accent grave, ou bloc de code ouvert par un point d'exclamation)",
+        "la ligne 6 contient une commande exécutée au chargement (point d'exclamation suivi d'un accent grave, ou bloc de code ouvert par un point d'exclamation), ou une variable d'arguments (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) sur une ligne qui contient un accent grave, un tilde ou un point d'exclamation",
       ],
       [
         "trop_gros",

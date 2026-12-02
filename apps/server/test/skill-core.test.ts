@@ -421,7 +421,7 @@ function expectedSentence(rule: string, line?: number, field?: string): string {
     case "metadata_invalide":
       return "le champ metadata doit contenir au plus 20 paires nom : valeur simples";
     case "commande_au_chargement":
-      return `${n} contient une commande exécutée au chargement (!\` ou \`\`\`!)`;
+      return `${n} contient une commande exécutée au chargement (!\` ou \`\`\`!), ou une variable ($ARGUMENTS, $1, \${…}) sur une ligne qui contient \`, ~ ou !`;
     case "pas_skill_md":
       return "déposez le seul fichier SKILL.md : une archive .zip ou un autre fichier n'est pas accepté";
   }
