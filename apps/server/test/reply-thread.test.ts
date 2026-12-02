@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { threadFor } from "../src/core/thread.ts";
 import threadSource from "../src/core/thread.ts?raw";
+import { fmtDay, fmtTime } from "../src/ui/page.tsx";
 import { assertServerAuthoredAnswer } from "./helpers/compromised-model.ts";
 import {
   accountWithClaude,
@@ -15,7 +16,7 @@ import {
 } from "./helpers/phase3.ts";
 import { markersOf, openMessage, setDisplayName } from "./helpers/phase4.ts";
 import { replyPair } from "./helpers/phase8.ts";
-import { post } from "./helpers/signin.ts";
+import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
 const CANARY_REPLY = "CANARY-08-THREAD-REPLY";
@@ -285,5 +286,242 @@ describe("core/thread", () => {
         "state",
       ]);
     }
+  });
+});
+
+// Task 2: the thread on the web (UI-SPEC D120 to D124, « Web » copy table).
+const NBSP = String.fromCharCode(0xa0);
+const plain = (text: string) => text.replaceAll(NBSP, " ");
+const strip = (html: string) =>
+  plain(
+    decode(html.replace(/<[^>]*>/g, " "))
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+const when = (ms: number) => `${fmtDay(ms)} à ${fmtTime(ms)}`;
+
+// The markup of the thread list of a page, or "" when the page has none.
+function threadOf(html: string): string {
+  return /<ol class="thread">.*?<\/ol>/s.exec(html)?.[0] ?? "";
+}
+
+function itemsOf(html: string): string[] {
+  return [...threadOf(html).matchAll(/<li class="[^"]*">.*?<\/li>/gs)].map(
+    (match) => match[0],
+  );
+}
+
+// The row of a list that links to `id`.
+function rowOf(html: string, id: string): string {
+  const rows = [...html.matchAll(/<li class="row card">.*?<\/li>/gs)].map(
+    (match) => match[0],
+  );
+  const row = rows.find((entry) => entry.includes(`/${id}"`));
+  if (row === undefined) {
+    throw new Error(`no row for ${id}`);
+  }
+  return row;
+}
+
+describe("web, before the reply is accepted", () => {
+  let ctx: Awaited<ReturnType<typeof replyPair>>;
+  let replyId: string;
+  let parentAt: number;
+
+  beforeAll(async () => {
+    ctx = await replyPair("p8-thread-web");
+    replyId = await sendReply(ctx.b, ctx.parentId);
+    parentAt = await createdAt(ctx.parentId);
+  });
+
+  it("marks a received reply row with the Réponse tag and the line of the original (D120, D121)", async () => {
+    const shown = await page("/messages", ctx.a.cookie);
+    expect(shown.response.status).toBe(200);
+    const row = rowOf(shown.html, replyId);
+    expect(row).toContain('<span class="tag">Réponse</span>');
+    expect(row.indexOf("À décider")).toBeLessThan(
+      row.indexOf('<span class="tag">Réponse</span>'),
+    );
+    expect(strip(row)).toContain(
+      `En réponse à votre envoi du ${fmtDay(parentAt)}`,
+    );
+    expect(shown.html).not.toContain(CANARY_REPLY);
+  });
+
+  it("marks a sent reply row on /envois with the Réponse tag and the line of the message received (D120, D121)", async () => {
+    const shown = await page("/envois", ctx.b.cookie);
+    const row = rowOf(shown.html, replyId);
+    expect(row).toContain('<span class="tag">Réponse</span>');
+    expect(strip(row)).toContain(
+      `En réponse au message reçu le ${fmtDay(parentAt)}`,
+    );
+    // The brief row of a has no such tag or line.
+    const brief = rowOf(
+      (await page("/envois", ctx.a.cookie)).html,
+      ctx.parentId,
+    );
+    expect(brief).not.toContain("Réponse");
+    expect(strip(brief)).not.toContain("En réponse");
+  });
+
+  it("shows the decision page only verified metadata and a link to the viewer's own sent page (D123)", async () => {
+    const shown = await page(`/messages/${replyId}`, ctx.a.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(h1Of(shown.html)).toBe("Vous avez reçu un message");
+    const text = strip(shown.html);
+    expect(text).toContain("En réponse à");
+    expect(text).toContain(`votre envoi du ${when(parentAt)}`);
+    expect(text).toContain("Voir votre envoi");
+    expect(shown.html).toContain(`href="/envois/${ctx.parentId}"`);
+    // No text of either message, no thread yet.
+    expect(shown.html).not.toContain(CANARY_REPLY);
+    expect(shown.html).not.toContain("Lancement du site");
+    expect(threadOf(shown.html)).toBe("");
+    expect(text).not.toContain("Fil de cette réponse");
+  });
+
+  it("names an original that is gone without a link", async () => {
+    const gone = await replyPair("p8-thread-web-gone");
+    const id = await sendReply(gone.b, gone.parentId);
+    await env.DB.prepare("DELETE FROM message WHERE id = ?1")
+      .bind(gone.parentId)
+      .run();
+    const shown = await page(`/messages/${id}`, gone.a.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(strip(shown.html)).toContain("un message qui n'est plus disponible");
+    expect(shown.html).not.toContain('href="/envois/msg_');
+    expect(strip(shown.html)).not.toContain("Voir votre envoi");
+    const row = rowOf((await page("/messages", gone.a.cookie)).html, id);
+    expect(strip(row)).toContain(
+      "En réponse à un message qui n'est plus disponible",
+    );
+  });
+
+  it("shows a stranger nothing of the reply or of the thread", async () => {
+    const stranger = await accountWithClaude(
+      "p8-thread-web-stranger",
+      "Carole",
+    );
+    for (const path of [`/messages/${replyId}`, `/envois/${replyId}`]) {
+      const shown = await page(path, stranger.cookie);
+      expect(shown.response.status, path).toBe(404);
+      expect(shown.html).not.toContain("Fil de cette réponse");
+      expect(shown.html).not.toContain(CANARY_REPLY);
+    }
+  });
+
+  it("shows the sender the thread of the reply on /envois/:id, with the reply in one part (D122)", async () => {
+    const shown = await page(`/envois/${replyId}`, ctx.b.cookie);
+    expect(shown.response.status).toBe(200);
+    const text = strip(shown.html);
+    expect(text).toContain("Fil de cette réponse");
+    const items = itemsOf(shown.html);
+    expect(items).toHaveLength(2);
+    expect(strip(items[0] ?? "")).toContain(
+      `Reçu de ${ctx.a.email} le ${when(parentAt)}`,
+    );
+    expect(items[0]).toContain(`href="/messages/${ctx.parentId}"`);
+    expect(strip(items[0] ?? "")).toContain("Voir");
+    expect(strip(items[1] ?? "")).toContain("(ce message)");
+    expect(items[1]).not.toContain("<a ");
+    expect(items[1]).toContain("thread-current");
+    // The text section: one part labelled Réponse.
+    expect([...shown.html.matchAll(/untrusted-heading/g)]).toHaveLength(1);
+    expect(shown.html).toContain('<h3 class="untrusted-heading">Réponse</h3>');
+    // The thread carries no text of any message.
+    expect(threadOf(shown.html)).not.toContain(CANARY_REPLY);
+    expect(threadOf(shown.html)).not.toContain("Lancement du site");
+  });
+});
+
+describe("web, after the reply is accepted", () => {
+  let ctx: Awaited<ReturnType<typeof replyPair>>;
+  let replyId: string;
+  let parentAt: number;
+  let replyAt: number;
+
+  beforeAll(async () => {
+    ctx = await replyPair("p8-thread-read");
+    replyId = await sendReply(ctx.b, ctx.parentId);
+    parentAt = await createdAt(ctx.parentId);
+    replyAt = await createdAt(replyId);
+    const accepted = await post(
+      `/messages/${replyId}/accepter`,
+      {},
+      { cookie: ctx.a.cookie },
+    );
+    expect(accepted.status).toBe(303);
+  });
+
+  it("reads the reply in one Untrusted part, with the reply copy label and the thread before « Le lire dans Claude » (D122, D124)", async () => {
+    const shown = await page(`/messages/${replyId}`, ctx.a.cookie);
+    expect(shown.response.status).toBe(200);
+    expect([...shown.html.matchAll(/untrusted-heading/g)]).toHaveLength(1);
+    expect(shown.html).toContain('<h3 class="untrusted-heading">Réponse</h3>');
+    expect(shown.html).toContain(CANARY_REPLY);
+    const text = strip(shown.html);
+    expect(text).toContain("Texte complet de la réponse, au format Markdown");
+    expect(text).not.toContain("Texte complet, au format Markdown");
+    const heading = text.indexOf("Fil de cette réponse");
+    expect(heading).toBeGreaterThan(-1);
+    expect(heading).toBeLessThan(text.indexOf("Le lire dans Claude"));
+
+    const items = itemsOf(shown.html);
+    expect(items).toHaveLength(2);
+    // Oldest first: the brief a sent, then this reply.
+    const first = strip(items[0] ?? "");
+    expect(first).toContain(`Envoyé par vous le ${when(parentAt)}`);
+    expect(first).toContain("Accepté");
+    expect(first).toContain("Voir");
+    expect(items[0]).toContain(`href="/envois/${ctx.parentId}"`);
+    const second = strip(items[1] ?? "");
+    expect(second).toContain(`Reçu de ${ctx.b.email} le ${when(replyAt)}`);
+    expect(second).toContain("(ce message)");
+    expect(items[1]).not.toContain("<a ");
+    expect(threadOf(shown.html)).not.toContain(CANARY_REPLY);
+    expect(threadOf(shown.html)).not.toContain("Lancement du site");
+  });
+
+  it("names the replies of a brief on its reading view for the person who replied (D122)", async () => {
+    const shown = await page(`/messages/${ctx.parentId}`, ctx.b.cookie);
+    expect(shown.response.status).toBe(200);
+    const text = strip(shown.html);
+    expect(text).toContain("Réponses à ce message");
+    expect(text).not.toContain("Fil de cette réponse");
+    const items = itemsOf(shown.html);
+    expect(items).toHaveLength(2);
+    expect(strip(items[0] ?? "")).toContain("(ce message)");
+    expect(items[0]).not.toContain("<a ");
+    expect(strip(items[1] ?? "")).toContain(
+      `Envoyé par vous le ${when(replyAt)}`,
+    );
+    expect(items[1]).toContain(`href="/envois/${replyId}"`);
+  });
+
+  it("shows the sender of the brief the replies on /envois/:id", async () => {
+    const shown = await page(`/envois/${ctx.parentId}`, ctx.a.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(strip(shown.html)).toContain("Réponses à ce message");
+    const items = itemsOf(shown.html);
+    expect(items).toHaveLength(2);
+    expect(items[1]).toContain(`href="/messages/${replyId}"`);
+    expect(strip(items[1] ?? "")).toContain(`Reçu de ${ctx.b.email}`);
+  });
+
+  it("shows no thread for a message that has no reply, and none on a refused view", async () => {
+    const alone = await replyPair("p8-thread-alone");
+    const shown = await page(`/messages/${alone.parentId}`, alone.b.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(threadOf(shown.html)).toBe("");
+    expect(strip(shown.html)).not.toContain("Réponses à ce message");
+    const sent = await page(`/envois/${alone.parentId}`, alone.a.cookie);
+    expect(threadOf(sent.html)).toBe("");
+
+    const refused = await replyPair("p8-thread-refused");
+    const id = await sendReply(refused.b, refused.parentId);
+    await post(`/messages/${id}/refuser`, {}, { cookie: refused.a.cookie });
+    const closed = await page(`/messages/${id}`, refused.a.cookie);
+    expect(closed.response.status).toBe(200);
+    expect(threadOf(closed.html)).toBe("");
   });
 });
