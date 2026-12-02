@@ -6,10 +6,10 @@ current_phase: 08
 current_phase_name: Réponse en retour et boutons Copier
 status: verifying
 stopped_at: Completed 08-08-PLAN.md
-last_updated: "2026-12-02T16:19:47.205Z"
+last_updated: "2026-12-02T16:53:02.378Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 08 execution started
-state_head: d616ac0e02eb2e3bcf6bfce225fd44d45b5ad4ef
+state_head: cd5f21259ef411042975508189411cae824a519a
 progress:
   total_phases: 11
   completed_phases: 0
@@ -91,6 +91,7 @@ Recent decisions affecting current work:
 - [Phase 8]: 08-06: the copy script finds buttons by tag name and data attribute and is served from a TS constant; renderPage picks CSP_COPY and the script tag from the rendered markup
 - [Phase 8]: 08-07: copy stays opt-in per call site (slug id + copy), /confirmer passes copy={false}; policy proven route by route over app.routes
 - [Phase 8]: 08-08: smoke reply-delivered matches the thread sentence plus the sender, never the sender alone; /messages may carry the page or the copy policy only
+- [Phase 8]: Quick M1 (2026-12-02): every reply_to_message call is held for the web confirmation (/confirmer/:id), read or not. Declared at the egress layer: each egress tool declares holdPolicy (no default), reply_to_message = always, send_message = after-read (unchanged); the reply tool's commit step fails closed. Copy-page CSP gains worker-src 'none'. Consequence: replies count against the held-request caps (5 per hour, 3 open).
 
 ### Pending Todos
 
@@ -113,6 +114,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 | verification_gaps | 06/06-VERIFICATION.md | human_needed | 2026-12-02 | v1.0 |
 | verification_gaps | 07/07-VERIFICATION.md | human_needed | 2026-12-02 | v1.0 |
 | known_gap | PLAT-01 mesures sur vrais comptes (porteur, WINDOWS.md) | pending owner | 2026-12-02 | v1.0 |
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 2026-12-02-reply-always-held | M1 : toute réponse reply_to_message retenue pour confirmation web (politique holdPolicy au niveau egress) + worker-src 'none' dans CSP_COPY | 2026-12-02 | 9e04689 | [2026-12-02-reply-always-held](./quick/2026-12-02-reply-always-held/) |
 
 ## Session Continuity
 
