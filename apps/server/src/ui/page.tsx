@@ -7,6 +7,14 @@
 // the single same-origin file /assets/push/activer.js through the Page `script` prop, deferred,
 // under CSP_NOTIFICATIONS. The prop's type is that one literal, there is no inline code and no
 // nonce, and every other page keeps CSP_PAGE and carries no script element.
+//
+// The second exception (plan 08-06, UI-SPEC D127-D131, decision C12): the copy script
+// /assets/copier.js. No route asks for it. renderPage looks at the rendered markup: when it holds a
+// copy button (the marker the CopyButton component writes) the response gets CSP_COPY and exactly
+// one deferred script element before </body>; any other page keeps its policy and has no script.
+// A page that holds a copy button and also asks for another policy is a programming error and
+// throws. Third-party text cannot spell the marker: hono escapes < and " in text and attributes.
+// Plan 08-07 proves the policy route by route.
 import type { Child } from "hono/jsx";
 import { BrandMark } from "./brand.tsx";
 import { Button } from "./components.tsx";
@@ -31,6 +39,16 @@ export const CSP_AUTHORIZE =
 // (script-src), the subscription POST (connect-src) and the service worker file (worker-src). No
 // Trusted Types directive: registering a worker takes a plain URL (research A6). Used by one route.
 export const CSP_NOTIFICATIONS = `${CSP_PAGE}; script-src 'self'; connect-src 'self'; worker-src 'self'`;
+
+// The page policy plus the one same-origin copy script, nothing else (no connect-src: the script
+// makes no request). Never asked for by a route: renderPage picks it from the content.
+export const CSP_COPY = `${CSP_PAGE}; script-src 'self'`;
+
+export const COPY_SCRIPT_TAG =
+  '<script src="/assets/copier.js" defer=""></script>';
+
+// The opening tag of a copy button, as CopyButton renders it.
+const COPY_BUTTON = /<button\b[^>]*\sdata-copier="/;
 
 export type CspKind = "page" | "authorize" | "notifications";
 
@@ -73,14 +91,29 @@ export async function renderPage(
   node: { toString(): string | Promise<string> },
   init: RenderInit = {},
 ): Promise<Response> {
-  const html = await Promise.resolve(node.toString());
+  let html = await Promise.resolve(node.toString());
+  const copy = COPY_BUTTON.test(html);
+  if (copy && init.csp !== undefined && init.csp !== "page") {
+    throw new Error("copy_with_other_csp");
+  }
+  if (copy) {
+    const end = html.lastIndexOf("</body>");
+    if (end < 0) {
+      throw new Error("copy_without_body");
+    }
+    html = `${html.slice(0, end)}${COPY_SCRIPT_TAG}${html.slice(end)}`;
+  }
+  const headers = pageHeaders({
+    base: init.headers,
+    csp: init.csp,
+    retryAfter: init.retryAfter,
+  });
+  if (copy) {
+    headers.set("Content-Security-Policy", CSP_COPY);
+  }
   return new Response(`<!doctype html>${html}`, {
     status: init.status ?? 200,
-    headers: pageHeaders({
-      base: init.headers,
-      csp: init.csp,
-      retryAfter: init.retryAfter,
-    }),
+    headers,
   });
 }
 

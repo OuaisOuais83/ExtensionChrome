@@ -176,6 +176,8 @@ export const PHASE8_CSS_CLASSES: readonly string[] = [
   "thread",
   "thread-item",
   "thread-current",
+  // 08-06: the wrapper of a copy button and its status line.
+  "copy-control",
 ];
 
 // The one definition of the stylesheet class set (single definition since 07-01): the as-built set of

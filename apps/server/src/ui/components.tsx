@@ -560,8 +560,45 @@ export function UntrustedBlock(
   );
 }
 
+const COPIED = "Copié.";
+const COPY_FAILED = "Copie impossible. Sélectionnez le texte, puis copiez-le.";
+
+// The copy button of a field or block (plan 08-06, UI-SPEC D127-D129, D132). It is server-rendered
+// with the hidden attribute: without the copy script (or without the Clipboard API) it never shows
+// and the textual hint stays the way to copy. Every word of it, the success sentence and the
+// failure sentence included, is written here and read back by /assets/copier.js from the data
+// attributes; the script holds no text. The status line exists empty from the start so that a screen
+// reader announces what is written into it. renderPage recognises this markup (data-copier) and
+// then, and only then, serves the copy policy and the script.
+function CopyButton(props: { targetId: string; what: string }) {
+  const statusId = `${props.targetId}-statut`;
+  return (
+    <div class="copy-control">
+      <button
+        type="button"
+        class="btn btn--secondary"
+        data-copier={props.targetId}
+        data-copier-statut={statusId}
+        data-copier-ok={COPIED}
+        data-copier-echec={COPY_FAILED}
+        hidden
+      >
+        <span data-etat="repos">
+          Copier<span class="sr-only"> {props.what}</span>
+        </span>
+        <span data-etat="fait" hidden>
+          <Icon name="check" />
+          Copié
+        </span>
+      </button>
+      <p class="sr-only" role="status" aria-live="polite" id={statusId} />
+    </div>
+  );
+}
+
 // A read-only text area holding exactly the text to copy. Read-only rather than disabled so that
-// it can be focused, selected and copied by keyboard; no script, no copy button.
+// it can be focused, selected and copied by keyboard. With `copy` (off by default; the pages
+// switch it on in plan 08-07) a copy button follows the hint; without it the markup is unchanged.
 export function CopyField(props: {
   id: string;
   label: string;
@@ -569,6 +606,9 @@ export function CopyField(props: {
   hint: string;
   // Visible lines before the user resizes it (vertical only): 12 for a brief, 5 for a share text.
   rows?: number;
+  copy?: boolean;
+  // What the copy button names for a screen reader (D129); the field label when absent.
+  copyWhat?: string;
 }) {
   const helpId = `${props.id}-aide`;
   return (
@@ -590,6 +630,9 @@ export function CopyField(props: {
       <p class="field-message" id={helpId}>
         {props.hint}
       </p>
+      {props.copy ? (
+        <CopyButton targetId={props.id} what={props.copyWhat ?? props.label} />
+      ) : null}
     </div>
   );
 }
@@ -702,19 +745,31 @@ const SELECT_HINT =
   "Touchez le texte ou cliquez dessus pour le sélectionner, puis copiez-le.";
 
 // A selectable block: visible label, the text, then the hint. The block is focusable so a
-// keyboard user can select it. No terminal chrome.
+// keyboard user can select it. No terminal chrome. With `copy` (off by default; plan 08-07 switches
+// it on) the code element takes `id`, a fixed slug chosen by the page and never user data, and a
+// copy button follows the hint; a copy without an id is a programming error. Without `copy` the
+// markup is unchanged, id or not.
 export function CommandBlock(props: {
   label: string;
   text: string;
   hint?: string;
+  id?: string;
+  copy?: boolean;
+  copyWhat?: string;
 }) {
+  if (props.copy && !props.id) {
+    throw new Error("copy_without_id");
+  }
   return (
     <div class="cmd-block">
       <p class="cmd-label">{props.label}</p>
-      <code class="cmd" tabindex={0}>
+      <code class="cmd" tabindex={0} id={props.copy ? props.id : undefined}>
         {props.text}
       </code>
       <p class="cmd-hint">{props.hint ?? SELECT_HINT}</p>
+      {props.copy && props.id ? (
+        <CopyButton targetId={props.id} what={props.copyWhat ?? props.label} />
+      ) : null}
     </div>
   );
 }
