@@ -1,12 +1,68 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v2.0",
-  "phases": [],
+  "milestone": "v2.0 — Jalon 2",
+  "phases": [
+    {
+      "number": "8",
+      "name": "Réponse en retour et boutons Copier",
+      "status": "pending"
+    },
+    {
+      "number": "9",
+      "name": "Partage de skills, tranche A",
+      "status": "pending"
+    },
+    {
+      "number": "10",
+      "name": "Confort des briefs",
+      "status": "pending"
+    },
+    {
+      "number": "11",
+      "name": "Autres IA",
+      "status": "pending"
+    },
+    {
+      "number": "12",
+      "name": "Espace équipe",
+      "status": "pending"
+    },
+    {
+      "number": "13",
+      "name": "Fichiers",
+      "status": "pending"
+    },
+    {
+      "number": "14",
+      "name": "Extension Chrome",
+      "status": "pending"
+    },
+    {
+      "number": "15",
+      "name": "Équipe avancée et notifications entreprise",
+      "status": "pending"
+    },
+    {
+      "number": "16",
+      "name": "Monétisation",
+      "status": "pending"
+    },
+    {
+      "number": "17",
+      "name": "Inbox scellée",
+      "status": "pending"
+    },
+    {
+      "number": "18",
+      "name": "Lancement public",
+      "status": "pending"
+    }
+  ],
   "next": {
-    "command": "/gsd-discuss-phase",
-    "label": "Discuss the first phase",
-    "reason": "Project initialized — plan your first phase"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step (plan phase 8)",
+    "reason": "Phase 1 of 11 — needs a plan"
   },
-  "updated_at": "2026-12-02T13:25:32.954Z"
+  "updated_at": "2026-12-02T13:30:34.962Z"
 }
