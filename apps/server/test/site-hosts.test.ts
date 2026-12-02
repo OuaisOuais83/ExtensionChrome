@@ -159,6 +159,15 @@ describe("assets and robots on the apex (D102, P61)", () => {
     });
   }
 
+  it("answers 404 for the copy script on the apex (plan 08-06: no copy field there)", async () => {
+    const site = await SELF.fetch(`${APEX}/assets/copier.js`, {
+      redirect: "manual",
+    });
+    expect(site.status).toBe(404);
+    const app = await SELF.fetch(`${BASE}/assets/copier.js`);
+    expect(app.status).toBe(200);
+  });
+
   it("answers 404 for an unknown asset, on the apex too", async () => {
     const response = await SELF.fetch(`${APEX}/assets/nope.css`, {
       redirect: "manual",

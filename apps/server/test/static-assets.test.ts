@@ -4,7 +4,12 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { STATIC_PATHS, staticAssets } from "../src/static-assets.ts";
+import {
+  SITE_SHARED_PATHS,
+  STATIC_PATHS,
+  staticAssets,
+} from "../src/static-assets.ts";
+import { COPIER_SCRIPT } from "../src/ui/copier-script.ts";
 
 const BASE = "http://localhost:8787";
 const bindings = env as unknown as Record<string, string>;
@@ -66,6 +71,18 @@ const EXPECTED: Record<
     cache: "no-cache",
     nosniff: true,
   },
+  // Plan 08-06: the copy script is a TypeScript constant (wrangler.jsonc lists the push scripts
+  // by exact path and is not edited), so its bytes are compared with the constant.
+  "/assets/copier.js": {
+    type: "text/javascript; charset=utf-8",
+    cache: "no-cache",
+    nosniff: true,
+  },
+};
+
+// Paths whose source is a TypeScript constant and not a file under public/.
+const CONSTANT_SOURCES: Record<string, string> = {
+  "/assets/copier.js": COPIER_SCRIPT,
 };
 
 describe("bundled static files", () => {
@@ -85,10 +102,13 @@ describe("bundled static files", () => {
       expect(response.headers.get("content-security-policy")).toBe(
         expected.csp ?? null,
       );
-      expect(PUBLIC_SHA256[urlPath]).toMatch(/^[0-9a-f]{64}$/);
-      expect(await sha256(await response.arrayBuffer())).toBe(
-        PUBLIC_SHA256[urlPath],
-      );
+      const constant = CONSTANT_SOURCES[urlPath];
+      const expectedSha =
+        constant === undefined
+          ? PUBLIC_SHA256[urlPath]
+          : await sha256(new TextEncoder().encode(constant));
+      expect(expectedSha).toMatch(/^[0-9a-f]{64}$/);
+      expect(await sha256(await response.arrayBuffer())).toBe(expectedSha);
 
       const head = await SELF.fetch(`${BASE}${urlPath}`, { method: "HEAD" });
       expect(head.status).toBe(200);
@@ -97,6 +117,21 @@ describe("bundled static files", () => {
       expect(await head.text()).toBe("");
     });
   }
+
+  it("serves the copy script on the application host only: the public site answers 404", async () => {
+    const asset = await staticAssets.fetch(`${BASE}/assets/copier.js`);
+    expect(asset.status).toBe(200);
+    expect(await asset.text()).toBe(COPIER_SCRIPT);
+    expect(SITE_SHARED_PATHS).not.toContain("/assets/copier.js");
+    expect(SITE_SHARED_PATHS).toContain("/assets/relay.css");
+    expect(
+      (
+        await staticAssets.fetch(`${BASE}/assets/copier.js`, {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(405);
+  });
 
   it("answers 404 for unknown files and 405 for other methods", async () => {
     expect(
