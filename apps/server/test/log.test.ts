@@ -1061,3 +1061,61 @@ describe("logEvent phase-6 events", () => {
     expect(captured.join("\n")).not.toContain("CANARY-06");
   });
 });
+
+describe("logEvent phase-8 reply fields (plan 08-01)", () => {
+  it("accepts sendKind brief and reply and the two reply refusal outcomes", () => {
+    const accepted: Array<Parameters<typeof logEvent>[0]> = [
+      { event: "message_send", sendKind: "brief", sendOutcome: "sent" },
+      { event: "message_send", sendKind: "reply", sendOutcome: "sent" },
+      { event: "message_send", sendKind: "reply", sendOutcome: "duplicate" },
+      {
+        event: "message_send",
+        sendKind: "reply",
+        sendOutcome: "refused_reply_unavailable",
+      },
+      {
+        event: "message_send",
+        sendKind: "reply",
+        sendOutcome: "refused_reply_not_accepted",
+      },
+    ];
+    for (const event of accepted) {
+      captured.length = 0;
+      logEvent(event);
+      expect(captured).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string)).toEqual(event);
+    }
+  });
+
+  it("rejects any other sendKind and any outcome outside the closed enum", () => {
+    for (const bad of [
+      { event: "message_send", sendKind: "forward" },
+      { event: "message_send", sendKind: "msg_AbCdEfGhIjKlMnOpQrStUv" },
+      { event: "message_send", sendKind: "CANARY-08" },
+      { event: "message_send", sendOutcome: "refused_reply_blocked" },
+    ]) {
+      captured.length = 0;
+      logEvent(bad as never);
+      expect(captured).toEqual(['{"event":"log_rejected"}']);
+    }
+    expect(captured.join("\n")).not.toContain("CANARY-08");
+  });
+
+  it("adds no free-text field: an id, a size or a text smuggled beside sendKind is rejected", () => {
+    for (const extra of [
+      { replyTo: MESSAGE_ID },
+      { text: "CANARY-08" },
+      { sizeChars: 12 },
+      { email: "canary@relay.invalid" },
+    ]) {
+      captured.length = 0;
+      logEvent({
+        event: "message_send",
+        sendKind: "reply",
+        sendOutcome: "sent",
+        ...extra,
+      } as never);
+      expect(captured).toEqual(['{"event":"log_rejected"}']);
+    }
+  });
+});
