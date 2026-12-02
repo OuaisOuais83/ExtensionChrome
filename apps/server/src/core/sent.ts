@@ -7,6 +7,7 @@
 // thing it does to the payload is destroy it, in the same batch as the state change. It does not
 // touch the read window of the recipient or any held send (D52): a recall changes a message, never
 // what the reader of that message has already taken from it.
+import { SKILL_CANON_VERSION } from "@relay/shared";
 import { type InvitationState, senderFacingState } from "./invite/state.ts";
 import {
   effectiveState,
@@ -41,6 +42,9 @@ export interface SentRow {
   // when the sender received it from this recipient, null when it is no longer such a message.
   replyToId: string | null;
   replyParentCreatedAt: number | null;
+  // The message is a skill (canon_v 3, plan 09-07): its pages are the skill pages, an accepted one is an
+  // installed one, and the generic recall never applies to it (a skill is withdrawn, plan 09-09).
+  isSkill: boolean;
 }
 
 interface SentDbRow {
@@ -59,6 +63,7 @@ interface SentDbRow {
   content_sha256: string;
   reply_to_id: string | null;
   parent_created_at: number | null;
+  canon_v: number;
 }
 
 // The contact row of the sender for the recipient, active only: an ended contact keeps its
@@ -66,7 +71,7 @@ interface SentDbRow {
 const SENT_QUERY = `SELECT m."id" AS id, u."email" AS recipient_email, u."name" AS recipient_name,
           (c.contact_user_id IS NOT NULL) AS recipient_active, m.state, m.created_at,
           m.size_chars, m.accepted_at, m.refused_at, m.read_at, m.recalled_at, m.expires_at,
-          m.content_sha256, m.reply_to_id, p.created_at AS parent_created_at
+          m.content_sha256, m.reply_to_id, p.created_at AS parent_created_at, m.canon_v
      FROM message m
      JOIN "user" u ON u."id" = m.recipient_id
      LEFT JOIN contact c ON c.owner_id = m.sender_id AND c.contact_user_id = m.recipient_id
@@ -76,6 +81,7 @@ const SENT_QUERY = `SELECT m."id" AS id, u."email" AS recipient_email, u."name" 
 
 function toSentRow(row: SentDbRow, now: number): SentRow {
   const recipientActive = row.recipient_active === 1;
+  const isSkill = row.canon_v === SKILL_CANON_VERSION;
   return {
     id: row.id,
     recipientEmail: row.recipient_email,
@@ -90,9 +96,11 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
     recalledAt: row.recalled_at,
     expiresAt: row.expires_at,
     contentSha256: row.content_sha256,
-    recallable: isRecallable(row, now),
+    // A skill is never recalled by the generic recall (S15, T-09-36): its withdrawal is its own act.
+    recallable: !isSkill && isRecallable(row, now),
     replyToId: row.reply_to_id,
     replyParentCreatedAt: row.parent_created_at,
+    isSkill,
   };
 }
 
@@ -291,6 +299,10 @@ export interface RecallResult {
 // double submit, a stranger, a read that landed first and an expired message change nothing. The
 // two others act only when that statement recalled this very row at this very instant, so a wrap
 // or a notification of a message that was not recalled is never touched.
+//
+// A skill (canon_v 3) is never recalled here (decision S15, threat T-09-36, plan 09-07): its erasure
+// goes with the bookkeeping of its install and the notice to its recipient, which only the skill
+// withdrawal does. For a skill this statement matches no row and the answer is « already closed ».
 export async function recallMessage(
   db: D1Database,
   id: string,
@@ -309,7 +321,8 @@ export async function recallMessage(
         `UPDATE message
             SET state = 'recalled', recalled_at = ?3, ciphertext = NULL, purged_at = ?3
           WHERE id = ?1 AND sender_id = ?2 AND state IN ('delivered', 'accepted')
-            AND read_at IS NULL AND expires_at > ?3`,
+            AND read_at IS NULL AND expires_at > ?3
+            AND canon_v <> 3`,
       )
       .bind(id, senderId, now),
     db

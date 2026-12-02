@@ -22,8 +22,8 @@ import {
 } from "./helpers/phase4.ts";
 import {
   deliveredSkill,
-  installOnWeb,
   installOf,
+  installOnWeb,
   sampleSkill,
   skillPair,
 } from "./helpers/phase9.ts";
@@ -131,8 +131,6 @@ describe("tools", () => {
     expect(line.endsWith(` ${SKILL_SENT_SENTENCE}`)).toBe(true);
     expect(SKILL_SENT_SENTENCE).toBe("Skill partagée.");
     expect(lineOf(listed.text, briefId)).not.toContain("Skill partagée.");
-    // No recall is announced for a skill: its withdrawal is a web action of its own.
-    expect(listed.text).not.toContain("Le rappel d'un message");
     assertServerAuthoredAnswer(listed.text, { base: BASE });
     for (const needle of [CANARY_NAME, CANARY_DESC, CANARY_BODY]) {
       expect(listed.text).not.toContain(needle);
@@ -194,7 +192,6 @@ describe("tools", () => {
     expect(sentLine).toContain("installée");
     expect(sentLine).not.toContain("transmis");
     expect(sentLine.endsWith(` ${SKILL_SENT_SENTENCE}`)).toBe(true);
-    expect(sent.text).not.toContain("Le rappel d'un message");
     assertServerAuthoredAnswer(sent.text, { base: BASE });
     for (const needle of [CANARY_NAME, CANARY_DESC, CANARY_BODY]) {
       expect(received.text).not.toContain(needle);
@@ -234,6 +231,18 @@ describe("tools", () => {
     }
     expect(inside[0]).toContain("name: skill-longue");
     expect(inside.join("\n")).toContain("Ligne 700 de la consigne");
+  });
+
+  it("list_sent announces no recall for a skill, delivered or installed: its withdrawal is a web action of its own", async () => {
+    const pair = await skillPair("p9-07-norecall");
+    const delivered = await deliveredSkill(pair, sampleSkill("sans-rappel"));
+    const before = await callTool(pair.a.token, "list_sent", {});
+    expect(before.text).toContain(delivered.messageId);
+    expect(before.text).not.toContain("Le rappel d'un message");
+    expect((await installOnWeb(pair.b, delivered.messageId)).status).toBe(303);
+    const after = await callTool(pair.a.token, "list_sent", {});
+    expect(after.text).not.toContain("Le rappel d'un message");
+    assertServerAuthoredAnswer(after.text, { base: BASE });
   });
 
   it("every answer on a skill passes the server-text contract, and the not-examined text of a stranger is the uniform not-found", async () => {

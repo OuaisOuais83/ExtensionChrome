@@ -64,6 +64,8 @@ const RowSchema = z
     // The message answered: only its id reaches the sentence (plan 08-04).
     replyToId: z.string().regex(MESSAGE_ID_PATTERN).nullable(),
     replyParentCreatedAt: Timestamp.nullable(),
+    // A skill (plan 09-07): the row says « Skill partagée. » and an accepted one is « installée ».
+    isSkill: z.boolean(),
   })
   .refine((row) => {
     switch (row.state) {

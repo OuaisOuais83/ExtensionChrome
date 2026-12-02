@@ -1128,7 +1128,9 @@ describe("skill read sentences", () => {
       });
       const markers = markersOf(text);
       expect(text.split(markers.nonce).length).toBe(3);
-      expect(text).not.toContain("Titre :");
+      // The hostile text may print « Titre : » itself, between the markers: the service prints none.
+      expect(markers.before).not.toContain("Titre :");
+      expect(markers.after).not.toContain("Titre :");
       expect(markers.before).toContain(SKILL_HEADER_LINE);
       expect(markers.before).toContain("Fichier : SKILL.md.");
       expect(markers.inside).toBe(entry.text.replace(/\n$/, ""));

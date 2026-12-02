@@ -385,6 +385,9 @@ export interface InboxRow {
   // the recipient sent it to this sender (null when it is gone); both null for a brief.
   replyToId: string | null;
   parentCreatedAt: number | null;
+  // The message is a skill (plan 09-07, UI-SPEC D134): optional like the reply fields, a brief row is
+  // the row of phase 8.
+  isSkill?: boolean;
 }
 
 export interface Inbox {
@@ -404,6 +407,7 @@ interface InboxDbRow {
   closed_at: number | null;
   reply_to_id: string | null;
   parent_created_at: number | null;
+  canon_v: number;
   total: number;
 }
 
@@ -439,7 +443,8 @@ async function inboxSection(
                    WHEN m.state = 'refused' THEN NULL
                    WHEN m.state = 'expired' OR m.expires_at <= ?2 THEN m.expires_at
                    ELSE NULL END AS closed_at,
-              m.reply_to_id, p.created_at AS parent_created_at, COUNT(*) OVER () AS total
+              m.reply_to_id, p.created_at AS parent_created_at, m.canon_v,
+              COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN message p ON p."id" = m.reply_to_id
                             AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
@@ -458,6 +463,7 @@ async function inboxSection(
     closedAt: row.closed_at,
     replyToId: row.reply_to_id,
     parentCreatedAt: row.parent_created_at,
+    isSkill: row.canon_v === SKILL_CANON_VERSION,
   }));
   return { rows, total: result.results[0]?.total ?? 0 };
 }

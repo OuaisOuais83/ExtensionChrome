@@ -23,6 +23,8 @@ import {
   notAcceptedText,
   pageOutOfRangeText,
   replyHeaderLine,
+  SKILL_HEADER_LINE,
+  skillNotExaminedText,
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../../read/model-text.ts";
@@ -142,7 +144,14 @@ export async function openMessageStep(
     return failure(NOT_FOUND_TEXT, "not_found");
   }
   if (view.kind === "delivered") {
-    return plain(notAcceptedText(deps.base), "not_accepted");
+    // A skill not decided yet says where it is examined and nothing else: no read, no taint, no
+    // part of it (plan 09-07, T-09-32). The person decides on the web, never from Claude.
+    return plain(
+      view.meta.isSkill
+        ? skillNotExaminedText(deps.base, args.id)
+        : notAcceptedText(deps.base),
+      "not_accepted",
+    );
   }
   const { meta } = view;
   // The page count is the one list_inbox states (a function of the stored size). A page beyond it
@@ -177,10 +186,12 @@ export async function openMessageStep(
   if (!opened.ok || opened.recomputedSha256 !== meta.contentSha256) {
     return failure(NOT_FOUND_TEXT, "failed");
   }
-  // A skill is never handed to Claude by this step yet: only an install on the web will open it
-  // (plans 09-08 and 09-09). Acceptance is closed to skills (S10), so no skill reaches here; this
-  // keeps it that way if a row is forced into an open state.
-  if (opened.content.kind === "skill") {
+  // A skill reaches here only once accepted, and acceptance of a skill is the install on the web
+  // (S10): the decision of the person. The read mark below is the gate and it also requires an
+  // ACTIVE install of this very message (B3, markTransmitted): a skill that was removed or replaced
+  // is handed to no one. The content kind must match what the view says, or nothing is returned.
+  const isSkill = opened.content.kind === "skill";
+  if (isSkill !== meta.isSkill) {
     return failure(NOT_FOUND_TEXT, "failed");
   }
   // A reply has no title: its envelope prints no « Titre : » line and carries one header sentence
@@ -221,7 +232,13 @@ export async function openMessageStep(
   // larger than its input (research Pitfall 2), so the caps apply after it. The title travels on
   // its own line of page 1; the body is the canonical text after it. The stored message and the
   // web page keep the sender's original.
-  const slice = slicePage(bodyOf(opened.canonical), pages, part);
+  // A skill has no title and no blank-line header: its canonical text is the file itself, so the
+  // pages are cut from the whole of it.
+  const slice = slicePage(
+    isSkill ? opened.canonical : bodyOf(opened.canonical),
+    pages,
+    part,
+  );
   const cleanBody = sanitizeForModel(slice);
   const cleanTitle =
     part === 1 && opened.content.kind === "brief"
@@ -236,8 +253,12 @@ export async function openMessageStep(
     page: part,
     pages,
     sha256: meta.contentSha256,
-    title: reply === null ? (cleanTitle?.text ?? "") : null,
+    title: reply === null && !isSkill ? (cleanTitle?.text ?? "") : null,
     replyLine,
+    // The fixed skill header and the file label are authored here; nothing of the skill's name or
+    // description reaches them (plan 09-07, T-09-33).
+    headerLine: isSkill ? SKILL_HEADER_LINE : undefined,
+    fileLabel: isSkill ? "SKILL.md" : undefined,
     report: cleanTitle
       ? sumReports(cleanTitle.report, cleanBody.report)
       : cleanBody.report,

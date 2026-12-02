@@ -2,11 +2,14 @@
 // only: the opaque identifier, the verified e-mail of the sender, the reception date, the size and
 // the state. No title, no preview, no text for any state, and no query below selects the payload
 // column or the Vault. A reply row adds one server sentence naming the message it answers (an id and
-// a date, plan 08-04). A sender-chosen name appears only through safeDisplayName, in its labelled
+// a date, plan 08-04); a skill row adds one fixed sentence saying it is examined and installed on a
+// web page (plan 09-07). A sender-chosen name appears only through safeDisplayName, in its labelled
 // sentence. The tool writes nothing (decision R8). What it showed is stamped as « signalled » by the
 // wrapper in register.ts, after this handler has read (plan 04.1-02, research Pitfall 15 and A14):
 // the handler only reports the ids it listed (ToolStep.signalled) and so stays read-only.
+
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import { SKILL_CANON_VERSION } from "@relay/shared";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
 import { markTainted } from "../../core/policy/egress.ts";
@@ -59,6 +62,8 @@ const RowSchema = z.strictObject({
     .regex(/^msg_[A-Za-z0-9_-]{22}$/)
     .nullable(),
   parent_created_at: z.number().int().positive().nullable(),
+  // 3 for a skill (plan 09-07): only the kind reaches the text, as a fixed sentence.
+  canon_v: z.number().int().positive(),
   total: z.number().int().nonnegative(),
 });
 
@@ -100,7 +105,7 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
     .prepare(
       `SELECT m."id" AS id, u."email" AS sender_email, u."name" AS sender_name,
               m.created_at, m.size_chars, m.state, m.reminded_at, m.reply_to_id,
-              p.created_at AS parent_created_at, COUNT(*) OVER () AS total
+              p.created_at AS parent_created_at, m.canon_v, COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN message p ON p."id" = m.reply_to_id
                             AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
@@ -137,6 +142,7 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
               parentId: row.reply_to_id,
               parentCreatedAt: row.parent_created_at,
             },
+      isSkill: row.canon_v === SKILL_CANON_VERSION,
     });
   }
   // The user's own switch: the listing says so on its first line. A preference that cannot be read
