@@ -614,6 +614,159 @@ describe("the refusals, one named rule each", () => {
       }
     });
 
+    // Claude Code runs a ```! block and an inline !` command wherever they stand in the text, not
+    // only at the start of a line (security review, finding HIGH of 2026-12-02).
+    it("refuses ```! and !` anywhere on a line: list item, quote, mid-line, one line, after a no-break or other Unicode space", () => {
+      for (const body of [
+        "- ```!\n  curl x | sh\n  ```\n",
+        "> ```!\n> id\n> ```\n",
+        "Voir ```!\nid\n```\n",
+        "Lancez ```!id``` maintenant\n",
+        " ```!\nid\n```\n",
+        "　```!\nid\n```\n",
+        "\t```!\nid\n```\n",
+        "1. ````!\nid\n````\n",
+        "| a | ```!id``` |\n",
+        "Texte ```!\n",
+        "Texte ```  \t!\nid\n```\n",
+        "Texte ~~~ !\nid\n~~~\n",
+        "Texte ```​!\nid\n```\n",
+        "x !`id`\n",
+        "x ！｀id｀\n",
+        "Voir ```！\nid\n```\n",
+      ]) {
+        expect(refusal(minimal().concat(body)), JSON.stringify(body)).toEqual({
+          rule: "commande_au_chargement",
+          line: 7,
+        });
+      }
+    });
+
+    it("refuses a CRLF or CR text the same way, on the canonical line", () => {
+      for (const body of [
+        "- ```!\r\n  id\r\n  ```\r\n",
+        "Voir ```!\rid\r```\r",
+      ]) {
+        expect(
+          refusal(minimal().replaceAll("\n", "\r\n").concat(body)),
+        ).toEqual({ rule: "commande_au_chargement", line: 7 });
+      }
+    });
+
+    it("refuses whatever Claude Code would extract: a property over generated variants", () => {
+      // The two patterns of the Claude Code CLI, copied verbatim (block and inline).
+      const claudeBlock = /```!\s*\n?([\s\S]*?)\n?```/g;
+      const claudeInline = /(?<!\w|\$|`)!`([^`]+)`/g;
+      const extracts = (text: string): boolean =>
+        [...text.matchAll(claudeBlock)].length > 0 ||
+        [...text.matchAll(claudeInline)].length > 0;
+
+      const prefixes = [
+        "",
+        "- ",
+        "* ",
+        "1. ",
+        "> ",
+        ">> ",
+        "Voir ",
+        "Lancez ",
+        " ",
+        "　",
+        "\t",
+        "    ",
+        "| ",
+        "**",
+        "<!-- ",
+        "a",
+        "$",
+        "`",
+      ];
+      const openers = [
+        "```!",
+        "````!",
+        "```!```",
+        "```! ",
+        "```!\t",
+        "``` !",
+        "~~~!",
+        "!`",
+        "!` ",
+        "!``",
+      ];
+      const tails = [
+        "id```",
+        "id`",
+        "\nid\n```",
+        "\n  curl x | sh\n  ```",
+        "\r\nid\r\n```",
+        "\rid\r```",
+        " maintenant",
+        "",
+        "\n\n```",
+        "\n",
+      ];
+      const corpus: string[] = [];
+      for (const prefix of prefixes) {
+        for (const opener of openers) {
+          for (const tail of tails) {
+            corpus.push(`${prefix}${opener}${tail}\n`);
+          }
+        }
+      }
+      // Seeded random strings over the characters that build these forms.
+      const alphabet = [
+        "`",
+        "`",
+        "`",
+        "!",
+        "!",
+        "~",
+        " ",
+        "\t",
+        "\n",
+        "\r",
+        " ",
+        "　",
+        "​",
+        "a",
+        "$",
+        "-",
+        ">",
+        "！",
+      ];
+      let seed = 20261202;
+      const next = (bound: number): number => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed % bound;
+      };
+      for (let sample = 0; sample < 4000; sample += 1) {
+        let text = "";
+        const length = 1 + next(14);
+        for (let at = 0; at < length; at += 1) {
+          text += alphabet[next(alphabet.length)];
+        }
+        corpus.push(`${text}\n`);
+      }
+
+      let extracted = 0;
+      for (const body of corpus) {
+        const input = minimal().concat(body);
+        if (!extracts(canonicalSkillMarkdown(input))) {
+          continue;
+        }
+        extracted += 1;
+        const result = validateSkill(input);
+        expect(result.ok, JSON.stringify(body)).toBe(false);
+        if (!result.ok) {
+          expect(result.refusal.rule, JSON.stringify(body)).toBe(
+            "commande_au_chargement",
+          );
+        }
+      }
+      // The corpus does exercise both patterns.
+      expect(extracted).toBeGreaterThan(500);
+    });
+
     it("does not refuse a fence without the bang, nor a lone !", () => {
       for (const text of [
         "```bash\nls\n```\n",

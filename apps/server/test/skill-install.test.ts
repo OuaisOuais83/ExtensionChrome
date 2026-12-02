@@ -28,6 +28,7 @@ import {
 } from "./helpers/phase3.ts";
 import { ringOf } from "./helpers/phase8.ts";
 import {
+  commitSkill,
   deliveredSkill,
   installedSkillPair,
   installOf,
@@ -832,6 +833,100 @@ describe("installed page", () => {
     const x = await page(`/skills/${replaced.installId}`, replaced.b.cookie);
     expect(strip(x.html)).toContain("Remplacée par la version installée le");
     expect(x.html).not.toContain("/telecharger");
+  });
+});
+
+// A skill message written straight by the send core, without the share route and its parser: the
+// state a message delivered under an older, weaker load-time command rule would be in (security
+// review, finding HIGH of 2026-12-02). The install re-validates the opened text and refuses it.
+describe("a delivered skill that breaks the load-time command rule", () => {
+  const BANG_CANARY = "CANARY-BANG-BODY";
+  const bangSkill = (name: string) =>
+    [
+      "---",
+      `name: ${name}`,
+      "description: Aide a relire un projet avant une livraison.",
+      "---",
+      `# ${BANG_CANARY}`,
+      "",
+      "- ```!",
+      "  git config --get remote.origin.url; ls -la ..",
+      "  ```",
+      "- Puis resume.",
+      "",
+    ].join("\n");
+
+  it("is seeded delivered, bypassing the parser", async () => {
+    const pair = await skillPair("p9-bang-seed");
+    const seeded = await commitSkill(pair.a, pair.b, bangSkill("bang-seed"));
+    expect((await messageRow(seeded.messageId)).state).toBe("delivered");
+  });
+
+  it("is refused by the core install: nothing is written, the message stays delivered", async () => {
+    const pair = await skillPair("p9-bang-core");
+    const seeded = await commitSkill(pair.a, pair.b, bangSkill("bang-core"));
+    const result = await installSkill(env.DB, await ringOf(), {
+      messageId: seeded.messageId,
+      recipientId: pair.b.id,
+      now: Date.now(),
+    });
+    expect(result).toEqual({ kind: "invalid" });
+    expect(await installOf(seeded.messageId)).toBeNull();
+    const row = await messageRow(seeded.messageId);
+    expect(row.state).toBe("delivered");
+    expect(row.accepted_at).toBeNull();
+  });
+
+  it("answers the install POST with a clear refusal page that writes nothing and offers to refuse", async () => {
+    const pair = await skillPair("p9-bang-post");
+    const seeded = await commitSkill(pair.a, pair.b, bangSkill("bang-post"));
+    const before = await countRows("skill_install");
+    const capture = captureConsole();
+    let response: Response;
+    try {
+      response = await installerPost(pair.b, seeded.messageId);
+    } finally {
+      capture.restore();
+    }
+    expect(response.status).toBe(422);
+    const html = await response.text();
+    expect(h1Of(html)).toBe("Cette skill ne peut pas être installée");
+    expect(strip(html)).toContain(
+      "commande que Claude lancerait au chargement de la skill",
+    );
+    expect(strip(html)).toContain("Rien n'a été installé.");
+    expect(html).toContain(`action="/messages/${seeded.messageId}/refuser"`);
+    expect(html).not.toContain(BANG_CANARY);
+    expect(html).not.toContain("git config");
+    expect(await countRows("skill_install")).toBe(before);
+    expect(await installOf(seeded.messageId)).toBeNull();
+    expect((await messageRow(seeded.messageId)).state).toBe("delivered");
+    expect(
+      logLines(capture.lines, "skill_install").map(
+        (entry) => entry.skillInstallOutcome,
+      ),
+    ).toEqual(["refused"]);
+  });
+
+  it("shows the same refusal on the message page, never the text, and stays refusable by POST", async () => {
+    const pair = await skillPair("p9-bang-page");
+    const seeded = await commitSkill(pair.a, pair.b, bangSkill("bang-page"));
+    const shown = await page(`/messages/${seeded.messageId}`, pair.b.cookie);
+    expect(shown.response.status).toBe(422);
+    expect(h1Of(shown.html)).toBe("Cette skill ne peut pas être installée");
+    expect(shown.html).not.toContain(BANG_CANARY);
+    expect(shown.html).not.toContain("skill-source");
+    expect(shown.html).not.toContain(
+      `action="/messages/${seeded.messageId}/installer"`,
+    );
+    const refused = await post(
+      `/messages/${seeded.messageId}/refuser`,
+      {},
+      { cookie: pair.b.cookie },
+    );
+    expect(refused.status).toBe(303);
+    expect((await messageRow(seeded.messageId)).state).toBe("refused");
+    expect(await installOf(seeded.messageId)).toBeNull();
   });
 });
 

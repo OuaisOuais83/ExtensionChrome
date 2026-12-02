@@ -3,7 +3,11 @@ import { env } from "cloudflare:workers";
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { describe, expect, it } from "vitest";
 import { INVITE_LIMITS } from "../src/core/invite/config.ts";
-import { fmtDuration, TAINT_TTL_MS } from "../src/core/policy/egress.ts";
+import {
+  fmtDuration,
+  PENDING_TTL_MS,
+  TAINT_TTL_MS,
+} from "../src/core/policy/egress.ts";
 import { MESSAGE_TTL_MS } from "../src/core/send-message.ts";
 import { renderSecuritePage } from "../src/pages/securite.tsx";
 import securiteSource from "../src/pages/securite.tsx?raw";
@@ -119,13 +123,16 @@ const INVITATIONS = [
 // The section « Skills reçues » (plan 09-10, SKILL-01, decision S23), exact text after fr(). The
 // validity of a message comes from the constant; the product name from configuration. Every
 // sentence describes a mechanism the deployment delivers (phase 9) in the present tense.
+// How long one held request stays confirmable: the runtime constant, never a literal (security
+// review, finding LOW of 2026-12-02: the rule has no time limit, a request has one).
+const PENDING_TTL = fmtDuration(PENDING_TTL_MS);
 const SKILLS_TITLE = "Skills reçues";
 const SKILLS_LEAD_RISKS = "Ce que ces règles ne couvrent pas, pour une skill :";
 const SKILLS = [
   `Une skill est un fichier d'instructions, SKILL.md, que votre Claude peut suivre dans vos conversations sans vous redemander. Un contact confirmé peut vous en envoyer une ; ${env.PRODUCT_NAME} ne l'installe jamais à votre place.`,
   `Avant toute installation, vous lisez le texte de la skill tel qu'il est écrit, en texte brut, sur une page web de ce service, avec l'adresse e-mail vérifiée de l'expéditeur et l'empreinte du fichier. ${env.PRODUCT_NAME} n'affiche pas la skill mise en forme et n'exécute rien de ce qu'elle contient. Avant l'installation, votre Claude ne voit que des informations produites par le service (l'adresse e-mail vérifiée de l'expéditeur, la date et la taille) et le nom que l'expéditeur a lui-même choisi, présenté comme non vérifié, jamais le texte de la skill. Aucun outil du service ne permet d'installer, d'activer ou d'accepter une skill : vous l'installez vous-même sur le web, puis vous importez le fichier .zip dans votre Claude.`,
   `Chaque envoi d'une skill est confirmé par son expéditeur sur une page web avant de partir : il y voit le texte exact et l'empreinte SHA-256 du fichier, calculée par ${env.PRODUCT_NAME}.`,
-  "Tant qu'une skill reçue est installée sur votre compte, chaque envoi demandé par votre Claude (brief, réponse, invitation, skill) reste en attente jusqu'à ce que vous le confirmiez sur une page web de ce service, à toute heure et sans limite de durée. Aucun outil du service ne peut donner cette confirmation. Cette règle prend fin quand vous avez marqué chaque skill reçue comme retirée de votre Claude, sur la page de la skill ; le retrait par l'expéditeur ne la lève pas.",
+  `Tant qu'une skill reçue est installée sur votre compte, chaque envoi demandé par votre Claude (brief, réponse, invitation, skill) est retenu : il ne part que si vous le confirmez sur une page web de ce service dans les ${PENDING_TTL} qui suivent la demande ; passé ce délai, la demande expire sans rien envoyer. Cette règle s'applique à toute heure, sans limite de durée. Aucun outil du service ne peut donner cette confirmation. Cette règle prend fin quand vous avez marqué chaque skill reçue comme retirée de votre Claude, sur la page de la skill ; le retrait par l'expéditeur ne la lève pas.`,
   `Quand vous installez une skill, nous gardons une copie chiffrée de son texte, avec une clé propre, pour que vous puissiez télécharger de nouveau le fichier .zip et comparer une nouvelle version, même après les ${ttl} de validité du message. Cette copie est effacée, avec le message d'origine de la skill, quand vous marquez la skill comme retirée de votre Claude ou quand vous installez une version qui la remplace. Elle disparaît aussi avec votre compte s'il est supprimé.`,
   "L'expéditeur peut retirer une skill qu'il a envoyée, même installée ou lue. Son message est alors effacé chez nous immédiatement. Si vous l'aviez installée, vous recevez un e-mail qui ne contient que son adresse e-mail vérifiée, la date d'envoi et un lien vers la page de la skill. Nous gardons votre copie jusqu'à ce que vous la marquiez retirée de votre Claude, pour vous montrer laquelle désactiver ; le téléchargement du fichier est alors coupé.",
   SKILLS_LEAD_RISKS,
@@ -674,12 +681,21 @@ describe.each(["/securite", "/security"])(
       );
     });
 
-    it("states the hold rule: every send waits for the web while a skill is installed, with no time limit, and a withdrawal does not lift it", async () => {
+    it("states the hold rule: the rule has no time limit while a skill is installed, each request stays confirmable for the pending validity, and a withdrawal does not lift it", async () => {
       const { flat } = await skillsSection();
       expect(flat).toContain(
-        "Tant qu'une skill reçue est installée sur votre compte, chaque envoi demandé par votre Claude (brief, réponse, invitation, skill) reste en attente",
+        "Tant qu'une skill reçue est installée sur votre compte, chaque envoi demandé par votre Claude (brief, réponse, invitation, skill) est retenu",
       );
-      expect(flat).toContain("à toute heure et sans limite de durée");
+      expect(PENDING_TTL).toBe("30 minutes");
+      expect(flat).toContain(
+        `dans les ${PENDING_TTL} qui suivent la demande ; passé ce délai, la demande expire sans rien envoyer.`,
+      );
+      expect(flat).toContain(
+        "Cette règle s'applique à toute heure, sans limite de durée.",
+      );
+      // The old wording said a held send waited with no time limit: false, a request expires.
+      expect(flat).not.toContain("à toute heure et sans limite de durée");
+      expect(securiteSource).toContain("fmtDuration(PENDING_TTL_MS)");
       expect(flat).toContain(
         "Aucun outil du service ne peut donner cette confirmation.",
       );

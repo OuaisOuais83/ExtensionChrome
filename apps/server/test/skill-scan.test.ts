@@ -71,6 +71,13 @@ const CASES: Record<SkillFlagCode, { positive: string[]; negative: string[] }> =
         "bash -c 'ls'",
         "const { execSync } = require('child_process')",
         "os.popen('ls')",
+        // A command run when the skill loads, wherever it stands on the line (defence in depth for
+        // the preview: validateSkill refuses these texts before any page shows them).
+        "- ```!",
+        "> ```!",
+        "Voir ```! puis la suite",
+        "Lancez ```!id``` maintenant",
+        "Texte !`id` ici",
       ],
       negative: [
         "Fais une évaluation du devis",
