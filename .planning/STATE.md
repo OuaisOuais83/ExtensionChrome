@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 08
 current_phase_name: Réponse en retour et boutons Copier
 status: executing
-stopped_at: Completed 08-02-PLAN.md
-last_updated: "2026-12-02T14:30:08.080Z"
+stopped_at: Completed 08-03-PLAN.md
+last_updated: "2026-12-02T14:48:26.551Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 08 execution started
-state_head: 6294f2eb7e54a0e5cb3bac36eb1a4a21ee2a0913
+state_head: bded31d72cf8be60ebf083ba3379bc286f51fdae
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 8
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 08 (Réponse en retour et boutons Copier) — EXECUTING
-Plan: 3 of 8
+Plan: 4 of 8
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 08 execution started
 
@@ -60,6 +60,7 @@ Progress: [░░░░░░░░░░] 0%
 |------|----------|-------|-------|
 | Phase 08 P01 | 14 min | 2 tasks | 10 files |
 | Phase 8 P02 | 32min | 2 tasks | 11 files |
+| Phase 8 P03 | 70min | 2 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -78,6 +79,7 @@ Recent decisions affecting current work:
 - [Phase 8 planning 2026-12-02, process]: no Agent tool in this session: research, UI-SPEC, UI check, planning and plan check were done inline by the planning delegate (precedent: v2.0 roadmap); plan-structure checker green on all 8 plans after fixing two criteria findings (R1 exact grep count, R4 piped git).
 - [Phase 08]: 08-01: keep CHECK clauses on the three ADD COLUMN of migration 0015 (local D1 accepts them); validateReply refusal is reason-only; sealedPayloadOf(brief) reuses the v1 seal expression byte for byte
 - [Phase 8]: 08-02: readAccepted/openPending fail closed unless the sealed replyTo equals the stored reply_to_id (canon_v checked); the invitation pending view keeps brief
+- [Phase 8]: 08-03: reply answers use ASCII spaces (model-facing typography rule); reply_to_message reuses the send_message output schema plus inReplyTo
 
 ### Pending Todos
 
@@ -103,8 +105,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T14:30:08.050Z
-Stopped at: Completed 08-02-PLAN.md
+Last session: 2026-12-02T14:48:26.507Z
+Stopped at: Completed 08-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

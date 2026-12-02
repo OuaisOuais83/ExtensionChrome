@@ -64,10 +64,10 @@ Détail complet : `milestones/v1.0-ROADMAP.md` ; exigences : `milestones/v1.0-RE
   4. Sur `/installer`, la page d'un message (texte et empreintes SHA-256), `/premiers-pas` et `/partager`, un bouton « Copier » copie le texte exact et l'annonce aux lecteurs d'écran ; sans JavaScript, le champ « sélectionner puis copier » reste utilisable.
   5. Seules les pages qui portent un champ à copier servent `script-src 'self'` pour l'unique script de copie ; toutes les autres pages gardent la CSP du jalon 1, ce qu'un test vérifie route par route.
 **Owner-dependent**: aucun compte externe. Contrôle porteur : réponse réelle depuis claude.ai web et mobile, bouton Copier sur un téléphone.
-**Plans:** 2/8 plans executed (strictly sequential waves 1-8)
+**Plans:** 3/8 plans executed (strictly sequential waves 1-8)
 - [x] 08-01-PLAN.md — Wave 0 : interfaces v1 prouvées, migration 0015 (fil), modèle de contenu « réponse » partagé, journal
 - [x] 08-02-PLAN.md — Contenu brief | réponse dans le cœur d'envoi (sceller, retenir, lire, confirmer) et `prepareReply`
-- [ ] 08-03-PLAN.md — Traceur : outil `reply_to_message`, golden, réponse retenue, variante « Confirmer cette réponse ? »
+- [x] 08-03-PLAN.md — Traceur : outil `reply_to_message`, golden, réponse retenue, variante « Confirmer cette réponse ? »
 - [ ] 08-04-PLAN.md — Fil visible : `list_inbox`, `list_sent`, `open_message`, `/messages`, `/messages/:id`, `/envois`, `/envois/:id`
 - [ ] 08-05-PLAN.md — Garde-fous des réponses : refus, plafonds, rappel / expiration / blocage, corpus rejoué, canari
 - [ ] 08-06-PLAN.md — Mécanisme Copier inerte : script `copier.js`, bouton masqué, CSP qui suit le contenu
@@ -248,7 +248,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14 → 
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
-| 8. Réponse en retour et boutons Copier | v2.0 | 2/8 | In Progress | - |
+| 8. Réponse en retour et boutons Copier | v2.0 | 3/8 | In Progress | - |
 | 9. Partage de skills, tranche A | v2.0 | 0/TBD | Not started | - |
 | 10. Confort des briefs | v2.0 | 0/TBD | Not started | - |
 | 11. Autres IA | v2.0 | 0/TBD | Not started | - |
