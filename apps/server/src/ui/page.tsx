@@ -90,6 +90,14 @@ export function fr(text: string): string {
   return text.replace(/ (?=[:;!?»])/g, " ").replace(/(?<=«) /g, " ");
 }
 
+// The non-affiliation sentence of every footer (app shell and public site, review 2026-12-02: one
+// wording, the locked phase-2 one).
+export function affiliationSentence(productName: string): string {
+  return fr(
+    `${productName} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic.`,
+  );
+}
+
 export type NavKey =
   | "messages"
   | "envoyes"
@@ -320,11 +328,7 @@ export function Page(props: PageProps) {
         </main>
         <footer class="site-footer">
           <div class="wrap wrap--wide">
-            <p>
-              {fr(
-                `${productName} fonctionne avec Claude ; ce service n'est pas affilié à Anthropic.`,
-              )}
-            </p>
+            <p>{affiliationSentence(productName)}</p>
             <div class="footer-links">
               <a href="/securite">Sécurité et confidentialité</a>
               {site?.legalLink ? (

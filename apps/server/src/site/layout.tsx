@@ -4,7 +4,7 @@
 import type { Child } from "hono/jsx";
 import { BrandMark } from "../ui/brand.tsx";
 import { Button } from "../ui/components.tsx";
-import { fr, renderPage } from "../ui/page.tsx";
+import { affiliationSentence, fr, renderPage } from "../ui/page.tsx";
 import {
   currentTheme,
   currentThemeSwitch,
@@ -124,7 +124,7 @@ export function SitePage(props: SitePageProps) {
               <BrandMark />
               <span>{productName}</span>
             </a>
-            <p>{fr("Fonctionne avec Claude. Non affilié à Anthropic.")}</p>
+            <p>{affiliationSentence(productName)}</p>
             <div class="footer-links">
               <a href={`${publicBaseUrl}/securite`}>
                 Sécurité et confidentialité
