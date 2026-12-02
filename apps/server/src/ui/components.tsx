@@ -1,7 +1,10 @@
 // Shared hono/jsx components of the design system (UI-SPEC "Shared Components"). Class names
 // match public/assets/relay.css. Every string is escaped by hono/jsx; no component ever
 // accepts a style prop, because the pages run under a CSP without inline styles.
+import { type SkillFlag, scanSkill, splitLines } from "@relay/shared";
 import type { Child } from "hono/jsx";
+import { SKILL_FLAG_LABELS } from "../read/skill-text.ts";
+import { fr } from "./typography.ts";
 
 export type IconName =
   | "info"
@@ -805,5 +808,120 @@ export function Details(props: { summary: string; children?: Child }) {
       </summary>
       <div class="details-body">{props.children}</div>
     </details>
+  );
+}
+
+// The raw text of a skill (plan 09-04, UI-SPEC D135): a labelled group in the Untrusted frame with
+// an ordered list, one item per line of the canonical text (the final line feed is not a line).
+// The text is escaped, never Markdown, never HTML: no link, no image, no heading, no script. An
+// invisible character becomes a visible [U+XXXX] marker; a line a flag points at carries the word
+// « signalée » so that the flag never relies on colour. The item ids (L1, L2, ...) are the targets
+// of the flag links.
+export function SkillSource(props: {
+  text: string;
+  label: string;
+  // The flags of the text; computed here when the page did not already.
+  flags?: readonly SkillFlag[];
+}) {
+  const flagged = new Set(
+    (props.flags ?? scanSkill(props.text)).map((flag) => flag.line),
+  );
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: UI-SPEC "Untrusted": a labelled group around text, not a form control set
+    <div role="group" aria-label={props.label} class="untrusted">
+      <p class="untrusted-label">
+        <Icon name="user" />
+        {props.label}
+      </p>
+      <ol class="skill-source">
+        {splitLines(props.text).map((line, index) => (
+          <li class="skill-line" id={`L${index + 1}`}>
+            {flagged.has(index + 1) ? (
+              <>
+                <span class="marker">signalée</span>{" "}
+              </>
+            ) : null}
+            {markInvisible(line)}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const FLAG_LIST_CAP = 200;
+
+// The flags of a skill (D136): what the heuristic scan found, never a verdict. With none, one
+// neutral sentence (no tick, no success tone, no « sûr »). At most 200 are listed.
+export function SkillFlags(props: { flags: readonly SkillFlag[] }) {
+  const total = props.flags.length;
+  const shown = props.flags.slice(0, FLAG_LIST_CAP);
+  return (
+    <section aria-labelledby="signalements" class="flow-section">
+      <h2 id="signalements">{`Signalements (${total})`}</h2>
+      {total === 0 ? (
+        <p>{fr("Aucun motif connu trouvé. Cette analyse ne garantit rien.")}</p>
+      ) : (
+        <>
+          <p>
+            {fr(
+              "Cette analyse cherche quelques motifs connus. Elle ne garantit rien : une skill sans signalement peut quand même être dangereuse.",
+            )}
+          </p>
+          <ul class="scope-list">
+            {shown.map((flag) => (
+              <li>
+                <a href={`#L${flag.line}`}>{`Ligne ${flag.line}`}</a>
+                {fr(` : ${SKILL_FLAG_LABELS[flag.code]}`)}
+              </li>
+            ))}
+            {total > shown.length ? (
+              <li>{`… et ${total - shown.length} autres signalements`}</li>
+            ) : null}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+// The manifest of a skill (D137): the file, its size, the SHA-256 the server computed over the exact
+// bytes and who computed it. `copyId` switches the copy button on (a fixed slug chosen by the page);
+// the sender's confirmation page never passes it (phase 8, C13).
+export function SkillManifest(props: {
+  sizeBytes: number;
+  sha256: string;
+  productName: string;
+  copyId?: string;
+}) {
+  const size = String(props.sizeBytes).replace(
+    /\B(?=(\d{3})+(?!\d))/g,
+    "\u00a0",
+  );
+  return (
+    <DefinitionList
+      items={[
+        { term: "Fichier", detail: "SKILL.md" },
+        { term: "Taille", detail: `${size} octets` },
+        {
+          term: "Empreinte SHA-256",
+          detail: (
+            <CommandBlock
+              label="SHA-256 de SKILL.md"
+              text={props.sha256}
+              id={props.copyId}
+              copy={props.copyId !== undefined}
+              copyWhat="l'empreinte"
+            />
+          ),
+        },
+        {
+          term: "Calculée par",
+          detail: fr(
+            `${props.productName}, au moment de l'envoi. Elle n'est pas signée par l'expéditeur.`,
+          ),
+        },
+      ]}
+    />
   );
 }

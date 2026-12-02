@@ -12,6 +12,8 @@ import {
   CANON_VERSION,
   canonicalBriefMarkdown,
   type MessageContent,
+  scanSkill,
+  validateSkill,
 } from "@relay/shared";
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
@@ -54,6 +56,9 @@ import {
   DefinitionList,
   Details,
   EmailAddress,
+  SkillFlags,
+  SkillManifest,
+  SkillSource,
   UntrustedBlock,
   UntrustedInline,
 } from "../ui/components.tsx";
@@ -263,6 +268,34 @@ const COPY = {
       action: "Retour aux messages",
     },
   },
+  // The skill variant (plan 09-04, UI-SPEC D143): a held skill of one file. Everything not listed
+  // here is the copy above.
+  skill: {
+    heading: "Confirmer l'envoi de cette skill ?",
+    lead: "Rien ne part tant que vous n'avez pas confirmé.",
+    destinedTo: "Cette skill est destinée à",
+    nameLabel: "Nom",
+    warning: {
+      lead: "Vérifiez que c'est bien votre skill.",
+      body: "Si votre Claude a recopié la skill, il a pu en changer une partie ou y glisser une consigne lue ailleurs. Comparez le texte et l'empreinte avec votre fichier avant de l'envoyer.",
+    },
+    textHeading: "Skill qui serait envoyée",
+    sourceLabel: "Texte brut de SKILL.md, contenu non vérifié",
+    ifConfirm: (email: string) =>
+      `Si vous confirmez : la skill part vers ${email}, exactement comme elle est affichée. Votre contact l'examine sur une page web avant de décider de l'installer. Vous pourrez la retirer plus tard.`,
+    decision: (size: string, email: string) =>
+      `Vous confirmez l'envoi de cette skill (${size}) à ${email}.`,
+    cancel: "Annuler l'envoi",
+    confirm: "Envoyer la skill",
+    whyBody:
+      "Une skill que vous envoyez sera suivie par le Claude de votre contact dans toutes ses conversations. Si votre Claude l'a recopiée, il a pu en changer une partie. C'est pourquoi chaque partage attend votre confirmation sur cette page. Aucun outil du service ne peut la donner à votre place.",
+    capLead: "La skill n'a pas pu partir.",
+    cannotLeave: {
+      heading: "Cette skill ne peut plus partir",
+      body: "Ce destinataire n'est plus l'un de vos contacts, ou la skill ne respecte plus les règles. Rien n'est parti.",
+      action: "Voir mes contacts",
+    },
+  },
   cannotLeave: {
     heading: "Cet envoi ne peut plus partir",
     body: "Ce destinataire n'est plus l'un de vos contacts. Rien n'est parti.",
@@ -281,6 +314,10 @@ function when(ms: number): string {
 
 function characters(count: number): string {
   return `${fmtInt(count)} ${plural(count, "caractère", "caractères")}`;
+}
+
+function octets(count: number): string {
+  return `${fmtInt(count)} ${plural(count, "octet", "octets")}`;
 }
 
 // One pending_decision line per POST outcome: closed enum, method, route template and status only.
@@ -446,8 +483,17 @@ function unreadable(c: Ctx): Promise<Response> {
 }
 
 // 409: the recipient is no longer one of the user's contacts. The request has been closed.
-function cannotLeave(c: Ctx, reply = false): Promise<Response> {
-  const copy = reply ? COPY.reply.cannotLeave : COPY.cannotLeave;
+function cannotLeave(
+  c: Ctx,
+  kind: MessageContent["kind"] = "brief",
+): Promise<Response> {
+  const reply = kind === "reply";
+  const copy =
+    kind === "reply"
+      ? COPY.reply.cannotLeave
+      : kind === "skill"
+        ? COPY.skill.cannotLeave
+        : COPY.cannotLeave;
   return renderPage(
     <PlainPage
       productName={c.env.PRODUCT_NAME}
@@ -489,6 +535,19 @@ function PendingPage(props: {
   const invitation = view.kind === "invitation" ? view : null;
   const contact = view.kind === "pending" ? view : null;
   const isReply = content.kind === "reply";
+  // A held skill (plan 09-04): the exact text, its flags and its manifest instead of the brief parts.
+  const skillText = content.kind === "skill" ? content.skill.text : null;
+  const isSkill = skillText !== null;
+  const skillName =
+    skillText === null
+      ? null
+      : (() => {
+          const checked = validateSkill(skillText);
+          return checked.ok ? checked.skill.name : null;
+        })();
+  const skillFlags = skillText === null ? [] : scanSkill(skillText);
+  const skillBytes =
+    skillText === null ? 0 : new TextEncoder().encode(skillText).length;
   // The message a held reply answers, as the replier received it; null fields when it can no longer
   // be read (the reply then says so and cannot leave).
   const parent = contact?.reply ?? null;
@@ -500,7 +559,7 @@ function PendingPage(props: {
     (total, part) => total + countInvisible(part.text),
     0,
   );
-  const size = characters(view.sizeChars);
+  const size = isSkill ? octets(skillBytes) : characters(view.sizeChars);
   return (
     <Page title={PAGE_TITLE} productName={productName} shell="focus">
       <div class="flow-page">
@@ -510,19 +569,43 @@ function PendingPage(props: {
             id={CAP_ALERT_ID}
             tabindex={-1}
             autofocus
-            lead={fr(isReply ? COPY.reply.capLead : COPY.cap.lead)}
+            lead={fr(
+              isSkill
+                ? COPY.skill.capLead
+                : isReply
+                  ? COPY.reply.capLead
+                  : COPY.cap.lead,
+            )}
           >
             <p>{fr(refusal.sentence)}</p>
             <p>{fr(refusal.closing)}</p>
           </Alert>
         ) : null}
-        <h1>{fr(isReply ? COPY.reply.heading : COPY.heading)}</h1>
+        <h1>
+          {fr(
+            isSkill
+              ? COPY.skill.heading
+              : isReply
+                ? COPY.reply.heading
+                : COPY.heading,
+          )}
+        </h1>
         <p>
-          {fr(isReply ? COPY.reply.lead(productName) : COPY.lead(productName))}
+          {fr(
+            isSkill
+              ? COPY.skill.lead
+              : isReply
+                ? COPY.reply.lead(productName)
+                : COPY.lead(productName),
+          )}
         </p>
         <Card>
           <p class="caption">
-            {isReply ? COPY.reply.destinedTo : COPY.destinedTo}
+            {isSkill
+              ? COPY.skill.destinedTo
+              : isReply
+                ? COPY.reply.destinedTo
+                : COPY.destinedTo}
           </p>
           <p class="account-name">
             <EmailAddress
@@ -583,7 +666,16 @@ function PendingPage(props: {
                 term: COPY.validUntil,
                 detail: <Moment at={view.expiresAt} withTime />,
               },
-              { term: COPY.size, detail: size },
+              ...(isSkill
+                ? skillName === null
+                  ? []
+                  : [
+                      {
+                        term: COPY.skill.nameLabel,
+                        detail: <UntrustedInline text={skillName} />,
+                      },
+                    ]
+                : [{ term: COPY.size, detail: size }]),
             ]}
           />
         </Card>
@@ -597,7 +689,12 @@ function PendingPage(props: {
             {fr(COPY.reply.warning.body)}
           </Alert>
         ) : null}
-        {contact?.sameSender && !isReply ? (
+        {isSkill ? (
+          <Alert kind="warn" lead={fr(COPY.skill.warning.lead)}>
+            {fr(COPY.skill.warning.body)}
+          </Alert>
+        ) : null}
+        {contact?.sameSender && !isReply && !isSkill ? (
           <Alert kind="warn" lead={fr(COPY.sameSender.lead)}>
             {fr(COPY.sameSender.body)}
           </Alert>
@@ -607,20 +704,41 @@ function PendingPage(props: {
             {fr(COPY.invisible.body)}
           </Alert>
         )}
-        <section class="flow-section">
-          <h2>{isReply ? COPY.reply.textHeading : COPY.textHeading}</h2>
-          <p>{fr(COPY.textLine)}</p>
-          <UntrustedBlock author="self-claude" parts={parts} />
-        </section>
-        <Details summary={COPY.technical.summary}>
-          <CommandBlock
-            label={COPY.technical.label}
-            text={view.sha256}
-            hint={COPY.technical.hint}
-            copy={false}
-          />
-          <p>{fr(COPY.technical.sentence)}</p>
-        </Details>
+        {skillText !== null ? (
+          <>
+            <SkillFlags flags={skillFlags} />
+            <section class="flow-section">
+              <h2>{COPY.skill.textHeading}</h2>
+              <SkillManifest
+                sizeBytes={skillBytes}
+                sha256={view.sha256}
+                productName={productName}
+              />
+              <SkillSource
+                text={skillText}
+                label={COPY.skill.sourceLabel}
+                flags={skillFlags}
+              />
+            </section>
+          </>
+        ) : (
+          <>
+            <section class="flow-section">
+              <h2>{isReply ? COPY.reply.textHeading : COPY.textHeading}</h2>
+              <p>{fr(COPY.textLine)}</p>
+              <UntrustedBlock author="self-claude" parts={parts} />
+            </section>
+            <Details summary={COPY.technical.summary}>
+              <CommandBlock
+                label={COPY.technical.label}
+                text={view.sha256}
+                hint={COPY.technical.hint}
+                copy={false}
+              />
+              <p>{fr(COPY.technical.sentence)}</p>
+            </Details>
+          </>
+        )}
         <section class="consequences">
           <h2>{COPY.consequencesHeading}</h2>
           <ul class="scope-list">
@@ -628,9 +746,11 @@ function PendingPage(props: {
               {fr(
                 invitation
                   ? COPY.invitation.ifConfirm(productName)
-                  : isReply
-                    ? COPY.reply.ifConfirm(contact?.recipient.email ?? "")
-                    : COPY.ifConfirm(contact?.recipient.email ?? ""),
+                  : isSkill
+                    ? COPY.skill.ifConfirm(contact?.recipient.email ?? "")
+                    : isReply
+                      ? COPY.reply.ifConfirm(contact?.recipient.email ?? "")
+                      : COPY.ifConfirm(contact?.recipient.email ?? ""),
               )}
             </li>
             <li>{fr(COPY.ifCancel)}</li>
@@ -641,21 +761,30 @@ function PendingPage(props: {
           {fr(
             invitation
               ? COPY.invitation.decision(size, invitation.address)
-              : (isReply ? COPY.reply.decision : COPY.decision)(
-                  size,
-                  contact?.recipient.email ?? "",
-                ),
+              : (isSkill
+                  ? COPY.skill.decision
+                  : isReply
+                    ? COPY.reply.decision
+                    : COPY.decision)(size, contact?.recipient.email ?? ""),
           )}
         </p>
         <div class="actions actions--pair">
           <form method="post" action={`${action}/annuler`}>
             <Button variant="secondary">
-              {isReply ? COPY.reply.cancel : COPY.cancel}
+              {isSkill
+                ? COPY.skill.cancel
+                : isReply
+                  ? COPY.reply.cancel
+                  : COPY.cancel}
             </Button>
           </form>
           <form method="post" action={`${action}/envoyer`}>
             <Button variant="primary">
-              {isReply ? COPY.reply.confirm : COPY.confirm}
+              {isSkill
+                ? COPY.skill.confirm
+                : isReply
+                  ? COPY.reply.confirm
+                  : COPY.confirm}
             </Button>
           </form>
         </div>
@@ -669,9 +798,11 @@ function PendingPage(props: {
         <Details summary={COPY.why.summary}>
           <p>
             {fr(
-              isReply
-                ? COPY.reply.whyBody
-                : COPY.why.body(fmtDuration(TAINT_TTL_MS)),
+              isSkill
+                ? COPY.skill.whyBody
+                : isReply
+                  ? COPY.reply.whyBody
+                  : COPY.why.body(fmtDuration(TAINT_TTL_MS)),
             )}
           </p>
           <p>
@@ -884,10 +1015,7 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
     // the message a reply answers is no longer open:
     // the request is closed and nothing leaves.
     await markRecipientInvalid(c.env.DB, id, userId, Date.now());
-    return logged(
-      "recipient_invalid",
-      await cannotLeave(c, view.content.kind === "reply"),
-    );
+    return logged("recipient_invalid", await cannotLeave(c, view.content.kind));
   }
   // The text that is sent is the text that was hashed and shown.
   if (prepared.prepared.digest.sha256 !== view.sha256) {
@@ -937,10 +1065,7 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   // Any other refusal, « reply_unavailable » included (the parent was recalled between the
   // preparation and the insert): nothing left, the request is closed.
   await markRecipientInvalid(c.env.DB, id, userId, Date.now());
-  return logged(
-    "recipient_invalid",
-    await cannotLeave(c, view.content.kind === "reply"),
-  );
+  return logged("recipient_invalid", await cannotLeave(c, view.content.kind));
 }
 
 // The closing sentence of a refusal by the 24-hour cap of invitations: the instant the next

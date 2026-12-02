@@ -26,6 +26,7 @@ import {
   ThemeMeta,
   ThemeSwitch,
 } from "./theme.tsx";
+import { fr } from "./typography.ts";
 
 export const CSP_PAGE =
   "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -119,11 +120,8 @@ export async function renderPage(
   });
 }
 
-// French typography for new strings: a no-break space (U+00A0, never U+202F which the font
-// lacks) before : ; ! ? » and after «. Not applied to the locked Phase 1 strings (UI-SPEC D11).
-export function fr(text: string): string {
-  return text.replace(/ (?=[:;!?»])/g, " ").replace(/(?<=«) /g, " ");
-}
+// French typography for new strings (module typography.ts, shared with the components).
+export { fr };
 
 // The non-affiliation sentence of the app footer (locked phase-2 wording). The public site keeps the
 // brief's short sentence per D108 (review pass 2, 2026-12-02, reverses pass 1's unification).

@@ -19,6 +19,8 @@ const COPY = {
   tag: "À confirmer",
   // A held reply (plan 08-03, UI-SPEC D120, D126): a plain tag after the status tag.
   replyTag: "Réponse",
+  // A held skill (plan 09-04, UI-SPEC D134): the same plain tag.
+  skillTag: "Skill",
   preparedOn: "Préparé le",
   validUntil: "Valable jusqu'au",
   action: "Examiner l'envoi",
@@ -100,12 +102,14 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
                   headingLevel={2}
                   title={row.recipientEmail ?? COPY.invitationUnreadable}
                   tag={
-                    row.kind === "reply" ? (
+                    row.kind === "reply" || row.kind === "skill" ? (
                       <div>
                         <Tag variant="attention" icon="mail">
                           {COPY.tag}
                         </Tag>{" "}
-                        <Tag>{COPY.replyTag}</Tag>
+                        <Tag>
+                          {row.kind === "skill" ? COPY.skillTag : COPY.replyTag}
+                        </Tag>
                       </div>
                     ) : (
                       <Tag variant="attention" icon="mail">

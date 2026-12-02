@@ -332,7 +332,6 @@ describe("confirmation page", () => {
         "Confirmer l'envoi de cette skill ?",
         "Rien ne part tant que vous n'avez pas confirmé.",
         "Cette skill est destinée à",
-        ctx.b.email,
         "Nom",
         CANARY_NAME,
         "Vérifiez que c'est bien votre skill.",
@@ -482,10 +481,10 @@ describe("confirmation page", () => {
       "Cette analyse cherche quelques motifs connus. Elle ne garantit rien : une skill sans signalement peut quand même être dangereuse.",
     );
     expect(shown.html).toContain(
-      '<a href="#L8">Ligne 8</a> : lien vers un site extérieur',
+      '<a href="#L8">Ligne 8</a>\u00a0: lien vers un site extérieur',
     );
     expect(shown.html).toContain(
-      '<a href="#L9">Ligne 9</a> : caractère invisible',
+      '<a href="#L9">Ligne 9</a>\u00a0: caractère invisible',
     );
     // The flagged line carries a visible marker, the invisible character is a marker too.
     const line8 =

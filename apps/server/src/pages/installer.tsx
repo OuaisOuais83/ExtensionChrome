@@ -172,6 +172,10 @@ const NOTIFY = {
   // same refusal. Its title is the one of the tool (reply_to_message).
   approvalReply:
     "Même consigne pour l'outil « Répondre à un message reçu » : ne choisissez jamais « Toujours autoriser », pour que chaque réponse envoyée en votre nom reste validée par vous.",
+  // Phase 9 (plan 09-04, S24): the skill tool also sends in the person's name; its title is the one of
+  // the tool (share_skill).
+  approvalSkill:
+    "Même consigne pour l'outil « Partager une skill avec un contact » : ne choisissez jamais « Toujours autoriser », pour qu'aucune skill ne parte en votre nom sans votre confirmation.",
   approvalAccess:
     "Si Claude ne vérifie pas vos messages au début d'une conversation, réglez aussi l'accès aux outils de {PRODUCT_NAME} sur « Toujours disponible ».",
   codeSummary: "Dans Claude Code",
@@ -185,6 +189,8 @@ const NOTIFY = {
     "N'ajoutez jamais l'outil d'envoi « {SEND_RULE} » à cette liste : Claude Code doit continuer à vous demander avant chaque envoi.",
   codeRuleReply:
     "N'ajoutez pas non plus l'outil de réponse « {REPLY_RULE} » : Claude Code doit aussi vous demander avant chaque réponse envoyée.",
+  codeRuleSkill:
+    "N'ajoutez pas non plus l'outil de partage de skill « {SKILL_RULE} » : Claude Code doit aussi vous demander avant chaque partage.",
   codeStop: "Pour arrêter, retirez la phrase de ~/.claude/CLAUDE.md.",
   computerHeading: "Sur votre ordinateur",
   computerBody:
@@ -201,6 +207,7 @@ export function ApprovalDetails(props: { env: Pick<Env, "PRODUCT_NAME"> }) {
       <p>{fr(fill(NOTIFY.approvalBody, values))}</p>
       <p>{fr(NOTIFY.approvalSend)}</p>
       <p>{fr(NOTIFY.approvalReply)}</p>
+      <p>{fr(NOTIFY.approvalSkill)}</p>
       <p>{fr(fill(NOTIFY.approvalAccess, values))}</p>
     </Details>
   );
@@ -429,6 +436,14 @@ export function InstallerPage(props: InstallerPageProps) {
                 NOTIFY.codeRuleReply.replace(
                   "{REPLY_RULE}",
                   `mcp__${connectorSlug(env)}__reply_to_message`,
+                ),
+              )}
+            </p>
+            <p>
+              {fr(
+                NOTIFY.codeRuleSkill.replace(
+                  "{SKILL_RULE}",
+                  `mcp__${connectorSlug(env)}__share_skill`,
                 ),
               )}
             </p>

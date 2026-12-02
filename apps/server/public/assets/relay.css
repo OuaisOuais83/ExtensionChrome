@@ -1086,6 +1086,30 @@ main:focus {
   white-space: nowrap;
 }
 
+/* The raw text of a skill (plan 09-04, UI-SPEC D135, D150): an ordered list inside the Untrusted
+   frame, one item per line, the line number in the native marker, muted. Phase-7 tokens only. */
+.skill-source {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  padding-inline-start: calc(var(--space-4) + 4.5ch);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.skill-line {
+  min-height: 1lh;
+  scroll-margin-block: var(--space-6);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.skill-line::marker {
+  color: var(--color-muted);
+}
+
 /* The text to copy: Geist like every control, never mono. Read-only, focusable, scrolls inside */
 .copyfield {
   display: block;
