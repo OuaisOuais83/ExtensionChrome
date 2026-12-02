@@ -174,9 +174,13 @@ export async function decideMessage(
   const statement =
     decision === "accepted"
       ? db.prepare(
+          // canon_v <> 3 (decision S10, T-09-14): a skill is never accepted by this generic
+          // statement. Only the install of the web (a later plan) accepts a skill, in the same
+          // batch that records the install, so no path makes a skill readable without the
+          // bookkeeping that drives the hold of E10.
           `UPDATE message SET state = 'accepted', accepted_at = ?1, accepted_via = 'web'
             WHERE id = ?2 AND recipient_id = ?3 AND state = 'delivered' AND expires_at > ?1
-              AND ciphertext IS NOT NULL`,
+              AND ciphertext IS NOT NULL AND canon_v <> 3`,
         )
       : db.prepare(
           `UPDATE message SET state = 'refused', refused_at = ?1

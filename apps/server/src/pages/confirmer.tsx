@@ -42,6 +42,7 @@ import {
 import { dispatchArrivalPush } from "../core/push.ts";
 import { prepareReply } from "../core/reply.ts";
 import { prepareSend } from "../core/send-message.ts";
+import { prepareSkill } from "../core/skill.ts";
 import { type LogEvent, logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
@@ -837,10 +838,6 @@ function contactCapRefusal(
   };
 }
 
-// A held skill is not released yet: its web confirmation arrives in the next step of plan 09-03.
-// Fail closed meanwhile: the request is closed and nothing leaves.
-const SKILL_NOT_RELEASED = { ok: false, reason: "unknown_recipient" } as const;
-
 export async function confirmerSendPost(c: Ctx): Promise<Response> {
   const gated = await gate(c);
   if ("response" in gated) {
@@ -860,8 +857,9 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   }
   const deps = { db: c.env.DB, ring, senderId: userId };
   // A held reply is prepared again from its parent (every rule of prepareReply: the parent open,
-  // both directed contacts active); a held brief goes through prepareSend as in phase 4. The hash
-  // proof below is the same for both.
+  // both directed contacts active); a held skill from its sealed text and the stored contact
+  // (prepareSkill: every rule of the validator, both directed contacts active, plan 09-03); a held
+  // brief goes through prepareSend as in phase 4. The hash proof below is the same for all three.
   const { content } = view;
   const prepared =
     content.kind === "reply"
@@ -871,7 +869,11 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
           idempotencyKey: view.idemKey ?? undefined,
         })
       : content.kind === "skill"
-        ? SKILL_NOT_RELEASED
+        ? await prepareSkill(deps, {
+            to: view.recipientContactId,
+            text: content.skill.text,
+            idempotencyKey: view.idemKey ?? undefined,
+          })
         : await prepareSend(deps, {
             to: view.recipientContactId,
             brief: content.brief,
