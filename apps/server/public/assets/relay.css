@@ -1511,6 +1511,7 @@ main:focus {
   justify-content: space-between;
   gap: var(--space-3);
   min-height: var(--control-h);
+  padding-block: var(--space-3);
   padding-inline: var(--space-4);
   font-weight: var(--weight-bold);
   cursor: pointer;
