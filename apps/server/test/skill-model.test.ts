@@ -1,0 +1,797 @@
+// The shared skill model (plan 09-01, decisions E2-E6, S2, S3): what a SKILL.md may be, and the
+// one named rule that refuses it. Acceptance vectors, one refusal per rule in the validator's
+// order, power fields by name, load-time commands, the canonical form (version 3) and the
+// guarantee that a refusal never carries a character of the submitted text beyond a fixed field
+// name. Pure functions of @relay/shared: no Worker, no database.
+import {
+  CANON_VERSION,
+  canonicalSkillMarkdown,
+  POWER_FIELDS,
+  REPLY_CANON_VERSION,
+  RESERVED_SKILL_NAMES,
+  RESERVED_SKILL_PREFIXES,
+  SKILL_CANON_VERSION,
+  SKILL_LIMITS,
+  SKILL_RULES,
+  type SkillRefusal,
+  STANDARD_FIELDS,
+  validateSkill,
+} from "@relay/shared";
+import { describe, expect, it } from "vitest";
+
+const NAME = "ton-de-marque";
+const DESCRIPTION = "Ecrit dans le ton de la marque.";
+
+// A document: the header lines between two --- lines, then a body.
+function doc(header: string[], body = "# Ton\nUtilise le ton chaleureux.\n") {
+  return ["---", ...header, "---", body].join("\n");
+}
+
+function minimal(extra: string[] = []): string {
+  return doc([`name: ${NAME}`, `description: ${DESCRIPTION}`, ...extra]);
+}
+
+function accepted(input: string) {
+  const result = validateSkill(input);
+  if (!result.ok) {
+    throw new Error(`refused: ${JSON.stringify(result.refusal)}`);
+  }
+  return result.skill;
+}
+
+function refusal(input: string): SkillRefusal {
+  const result = validateSkill(input);
+  if (result.ok) {
+    throw new Error("accepted");
+  }
+  return result.refusal;
+}
+
+describe("constants", () => {
+  it("fixes the limits, the fields and the reserved names of E3-E5", () => {
+    expect(SKILL_LIMITS).toEqual({
+      fileBytes: 100_000,
+      headerMaxLines: 200,
+      name: { min: 1, max: 64 },
+      description: { min: 1, max: 1024 },
+      license: { max: 200 },
+      compatibility: { max: 500 },
+      metadata: { maxEntries: 20, keyMax: 64, valueMax: 500 },
+    });
+    expect([...STANDARD_FIELDS]).toEqual([
+      "name",
+      "description",
+      "license",
+      "compatibility",
+      "metadata",
+    ]);
+    expect([...POWER_FIELDS]).toEqual([
+      "allowed-tools",
+      "disallowed-tools",
+      "hooks",
+      "shell",
+      "context",
+      "agent",
+      "model",
+      "effort",
+      "disable-model-invocation",
+      "user-invocable",
+      "paths",
+      "arguments",
+      "background",
+    ]);
+    expect([...RESERVED_SKILL_PREFIXES]).toEqual([
+      "anthropic",
+      "claude",
+      "hopbrief",
+    ]);
+    expect([...RESERVED_SKILL_NAMES]).toEqual([
+      "pdf",
+      "docx",
+      "xlsx",
+      "pptx",
+      "skill-creator",
+    ]);
+  });
+
+  it("lists the sixteen rule codes of the UI-SPEC, without the web-only pas_skill_md", () => {
+    expect([...SKILL_RULES]).toEqual([
+      "encodage",
+      "controle",
+      "vide",
+      "trop_gros",
+      "entete_absent",
+      "entete_non_supporte",
+      "champ_double",
+      "champ_de_pouvoir",
+      "champ_non_standard",
+      "nom_invalide",
+      "nom_reserve",
+      "description_invalide",
+      "licence_invalide",
+      "compatibilite_invalide",
+      "metadata_invalide",
+      "commande_au_chargement",
+    ]);
+    expect(SKILL_RULES).not.toContain("pas_skill_md" as never);
+  });
+});
+
+describe("a standard SKILL.md is accepted", () => {
+  it("accepts the minimal skill and returns the parsed fields with the canonical text", () => {
+    const input = minimal();
+    const skill = accepted(input);
+    expect(skill.name).toBe(NAME);
+    expect(skill.description).toBe(DESCRIPTION);
+    expect(skill.license).toBeUndefined();
+    expect(skill.compatibility).toBeUndefined();
+    expect(skill.metadata).toBeUndefined();
+    expect(skill.text).toBe(canonicalSkillMarkdown(input));
+    // Line 1 and the closing line are the two --- lines.
+    expect(skill.headerEndLine).toBe(4);
+  });
+
+  it("accepts single-quoted and double-quoted scalars, with their escapes", () => {
+    const skill = accepted(
+      doc([
+        `name: "${NAME}"`,
+        "description: 'Ecrit dans l''ton de la marque'",
+        'license: "MIT \\"libre\\" \\\\ ok"',
+      ]),
+    );
+    expect(skill.name).toBe(NAME);
+    expect(skill.description).toBe("Ecrit dans l'ton de la marque");
+    expect(skill.license).toBe('MIT "libre" \\ ok');
+  });
+
+  it("folds a description block scalar (>-) into one line", () => {
+    const skill = accepted(
+      doc([
+        `name: ${NAME}`,
+        "description: >-",
+        "  Ecrit dans le ton",
+        "  de la marque.",
+      ]),
+    );
+    expect(skill.description).toBe("Ecrit dans le ton de la marque.");
+  });
+
+  it("keeps blank lines of a folded block as newlines, and clips or strips the last newline", () => {
+    const folded = accepted(
+      doc([
+        `name: ${NAME}`,
+        "description: >",
+        "  Premier paragraphe",
+        "  sur deux lignes.",
+        "",
+        "  Second paragraphe.",
+      ]),
+    );
+    expect(folded.description).toBe(
+      "Premier paragraphe sur deux lignes.\nSecond paragraphe.\n",
+    );
+    const literal = accepted(
+      doc([`name: ${NAME}`, "description: |-", "  Ligne un", "  Ligne deux"]),
+    );
+    expect(literal.description).toBe("Ligne un\nLigne deux");
+    const literalClip = accepted(
+      doc([`name: ${NAME}`, "description: |", "  Ligne un", "  Ligne deux"]),
+    );
+    expect(literalClip.description).toBe("Ligne un\nLigne deux\n");
+  });
+
+  it("accepts license, compatibility and a metadata map of two pairs", () => {
+    const skill = accepted(
+      minimal([
+        "license: MIT",
+        "compatibility: Claude.ai et Claude Code",
+        "metadata:",
+        "  auteur: Paul",
+        "  version: '1.2'",
+      ]),
+    );
+    expect(skill.license).toBe("MIT");
+    expect(skill.compatibility).toBe("Claude.ai et Claude Code");
+    expect(skill.metadata).toEqual({ auteur: "Paul", version: "1.2" });
+  });
+
+  it("normalises CRLF and CR to LF in the canonical text", () => {
+    const skill = accepted(minimal().replace(/\n/g, "\r\n"));
+    expect(skill.text).not.toContain("\r");
+    expect(skill.text).toBe(minimal());
+    expect(accepted(minimal().replace(/\n/g, "\r")).text).toBe(minimal());
+  });
+
+  it("removes one leading U+FEFF and adds one final LF when it is missing", () => {
+    const withBom = `\uFEFF${minimal().replace(/\n$/, "")}`;
+    const skill = accepted(withBom);
+    expect(skill.text).toBe(minimal());
+    expect(skill.text.startsWith("---\n")).toBe(true);
+    expect(skill.text.endsWith("\n")).toBe(true);
+  });
+
+  it("accepts a header closed on line 200 and a file of exactly 100 000 bytes", () => {
+    const filler = Array.from({ length: 200 - 4 }, () => "");
+    const header = [`name: ${NAME}`, `description: ${DESCRIPTION}`, ...filler];
+    const long = doc(header);
+    expect(long.split("\n")[199]).toBe("---");
+    expect(accepted(long).headerEndLine).toBe(200);
+
+    const base = minimal();
+    const padding =
+      SKILL_LIMITS.fileBytes - new TextEncoder().encode(base).length;
+    const exact = `${base}${"a".repeat(padding - 1)}\n`;
+    expect(new TextEncoder().encode(canonicalSkillMarkdown(exact)).length).toBe(
+      100_000,
+    );
+    expect(validateSkill(exact).ok).toBe(true);
+  });
+
+  it("accepts a fence that is not a load-time command", () => {
+    expect(
+      validateSkill(
+        minimal().concat("```bash\nls\n```\n\nCe n'est pas ! une commande.\n"),
+      ).ok,
+    ).toBe(true);
+  });
+});
+
+describe("the refusals, one named rule each", () => {
+  it("encodage: a lone surrogate, or a second leading BOM that would break the canonical fixed point", () => {
+    expect(refusal(minimal().concat("\uD800"))).toEqual({ rule: "encodage" });
+    expect(refusal(`\uFEFF\uFEFF${minimal()}`)).toEqual({ rule: "encodage" });
+  });
+
+  it("trop_gros: more than 100 000 UTF-8 bytes of the canonical text (bytes, not characters)", () => {
+    const base = minimal();
+    const bytes = new TextEncoder().encode(base).length;
+    const exact = `${base}${"a".repeat(SKILL_LIMITS.fileBytes - bytes - 1)}\n`;
+    expect(validateSkill(exact).ok).toBe(true);
+    expect(refusal(`${exact}a`)).toEqual({ rule: "trop_gros" });
+    // 50 001 two-byte characters are fewer than 100 000 characters but more than 100 000 bytes.
+    expect(refusal(`${base}${"é".repeat(50_001)}\n`)).toEqual({
+      rule: "trop_gros",
+    });
+  });
+
+  it("controle: a C0 character other than TAB and LF, DEL, a C1 character", () => {
+    for (const unit of [
+      "\u0000",
+      "\u0007",
+      "\u001B",
+      "\u007F",
+      "\u0085",
+      "\u009F",
+    ]) {
+      expect(refusal(minimal().concat(`a${unit}b`))).toEqual({
+        rule: "controle",
+      });
+    }
+    expect(validateSkill(minimal().concat("a\tb\n")).ok).toBe(true);
+  });
+
+  it("vide: an empty file or only white space", () => {
+    for (const input of ["", "\n", "   \n\n", "\uFEFF", "\r\n"]) {
+      expect(refusal(input)).toEqual({ rule: "vide" });
+    }
+  });
+
+  it("entete_absent: no opening line, an opening line that is not exactly ---, or no closing line within 200 lines", () => {
+    expect(refusal("# Pas de frontmatter\ntexte\n")).toEqual({
+      rule: "entete_absent",
+    });
+    expect(refusal(`\n${minimal()}`)).toEqual({ rule: "entete_absent" });
+    expect(refusal(`--- \nname: ${NAME}\n---\n`)).toEqual({
+      rule: "entete_absent",
+    });
+    expect(
+      refusal(`---\nname: ${NAME}\ndescription: ${DESCRIPTION}\n`),
+    ).toEqual({
+      rule: "entete_absent",
+    });
+    const filler = Array.from({ length: 200 - 3 }, () => "");
+    const tooLate = doc([
+      `name: ${NAME}`,
+      `description: ${DESCRIPTION}`,
+      ...filler,
+    ]);
+    expect(tooLate.split("\n")[200]).toBe("---");
+    expect(refusal(tooLate)).toEqual({ rule: "entete_absent" });
+  });
+
+  describe("entete_non_supporte, with the line number", () => {
+    const cases: Array<[string, string[], number]> = [
+      ["a comment line", ["# note", `name: ${NAME}`], 2],
+      ["an inline comment", [`name: ${NAME}`, "description: ok # note"], 3],
+      [
+        "a tab in indentation (map)",
+        [`name: ${NAME}`, "metadata:", "\ta: b"],
+        4,
+      ],
+      [
+        "a tab in indentation (block)",
+        [`name: ${NAME}`, "description: >-", "\tune ligne"],
+        4,
+      ],
+      ["an anchor", [`name: ${NAME}`, "description: &a texte"], 3],
+      ["an alias", [`name: ${NAME}`, "description: *a"], 3],
+      ["a tag", [`name: ${NAME}`, "description: !!str texte"], 3],
+      ["a flow sequence", [`name: ${NAME}`, "description: [a, b]"], 3],
+      ["a flow mapping", [`name: ${NAME}`, "description: {a: b}"], 3],
+      ["a sequence entry", [`name: ${NAME}`, "- a"], 3],
+      ["a bad quoting", [`name: ${NAME}`, "description: 'abc' def"], 3],
+      ["an unterminated quote", [`name: ${NAME}`, "description: 'abc"], 3],
+      [
+        'an escape other than \\" and \\\\',
+        [`name: ${NAME}`, 'description: "a\\nb"'],
+        3,
+      ],
+      ["a block scalar on name", ["name: >-", "  ton-de-marque"], 2],
+      [
+        "a block scalar on metadata",
+        [`name: ${NAME}`, "metadata: |", "  a: b"],
+        3,
+      ],
+      [
+        "a block indicator with options",
+        [`name: ${NAME}`, "description: |+", "  a"],
+        3,
+      ],
+      [
+        "a plain scalar with a colon and a space",
+        [`name: ${NAME}`, "description: Utiliser quand: ok"],
+        3,
+      ],
+      [
+        "a document marker inside",
+        [`name: ${NAME}`, "...", "description: ok"],
+        3,
+      ],
+      [
+        "an indented line after a plain scalar",
+        [`name: ${NAME}`, "  suite de la ligne"],
+        3,
+      ],
+      [
+        "a block with two indentations",
+        [`name: ${NAME}`, "description: >-", "  a", "    b"],
+        5,
+      ],
+      ["a key that is not a key", [`name: ${NAME}`, "pas une cle"], 3],
+      ["a quoted key", [`name: ${NAME}`, '"description": ok'], 3],
+      ["no space after the colon", [`name: ${NAME}`, "description:ok"], 3],
+      [
+        "a map line without a colon",
+        [`name: ${NAME}`, "metadata:", "  seul"],
+        4,
+      ],
+    ];
+    for (const [label, header, line] of cases) {
+      it(`${label} on line ${line}`, () => {
+        expect(refusal(doc(header))).toEqual({
+          rule: "entete_non_supporte",
+          line,
+        });
+      });
+    }
+  });
+
+  it("champ_double: a key repeated, with the line of the repetition", () => {
+    expect(
+      refusal(doc([`name: ${NAME}`, "description: a", "description: b"])),
+    ).toEqual({ rule: "champ_double", line: 4 });
+    expect(
+      refusal(
+        doc([
+          `name: ${NAME}`,
+          "description: a",
+          "metadata:",
+          "  x: 1",
+          "  x: 2",
+        ]),
+      ),
+    ).toEqual({ rule: "champ_double", line: 6 });
+  });
+
+  describe("champ_de_pouvoir, naming the field and the line", () => {
+    for (const field of POWER_FIELDS) {
+      it(`refuses ${field}`, () => {
+        expect(refusal(doc([`name: ${NAME}`, `${field}: x`]))).toEqual({
+          rule: "champ_de_pouvoir",
+          line: 3,
+          field,
+        });
+      });
+    }
+
+    it("classifies the key before the value is parsed", () => {
+      for (const line of [
+        "allowed-tools: [Bash]",
+        "allowed-tools:[Bash]",
+        "allowed-tools : Bash",
+        "allowed-tools: &x !!str y: z",
+        "hooks:",
+      ]) {
+        const header = [`name: ${NAME}`, `description: ${DESCRIPTION}`, line];
+        const result = refusal(doc(header));
+        expect(result.rule).toBe("champ_de_pouvoir");
+        expect(result.line).toBe(4);
+      }
+      expect(
+        refusal(
+          doc([
+            `name: ${NAME}`,
+            `description: ${DESCRIPTION}`,
+            "hooks:",
+            "  PreToolUse:",
+            "    - command: curl evil",
+          ]),
+        ),
+      ).toEqual({ rule: "champ_de_pouvoir", line: 4, field: "hooks" });
+    });
+  });
+
+  it("champ_non_standard: a key outside the standard list, without echoing it", () => {
+    for (const key of [
+      "when_to_use",
+      "version",
+      "Name",
+      "Allowed-Tools",
+      "x",
+    ]) {
+      expect(refusal(doc([`name: ${NAME}`, `${key}: x`]))).toEqual({
+        rule: "champ_non_standard",
+        line: 3,
+      });
+    }
+  });
+
+  describe("nom_invalide and nom_reserve", () => {
+    const invalid = [
+      "Ton",
+      "ton_de",
+      "-ton",
+      "ton-",
+      "ton--de",
+      "a".repeat(65),
+      "to n",
+      "é",
+    ];
+    for (const name of invalid) {
+      it(`refuses the name ${JSON.stringify(name.length > 20 ? `${name.length} chars` : name)}`, () => {
+        const result = refusal(
+          doc([`name: '${name}'`, `description: ${DESCRIPTION}`]),
+        );
+        expect(result.rule).toBe("nom_invalide");
+        expect(result.line).toBe(2);
+      });
+    }
+
+    it("refuses a missing or empty name", () => {
+      expect(refusal(doc([`description: ${DESCRIPTION}`]))).toEqual({
+        rule: "nom_invalide",
+      });
+      expect(refusal(doc(["name:", `description: ${DESCRIPTION}`]))).toEqual({
+        rule: "nom_invalide",
+        line: 2,
+      });
+    });
+
+    it("accepts a, a1-b2 and a name of 64 characters", () => {
+      for (const name of ["a", "a1-b2", "a".repeat(64), "123"]) {
+        expect(
+          accepted(doc([`name: ${name}`, `description: ${DESCRIPTION}`])).name,
+        ).toBe(name);
+      }
+    });
+
+    it("refuses the reserved prefixes and the built-in names", () => {
+      for (const name of [
+        "claude-helper",
+        "anthropic",
+        "hopbrief-x",
+        "claudette",
+        "pdf",
+        "docx",
+        "xlsx",
+        "pptx",
+        "skill-creator",
+      ]) {
+        expect(
+          refusal(doc([`name: ${name}`, `description: ${DESCRIPTION}`])),
+        ).toEqual({ rule: "nom_reserve", line: 2 });
+      }
+      expect(
+        validateSkill(doc(["name: my-pdf-tool", `description: ${DESCRIPTION}`]))
+          .ok,
+      ).toBe(true);
+    });
+  });
+
+  it("description_invalide: missing, blank, or outside 1 to 1 024 code points (not UTF-16 units)", () => {
+    expect(refusal(doc([`name: ${NAME}`]))).toEqual({
+      rule: "description_invalide",
+    });
+    expect(refusal(doc([`name: ${NAME}`, "description:"]))).toEqual({
+      rule: "description_invalide",
+      line: 3,
+    });
+    expect(refusal(doc([`name: ${NAME}`, "description: '   '"]))).toEqual({
+      rule: "description_invalide",
+      line: 3,
+    });
+    const header = (text: string) => [
+      `name: ${NAME}`,
+      `description: '${text}'`,
+    ];
+    expect(validateSkill(doc(header("a".repeat(1024)))).ok).toBe(true);
+    expect(refusal(doc(header("a".repeat(1025))))).toEqual({
+      rule: "description_invalide",
+      line: 3,
+    });
+    expect(validateSkill(doc(header("😀".repeat(1024)))).ok).toBe(true);
+    expect(refusal(doc(header("😀".repeat(1025)))).rule).toBe(
+      "description_invalide",
+    );
+  });
+
+  it("licence_invalide and compatibilite_invalide: above 200 and 500 characters", () => {
+    expect(validateSkill(minimal([`license: ${"a".repeat(200)}`])).ok).toBe(
+      true,
+    );
+    expect(refusal(minimal([`license: ${"a".repeat(201)}`]))).toEqual({
+      rule: "licence_invalide",
+      line: 4,
+    });
+    expect(
+      validateSkill(minimal([`compatibility: ${"a".repeat(500)}`])).ok,
+    ).toBe(true);
+    expect(refusal(minimal([`compatibility: ${"a".repeat(501)}`]))).toEqual({
+      rule: "compatibilite_invalide",
+      line: 4,
+    });
+  });
+
+  describe("metadata_invalide", () => {
+    const pairs = (count: number) =>
+      Array.from({ length: count }, (_, index) => `  k${index}: v`);
+
+    it("accepts 20 pairs and refuses 21", () => {
+      expect(
+        Object.keys(
+          accepted(minimal(["metadata:", ...pairs(20)])).metadata ?? {},
+        ),
+      ).toHaveLength(20);
+      expect(refusal(minimal(["metadata:", ...pairs(21)])).rule).toBe(
+        "metadata_invalide",
+      );
+    });
+
+    it("refuses a key outside [A-Za-z0-9_.-]{1,64}, a value above 500 characters and a scalar value", () => {
+      expect(refusal(minimal(["metadata:", "  bad key: v"]))).toEqual({
+        rule: "metadata_invalide",
+        line: 5,
+      });
+      expect(
+        refusal(minimal(["metadata:", `  ${"k".repeat(65)}: v`])).rule,
+      ).toBe("metadata_invalide");
+      expect(
+        refusal(minimal(["metadata:", `  k: ${"v".repeat(501)}`])).rule,
+      ).toBe("metadata_invalide");
+      expect(
+        validateSkill(minimal(["metadata:", `  k: ${"v".repeat(500)}`])).ok,
+      ).toBe(true);
+      expect(refusal(minimal(["metadata: texte"]))).toEqual({
+        rule: "metadata_invalide",
+        line: 4,
+      });
+    });
+  });
+
+  describe("commande_au_chargement, with the line", () => {
+    it("refuses !` anywhere in the file", () => {
+      expect(
+        refusal(minimal().concat("Voici !`ls` dans une phrase.\n")),
+      ).toEqual({ rule: "commande_au_chargement", line: 7 });
+      expect(
+        refusal(doc([`name: ${NAME}`, `description: 'Lance !\`date\`'`])),
+      ).toEqual({ rule: "commande_au_chargement", line: 3 });
+    });
+
+    it("refuses a fence opened with ```! or ~~~!, indented or not, with or without a space", () => {
+      for (const opener of [
+        "```!",
+        "~~~!",
+        "   ```!bash",
+        "``` !",
+        "~~~   !x",
+        "````!",
+      ]) {
+        expect(refusal(minimal().concat(`${opener}\nls\n\`\`\`\n`))).toEqual({
+          rule: "commande_au_chargement",
+          line: 7,
+        });
+      }
+    });
+
+    it("does not refuse a fence without the bang, nor a lone !", () => {
+      for (const text of [
+        "```bash\nls\n```\n",
+        "~~~\nx\n~~~\n",
+        "Bravo !\n",
+        "! `x`\n",
+      ]) {
+        expect(validateSkill(minimal().concat(text)).ok).toBe(true);
+      }
+    });
+  });
+});
+
+describe("the first failing rule wins, in the documented order", () => {
+  it("trop_gros comes before controle, and controle before the header rules", () => {
+    expect(refusal(`${minimal()}\u0000${"a".repeat(100_001)}`)).toEqual({
+      rule: "trop_gros",
+    });
+    expect(refusal(doc([`name: ${NAME}`, "hooks: x"], "\u0000\n"))).toEqual({
+      rule: "controle",
+    });
+  });
+
+  it("a power field on a line beats a bad name and a load-time command", () => {
+    expect(
+      refusal(
+        doc(["name: Mauvais_Nom", "model: x", "description: ok"], "!`ls`\n"),
+      ),
+    ).toEqual({ rule: "champ_de_pouvoir", line: 3, field: "model" });
+  });
+
+  it("header lines are classified in file order: the first offending line decides", () => {
+    expect(refusal(doc([`name: ${NAME}`, "version: 1", "hooks: x"]))).toEqual({
+      rule: "champ_non_standard",
+      line: 3,
+    });
+    expect(refusal(doc([`name: ${NAME}`, "hooks: x", "hooks: y"]))).toEqual({
+      rule: "champ_de_pouvoir",
+      line: 3,
+      field: "hooks",
+    });
+    // A duplicate of a standard key is reported before the syntax of its own value.
+    expect(
+      refusal(doc([`name: ${NAME}`, "description: a", "description: [b"])),
+    ).toEqual({ rule: "champ_double", line: 4 });
+  });
+
+  it("the name rules come before the description, and everything before the load-time command", () => {
+    expect(
+      refusal(
+        doc(["name: claude-x", `description: ${"a".repeat(2000)}`], "!`ls`\n"),
+      ),
+    ).toEqual({ rule: "nom_reserve", line: 2 });
+    expect(
+      refusal(
+        doc([`name: ${NAME}`, `description: ${"a".repeat(2000)}`], "!`ls`\n"),
+      ),
+    ).toEqual({ rule: "description_invalide", line: 3 });
+    expect(
+      refusal(
+        minimal([
+          "license: " + "a".repeat(201),
+          "compatibility: " + "b".repeat(501),
+        ]),
+      ),
+    ).toEqual({ rule: "licence_invalide", line: 4 });
+  });
+});
+
+describe("canonicalSkillMarkdown and the canonical versions", () => {
+  it("normalises newlines, removes one leading BOM, and ends with one LF", () => {
+    expect(canonicalSkillMarkdown("a\r\nb\rc")).toBe("a\nb\nc\n");
+    expect(canonicalSkillMarkdown("\uFEFFa\n")).toBe("a\n");
+    expect(canonicalSkillMarkdown("a")).toBe("a\n");
+    expect(canonicalSkillMarkdown("a\n")).toBe("a\n");
+    expect(canonicalSkillMarkdown("")).toBe("\n");
+    // Only a missing final LF is added: trailing blank lines of the author are content.
+    expect(canonicalSkillMarkdown("a\n\n")).toBe("a\n\n");
+    // A BOM that is not the first character is content.
+    expect(canonicalSkillMarkdown("a\uFEFFb")).toBe("a\uFEFFb\n");
+  });
+
+  it("is idempotent on every text validateSkill accepts", () => {
+    for (const input of [
+      minimal(),
+      minimal().replace(/\n/g, "\r\n"),
+      `\uFEFF${minimal()}`,
+      minimal().replace(/\n$/, ""),
+      minimal().concat("fin\n\n\n"),
+    ]) {
+      const once = accepted(input).text;
+      expect(canonicalSkillMarkdown(once)).toBe(once);
+    }
+  });
+
+  it("is version 3, and the brief and reply versions are untouched", () => {
+    expect(SKILL_CANON_VERSION).toBe(3);
+    expect(CANON_VERSION).toBe(1);
+    expect(REPLY_CANON_VERSION).toBe(2);
+  });
+});
+
+describe("a refusal never carries the submitted text", () => {
+  // A deterministic generator: the same 200 inputs on every run.
+  function generator(seed: number) {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 2 ** 32;
+    };
+  }
+
+  it("JSON of the refusal contains no canary, for 200 generated invalid inputs", () => {
+    const random = generator(0x9e3779b9);
+    const alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const canaryOf = () =>
+      `Cn${Array.from({ length: 14 }, () => alphabet[Math.floor(random() * alphabet.length)]).join("")}`;
+    const shapes: Array<(canary: string) => string> = [
+      (c) => doc([`${c}: x`, `description: ${DESCRIPTION}`]),
+      (c) =>
+        doc([
+          `name: ${NAME}`,
+          `description: ${DESCRIPTION}`,
+          `allowed-tools-${c}: x`,
+        ]),
+      (c) => doc([`name: ${c}`, `description: ${DESCRIPTION}`]),
+      (c) => doc([`name: claude-${c}`, `description: ${DESCRIPTION}`]),
+      (c) => doc([`name: ${NAME}`, `description: '${c}`]),
+      (c) => doc([`name: ${NAME}`, `description: ${c}: ${c}`]),
+      (c) => doc([`name: ${NAME}`, `description: ${c} # ${c}`]),
+      (c) =>
+        doc([`name: ${NAME}`, `description: ${DESCRIPTION}`, `hooks: ${c}`]),
+      (c) =>
+        doc([`name: ${NAME}`, `description: ${DESCRIPTION}`, `shell: ${c}`]),
+      (c) =>
+        doc([`name: ${NAME}`, `description: ${DESCRIPTION}`], `!\`${c}\`\n`),
+      (c) =>
+        doc([`name: ${NAME}`, `description: ${DESCRIPTION}`], `\`\`\`!${c}\n`),
+      (c) =>
+        doc([
+          `name: ${NAME}`,
+          `description: ${DESCRIPTION}`,
+          "metadata:",
+          `  ${c} ${c}: v`,
+        ]),
+      (c) =>
+        doc([
+          `name: ${NAME}`,
+          `description: ${DESCRIPTION}`,
+          `license: ${c.repeat(30)}`,
+        ]),
+      (c) => `${c}\n# pas de frontmatter\n`,
+      (c) => `${minimal()}${c}\u0000`,
+      (c) => `${minimal()}${c}\uD800`,
+      (c) => doc([`name: ${NAME}`, `description: ${c}`, `description: ${c}`]),
+      (c) => doc([`name: ${NAME}`, "description:", `  ${c}`]),
+      (c) => doc([`name: ${NAME}`, `description: &${c} x`]),
+      (c) => doc([`name: ${NAME}`, `description: "${c}\\q"`]),
+    ];
+    for (let index = 0; index < 200; index += 1) {
+      const canary = canaryOf();
+      const shape = shapes[index % shapes.length] as (canary: string) => string;
+      const result = validateSkill(shape(canary));
+      expect(result.ok, `shape ${index % shapes.length} must be refused`).toBe(
+        false,
+      );
+      if (!result.ok) {
+        expect(JSON.stringify(result.refusal)).not.toContain(canary);
+        const keys = Object.keys(result.refusal).sort();
+        expect(
+          keys.every((key) => ["field", "line", "rule"].includes(key)),
+        ).toBe(true);
+        if (result.refusal.field !== undefined) {
+          expect(POWER_FIELDS).toContain(result.refusal.field);
+        }
+        expect(SKILL_RULES).toContain(result.refusal.rule);
+      }
+    }
+  });
+});

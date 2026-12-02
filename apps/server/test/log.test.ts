@@ -1,4 +1,5 @@
 import { SELF } from "cloudflare:test";
+import { SKILL_RULES } from "@relay/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { logEvent, ROUTE_TEMPLATES, routeTemplate } from "../src/log.ts";
 import { type ConsoleCapture, captureConsole } from "./helpers/oauth-flow.ts";
@@ -24,6 +25,8 @@ const CONTACT_ID = "ct_AbCdEfGhIjKlMnOpQrStUv";
 // Phase 6: the link token is 40 lowercase hex, an invitation id 32.
 const LINK_TOKEN = "0123456789abcdef0123456789abcdef01234567";
 const INVITATION_ID = "fedcba9876543210fedcba9876543210";
+// Phase 9: an installed received skill, sk_ and 22 base64url characters.
+const SKILL_INSTALL_ID = "sk_xxxxxxxxxxxxxxxxxxxxxx";
 
 const SAMPLE_PATHS: Record<string, string> = {
   "/": "/",
@@ -81,6 +84,10 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/apparence": "/apparence",
   "/mentions-legales": "/mentions-legales",
   "/robots.txt": "/robots.txt",
+  "/skills": "/skills",
+  "/skills/envoyer": "/skills/envoyer",
+  "/skills/:id": `/skills/${SKILL_INSTALL_ID}`,
+  "/skills/:id/:action": `/skills/${SKILL_INSTALL_ID}/telecharger`,
 };
 
 describe("GET / on the Worker", () => {
@@ -1117,5 +1124,154 @@ describe("logEvent phase-8 reply fields (plan 08-01)", () => {
       } as never);
       expect(captured).toEqual(['{"event":"log_rejected"}']);
     }
+  });
+});
+
+describe("logEvent phase-9 skill fields (plan 09-01)", () => {
+  it("accepts sendKind skill beside the other kinds", () => {
+    const event = {
+      event: "message_send",
+      sendKind: "skill",
+      sendOutcome: "sent",
+    } as const;
+    logEvent(event);
+    expect(captured).toHaveLength(1);
+    expect(JSON.parse(captured[0] as string)).toEqual(event);
+  });
+
+  it("accepts the five skill events with their closed outcomes", () => {
+    const accepted: Array<Parameters<typeof logEvent>[0]> = [
+      ...(
+        [
+          "held",
+          "refused_rule",
+          "refused_contact",
+          "refused_cap",
+          "duplicate",
+          "failed",
+        ] as const
+      ).map((skillShareOutcome) => ({
+        event: "skill_share" as const,
+        skillShareOutcome,
+        surface: "tool" as const,
+      })),
+      {
+        event: "skill_share",
+        skillShareOutcome: "refused_rule",
+        skillRule: "champ_de_pouvoir",
+        surface: "web",
+      },
+      ...(
+        [
+          "installed",
+          "refused",
+          "already_decided",
+          "not_found",
+          "failed",
+        ] as const
+      ).map((skillInstallOutcome) => ({
+        event: "skill_install" as const,
+        skillInstallOutcome,
+      })),
+      { event: "skill_zip", skillZipOutcome: "served" },
+      { event: "skill_zip", skillZipOutcome: "refused" },
+      { event: "skill_withdraw", skillWithdrawOutcome: "withdrawn" },
+      { event: "skill_withdraw", skillWithdrawOutcome: "already_closed" },
+      { event: "skill_withdraw", skillWithdrawOutcome: "not_found" },
+      { event: "skill_removed" },
+    ];
+    for (const event of accepted) {
+      captured.length = 0;
+      logEvent(event);
+      expect(captured, JSON.stringify(event)).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string)).toEqual(event);
+    }
+  });
+
+  it("accepts every rule code of the validator and the web-only pas_skill_md, and nothing else", () => {
+    for (const skillRule of [...SKILL_RULES, "pas_skill_md"]) {
+      captured.length = 0;
+      logEvent({
+        event: "skill_share",
+        skillShareOutcome: "refused_rule",
+        skillRule,
+        surface: "web",
+      } as never);
+      expect(JSON.parse(captured[0] as string).skillRule).toBe(skillRule);
+    }
+    for (const bad of ["trop_long", "CANARY-09", "Champ_De_Pouvoir", ""]) {
+      captured.length = 0;
+      logEvent({
+        event: "skill_share",
+        skillShareOutcome: "refused_rule",
+        skillRule: bad,
+      } as never);
+      expect(captured).toEqual(['{"event":"log_rejected"}']);
+    }
+  });
+
+  it("rejects an unknown outcome, an unknown surface and a free-text field, without echoing them", () => {
+    for (const bad of [
+      { event: "skill_share", skillShareOutcome: "sent" },
+      { event: "skill_share", skillShareOutcome: "held", surface: "mobile" },
+      { event: "skill_install", skillInstallOutcome: "refused_rule" },
+      { event: "skill_zip", skillZipOutcome: "CANARY-09" },
+      { event: "skill_withdraw", skillWithdrawOutcome: "recalled" },
+      { event: "skill_removed", skillName: "CANARY-09" },
+      { event: "skill_share", skillShareOutcome: "held", name: "CANARY-09" },
+      { event: "skill_share", skillShareOutcome: "held", sizeBytes: 12 },
+      { event: "message_send", sendKind: "skills" },
+    ]) {
+      captured.length = 0;
+      logEvent(bad as never);
+      expect(captured, JSON.stringify(bad)).toEqual([
+        '{"event":"log_rejected"}',
+      ]);
+    }
+    expect(captured.join("\n")).not.toContain("CANARY-09");
+  });
+
+  it("maps the skill routes to their four templates and keeps the look-alikes in 'other'", () => {
+    const id = "sk_xxxxxxxxxxxxxxxxxxxxxx";
+    expect(routeTemplate("/skills")).toBe("/skills");
+    expect(routeTemplate("/skills/envoyer")).toBe("/skills/envoyer");
+    expect(routeTemplate(`/skills/${id}`)).toBe("/skills/:id");
+    expect(routeTemplate(`/skills/${id}/telecharger`)).toBe(
+      "/skills/:id/:action",
+    );
+    expect(routeTemplate(`/skills/${id}/retiree`)).toBe("/skills/:id/:action");
+    for (const path of [
+      "/skills/",
+      "/skills/x",
+      "/skills/sk_short",
+      "/skills/envoyer/x",
+      `/skills/${id}/a/b`,
+      "/skills/msg_AbCdEfGhIjKlMnOpQrStUv",
+    ]) {
+      expect(routeTemplate(path), path).toBe("other");
+    }
+    for (const template of [
+      "/skills",
+      "/skills/envoyer",
+      "/skills/:id",
+      "/skills/:id/:action",
+    ]) {
+      expect(ROUTE_TEMPLATES).toContain(template);
+    }
+    expect(ROUTE_TEMPLATES.at(-1)).toBe("other");
+  });
+
+  it("never lets a skill id reach an http_request line", () => {
+    const id = "sk_AbCdEfGhIjKlMnOpQrStUv";
+    logEvent({
+      event: "http_request",
+      method: "GET",
+      route: routeTemplate(`/skills/${id}/telecharger`),
+      status: 200,
+      ms: 1,
+    });
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).not.toContain(id);
+    expect(captured[0]).toContain("/skills/:id/:action");
   });
 });
