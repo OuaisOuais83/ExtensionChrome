@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 55
+open_count: 56
 waived_count: 1
 fixed_count: 9
-total_count: 65
-last_updated: 2026-12-02T16:18:56.655Z
+total_count: 66
+last_updated: 2026-12-02T18:14:03.835Z
 ---
 
 # Broken Windows Ledger
@@ -80,6 +80,7 @@ last_updated: 2026-12-02T16:18:56.655Z
 | 63 | 8 | unrun-verify | apps/server/src/ui/copier-script.ts |  | OWNER CHECK PENDING (08-08): copy buttons on a phone (iOS Safari, Android Chrome) on /installer, /messages/:id (text and both SHA-256 values), /premiers-pas/:id and /partager/:id, and the no-JavaScript fallback (JavaScript disabled: buttons stay hidden, select-then-copy still works). Proven in-process (node:vm double, route-by-route CSP test) and for the asset over local HTTP (smoke step copy-asset). | open |  | 2026-12-02T16:18:51.393Z |  |
 | 64 | 8 | unrun-verify | apps/server/src/ui/components.tsx |  | OWNER CHECK PENDING (08-08): VoiceOver or TalkBack announce « Copié. » and the button names, keyboard-only copy, 320 px and 200 % zoom, forced colours, light and dark themes on the pages that carry copy buttons. | open |  | 2026-12-02T16:18:51.467Z |  |
 | 65 | 8 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (08-08): the reply confirmation page (« Confirmer cette réponse ? ») read with a screen reader: warning, destination, the answered message and the text of the reply, in reading order, on phone and desktop. | open |  | 2026-12-02T16:18:51.533Z |  |
+| 66 | 9 | unrun-verify | apps/server/migrations/0016_skills.sql |  | 0016 (skill_install, pending_send.canon_v, notification rebuild with skill_withdrawn) verified in local emulation and on a populated scratch copy only; apply to the production D1 at the phase-9 deployment, never before 09-08 holds installs (owner-pending, no remote command was run) | open |  | 2026-12-02T18:14:03.835Z |  |
 
 ````json
 [
@@ -925,6 +926,19 @@ last_updated: 2026-12-02T16:18:56.655Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T16:18:51.533Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 66,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/migrations/0016_skills.sql",
+    "line": null,
+    "description": "0016 (skill_install, pending_send.canon_v, notification rebuild with skill_withdrawn) verified in local emulation and on a populated scratch copy only; apply to the production D1 at the phase-9 deployment, never before 09-08 holds installs (owner-pending, no remote command was run)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T18:14:03.835Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }
