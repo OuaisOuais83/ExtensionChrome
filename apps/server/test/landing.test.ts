@@ -532,7 +532,10 @@ describe("the frame, the chat and the arrival motion (D103, D105)", () => {
     expect(demo("padding", FROM_64)).toBe("var(--space-8)");
   });
 
-  it("stacks the panels, then puts them in 5fr and 7fr from 64 rem", async () => {
+  // Review pass 2, fix 3 (2026-12-02): at 1440 Léa's panel left about 390 px empty under « C'est
+  // fait… ». Her short thread takes the narrower column and the middle of the stage's height; her
+  // caption stays at the top. Stacked (under 64 rem) nothing changes.
+  it("stacks the panels, then puts them in 4fr and 8fr from 64 rem, Léa's thread centred", async () => {
     const { rules } = parse(await stylesheet());
     expect(ruleValue(rules, ".demo-stage", "display")).toBe("grid");
     expect(ruleValue(rules, ".demo-stage", "grid-template-columns")).toBe(
@@ -540,7 +543,21 @@ describe("the frame, the chat and the arrival motion (D103, D105)", () => {
     );
     expect(
       ruleValue(rules, ".demo-stage", "grid-template-columns", FROM_64),
-    ).toBe("minmax(0, 5fr) minmax(0, 7fr)");
+    ).toBe("minmax(0, 4fr) minmax(0, 8fr)");
+    expect(
+      ruleValue(
+        rules,
+        ".demo-panel:first-child",
+        "grid-template-rows",
+        FROM_64,
+      ),
+    ).toBe("auto 1fr");
+    expect(
+      ruleValue(rules, ".demo-panel:first-child .chat", "align-self", FROM_64),
+    ).toBe("center");
+    expect(
+      ruleValue(rules, ".demo-panel:first-child .chat", "align-self"),
+    ).toBeUndefined();
     expect(ruleValue(rules, ".demo-stage", "gap", FROM_64)).toBe(
       "var(--space-6)",
     );
