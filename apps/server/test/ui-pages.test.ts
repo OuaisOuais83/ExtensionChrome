@@ -18,7 +18,12 @@ import { app } from "../src/app.ts";
 import { safeNext } from "../src/auth/next-url.ts";
 import { fmtDuration } from "../src/core/policy/egress.ts";
 import { REMIND_INTERVAL_MS } from "../src/core/reminders.ts";
-import { CSP_AUTHORIZE, CSP_NOTIFICATIONS, CSP_PAGE } from "../src/ui/page.tsx";
+import {
+  CSP_AUTHORIZE,
+  CSP_COPY,
+  CSP_NOTIFICATIONS,
+  CSP_PAGE,
+} from "../src/ui/page.tsx";
 import {
   authorizeAndApprove,
   BASE,
@@ -63,7 +68,9 @@ interface Fixtures {
 interface PageCase {
   name: string;
   status: number;
-  csp?: "authorize" | "notifications";
+  // "copy": a page with copy buttons (plan 08-07): CSP_COPY, exactly the one deferred copier
+  // script, and the hidden attribute only inside the copy controls.
+  csp?: "authorize" | "notifications" | "copy";
   // /notifications only: the one page that loads a script (plan 04.1-06).
   script?: boolean;
   // /notifications without Web Push configured: no script, but the server still renders the
@@ -138,11 +145,13 @@ const CASES: PageCase[] = [
   {
     name: "/installer signed out",
     status: 200,
+    csp: "copy",
     load: () => fetched("/installer"),
   },
   {
     name: "/installer signed in",
     status: 200,
+    csp: "copy",
     load: (f) => fetched("/installer", f.named),
   },
   {
@@ -250,18 +259,21 @@ const CASES: PageCase[] = [
   {
     name: "/messages, populated",
     status: 200,
+    csp: "copy",
     shell: "app",
     load: (_f, j) => fetched("/messages", j.bruno.cookie),
   },
   {
     name: "/messages/:id, decision",
     status: 200,
+    csp: "copy",
     shell: "focus",
     load: (_f, j) => fetched(j.delivered.path, j.bruno.cookie),
   },
   {
     name: "/messages/:id, reading",
     status: 200,
+    csp: "copy",
     shell: "app",
     primary: 0,
     load: (_f, j) => fetched(j.accepted.path, j.bruno.cookie),
@@ -516,6 +528,12 @@ function assetReferences(html: string): string[] {
   return refs;
 }
 
+// The copy controls (button and status line) are the only place of a copy page that renders the
+// hidden attribute: the script reveals them when the Clipboard API exists.
+function withoutCopyControls(html: string): string {
+  return html.replace(/<div class="copy-control">[\s\S]*?<\/p><\/div>/g, "");
+}
+
 function violations(
   name: string,
   testCase: Omit<PageCase, "load">,
@@ -541,7 +559,9 @@ function violations(
         ? CSP_AUTHORIZE
         : testCase.csp === "notifications"
           ? CSP_NOTIFICATIONS
-          : CSP_PAGE),
+          : testCase.csp === "copy"
+            ? CSP_COPY
+            : CSP_PAGE),
     "CSP is not the exact string of the page type",
   );
   rule(
@@ -611,8 +631,20 @@ function violations(
         '<script src="/assets/push/activer.js" defer=""></script>',
       "not exactly the one deferred page script",
     );
+  } else if (testCase.csp === "copy") {
+    rule(
+      (html.match(/<script[\s\S]*?<\/script>/g) ?? []).join("") ===
+        '<script src="/assets/copier.js" defer=""></script>',
+      "not exactly the one deferred copier script",
+    );
+    rule(/<button\b[^>]*\sdata-copier="/.test(html), "no copy button");
+    rule(
+      !/\shidden[\s=>/]/.test(withoutCopyControls(html)),
+      "hidden attribute outside the copy controls",
+    );
   } else {
     rule(!html.includes("<script"), "script element");
+    rule(!/<button\b[^>]*\sdata-copier="/.test(html), "a copy button");
     if (!testCase.hiddenBlocks) {
       rule(
         !/\shidden[\s=>/]/.test(html),
@@ -916,7 +948,7 @@ describe("page contract sweep", () => {
     expect(html).toContain('data-cle=""');
   });
 
-  it("confines the script and its policy to /notifications: one script tag there, none and the old policy everywhere else", async () => {
+  it("allows one script per exception: /notifications only its own, a copy page only the copier, every other page none", async () => {
     const email = freshEmail("ui41d");
     const cookie = await signInTestUser(email);
     const scripted = await fetched("/notifications", cookie);
@@ -927,10 +959,19 @@ describe("page contract sweep", () => {
     expect(scripted.html).toContain(
       '<script src="/assets/push/activer.js" defer=""></script>',
     );
+    expect(scripted.html).not.toContain("copier.js");
+    const copying = await fetched("/installer", cookie);
+    expect(copying.response.headers.get("content-security-policy")).toBe(
+      CSP_COPY,
+    );
+    expect(copying.html.match(/<script\b/g) ?? []).toHaveLength(1);
+    expect(copying.html).toContain(
+      '<script src="/assets/copier.js" defer=""></script>',
+    );
+    expect(copying.html).not.toContain("activer.js");
     for (const path of [
       "/securite",
       "/security",
-      "/installer",
       "/appareils",
       "/messages",
       "/contacts",
@@ -1178,6 +1219,8 @@ interface Phase5Case {
   danger: boolean;
   // /appareils keeps its phase-2 outlined danger buttons on the list rows.
   phase2Danger?: boolean;
+  // The page carries copy buttons (plan 08-07): CSP_COPY and the one copier script.
+  copy?: boolean;
   load: (p: Phase5Journey) => Promise<{ response: Response; html: string }>;
 }
 
@@ -1277,6 +1320,7 @@ const PHASE5_CASES: Phase5Case[] = [
       "app",
       (p) => `/envois/${p.ids[state]}`,
       A,
+      { copy: true },
     ),
   ),
   phase5Get(
@@ -1536,6 +1580,7 @@ describe("phase 5 pages", () => {
             status: row.status,
             shell: row.shell,
             primary: row.primary,
+            csp: row.copy ? "copy" : undefined,
             noDanger: !row.danger && !row.phase2Danger,
           },
           response,
@@ -1608,6 +1653,8 @@ interface Phase6Case {
   primary?: number;
   // The retire page: exactly one solid danger button.
   danger?: boolean;
+  // The page carries copy buttons (plan 08-07): CSP_COPY and the one copier script.
+  copy?: boolean;
   load: (w: Phase6World) => Promise<{ response: Response; html: string }>;
 }
 
@@ -1818,7 +1865,7 @@ const PHASE6_CASES: Phase6Case[] = [
     "app",
     (w) => `/premiers-pas/${w.claimed.invitationId}`,
     (w) => w.claimed.cookie,
-    { primary: 1 },
+    { primary: 1, copy: true },
   ),
   phase6Get(
     "/premiers-pas/:id, waiting, Claude connected (W2)",
@@ -1876,6 +1923,7 @@ const PHASE6_CASES: Phase6Case[] = [
       "app",
       (w) => `/partager/${id(w)}`,
       SENDER,
+      { copy: true },
     ),
   ),
   phase6Get(
@@ -1972,6 +2020,7 @@ describe("phase 6 pages", { timeout: 120_000 }, () => {
             status: row.status,
             shell: row.shell,
             primary: row.primary,
+            csp: row.copy ? "copy" : undefined,
             noDanger: !row.danger,
           },
           response,
@@ -2072,6 +2121,8 @@ interface Phase8Case {
   status: number;
   shell: "focus" | "app";
   primary: number;
+  // The page carries copy buttons (plan 08-07): CSP_COPY and the one copier script.
+  copy?: boolean;
   load: (w: Phase8World) => Promise<{ response: Response; html: string }>;
 }
 
@@ -2196,6 +2247,7 @@ const PHASE8_CASES: Phase8Case[] = [
     status: 200,
     shell: "focus",
     primary: 1,
+    copy: true,
     load: async (w) => fetched(`/messages/${w.delivered}`, w.a.cookie),
   },
   {
@@ -2203,6 +2255,7 @@ const PHASE8_CASES: Phase8Case[] = [
     status: 200,
     shell: "app",
     primary: 0,
+    copy: true,
     load: async (w) => fetched(`/messages/${w.accepted}`, w.a.cookie),
   },
   {
@@ -2224,6 +2277,7 @@ const PHASE8_CASES: Phase8Case[] = [
     status: 200,
     shell: "app",
     primary: 0,
+    copy: true,
     load: async (w) => fetched(`/envois/${w.delivered}`, w.b.cookie),
   },
   {
@@ -2231,6 +2285,7 @@ const PHASE8_CASES: Phase8Case[] = [
     status: 200,
     shell: "app",
     primary: 0,
+    copy: true,
     load: async (w) => fetched(`/envois/${w.recalled}`, w.b.cookie),
   },
 ];
@@ -2241,7 +2296,7 @@ describe("phase 8 pages", { timeout: 120_000 }, () => {
     w = await buildPhase8World();
   });
 
-  it("holds every page and state of a reply to the page contract, on the page policy and without a script", async () => {
+  it("holds every page and state of a reply to the page contract, copy policy only where a page holds a copy button", async () => {
     const all: string[] = [];
     for (const row of PHASE8_CASES) {
       const { response, html } = await row.load(w);
@@ -2253,6 +2308,7 @@ describe("phase 8 pages", { timeout: 120_000 }, () => {
             status: row.status,
             shell: row.shell,
             primary: row.primary,
+            csp: row.copy ? "copy" : undefined,
             noDanger: true,
           },
           response,
