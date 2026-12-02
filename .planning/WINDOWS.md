@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 24
+open_count: 25
 waived_count: 1
 fixed_count: 6
-total_count: 31
-last_updated: 2026-12-02T00:45:19.625Z
+total_count: 32
+last_updated: 2026-12-02T00:53:58.712Z
 ---
 
 # Broken Windows Ledger
@@ -46,6 +46,7 @@ last_updated: 2026-12-02T00:45:19.625Z
 | 29 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-01-PLAN.md |  | 07-01 OWNER CHECK PENDING (real Claude account): the install guide now says to choose « Toujours autoriser » for « Lister les messages reçus » and « Ouvrir un message reçu » only and never for « Envoyer un brief »; confirm on a real account that Claude's connector settings use the label « Toujours autoriser » and these tool titles, and that Claude Code accepts the two allow rules mcp__hopbrief__list_inbox and mcp__hopbrief__open_message | open |  | 2026-12-02T00:02:15.629Z |  |
 | 30 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-03-PLAN.md |  | 07-03 OWNER CHECK PENDING (visual approval): dark-by-default palette, light and device themes and the footer theme form (Sombre / Clair / Comme l'appareil) were checked by computed contrast and by a scratch screenshot at 320 and 1024 px only; the owner confirms the look of the app pages in both themes on a real browser and device (the 320 px footer group wraps on two rows, restyled by 07-05) | open |  | 2026-12-02T00:30:10.390Z |  |
 | 31 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-04-PLAN.md |  | 07-04 OWNER CHECK PENDING (visual approval): the hop-h mark beside the wordmark, the new favicon in a real browser tab, the quiet nav with the Se connecter pill, the sign-out separator and the footer links row were checked by scratch screenshots at 320 and 1024 px in both themes only; the owner confirms the look on a real browser and device, and the Mentions legales link once the four LEGAL_* values are filled | open |  | 2026-12-02T00:45:19.625Z |  |
+| 32 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-05-PLAN.md |  | 07-05 OWNER CHECK PENDING (visual approval): the component restyle (pill buttons and tags, 12 px cards with the lit edge, hairline alerts, two-toned Untrusted label strip) was checked by scratch screenshots of one component sample in both themes only; the owner confirms the look on the real pages (messages, message reading, contacts, installer) in a real browser, dark and light, and the Windows high-contrast mode (forced colours) on a real device | open |  | 2026-12-02T00:53:58.712Z |  |
 
 ````json
 [
@@ -449,6 +450,19 @@ last_updated: 2026-12-02T00:45:19.625Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T00:45:19.625Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 32,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": ".planning/phases/07-identite-visuelle-et-page-d-accueil/07-05-PLAN.md",
+    "line": null,
+    "description": "07-05 OWNER CHECK PENDING (visual approval): the component restyle (pill buttons and tags, 12 px cards with the lit edge, hairline alerts, two-toned Untrusted label strip) was checked by scratch screenshots of one component sample in both themes only; the owner confirms the look on the real pages (messages, message reading, contacts, installer) in a real browser, dark and light, and the Windows high-contrast mode (forced colours) on a real device",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T00:53:58.712Z",
     "resolved_at": null,
     "milestone": null
   }
