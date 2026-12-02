@@ -1,6 +1,8 @@
-// Static files (stylesheet, fonts, favicon, the two push scripts) served by the Worker itself. They are bundled as
-// modules (wrangler.jsonc "rules"), so the deploy needs no Workers Static Assets upload. The
-// sources stay in public/assets; headers mirror what public/_headers used to give them.
+// Static files (stylesheet, fonts, favicon, the two push scripts, the copy script) served by the
+// Worker itself. The files under public/assets are bundled as modules (wrangler.jsonc "rules"), so
+// the deploy needs no Workers Static Assets upload; headers mirror what public/_headers used to
+// give them. The copy script of phase 8 is a TypeScript constant: wrangler.jsonc lists the push
+// scripts by exact path and is not edited.
 import favicon from "../public/assets/favicon.svg";
 import fontMono from "../public/assets/fonts/geist-mono-regular-1.9.2.woff2";
 import fontSans from "../public/assets/fonts/geist-sans-1.9.2.woff2";
@@ -9,6 +11,7 @@ import activerScript from "../public/assets/push/activer.js";
 import swScript from "../public/assets/push/sw.js";
 import stylesheet from "../public/assets/relay.css";
 import robots from "../public/robots.txt";
+import { COPIER_SCRIPT } from "./ui/copier-script.ts";
 
 interface StaticFile {
   body: string | ArrayBuffer;
@@ -67,6 +70,8 @@ const FILES: ReadonlyMap<string, StaticFile> = new Map([
     },
   ],
   ["/assets/push/activer.js", { body: activerScript, headers: { ...SCRIPT } }],
+  // Plan 08-06: loaded by any page that holds a copy button, under CSP_COPY (script-src 'self').
+  ["/assets/copier.js", { body: COPIER_SCRIPT, headers: { ...SCRIPT } }],
 ]);
 
 export const STATIC_PATHS: readonly string[] = [...FILES.keys()];
@@ -86,9 +91,10 @@ const SITE_FILES: ReadonlyMap<string, StaticFile> = new Map([
 export const SITE_STATIC_PATHS: readonly string[] = [...SITE_FILES.keys()];
 
 // The files the public site shares with the application: the stylesheet, the favicon, the fonts
-// and the font licence. The two push scripts belong to /notifications and are not served there.
+// and the font licence. The two push scripts belong to /notifications and the copy script to the
+// pages with a copy field: none of them is served there.
 export const SITE_SHARED_PATHS: readonly string[] = STATIC_PATHS.filter(
-  (path) => !path.startsWith("/assets/push/"),
+  (path) => !path.startsWith("/assets/push/") && path !== "/assets/copier.js",
 );
 
 function fetcherOf(files: ReadonlyMap<string, StaticFile>) {

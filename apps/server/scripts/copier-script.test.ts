@@ -312,7 +312,6 @@ describe("copier.js: failure", () => {
 function literals(source: string): string[] {
   const found: string[] = [];
   let at = 0;
-  let last = "";
   while (at < source.length) {
     const ch = source[at] ?? "";
     const next = source[at + 1] ?? "";
@@ -340,11 +339,7 @@ function literals(source: string): string[] {
       }
       found.push(value);
       at = cursor + 1;
-      last = ch;
       continue;
-    }
-    if (!/\s/.test(ch)) {
-      last = ch;
     }
     at += 1;
   }
@@ -354,17 +349,23 @@ function literals(source: string): string[] {
 // Identifiers, tag names, data attribute names and ids only: never a sentence.
 const LITERAL_SHAPE = /^[A-Za-z0-9_-]*$/;
 const KNOWN_LITERALS = new Set([
+  "",
   "button",
   "span",
   "click",
   "TEXTAREA",
+  "function",
   "repos",
   "fait",
 ]);
 
 describe("literal rules", () => {
   it("reads strings, skipping comments", () => {
-    const sample = ['// "in a comment"', 'const a = "one";', "const b = 'two';"];
+    const sample = [
+      '// "in a comment"',
+      'const a = "one";',
+      "const b = 'two';",
+    ];
     assert.deepEqual(literals(sample.join("\n")), ["one", "two"]);
   });
 
