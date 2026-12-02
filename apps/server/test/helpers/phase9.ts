@@ -4,6 +4,7 @@
 // text as \uXXXX: the edit tool may write the raw character.
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { canonicalSkillMarkdown } from "@relay/shared";
 import { holdSend } from "../../src/core/policy/egress.ts";
 import {
   commitSend,
@@ -11,9 +12,9 @@ import {
   prepareResolved,
 } from "../../src/core/send-message.ts";
 import { BASE } from "./oauth-flow.ts";
-import type { ClaudeAccount } from "./phase3.ts";
+import { type ClaudeAccount, callTool, sha256Hex } from "./phase3.ts";
 import { candidateOf, ringOf } from "./phase8.ts";
-import { freshIp } from "./signin.ts";
+import { freshIp, post } from "./signin.ts";
 
 // A valid skill of the standard subset (name, description, one body line). The name is the only
 // thing a suite usually varies; the text is otherwise stable so its hash is predictable.
@@ -137,4 +138,60 @@ export async function postMultipart(
     headers,
     body,
   });
+}
+
+// A skill that reached the recipient through the real path (plan 09-06): a's Claude asks for
+// share_skill, the request is held, a confirms it on /confirmer/:id, the message lands « delivered ».
+// Nothing is accepted: b still has to examine and install it on the web.
+export async function deliveredSkill(
+  pair: { a: ClaudeAccount; b: ClaudeAccount },
+  text: string = sampleSkill(),
+): Promise<{
+  messageId: string;
+  pendingId: string;
+  canonical: string;
+  sha256: string;
+}> {
+  const call = await callTool(pair.a.token, "share_skill", {
+    to: pair.b.email,
+    skill_md: text,
+  });
+  if (call.structured?.status !== "pending") {
+    throw new Error(`skill not held: ${call.text}`);
+  }
+  const pendingId = String(
+    String(call.structured?.confirmationUrl).split("/").pop(),
+  );
+  const confirmed = await post(
+    `/confirmer/${pendingId}/envoyer`,
+    {},
+    { cookie: pair.a.cookie },
+  );
+  if (confirmed.status !== 303) {
+    throw new Error(`confirmation answered ${confirmed.status}`);
+  }
+  const row = await env.DB.prepare(
+    "SELECT status, message_id FROM pending_send WHERE id = ?1",
+  )
+    .bind(pendingId)
+    .first<{ status: string; message_id: string | null }>();
+  if (row?.status !== "confirmed" || !row.message_id) {
+    throw new Error(`skill not sent: ${row?.status}`);
+  }
+  const canonical = canonicalSkillMarkdown(text);
+  return {
+    messageId: row.message_id,
+    pendingId,
+    canonical,
+    sha256: await sha256Hex(canonical),
+  };
+}
+
+// The install row of a message, as stored (test-only reader).
+export function installOf(
+  messageId: string,
+): Promise<Record<string, unknown> | null> {
+  return env.DB.prepare("SELECT * FROM skill_install WHERE message_id = ?1")
+    .bind(messageId)
+    .first<Record<string, unknown>>();
 }
