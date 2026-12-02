@@ -41,7 +41,7 @@ import {
   buildPhase6World,
   type Phase6World,
 } from "./helpers/phase6-journey.ts";
-import { heldReply, replyOnce, replyPair } from "./helpers/phase8.ts";
+import { heldReply, replyPair, sentReply } from "./helpers/phase8.ts";
 import { freshEmail, freshIp, post } from "./helpers/signin.ts";
 
 const COPIER_TAG = '<script src="/assets/copier.js" defer=""></script>';
@@ -702,15 +702,11 @@ beforeAll(async () => {
       ""
     );
   })();
-  // Replies: a wrote a brief that b accepted; b replied three times before reading anything.
+  // Replies: a wrote a brief that b accepted; b replied three times before reading anything, each
+  // reply held and confirmed on the web (quick task M1: every reply is held).
   const pair = await replyPair("cc8");
-  const send = async (text: string): Promise<string> => {
-    const sent = await replyOnce(pair.b, pair.parentId, text);
-    if (sent.structured?.status !== "sent") {
-      throw new Error(`reply not sent: ${sent.text}`);
-    }
-    return String(sent.structured?.messageId);
-  };
+  const send = async (text: string): Promise<string> =>
+    (await sentReply(pair.b, pair.parentId, text)).messageId;
   const delivered = await send("Réponse livrée, en attente de décision.");
   const accepted = await send("Réponse acceptée par son destinataire.");
   const recalled = await send("Réponse rappelée par son auteur.");

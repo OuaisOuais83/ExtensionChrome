@@ -6,6 +6,7 @@ import type { ContactCandidate } from "../../src/core/resolve-contact.ts";
 import { type Keyring, keyringFromEnv } from "../../src/vault/vault.ts";
 import { type ClaudeAccount, callTool, type ToolCall } from "./phase3.ts";
 import { acceptedMessage, openMessage, readerPair } from "./phase4.ts";
+import { post } from "./signin.ts";
 
 // a (Alice) sent a brief to b (Bruno) who accepted it: b may now reply to a.
 export async function replyPair(
@@ -87,4 +88,40 @@ export async function heldReply(
   }
   const pendingId = String(call.structured?.confirmationUrl).split("/").pop();
   return { call, pendingId: String(pendingId) };
+}
+
+// A reply that left (quick task M1): every reply_to_message call is held for the web, so the reply
+// of a suite that needs a sent one is asked by b's Claude, then confirmed by b on /confirmer/:id,
+// the only path that makes a reply leave. Returns the held call, the request id and the id of the
+// message the confirmation created. Throws when the reply was not held or not sent.
+export async function sentReply(
+  b: ClaudeAccount,
+  parentId: string,
+  text: string,
+  extra: Record<string, unknown> = {},
+): Promise<{ call: ToolCall; pendingId: string; messageId: string }> {
+  const call = await replyOnce(b, parentId, text, extra);
+  if (call.structured?.status !== "pending") {
+    throw new Error(`reply not held: ${call.text}`);
+  }
+  const pendingId = String(
+    String(call.structured?.confirmationUrl).split("/").pop(),
+  );
+  const confirmed = await post(
+    `/confirmer/${pendingId}/envoyer`,
+    {},
+    { cookie: b.cookie },
+  );
+  if (confirmed.status !== 303) {
+    throw new Error(`confirmation answered ${confirmed.status}`);
+  }
+  const row = await env.DB.prepare(
+    "SELECT status, message_id FROM pending_send WHERE id = ?1",
+  )
+    .bind(pendingId)
+    .first<{ status: string; message_id: string | null }>();
+  if (row?.status !== "confirmed" || !row.message_id) {
+    throw new Error(`reply not sent: ${row?.status}`);
+  }
+  return { call, pendingId, messageId: row.message_id };
 }

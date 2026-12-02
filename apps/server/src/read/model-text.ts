@@ -553,9 +553,14 @@ export function replyDuplicateText(input: ReplyReceiptInput): string {
   return replyReceiptLine("Réponse déjà envoyée à", input);
 }
 
-// The held-reply answer: the phase-4 lines (first, duplicate, reason, recipient, validity) with the
-// parent line and the web link in place of the « pour que l'envoi parte » line. Not an error; the
-// first words say that nothing was sent.
+// The reason of a held reply (quick task M1): every reply is held, read or not, so the line never
+// claims a read that did not happen.
+export const REPLY_HELD_REASON_LINE =
+  "Raison : chaque réponse est confirmée par l'utilisateur sur une page web avant de partir.";
+
+// The held-reply answer: the phase-4 lines (first, duplicate, recipient, validity) with the reply
+// reason, the parent line and the web link in place of the « pour que l'envoi parte » line. Not an
+// error; the first words say that nothing was sent.
 export function replyHeldLines(
   input: PendingResultInput & { parentId: string },
 ): string[] {
@@ -563,7 +568,7 @@ export function replyHeldLines(
   return [
     lines.first,
     ...(lines.duplicate === null ? [] : [lines.duplicate]),
-    lines.reason,
+    REPLY_HELD_REASON_LINE,
     lines.recipient,
     `Réponse au message ${input.parentId}.`,
     `Ouvrir dans le navigateur pour confirmer : ${input.base}/confirmer/${input.pendingId}`,

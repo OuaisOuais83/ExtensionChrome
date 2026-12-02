@@ -10,12 +10,13 @@ import { fmtDay, fmtTime } from "../src/ui/page.tsx";
 import { assertServerAuthoredAnswer } from "./helpers/compromised-model.ts";
 import {
   accountWithClaude,
+  type ClaudeAccount,
   callTool,
   insertContactPair,
   sampleBrief,
 } from "./helpers/phase3.ts";
 import { markersOf, openMessage, setDisplayName } from "./helpers/phase4.ts";
-import { replyPair } from "./helpers/phase8.ts";
+import { replyPair, sentReply } from "./helpers/phase8.ts";
 import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
@@ -36,20 +37,14 @@ async function createdAt(id: string): Promise<number> {
   return row?.created_at ?? 0;
 }
 
-// b answers the message of a (b has read nothing: the reply leaves at once).
+// b answers the message of a: the reply is held, then b confirms it on the web (quick task M1:
+// every reply is held, read or not).
 async function sendReply(
-  b: { token: string },
+  b: ClaudeAccount,
   parentId: string,
   text = REPLY_TEXT,
 ): Promise<string> {
-  const sent = await callTool(b.token, "reply_to_message", {
-    message_id: parentId,
-    text,
-  });
-  if (sent.isError || sent.structured?.status !== "sent") {
-    throw new Error(`reply refused: ${sent.text}`);
-  }
-  return String(sent.structured?.messageId);
+  return (await sentReply(b, parentId, text)).messageId;
 }
 
 function lineOf(text: string, id: string): string {

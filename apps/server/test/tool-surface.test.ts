@@ -408,6 +408,7 @@ describe("tool surface", () => {
           ...base,
           name: "a_tool",
           effect: "egress",
+          holdPolicy: "after-read",
           annotations: annotations(false, false),
           prepare: async () => ({ refusal: await handler() }),
           replay: async () => ({ content: [] }),
@@ -415,6 +416,23 @@ describe("tool surface", () => {
           commit: handler,
         }),
       ).toThrow(/tool_effect_egress_needs_destructive/);
+    });
+
+    // Quick task M1: the hold policy is declared by every egress tool, never defaulted.
+    it("an egress tool must declare a known hold policy", () => {
+      expect(() =>
+        registerRelayTool(server(), ctx, {
+          ...base,
+          name: "a_tool",
+          effect: "egress",
+          holdPolicy: "sometimes" as never,
+          annotations: annotations(false, true),
+          prepare: async () => ({ refusal: await handler() }),
+          replay: async () => ({ content: [] }),
+          held: async () => ({ content: [] }),
+          commit: handler,
+        }),
+      ).toThrow(/tool_egress_hold_policy_invalid/);
     });
 
     it("a self-setting tool must write (not read-only), never destroy and never reach the open world", () => {

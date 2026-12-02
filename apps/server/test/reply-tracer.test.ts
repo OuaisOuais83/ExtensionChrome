@@ -1,11 +1,15 @@
 // Tracer of phase 8 (plan 08-03, REPLY-01): the person who received and accepted a message answers
-// it through reply_to_message. The recipient is never an argument, a reply is held for the web after
-// a read like any send, the answers are server-authored facts only, and the receiver must accept
-// the reply on the web before their Claude can read it.
+// it through reply_to_message. The recipient is never an argument, every reply is held for the web
+// (after a read like any send, and since quick task M1 without a read too), the answers are
+// server-authored facts only, and the receiver must accept the reply on the web before their
+// Claude can read it.
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { LIMITS, windowStart } from "../src/core/policy/limits.ts";
-import { notAcceptedText } from "../src/read/model-text.ts";
+import {
+  notAcceptedText,
+  REPLY_HELD_REASON_LINE,
+} from "../src/read/model-text.ts";
 import { CSP_PAGE, fmtDay, fmtTime } from "../src/ui/page.tsx";
 import { assertServerAuthoredAnswer } from "./helpers/compromised-model.ts";
 import { mcpRpc } from "./helpers/oauth-flow.ts";
@@ -17,7 +21,7 @@ import {
   pendingRows,
   readerPair,
 } from "./helpers/phase4.ts";
-import { messageThreadRow, replyPair } from "./helpers/phase8.ts";
+import { messageThreadRow, replyPair, sentReply } from "./helpers/phase8.ts";
 import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
@@ -83,21 +87,24 @@ describe("tool", () => {
     expect(JSON.stringify(entry?.inputSchema)).not.toMatch(/\bto\b|email/);
   });
 
-  it("replies at once when nothing was read: sent, linked to the parent, one ledger row, a repeat is a duplicate", async () => {
+  // Quick task M1: a reply is held even when nothing was read (text pasted from the web « Copier »
+  // button, or a read window that closed); only the web confirmation makes it leave.
+  it("holds the reply even when nothing was read; once confirmed on the web it is linked to the parent, one ledger row, a repeat is a duplicate", async () => {
     const { a, b } = await readerPair("p8-tool-sent");
     const parent = await acceptedMessage(a, b, sampleBrief(CANARY_PARENT));
-    const sent = await reply(b.token, parent.id);
-    expect(sent.isError).toBe(false);
-    expect(sent.structured?.status).toBe("sent");
-    expect(sent.structured?.inReplyTo).toBe(parent.id);
-    expect(sent.structured?.recipient.email).toBe(a.email);
-    expect(sent.structured?.messageId).toMatch(/^msg_[A-Za-z0-9_-]{22}$/);
-    expect(sent.blocks).toHaveLength(1);
-    expect(sent.text.startsWith("Réponse envoyée à ")).toBe(true);
-    expect(sent.text).toContain(`en réponse au message ${parent.id}`);
-    expectFactsOnly(sent.text);
+    const { call: held, messageId: id } = await sentReply(
+      b,
+      parent.id,
+      REPLY_TEXT,
+    );
+    expect(held.isError).toBe(false);
+    expect(held.structured?.status).toBe("pending");
+    expect(held.structured?.inReplyTo).toBe(parent.id);
+    expect(held.structured?.recipient.email).toBe(a.email);
+    expect(held.blocks).toHaveLength(1);
+    expect(held.text).toContain(REPLY_HELD_REASON_LINE);
+    expectFactsOnly(held.text);
 
-    const id = String(sent.structured?.messageId);
     const stored = await messageThreadRow(id);
     expect(stored?.reply_to_id).toBe(parent.id);
     expect(stored?.canon_v).toBe(2);
@@ -108,6 +115,7 @@ describe("tool", () => {
     expect(again.structured?.status).toBe("duplicate");
     expect(again.structured?.messageId).toBe(id);
     expect(again.text.startsWith("Réponse déjà envoyée à ")).toBe(true);
+    expect(again.text).toContain(`en réponse au message ${parent.id}`);
     expectFactsOnly(again.text);
     expect(await countRows("credit_ledger", "ref_id = ?1", [id])).toBe(1);
     expect(await countRows("message", "sender_id = ?1", [b.id])).toBe(1);
@@ -190,10 +198,11 @@ describe("tool", () => {
       expectFactsOnly(refused.text);
     }
 
-    const first = await reply(b.token, parent.id, "Première version", {
+    // Quick task M1: the first reply is held, then confirmed on the web.
+    const first = await sentReply(b, parent.id, "Première version", {
       idempotency_key: "p8-key-conflict-0001",
     });
-    expect(first.isError).toBe(false);
+    expect(first.call.isError).toBe(false);
     const conflict = await reply(b.token, parent.id, "Autre texte", {
       idempotency_key: "p8-key-conflict-0001",
     });
@@ -207,8 +216,7 @@ describe("tool", () => {
 
   it("is read by the receiver only after the receiver accepted it on the web", async () => {
     const { a, b, parentId } = await replyPair("p8-tool-accept");
-    const sent = await reply(b.token, parentId);
-    const id = String(sent.structured?.messageId);
+    const { messageId: id } = await sentReply(b, parentId, REPLY_TEXT);
 
     const listed = await callTool(a.token, "list_inbox", {});
     expect(listed.text).toContain(id);

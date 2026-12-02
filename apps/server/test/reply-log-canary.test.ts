@@ -22,7 +22,7 @@ import {
 } from "./helpers/phase3.ts";
 import { acceptedMessage, openMessage, pendingRows } from "./helpers/phase4.ts";
 import { recallOnWeb, sendBrief } from "./helpers/phase5.ts";
-import { heldReply, replyOnce } from "./helpers/phase8.ts";
+import { heldReply, replyOnce, sentReply } from "./helpers/phase8.ts";
 import { page, post } from "./helpers/signin.ts";
 
 const BRIEF_CANARY = "CANARY-P8LOG-BRIEF";
@@ -77,17 +77,17 @@ describe("logs over the journeys of a reply", { timeout: 180_000 }, () => {
     await insertContactPair(a.id, b.id);
     remember(a.email, b.email);
 
-    // The brief, accepted by b; b replies at once (nothing read yet: sent), then repeats the call.
+    // The brief, accepted by b; b replies (nothing read yet, held all the same since quick task M1,
+    // then confirmed on the web), then repeats the call.
     const parent = await acceptedMessage(a, b, sampleBrief(BRIEF_CANARY));
     remember(parent.id, parent.sha256);
-    const sent = await replyOnce(
+    const sent = await sentReply(
       b,
       parent.id,
       `Oui pour vendredi ${REPLY_CANARY}`,
     );
-    expect(sent.structured?.status).toBe("sent");
-    const replyId = String(sent.structured?.messageId);
-    remember(replyId, String(sent.structured?.sha256));
+    const replyId = sent.messageId;
+    remember(replyId, sent.pendingId, String(sent.call.structured?.sha256));
     const again = await replyOnce(
       b,
       parent.id,
@@ -194,7 +194,22 @@ describe("logs over the journeys of a reply", { timeout: 180_000 }, () => {
         LIMITS.sendsPerHour,
       )
       .run();
-    await expectRefused("hour cap", replyOnce(d, capParent.id, REPLY_CANARY));
+    // Quick task M1: the reply is held, and the web confirmation refuses it by the cap.
+    const capHeld = await replyOnce(d, capParent.id, REPLY_CANARY);
+    expect(capHeld.structured?.status).toBe("pending");
+    const capPendingId = String(capHeld.structured?.confirmationUrl)
+      .split("/")
+      .pop();
+    remember(capPendingId);
+    expect(
+      (
+        await post(
+          `/confirmer/${capPendingId}/envoyer`,
+          {},
+          { cookie: d.cookie },
+        )
+      ).status,
+    ).toBe(409);
 
     // The recall of a reply, then every page and tool that shows the thread.
     // A message of two other people is the same refusal.
@@ -290,13 +305,15 @@ describe("logs over the journeys of a reply", { timeout: 180_000 }, () => {
     expect(replyLines.length).toBeGreaterThan(5);
     const outcomes = new Set(replyLines.map((line) => line.sendOutcome));
     for (const outcome of [
-      "sent",
       "duplicate",
       "refused_reply_unavailable",
       "refused_reply_not_accepted",
     ]) {
       expect(outcomes, `no reply line with ${outcome}`).toContain(outcome);
     }
+    // Quick task M1: a model call never sends a reply (every reply is held, the web confirmation
+    // sends it), so the tool writes no « sent » reply line.
+    expect(outcomes).not.toContain("sent");
     // A send event names a kind and an outcome, nothing else.
     for (const line of sendLines) {
       expect(

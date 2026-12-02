@@ -163,7 +163,7 @@
       "readOnlyHint": false,
       "title": "Répondre à un message reçu"
     },
-    "description": "Envoie une réponse en texte libre à l'expéditeur d'un message reçu que l'utilisateur a accepté sur le site. Le destinataire est toujours l'expéditeur du message d'origine, déterminé par le service ; la réponse est rattachée au même fil et le message d'origine n'est pas recopié. Le destinataire l'accepte ou la refuse sur une page web avant de pouvoir la lire. Après la lecture d'un message reçu, la réponse est mise en attente jusqu'à confirmation de l'utilisateur sur une page web.",
+    "description": "Envoie une réponse en texte libre à l'expéditeur d'un message reçu que l'utilisateur a accepté sur le site. Le destinataire est toujours l'expéditeur du message d'origine, déterminé par le service ; la réponse est rattachée au même fil et le message d'origine n'est pas recopié. Le destinataire l'accepte ou la refuse sur une page web avant de pouvoir la lire. Chaque réponse est mise en attente jusqu'à confirmation de l'utilisateur sur une page web.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {

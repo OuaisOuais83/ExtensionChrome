@@ -1,9 +1,10 @@
 // reply_to_message (plan 08-03, REPLY-01): an answer to a message the user received and accepted.
 // Write tool, effect egress, the ninth tool of the connector. A thin adapter over prepareReply and
 // admitAndCommit: the recipient is never an argument (the service derives it from the message
-// answered), the wrapper (register.ts) alone decides whether the reply is replayed, held for the
-// web or committed, and every answer is server-authored facts only (no reply text, no title of the
-// message answered, no name outside the labelled phrase).
+// answered), the wrapper (register.ts) alone decides whether the reply is replayed or held for the
+// web (holdPolicy "always", quick task M1: a model call never commits a reply, only the web
+// confirmation does), and every answer is server-authored facts only (no reply text, no title of
+// the message answered, no name outside the labelled phrase).
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { REPLY_LIMITS } from "@relay/shared";
 import { z } from "zod";
@@ -14,7 +15,6 @@ import {
   PENDING_TTL_MS,
   TAINT_TTL_MS,
 } from "../../core/policy/egress.ts";
-import { admitAndCommit } from "../../core/policy/limits.ts";
 import { dispatchArrivalPush } from "../../core/push.ts";
 import { prepareReply } from "../../core/reply.ts";
 import type { SendResult } from "../../core/send-message.ts";
@@ -66,7 +66,7 @@ const ReplyToMessageOutputSchema = SendMessageOutputSchema.extend({
 const TITLE = "Répondre à un message reçu";
 
 const DESCRIPTION =
-  "Envoie une réponse en texte libre à l'expéditeur d'un message reçu que l'utilisateur a accepté sur le site. Le destinataire est toujours l'expéditeur du message d'origine, déterminé par le service ; la réponse est rattachée au même fil et le message d'origine n'est pas recopié. Le destinataire l'accepte ou la refuse sur une page web avant de pouvoir la lire. Après la lecture d'un message reçu, la réponse est mise en attente jusqu'à confirmation de l'utilisateur sur une page web.";
+  "Envoie une réponse en texte libre à l'expéditeur d'un message reçu que l'utilisateur a accepté sur le site. Le destinataire est toujours l'expéditeur du message d'origine, déterminé par le service ; la réponse est rattachée au même fil et le message d'origine n'est pas recopié. Le destinataire l'accepte ou la refuse sur une page web avant de pouvoir la lire. Chaque réponse est mise en attente jusqu'à confirmation de l'utilisateur sur une page web.";
 
 // Every log line of the tool is a send event of the kind « reply ».
 function logReply(
@@ -184,6 +184,11 @@ export function registerReplyToMessageTool(
       openWorldHint: true,
     },
     effect: "egress",
+    // Every reply is held for the web (quick task M1): its recipient is by construction the author
+    // of a text the user received, so a read window that missed the text (pasted from the web
+    // « Copier » button, or still in the conversation after the window closed) must not let a
+    // reply leave on the model's word alone.
+    holdPolicy: "always",
     // Never echoed: an internal error can carry request data.
     failureText: REPLY_FAILED_TEXT,
     onFailure: () => {
@@ -267,7 +272,7 @@ export function registerReplyToMessageTool(
       ).result;
     },
 
-    // After a read the reply is held for the human, never committed (T-04-03, T-08-09).
+    // Every reply is held for the human, never committed on a model call (T-04-03, T-08-09, M1).
     held: async (ready, hold, { env }): Promise<CallToolResult> => {
       const { prepared } = ready;
       const parentId = parentOf(ready);
@@ -307,27 +312,12 @@ export function registerReplyToMessageTool(
       };
     },
 
-    // The commit goes through the caps: slots taken before the write, given back when nothing
-    // left, a refusal that writes nothing (SEND-05).
-    commit: async (ready: EgressReady, { env }) => {
-      let outcome: Awaited<ReturnType<typeof admitAndCommit>>;
-      try {
-        outcome = await admitAndCommit(
-          { db: env.DB, ring: ready.ring, senderId: ready.prepared.senderId },
-          ready.prepared,
-        );
-      } catch {
-        // Never echoed: an internal error can carry request data.
-        logReply("failed");
-        return refusal(REPLY_FAILED_TEXT, "failed");
-      }
-      if (outcome.kind === "limited") {
-        return refusal(
-          capText(outcome.code, { retryAt: outcome.retryAt }),
-          "limited",
-        );
-      }
-      return renderReplyResult(outcome.result, ctx, parentOf(ready));
+    // Never reached: holdPolicy "always" holds every new reply, and only the web confirmation
+    // (/confirmer/:id, which goes through the caps) can make it leave. Fails closed if the wrapper
+    // ever called it: nothing is written.
+    commit: async () => {
+      logReply("failed");
+      return refusal(REPLY_FAILED_TEXT, "failed");
     },
   });
 }

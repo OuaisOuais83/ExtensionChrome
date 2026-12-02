@@ -52,7 +52,7 @@ import {
   buildPhase6World,
   type Phase6World,
 } from "./helpers/phase6-journey.ts";
-import { heldReply, replyOnce, replyPair } from "./helpers/phase8.ts";
+import { heldReply, replyPair, sentReply } from "./helpers/phase8.ts";
 import { decode, freshEmail, freshIp, page, post } from "./helpers/signin.ts";
 import { newBrowserKeys } from "./helpers/webpush-decrypt.ts";
 
@@ -2138,14 +2138,10 @@ interface Phase8Case {
 
 async function buildPhase8World(): Promise<Phase8World> {
   const { a, b, parentId } = await replyPair("ui8");
-  const replyId = async (text: string): Promise<string> => {
-    const sent = await replyOnce(b, parentId, text);
-    if (sent.structured?.status !== "sent") {
-      throw new Error(`reply not sent: ${sent.text}`);
-    }
-    return String(sent.structured?.messageId);
-  };
-  // Before b reads anything: three replies that leave at once.
+  const replyId = async (text: string): Promise<string> =>
+    (await sentReply(b, parentId, text)).messageId;
+  // Before b reads anything: three replies, each held and confirmed on the web (quick task M1:
+  // every reply is held).
   const delivered = await replyId("Réponse livrée, en attente de décision.");
   const accepted = await replyId("Réponse acceptée par son destinataire.");
   const recalled = await replyId("Réponse rappelée par son auteur.");

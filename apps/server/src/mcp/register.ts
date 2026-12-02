@@ -116,9 +116,18 @@ export interface PlainToolDefinition<Schema extends z.ZodType | undefined>
   handler: (args: ToolArgs<Schema>, ctx: RelayToolContext) => Promise<ToolStep>;
 }
 
+// When the wrapper holds a new egress for the human (quick task M1, 2026-12-02):
+// - "after-read": only while the user is tainted (read window of open_message);
+// - "always": every call, tainted or not. For a tool whose recipient is, by construction, the
+//   author of a text the user received (reply_to_message): a read window cannot see a text pasted
+//   from the web or a text still in the conversation after the window closed.
+export type EgressHoldPolicy = "after-read" | "always";
+
 export interface EgressToolDefinition<Schema extends z.ZodType | undefined>
   extends BaseToolDefinition<Schema> {
   effect: "egress";
+  // Declared by every egress tool: there is no default.
+  holdPolicy: EgressHoldPolicy;
   // Validates and resolves; writes nothing. A refusal is returned as is.
   prepare: (
     args: ToolArgs<Schema>,
@@ -129,13 +138,14 @@ export interface EgressToolDefinition<Schema extends z.ZodType | undefined>
     ready: EgressReady,
     ctx: RelayToolContext,
   ) => Promise<CallToolResult>;
-  // The user read third-party text recently: nothing leaves, the request is held for the human.
+  // The user read third-party text recently (or the tool always holds): nothing leaves, the request
+  // is held for the human.
   held: (
     ready: EgressReady,
     hold: HeldRequest,
     ctx: RelayToolContext,
   ) => Promise<CallToolResult>;
-  // Not tainted: the send commits.
+  // Not tainted and not always held: the send commits.
   commit: (ready: EgressReady, ctx: RelayToolContext) => Promise<ToolStep>;
 }
 
@@ -154,6 +164,15 @@ export function relayToolEffects(
   return EFFECTS.get(server) ?? new Map();
 }
 
+// Declared hold policies of the egress tools registered on a server, for the tests.
+const HOLD_POLICIES = new WeakMap<McpServer, Map<string, EgressHoldPolicy>>();
+
+export function relayEgressHoldPolicies(
+  server: McpServer,
+): ReadonlyMap<string, EgressHoldPolicy> {
+  return HOLD_POLICIES.get(server) ?? new Map();
+}
+
 // Throws at server build time: a mis-declared tool never reaches a client.
 function assertDeclaration(
   def: RelayToolDefinition<z.ZodType | undefined>,
@@ -170,6 +189,13 @@ function assertDeclaration(
   }
   if (def.effect === "egress" && destructiveHint !== true) {
     throw new Error(`tool_effect_egress_needs_destructive:${def.name}`);
+  }
+  if (
+    def.effect === "egress" &&
+    def.holdPolicy !== "after-read" &&
+    def.holdPolicy !== "always"
+  ) {
+    throw new Error(`tool_egress_hold_policy_invalid:${def.name}`);
   }
   // A self-setting tool writes (not read-only) but only the caller's own preference: it destroys
   // nothing and reaches nothing outside this service.
@@ -213,7 +239,8 @@ export function announceHeldSend(
 }
 
 // The egress gate (T-04-24). A repeat is no new egress and works while tainted. A tainted user's
-// send is held server-side and only the human, on the web, can release it. A taint that cannot be
+// send is held server-side and only the human, on the web, can release it; a tool declared
+// holdPolicy "always" is held on every call, tainted or not (quick task M1). A taint that cannot be
 // read fails closed: nothing is committed.
 async function runEgress<Schema extends z.ZodType | undefined>(
   def: EgressToolDefinition<Schema>,
@@ -236,7 +263,7 @@ async function runEgress<Schema extends z.ZodType | undefined>(
     def.onFailure?.();
     return { result: failure(def.failureText), outcome: "taint_failed" };
   }
-  if (taint.tainted) {
+  if (taint.tainted || def.holdPolicy === "always") {
     const hold = await holdSend(
       ctx.env.DB,
       ready.ring,
@@ -355,4 +382,13 @@ export function registerRelayTool<
     EFFECTS.set(server, effects);
   }
   effects.set(def.name, def.effect);
+
+  if (def.effect === "egress") {
+    let policies = HOLD_POLICIES.get(server);
+    if (!policies) {
+      policies = new Map();
+      HOLD_POLICIES.set(server, policies);
+    }
+    policies.set(def.name, def.holdPolicy);
+  }
 }

@@ -14,7 +14,6 @@ import { describe, expect, it } from "vitest";
 import { LIMITS, windowStart } from "../src/core/policy/limits.ts";
 import worker from "../src/index.ts";
 import {
-  capText,
   holdRefusalText,
   NOT_FOUND_TEXT,
   REPLY_UNAVAILABLE_TEXT,
@@ -42,7 +41,12 @@ import {
   recallOnWeb,
   sendBrief,
 } from "./helpers/phase5.ts";
-import { heldReply, replyOnce, replyPair } from "./helpers/phase8.ts";
+import {
+  sentReply as confirmedReply,
+  heldReply,
+  replyOnce,
+  replyPair,
+} from "./helpers/phase8.ts";
 import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
@@ -317,7 +321,8 @@ describe("the refusal matrix: one sentence whatever the reason", () => {
         ...extra,
       });
       if (!answer.isError) {
-        expect(answer.structured?.status).toBe("sent");
+        // Quick task M1: every reply is held for the web, towards the author of the parent only.
+        expect(answer.structured?.status).toBe("pending");
         expect(answer.structured?.recipient.email).toBe(a.email);
       }
       expect(answer.text).not.toContain(c.email);
@@ -368,7 +373,9 @@ describe("the refusal matrix: one sentence whatever the reason", () => {
 });
 
 describe("the caps of a send apply to a reply", () => {
-  it("refuses an untainted reply when the hour is full, with the factual text, and writes nothing", async () => {
+  // Quick task M1: an untainted reply is held too, so the send caps are decided by the web
+  // confirmation (the only path that makes a reply leave), never on the model call.
+  it("holds an untainted reply when the hour is full; the web confirmation refuses it by the cap and writes no message", async () => {
     const { b, parentId } = await replyPair("p8-guard-hour");
     await env.DB.prepare(
       "INSERT INTO rate_bucket(key, window_start, count) VALUES (?1, ?2, ?3)",
@@ -379,35 +386,48 @@ describe("the caps of a send apply to a reply", () => {
         LIMITS.sendsPerHour,
       )
       .run();
-    const before = await writesOf(b);
-    const refused = await replyOnce(b, parentId, REPLY_TEXT);
-    expect(refused.isError).toBe(true);
-    expect(refused.structured).toBeUndefined();
-    expect(
-      refused.text.startsWith(
-        `Envoi refusé (limite_envois_heure) : ${LIMITS.sendsPerHour} envois par heure pour ce compte.`,
-      ),
-    ).toBe(true);
-    expect(refused.text).not.toContain(CANARY);
-    expect(await writesOf(b)).toBe(before);
+    const held = await replyOnce(b, parentId, REPLY_TEXT);
+    expect(held.isError).toBe(false);
+    expect(held.structured?.status).toBe("pending");
+    expect(held.text).not.toContain(CANARY);
+    const pendingId = String(held.structured?.confirmationUrl).split("/").pop();
+    const refused = await post(
+      `/confirmer/${pendingId}/envoyer`,
+      {},
+      { cookie: b.cookie },
+    );
+    expect(refused.status).toBe(409);
+    expect(decode(await refused.text())).toContain(
+      `Votre compte a atteint sa limite de ${LIMITS.sendsPerHour} envois par heure.`,
+    );
+    expect(await countRows("message", "sender_id = ?1", [b.id])).toBe(0);
+    expect((await pendingRows(b.id))[0]?.status).toBe("pending");
   });
 
-  it("refuses the reply after the waiting cap of the recipient, writes nothing, and lifts it when they accept", async () => {
+  it("refuses the confirmation of a reply after the waiting cap of the recipient, writes no message, and lifts it when they accept", async () => {
     const { a, b, parentId } = await replyPair("p8-guard-wait-cap");
+    // b's briefs to a fill the waiting cap (an untainted send_message leaves at once).
     const ids: string[] = [];
     for (let index = 1; index <= LIMITS.waitingPerRecipient; index += 1) {
-      const sent = await replyOnce(b, parentId, `${REPLY_TEXT} ${index}`);
-      expect(sent.structured?.status, `reply ${index}`).toBe("sent");
-      ids.push(String(sent.structured?.messageId));
+      const sent = await sendBrief(b, a.email, `${CANARY}-${index}`);
+      ids.push(sent.id);
     }
-    const before = await writesOf(b);
-    const refused = await replyOnce(b, parentId, `${REPLY_TEXT} de trop`);
-    expect(refused.isError).toBe(true);
-    expect(refused.structured).toBeUndefined();
-    expect(refused.text).toBe(capText("limite_en_attente_destinataire"));
-    expect(refused.text).not.toContain(CANARY);
-    // The slots of the refused attempt were given back: the written state is the one before.
-    expect(await writesOf(b)).toBe(before);
+    const held = await replyOnce(b, parentId, `${REPLY_TEXT} de trop`);
+    expect(held.structured?.status).toBe("pending");
+    const pendingId = String(held.structured?.confirmationUrl).split("/").pop();
+    const before = await countRows("message", "sender_id = ?1", [b.id]);
+    const refused = await post(
+      `/confirmer/${pendingId}/envoyer`,
+      {},
+      { cookie: b.cookie },
+    );
+    expect(refused.status).toBe(409);
+    expect(decode(await refused.text())).toContain(
+      `${LIMITS.waitingPerRecipient} messages de votre compte attendent déjà l'acceptation de ce contact.`,
+    );
+    // Nothing written, the request stays open.
+    expect(await countRows("message", "sender_id = ?1", [b.id])).toBe(before);
+    expect((await pendingRows(b.id))[0]?.status).toBe("pending");
 
     for (const id of ids) {
       const accepted = await post(
@@ -417,8 +437,13 @@ describe("the caps of a send apply to a reply", () => {
       );
       expect(accepted.status).toBe(303);
     }
-    const again = await replyOnce(b, parentId, `${REPLY_TEXT} après`);
-    expect(again.structured?.status).toBe("sent");
+    const again = await post(
+      `/confirmer/${pendingId}/envoyer`,
+      {},
+      { cookie: b.cookie },
+    );
+    expect(again.status).toBe(303);
+    expect(await countRows("message", "reply_to_id = ?1", [parentId])).toBe(1);
   });
 
   it("refuses a fourth held reply with the held-send cap text and keeps the three requests", async () => {
@@ -451,9 +476,8 @@ async function sentReply(
   replyId: string;
 }> {
   const { a, b, parentId } = await replyPair(prefix);
-  const sent = await replyOnce(b, parentId, REPLY_TEXT);
-  expect(sent.structured?.status).toBe("sent");
-  const replyId = String(sent.structured?.messageId);
+  // Quick task M1: held, then confirmed by b on the web.
+  const { messageId: replyId } = await confirmedReply(b, parentId, REPLY_TEXT);
   if (accept) {
     const accepted = await post(
       `/messages/${replyId}/accepter`,

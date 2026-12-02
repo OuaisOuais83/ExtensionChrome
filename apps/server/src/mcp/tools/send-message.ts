@@ -640,6 +640,8 @@ export function registerSendMessageTool(
       openWorldHint: true,
     },
     effect: "egress",
+    // Held only after a read (T-04-03): unchanged by quick task M1.
+    holdPolicy: "after-read",
     // Never echoed: an internal error can carry request data.
     failureText: SEND_FAILED_TEXT,
     onFailure: () => {

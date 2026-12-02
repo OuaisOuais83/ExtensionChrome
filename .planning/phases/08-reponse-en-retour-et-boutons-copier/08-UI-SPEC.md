@@ -111,16 +111,16 @@ Hidden target names (D129): « le texte à coller dans Claude », « le texte co
 
 **Tool `reply_to_message`** (golden):
 - title / annotations.title: « Répondre à un message reçu »
-- description: « Envoie une réponse en texte libre à l'expéditeur d'un message reçu que l'utilisateur a accepté sur le site. Le destinataire est toujours l'expéditeur du message d'origine, déterminé par le service ; la réponse est rattachée au même fil et le message d'origine n'est pas recopié. Le destinataire l'accepte ou la refuse sur une page web avant de pouvoir la lire. Après la lecture d'un message reçu, la réponse est mise en attente jusqu'à confirmation de l'utilisateur sur une page web. »
+- description: « Envoie une réponse en texte libre à l'expéditeur d'un message reçu que l'utilisateur a accepté sur le site. Le destinataire est toujours l'expéditeur du message d'origine, déterminé par le service ; la réponse est rattachée au même fil et le message d'origine n'est pas recopié. Le destinataire l'accepte ou la refuse sur une page web avant de pouvoir la lire. Chaque réponse est mise en attente jusqu'à confirmation de l'utilisateur sur une page web. » (quick task 2026-12-02 M1 : toute réponse est retenue, lecture ou non ; ancienne fin « Après la lecture d'un message reçu, la réponse est mise en attente… »)
 - input `message_id`: string 1-64, description « Identifiant du message reçu auquel répondre. »; `text`: string max 16 000 UTF-16 units, description « Texte de la réponse. »; `idempotency_key`: optional, same pattern as `send_message`.
 - annotations: readOnlyHint false, destructiveHint true, idempotentHint true, openWorldHint true.
 - outputSchema: the `send_message` closed output plus `inReplyTo: string` (required).
 
 | Answer | Text |
 |--------|------|
-| Sent | Réponse envoyée à {e-mail} — identifiant {id}, en réponse au message {parentId}, {n} caractères, empreinte SHA-256 {sha}. Envois effectués : {k}. |
+| Sent (no longer produced by the tool since quick task M1: the web confirmation sends) | Réponse envoyée à {e-mail} — identifiant {id}, en réponse au message {parentId}, {n} caractères, empreinte SHA-256 {sha}. Envois effectués : {k}. |
 | Duplicate | Réponse déjà envoyée à {e-mail} — identifiant {id}, en réponse au message {parentId}, {n} caractères, empreinte SHA-256 {sha}. Envois effectués : {k}. |
-| Held | line 1 `PENDING_FIRST_LINE` · (duplicate line) · reason line (phase 4) · « Destinataire : {e-mail}. Taille : {n} caractères. » · « Réponse au message {parentId}. » · « Ouvrir dans le navigateur pour confirmer : {base}/confirmer/{id} » · validity line (phase 4) |
+| Held (every reply, quick task M1) | line 1 `PENDING_FIRST_LINE` · (duplicate line) · « Raison : chaque réponse est confirmée par l'utilisateur sur une page web avant de partir. » · « Destinataire : {e-mail}. Taille : {n} caractères. » · « Réponse au message {parentId}. » · « Ouvrir dans le navigateur pour confirmer : {base}/confirmer/{id} » · validity line (phase 4) |
 | Invalid | Réponse refusée : le texte {raison}. Rien n'a été envoyé. (raisons of `briefRefusalText`, « dépasse 8 000 caractères ») |
 | Not accepted yet | Réponse impossible : ce message n'a pas encore été accepté. Il s'accepte sur {base}/messages/{parentId}. Rien n'a été envoyé. |
 | Unavailable (uniform) | Réponse impossible : aucun message reçu accessible avec cet identifiant ne peut recevoir de réponse. Rien n'a été envoyé. |
