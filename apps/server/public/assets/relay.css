@@ -1822,6 +1822,123 @@ main:focus {
   animation-delay: 1100ms;
 }
 
+/* The three pillars (plan 07-08, D104): figure-led columns, no box and no fill. One column on a
+   phone, two from 40 rem, three from 64 rem with a hairline before the second and the third. */
+.pillars .section-head + div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.pillar {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.pillar .fig {
+  margin-block-end: var(--space-3);
+}
+
+.pillar p {
+  color: var(--color-muted);
+}
+
+/* The three steps, titled by their verb: the number sits in a hairline circle, in the text. */
+.how-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.how-step {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  align-content: start;
+  column-gap: var(--space-4);
+  row-gap: var(--space-2);
+  min-width: 0;
+}
+
+.how-num {
+  display: inline-flex;
+  grid-column: 1;
+  grid-row: 1;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--color-rule);
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-bold);
+  line-height: 1;
+}
+
+.how-step h3 {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+}
+
+.how-step p {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+/* The link that closes a section is a paragraph under the list, with a 48 px hit box. */
+.how-steps + p,
+.trust-list + p {
+  margin-block-start: var(--space-8);
+}
+
+.how-steps + p a,
+.trust-list + p a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+}
+
+/* The five protections: a check in the ok colour, then the sentence in ink. */
+.trust {
+  min-width: 0;
+}
+
+.trust .section-head p {
+  max-width: var(--measure-lead);
+  color: var(--color-muted);
+}
+
+.trust-list {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trust-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.trust-list .icon {
+  margin-block-start: var(--space-1);
+  color: var(--color-ok);
+}
+
+.trust-list span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 @media (min-width: 40rem) {
   .wrap--wide {
     max-width: calc(var(--w-site) + 2 * var(--space-8));
@@ -1843,6 +1960,12 @@ main:focus {
 
   .demo {
     padding: var(--space-6);
+  }
+
+  .pillars .section-head + div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-8);
+    row-gap: var(--space-12);
   }
 }
 
@@ -1881,6 +2004,44 @@ main:focus {
     padding-inline-start: var(--space-6);
     border-top: 0;
     border-inline-start: 1px solid var(--color-rule);
+  }
+
+  .pillars .section-head + div {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-8);
+  }
+
+  .pillar + .pillar {
+    padding-inline: var(--space-8);
+    border-inline-start: 1px solid var(--color-rule);
+  }
+
+  .how-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-8);
+  }
+
+  .trust {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: var(--space-12);
+    align-items: start;
+  }
+
+  .trust .section-head {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    margin-block-end: 0;
+  }
+
+  .trust-list {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .trust-list + p {
+    grid-column: 2;
+    grid-row: 2;
   }
 }
 
@@ -2020,6 +2181,7 @@ main:focus {
   .cmd,
   .details,
   .step-marker,
+  .how-num,
   .theme-switch > div {
     border: 1px solid CanvasText;
   }
