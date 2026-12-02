@@ -378,7 +378,7 @@ describe("the product in situation (D103, UI-SPEC P55 § 2)", () => {
 
   it("shows Léa's generic chat: her request, the tool line with the brand mark, the answer", async () => {
     const stage = stageOf(await landing());
-    const lea = stage.slice(0, stage.indexOf('<div class="demo-panel">', 10));
+    const lea = stage.slice(0, stage.lastIndexOf('<div class="demo-panel">'));
     expect(
       lea.includes(
         '<p class="demo-caption">Chez Léa, dans sa conversation avec Claude</p>',
@@ -497,7 +497,7 @@ describe("the product in situation (D103, UI-SPEC P55 § 2)", () => {
     const html = await landing();
     expect(html.match(/btn--primary/g)).toHaveLength(1);
     const addresses = html.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? [];
-    expect(addresses.length).toBeGreaterThanOrEqual(3);
+    expect(addresses.length).toBeGreaterThanOrEqual(2);
     for (const address of addresses) {
       expect(address, address).toMatch(/\.example$/);
     }

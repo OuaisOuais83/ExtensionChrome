@@ -1,8 +1,9 @@
-// The landing page of the public site (plan 07-02, UI-SPEC P55 § 1). The tracer carries the hero
-// only; the other sections are added to this file by the following plans.
+// The landing page of the public site (plan 07-02, UI-SPEC P55). The hero (§ 1) and the product in
+// situation (§ 2, plan 07-07); the other sections are added to this file by the following plans.
 import type { Context } from "hono";
 import { Button } from "../ui/components.tsx";
 import { fr } from "../ui/page.tsx";
+import { DemoStage } from "./demo.tsx";
 import { renderSite, SitePage } from "./layout.tsx";
 
 export function LandingPage(props: {
@@ -42,6 +43,9 @@ export function LandingPage(props: {
             "Se branche sur Claude comme un connecteur : ni extension, ni terminal.",
           )}
         </p>
+      </section>
+      <section class="section" aria-labelledby="demo-legende">
+        <DemoStage productName={productName} />
       </section>
     </SitePage>
   );

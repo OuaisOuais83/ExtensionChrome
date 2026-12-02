@@ -61,7 +61,9 @@ describe("the apex landing (D95, D98, D106)", () => {
     expect(html.includes('class="brand-mark"')).toBe(true);
     expect(html.includes('viewBox="0 0 32 32"')).toBe(true);
     expect(html.includes('class="brand-tile"')).toBe(true);
-    expect(html.match(/class="brand-ink"/g)).toHaveLength(2);
+    // Two ink stems in the header mark (07-07 adds a second mark to the demo chip, 16 px).
+    const header = /<header[\s\S]*?<\/header>/.exec(html)?.[0] ?? "";
+    expect(header.match(/class="brand-ink"/g)).toHaveLength(2);
     expect(html.includes("M10.5 16.5C13 9 19 8 23.25 12")).toBe(true);
     expect(html.includes("<span>HopBrief</span>")).toBe(true);
     expect(
