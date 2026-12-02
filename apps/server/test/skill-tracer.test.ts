@@ -175,6 +175,11 @@ describe("tool", () => {
         "la ligne 6 contient une commande exécutée au chargement (point d'exclamation suivi d'un accent grave, ou bloc de code ouvert par un point d'exclamation), ou une variable d'arguments (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) sur une ligne qui contient un accent grave, un tilde ou un point d'exclamation",
       ],
       [
+        "substitution",
+        [...head("relance"), "Relance au sujet de $ARGUMENTS."].join("\n"),
+        `la ligne 6 contient une variable de commande (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) : ${env.PRODUCT_NAME} n'en accepte aucune dans une skill partagée`,
+      ],
+      [
         "trop_gros",
         // Multi-byte: under the 100 000 UTF-16 units the schema allows, over 100 000 bytes.
         [...head("relance"), "é".repeat(60_000)].join("\n"),

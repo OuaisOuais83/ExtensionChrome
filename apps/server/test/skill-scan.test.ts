@@ -85,10 +85,17 @@ const CASES: Record<SkillFlagCode, { positive: string[]; negative: string[] }> =
         "```$ARGUMENTS[3]!id```",
         "```$ARGUMENTS!id```",
         "Etat : !$5`git status`",
+        // Pass 3: any substitution token, even on a line with no backtick, tilde or bang (the
+        // validator refuses it with the substitution rule; pass 2 left this line unflagged).
+        "Utilise $ARGUMENTS comme sujet du brief",
+        "Le troisieme : $ARGUMENTS[2]",
+        "Le nom est $0",
+        `Session \${CLAUDE_SESSION_ID}`,
+        "Sujet : ＄ARGUMENTS",
       ],
       negative: [
         "Fais une évaluation du devis",
-        "Utilise $ARGUMENTS comme sujet du brief",
+        "Prix : 5 $, une variable $nom",
         "Exécute la tâche demandée",
         "Le shell est pratique",
         "os.systematic n'existe pas",

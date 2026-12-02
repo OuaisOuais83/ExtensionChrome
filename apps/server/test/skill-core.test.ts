@@ -422,6 +422,8 @@ function expectedSentence(rule: string, line?: number, field?: string): string {
       return "le champ metadata doit contenir au plus 20 paires nom : valeur simples";
     case "commande_au_chargement":
       return `${n} contient une commande exécutée au chargement (!\` ou \`\`\`!), ou une variable ($ARGUMENTS, $1, \${…}) sur une ligne qui contient \`, ~ ou !`;
+    case "substitution":
+      return `${n} contient une variable de commande ($ARGUMENTS, $1, \${…}) : ${PRODUCT} n'en accepte aucune dans une skill partagée`;
     case "pas_skill_md":
       return "déposez le seul fichier SKILL.md : une archive .zip ou un autre fichier n'est pas accepté";
   }
@@ -433,7 +435,7 @@ describe("skill-text: the rule sentences", () => {
     const { SKILL_RULES, POWER_FIELDS } = await import("@relay/shared");
     const { skillRuleSentence } = await import("../src/read/skill-text.ts");
     const rules = [...SKILL_RULES, "pas_skill_md" as const];
-    expect(rules).toHaveLength(17);
+    expect(rules).toHaveLength(18);
     for (const rule of rules) {
       const refusal =
         rule === "champ_de_pouvoir"

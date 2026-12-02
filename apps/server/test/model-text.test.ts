@@ -997,6 +997,7 @@ describe("skill texts", () => {
       { rule: "compatibilite_invalide" },
       { rule: "metadata_invalide" },
       { rule: "commande_au_chargement", line: 9 },
+      { rule: "substitution", line: 7 },
     ] as const;
     for (const refusal of rules) {
       const text = skillInvalidText(refusal, PRODUCT);
@@ -1015,6 +1016,12 @@ describe("skill texts", () => {
       ),
     ).toBe(
       "Skill refusée : le champ hooks (ligne 2) donne des pouvoirs à la skill. Rien n'a été envoyé.",
+    );
+  });
+
+  it("skillInvalidText: the substitution rule spelled out in words for the model", () => {
+    expect(skillInvalidText({ rule: "substitution", line: 7 }, PRODUCT)).toBe(
+      `Skill refusée : la ligne 7 contient une variable de commande (signe dollar suivi de ARGUMENTS, d'un chiffre ou d'une accolade) : ${PRODUCT} n'en accepte aucune dans une skill partagée. Rien n'a été envoyé.`,
     );
   });
 

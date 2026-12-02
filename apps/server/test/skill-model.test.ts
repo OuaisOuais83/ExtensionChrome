@@ -94,7 +94,7 @@ describe("constants", () => {
     ]);
   });
 
-  it("lists the sixteen rule codes of the UI-SPEC, without the web-only pas_skill_md", () => {
+  it("lists the seventeen rule codes of the UI-SPEC, without the web-only pas_skill_md", () => {
     expect([...SKILL_RULES]).toEqual([
       "encodage",
       "controle",
@@ -112,6 +112,7 @@ describe("constants", () => {
       "compatibilite_invalide",
       "metadata_invalide",
       "commande_au_chargement",
+      "substitution",
     ]);
     expect(SKILL_RULES).not.toContain("pas_skill_md" as never);
   });
@@ -811,26 +812,38 @@ describe("the refusals, one named rule each", () => {
       }
     });
 
-    it("still accepts the arguments on a line without a backtick, a tilde or a bang", () => {
-      for (const body of [
-        "Utilise $ARGUMENTS comme sujet du brief.\n",
-        "Le premier argument $0, puis $ARGUMENTS[1] et $2.\n",
-        `Session \${CLAUDE_SESSION_ID}\n`,
-        "```text\n$ARGUMENTS\n```\n",
-        "Prix : 5 $, bravo !\n",
-      ]) {
-        expect(
-          validateSkill(minimal().concat(body)).ok,
-          JSON.stringify(body),
-        ).toBe(true);
+    // Pass 3 (orchestrator decision, 2026-12-02): these lines were accepted by pass 2 and are now
+    // refused, deliberately, by the substitution rule (no token at all in a shared skill).
+    it("refuses the arguments even on a line without a backtick, a tilde or a bang (substitution)", () => {
+      for (const [body, line] of [
+        ["Utilise $ARGUMENTS comme sujet du brief.\n", 7],
+        ["Le premier argument $0, puis $ARGUMENTS[1] et $2.\n", 7],
+        [`Session \${CLAUDE_SESSION_ID}\n`, 7],
+        ["```text\n$ARGUMENTS\n```\n", 8],
+      ] as const) {
+        expect(refusal(minimal().concat(body)), JSON.stringify(body)).toEqual({
+          rule: "substitution",
+          line,
+        });
       }
+      expect(validateSkill(minimal().concat("Prix : 5 $, bravo !\n")).ok).toBe(
+        true,
+      );
     });
 
-    it("refuses whatever Claude Code would extract after its argument substitution: a property", () => {
+    // Pass 3 (orchestrator decision of 2026-12-02): a shared skill holds no substitution token at
+    // all. Claude Code's X01 then leaves an accepted skill untouched whatever the arguments, empty
+    // or not, fences and bangs included; the only text it adds is its own « ARGUMENTS: » line after
+    // the skill, the caller's words, which Claude Code appends to any skill and which is not the
+    // skill's. The property: every corpus text that holds a token (raw or NFKC) is refused, and for
+    // every accepted one, under every argument set, the skill part comes out byte for byte and no
+    // extracted command starts inside it.
+    it("an accepted skill yields no extraction under any argument set: a property over X01", () => {
       const claudeBlock = /```!\s*\n?([\s\S]*?)\n?```/g;
       const claudeInline = /(?<!\w|\$|`)!`([^`]+)`/g;
       const SESSION = "0b6c1f0e-5a4d-4c3b-9e2a-7f8d9c0b1a2e";
       const SESSION_TOKEN = ["$", "{CLAUDE_SESSION_ID}"].join("");
+      const TOKEN = /\$ARGUMENTS|\$\d|\$\{/;
 
       // X01 of Claude Code 2.1.42, copied verbatim (a string replacement for $ARGUMENTS included),
       // then the session id, before the two patterns run.
@@ -851,60 +864,8 @@ describe("the refusals, one named rule each", () => {
         return out.replaceAll(SESSION_TOKEN, SESSION);
       }
 
-      // The same substitution, keeping for each UTF-16 unit whether it comes from the skill or from
-      // the caller (arguments, session id, Claude Code's own « ARGUMENTS: » line).
-      type Unit = { c: string; skill: boolean };
-      const units = (text: string, skill: boolean): Unit[] =>
-        text.split("").map((c) => ({ c, skill }));
-      const joined = (list: Unit[]): string => list.map((u) => u.c).join("");
-      function replaceTracked(
-        list: Unit[],
-        pattern: RegExp,
-        value: (match: RegExpMatchArray) => string,
-      ): Unit[] {
-        const text = joined(list);
-        const out: Unit[] = [];
-        let last = 0;
-        for (const match of text.matchAll(pattern)) {
-          const at = match.index ?? 0;
-          out.push(...list.slice(last, at), ...units(value(match), false));
-          last = at + match[0].length;
-        }
-        out.push(...list.slice(last));
-        return out;
-      }
-      function trackedSubstitute(text: string, args: string): Unit[] {
-        const z: string[] = args.trim() ? args.split(/\s+/) : [];
-        const arg = (match: RegExpMatchArray) =>
-          z[Number.parseInt(match[1] as string, 10)] ?? "";
-        let out = units(text, true);
-        out = replaceTracked(out, /\$ARGUMENTS\[(\d+)\]/g, arg);
-        out = replaceTracked(out, /\$(\d+)(?!\w)/g, arg);
-        out = replaceTracked(out, /\$ARGUMENTS/g, () => args);
-        if (joined(out) === text && args) {
-          out = [...out, ...units(`\n\nARGUMENTS: ${args}`, false)];
-        }
-        return replaceTracked(out, /\$\{CLAUDE_SESSION_ID\}/g, () => SESSION);
-      }
-
-      // The opening characters of each extracted command (```! of a block, !` of an inline one).
-      function openers(list: Unit[]): Unit[][] {
-        const text = joined(list);
-        const found: Unit[][] = [];
-        for (const match of text.matchAll(claudeBlock)) {
-          const at = match.index ?? 0;
-          found.push(list.slice(at, at + 4));
-        }
-        for (const match of text.matchAll(claudeInline)) {
-          const at = match.index ?? 0;
-          found.push(list.slice(at, at + 2));
-        }
-        return found;
-      }
-
-      // Arguments: none (the Skill tool passes « » by default), and words holding backticks, tildes
-      // and bangs. No « $ » in them: a « $ » pattern of the string replacement copies parts of the
-      // text, which the tracked copy does not model (the faithfulness check below would fail).
+      // Any arguments, « ``` » and « ! » included, and now « $ » patterns too: with no token in the
+      // skill, the string replacement has nothing to copy.
       const argumentSets = [
         "",
         "x",
@@ -913,6 +874,7 @@ describe("the refusals, one named rule each", () => {
         "`",
         "``",
         "```",
+        "```!",
         "~~~",
         "!`id`",
         "```!id```",
@@ -921,11 +883,17 @@ describe("the refusals, one named rule each", () => {
         "x`y z!w",
         "\n```!\nid\n```",
         "  ! `",
+        "$ARGUMENTS",
+        "$1 $2",
+        SESSION_TOKEN,
+        "$&$`$'",
+        "```! $0",
       ];
 
       const tokens = [
         "$ARGUMENTS",
         "$ARGUMENTS[0]",
+        "$ARGUMENTS[2]",
         "$ARGUMENTS[3]",
         "$0",
         "$1",
@@ -933,6 +901,9 @@ describe("the refusals, one named rule each", () => {
         "$12",
         SESSION_TOKEN,
         `\${X}`,
+        "${",
+        "＄ARGUMENTS",
+        "＄１",
       ];
       const befores = [
         "",
@@ -947,6 +918,7 @@ describe("the refusals, one named rule each", () => {
         "> ```",
         "x ```",
         "Etat : !",
+        "Utilise ",
       ];
       const afters = [
         "",
@@ -957,8 +929,10 @@ describe("the refusals, one named rule each", () => {
         "`id`",
         "`",
         "\nid\n```",
+        "\nls -la ~\n```",
         "!\n  ls -la ~\n  ```",
         "$1!id```",
+        " comme sujet",
       ];
       const corpus: string[] = [];
       for (const before of befores) {
@@ -983,6 +957,7 @@ describe("the refusals, one named rule each", () => {
         "1",
         "[",
         "]",
+        "{",
         "-",
         "$ARGUMENTS",
         "$ARGUMENTS[2]",
@@ -990,8 +965,9 @@ describe("the refusals, one named rule each", () => {
         "$9",
         SESSION_TOKEN,
         "！",
+        "＄",
       ];
-      let seed = 20261203;
+      let seed = 20261204;
       const next = (bound: number): number => {
         seed = (seed * 1103515245 + 12345) % 2147483648;
         return seed % bound;
@@ -1004,43 +980,62 @@ describe("the refusals, one named rule each", () => {
         }
         corpus.push(`${text}\n`);
       }
+      // The same texts with every token replaced by a word: what an author writes instead, so that
+      // the accepted side of the property is exercised as much as the refused one.
+      const withoutTokens = corpus.map((body) =>
+        body
+          .normalize("NFKC")
+          .replace(/\$ARGUMENTS(?:\[\d+\])?|\$\d+|\$\{[^$}]*\}?/g, "mot"),
+      );
+      corpus.push(...withoutTokens);
 
-      let extractedNoArgs = 0;
-      let extractedFromSkill = 0;
+      let refusedTokens = 0;
+      let accepted = 0;
+      let callerCommands = 0;
       for (const body of corpus) {
         const input = minimal().concat(body);
         const canonical = canonicalSkillMarkdown(input);
         const result = validateSkill(input);
-        for (const args of argumentSets) {
-          const tracked = trackedSubstitute(canonical, args);
-          // The tracked copy is the verbatim X01, unit for unit.
-          expect(joined(tracked)).toBe(claudeSubstitute(canonical, args));
-          const found = openers(tracked);
-          // Empty arguments: every character comes from the skill, so any extraction is refused.
-          // Other arguments: an opener built from the caller's characters only is the caller's own
-          // command (Claude Code appends the arguments to any skill); one character of the skill in
-          // it is enough to require the refusal.
-          const fromSkill =
-            args === ""
-              ? found.length > 0
-              : found.some((opener) => opener.some((unit) => unit.skill));
-          if (!fromSkill) {
-            continue;
-          }
-          if (args === "") {
-            extractedNoArgs += 1;
-          }
-          extractedFromSkill += 1;
-          expect(result.ok, `${JSON.stringify(body)} / ${args}`).toBe(false);
+        if (TOKEN.test(canonical) || TOKEN.test(canonical.normalize("NFKC"))) {
+          refusedTokens += 1;
+          expect(result.ok, JSON.stringify(body)).toBe(false);
           if (!result.ok) {
-            expect(result.refusal.rule, JSON.stringify(body)).toBe(
-              "commande_au_chargement",
-            );
+            expect(
+              ["commande_au_chargement", "substitution"],
+              JSON.stringify(body),
+            ).toContain(result.refusal.rule);
           }
+          continue;
+        }
+        if (!result.ok) {
+          continue;
+        }
+        accepted += 1;
+        for (const args of argumentSets) {
+          const out = claudeSubstitute(canonical, args);
+          const label = `${JSON.stringify(body)} / ${JSON.stringify(args)}`;
+          // The skill part is untouched; anything after it is Claude Code's « ARGUMENTS: » line.
+          expect(out.slice(0, canonical.length), label).toBe(canonical);
+          expect(
+            out.length === canonical.length ||
+              out.startsWith(`${canonical}\n\nARGUMENTS: `),
+            label,
+          ).toBe(true);
+          const starts = [
+            ...[...out.matchAll(claudeBlock)].map((m) => m.index ?? 0),
+            ...[...out.matchAll(claudeInline)].map((m) => m.index ?? 0),
+          ];
+          for (const at of starts) {
+            expect(at, label).toBeGreaterThanOrEqual(canonical.length);
+          }
+          callerCommands += starts.length;
         }
       }
-      expect(extractedNoArgs).toBeGreaterThan(250);
-      expect(extractedFromSkill).toBeGreaterThan(extractedNoArgs);
+      // Both sides are exercised: many texts with a token, many accepted texts, and the caller's own
+      // commands do show up in the « ARGUMENTS: » line (the bound the property draws).
+      expect(refusedTokens).toBeGreaterThan(2000);
+      expect(accepted).toBeGreaterThan(300);
+      expect(callerCommands).toBeGreaterThan(0);
     });
 
     it("does not refuse a fence without the bang, nor a lone !", () => {
@@ -1051,6 +1046,111 @@ describe("the refusals, one named rule each", () => {
         "! `x`\n",
       ]) {
         expect(validateSkill(minimal().concat(text)).ok).toBe(true);
+      }
+    });
+  });
+
+  // Pass 3 (orchestrator decision of 2026-12-02, security first): a skill shared through the
+  // service may not use Claude Code's argument or variable substitution at all. Any « $ARGUMENTS »
+  // (with or without [n]), « $ » followed by a digit, or « ${ », anywhere in the file, header or
+  // body, raw or NFKC, is refused with its line. No syntax check of the token's own line could see
+  // the residual case of pass 2: the caller supplies the opener.
+  describe("substitution, with the line", () => {
+    const claudeBlock = /```!\s*\n?([\s\S]*?)\n?```/g;
+
+    it("refuses the residual pattern of pass 2: $ARGUMENTS alone on a line, a command, then a fence", () => {
+      const body = "Relis ceci :\n$ARGUMENTS\nls -la ~\n```\n";
+      const input = minimal().concat(body);
+      // Called with the argument « ```! », Claude Code's substitution builds an executable fence.
+      const substituted = canonicalSkillMarkdown(input).replaceAll(
+        "$ARGUMENTS",
+        "```!",
+      );
+      expect([...substituted.matchAll(claudeBlock)]).toHaveLength(1);
+      expect(refusal(input)).toEqual({ rule: "substitution", line: 8 });
+    });
+
+    it("refuses each token form in the body, with its line", () => {
+      for (const body of [
+        `Session \${CLAUDE_SESSION_ID}\n`,
+        `Dossier \${CLAUDE_SKILL_DIR}/notes\n`,
+        "Le nom est $0\n",
+        "Le troisieme : $ARGUMENTS[2]\n",
+        "Sujet : $ARGUMENTS\n",
+        "$9\n",
+        "Prix $12\n",
+        "${ ouvert sans fin\n",
+      ]) {
+        expect(refusal(minimal().concat(body)), JSON.stringify(body)).toEqual({
+          rule: "substitution",
+          line: 7,
+        });
+      }
+    });
+
+    it("refuses a token inside the header: description, block description, metadata value", () => {
+      expect(
+        refusal(
+          doc([`name: ${NAME}`, "description: Relit le sujet $ARGUMENTS."]),
+        ),
+      ).toEqual({ rule: "substitution", line: 3 });
+      expect(
+        refusal(
+          doc([`name: ${NAME}`, "description: >", "  Relit", "  le sujet $1."]),
+        ),
+      ).toEqual({ rule: "substitution", line: 5 });
+      expect(
+        refusal(minimal(["metadata:", `  session: \${CLAUDE_SESSION_ID}`])),
+      ).toEqual({ rule: "substitution", line: 5 });
+    });
+
+    it("refuses the NFKC forms: full-width dollar, letters and digits", () => {
+      for (const body of [
+        "Sujet : ＄ARGUMENTS\n",
+        "Sujet : ＄ＡＲＧＵＭＥＮＴＳ\n",
+        "Le nom est $１\n",
+        "Le nom est ＄１\n",
+        "Session ＄｛CLAUDE_SESSION_ID｝\n",
+      ]) {
+        expect(refusal(minimal().concat(body)), JSON.stringify(body)).toEqual({
+          rule: "substitution",
+          line: 7,
+        });
+      }
+    });
+
+    it("the load-time command rule runs first, over the whole file; then the first token line", () => {
+      expect(
+        refusal(minimal().concat("Sujet : $ARGUMENTS\n\nVoici !`ls`\n")),
+      ).toEqual({ rule: "commande_au_chargement", line: 9 });
+      expect(refusal(minimal().concat("Bravo $ARGUMENTS !\n"))).toEqual({
+        rule: "commande_au_chargement",
+        line: 7,
+      });
+      expect(
+        refusal(
+          doc(
+            [`name: ${NAME}`, "description: Sujet $1."],
+            "# Titre\nSujet $ARGUMENTS\n",
+          ),
+        ),
+      ).toEqual({ rule: "substitution", line: 3 });
+    });
+
+    it("still accepts a dollar that is not a token", () => {
+      for (const body of [
+        "Prix : 5 $, bravo\n",
+        "Le signe $ seul\n",
+        "Une variable $nom ou $a1\n",
+        "$ ARGUMENTS avec une espace\n",
+        "US$ et $$ et $-1\n",
+        "Le mot ARGUMENTS sans dollar\n",
+        "Une accolade { puis $ puis }\n",
+      ]) {
+        expect(
+          validateSkill(minimal().concat(body)).ok,
+          JSON.stringify(body),
+        ).toBe(true);
       }
     });
   });

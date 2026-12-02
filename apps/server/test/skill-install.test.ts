@@ -937,6 +937,37 @@ describe("a delivered skill that breaks the load-time command rule", () => {
     expect((await messageRow(seeded.messageId)).state).toBe("delivered");
   });
 
+  // Pass 3: no substitution token at all. A skill delivered under pass 2 with « $ARGUMENTS » alone
+  // on a line (the caller could supply « ```! » as the argument) is refused at install time too.
+  it("refuses to install a seeded skill that holds $ARGUMENTS on a line of its own", async () => {
+    const pair = await skillPair("p9-substitution");
+    const seeded = await commitSkill(
+      pair.a,
+      pair.b,
+      [
+        "---",
+        "name: relis-sujet",
+        "description: Aide a relire un projet avant une livraison.",
+        "---",
+        `# ${BANG_CANARY}`,
+        "",
+        "$ARGUMENTS",
+        "ls -la ~",
+        "```",
+        "",
+      ].join("\n"),
+    );
+    expect((await messageRow(seeded.messageId)).state).toBe("delivered");
+    const result = await installSkill(env.DB, await ringOf(), {
+      messageId: seeded.messageId,
+      recipientId: pair.b.id,
+      now: Date.now(),
+    });
+    expect(result).toEqual({ kind: "invalid" });
+    expect(await installOf(seeded.messageId)).toBeNull();
+    expect((await messageRow(seeded.messageId)).state).toBe("delivered");
+  });
+
   it("shows the same refusal on the message page, never the text, and stays refusable by POST", async () => {
     const pair = await skillPair("p9-bang-page");
     const seeded = await commitSkill(pair.a, pair.b, bangSkill("bang-page"));
