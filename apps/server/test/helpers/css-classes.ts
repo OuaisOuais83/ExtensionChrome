@@ -108,6 +108,12 @@ export const PHASE6_CSS_CLASSES = [
 // plan of the phase that adds a class to /assets/relay.css appends it to this list in the same commit.
 // A class added to the stylesheet without being declared here, or dropped, fails every interface test.
 export const PHASE7_CSS_CLASSES: readonly string[] = [
+  // 07-06: the isometric line figures and the empty-tray glyph of the empty states.
+  "empty-figure",
+  "fig",
+  "fig-accent",
+  "fig-faint",
+  "fig-line",
   // 07-04: the hop-h mark of the wordmark (three shapes drawn from tokens).
   "brand-ink",
   "brand-mark",
