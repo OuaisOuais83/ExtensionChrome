@@ -28,6 +28,10 @@ export interface SiteEnv {
   LEGAL_ADDRESS?: string;
   LEGAL_DIRECTOR?: string;
   LEGAL_CONTACT_EMAIL?: string;
+  // Owner waiver (2026-12-02): the owner chose to publish the landing before filling the publisher
+  // values. While it is set, routing the site hosts is allowed with unresolved values; the footer
+  // hides « Mentions légales » until the four values are resolved.
+  SITE_LEGAL_WAIVER?: string;
 }
 
 export type SiteHostKind = "canonical" | "alias";
@@ -173,7 +177,8 @@ export function siteDeployProblems(
   routes: readonly unknown[],
 ): SiteDeployProblem[] {
   const problems: SiteDeployProblem[] = [];
-  if (siteRoutesPresent(env, routes) && !publisherResolved(env)) {
+  const waived = (env.SITE_LEGAL_WAIVER ?? "").trim() !== "";
+  if (siteRoutesPresent(env, routes) && !publisherResolved(env) && !waived) {
     problems.push("legal_unresolved");
   }
   const app = hostOf(env.PUBLIC_BASE_URL);

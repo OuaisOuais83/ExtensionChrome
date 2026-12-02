@@ -1222,7 +1222,8 @@ describe("the footer (Ft2, UI-SPEC P55 § 8)", () => {
       ]),
     ).toEqual([
       ["Sécurité et confidentialité", `${BASE}/securite`],
-      ["Mentions légales", "/mentions-legales"],
+      // Owner waiver 2026-12-02: « Mentions légales » is shown only once the four publisher values
+      // are resolved; the test environment leaves them empty.
       ["Se connecter", `${BASE}/connexion`],
     ]);
     // No copyright line, no social row, no column.
@@ -1385,5 +1386,24 @@ describe("the whole page tells nothing that is not shipped (D110, D116, D117, T-
       text.includes("Pendant la phase de test, l'envoi n'est pas facturé."),
     ).toBe(true);
     expect(/\d\s*(?:€|euros?|\$)/.test(text)).toBe(false);
+  });
+});
+
+describe("legal link under the owner waiver (2026-12-02)", () => {
+  it("routes the site hosts with empty publisher values only while the waiver is set", async () => {
+    const { siteDeployProblems } = await import("../src/site/config.ts");
+    const routes = [{ pattern: "hopbrief.com", custom_domain: true }];
+    const base = {
+      PUBLIC_BASE_URL: "https://app.hopbrief.com",
+      SITE_BASE_URL: "https://hopbrief.com",
+      SITE_HOSTS: "hopbrief.com,www.hopbrief.com",
+    };
+    expect(siteDeployProblems(base, routes)).toEqual(["legal_unresolved"]);
+    expect(
+      siteDeployProblems(
+        { ...base, SITE_LEGAL_WAIVER: "owner-2026-12-02" },
+        routes,
+      ),
+    ).toEqual([]);
   });
 });

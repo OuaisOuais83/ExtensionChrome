@@ -6,6 +6,7 @@ import { BrandMark } from "../ui/brand.tsx";
 import { Button } from "../ui/components.tsx";
 import { fr, renderPage } from "../ui/page.tsx";
 import {
+  currentSiteLinks,
   currentTheme,
   currentThemeSwitch,
   ThemeMeta,
@@ -133,7 +134,9 @@ export function SitePage(props: SitePageProps) {
               <a href={`${publicBaseUrl}/securite`}>
                 Sécurité et confidentialité
               </a>
-              <a href="/mentions-legales">Mentions légales</a>
+              {(currentSiteLinks()?.legalLink ?? true) ? (
+                <a href="/mentions-legales">Mentions légales</a>
+              ) : null}
               <a href={`${publicBaseUrl}/connexion`}>Se connecter</a>
             </div>
             {switcher === null ? null : (

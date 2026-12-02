@@ -7,7 +7,13 @@
   "workers_dev": false,
   // Production host (plan 01-07, owner decision 2026-12-01): the single definitive host, no redirect,
   // no provisional host. The connector URL is https://app.hopbrief.com/mcp.
-  "routes": [{ "pattern": "app.hopbrief.com", "custom_domain": true }],
+  // Public site (phase 7, owner decision 2026-12-02): apex and www published before the publisher
+  // values, under SITE_LEGAL_WAIVER; www answers with a 301 to the apex.
+  "routes": [
+    { "pattern": "app.hopbrief.com", "custom_domain": true },
+    { "pattern": "hopbrief.com", "custom_domain": true },
+    { "pattern": "www.hopbrief.com", "custom_domain": true }
+  ],
   // PLAT-04: Workers Logs are stored globally without a Customer Metadata Boundary,
   // so the service never persists logs. Logs are live-only through `wrangler tail`.
   "observability": {
@@ -82,7 +88,8 @@
     "LEGAL_PUBLISHER": "",
     "LEGAL_ADDRESS": "",
     "LEGAL_DIRECTOR": "",
-    "LEGAL_CONTACT_EMAIL": ""
+    "LEGAL_CONTACT_EMAIL": "",
+    "SITE_LEGAL_WAIVER": "owner-2026-12-02"
   },
   "kv_namespaces": [
     {
