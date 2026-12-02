@@ -4,10 +4,10 @@ current_phase: 07
 current_phase_name: Identité visuelle et page d'accueil
 status: verifying
 stopped_at: Completed quick 2026-12-02-phase7-review-fixes-2 (revue indépendante phase 7, passe 2)
-last_updated: "2026-12-02T03:39:43.528Z"
+last_updated: "2026-12-02T09:37:29.687Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 07 execution started
-state_head: e12a16afe07cd9fedc1ea4d6a4e96178d6d57ca1
+state_head: 4b576e7352f86be262b0fd2d986bcae5e2e71b08
 progress:
   total_phases: 8
   completed_phases: 0
@@ -308,6 +308,7 @@ Recent decisions affecting current work:
 - [Phase 7]: Footers (review pass 2, reverses pass 1 for the apex only): the public site (landing, mentions légales, apex 404/403) says « Fonctionne avec Claude. Non affilié à Anthropic. » beside the logo (D108, Ft2, div.footer-brand); the app footer keeps its locked phase-2 sentence via affiliationSentence()
 - [Phase 7]: Gate exception (review pass 2): Innovation 6 on /installer and /contacts is not raised by decoration (trust/task pages, no decoration on trust pages); recorded for owner acceptance (WINDOWS #53)
 - [Phase 7]: Phase 7 (app restylée) déployée en production (commit e12a16a, version e996060d) après trois revues indépendantes et deux passes de correctifs ; hopbrief.com et www non routés tant que les quatre LEGAL_* sont vides ; SMOKE PUBLIC OK. — Revue 3 : toutes les fiches ≥ 7 sauf Innovation 6 sur /installer et /contacts (exception proposée au propriétaire) ; les deux défauts de détail restants corrigés et vérifiés au rendu.
+- [Phase 7]: hopbrief.com et www.hopbrief.com mis en ligne (commit 4b576e7, version 46a7cde7) à la demande du propriétaire sans les quatre valeurs LEGAL_* : SITE_LEGAL_WAIVER dans wrangler.jsonc, lien « Mentions légales » masqué tant que les valeurs ne sont pas remplies ; www répond 301 vers l'apex, /mcp 404 sur l'apex, app inchangée (SMOKE PUBLIC OK). — Décision du propriétaire le 2026-12-02 ; risque LCEN signalé et accepté. Retirer la dérogation dès que les valeurs sont fournies.
 
 ### Pending Todos
 
