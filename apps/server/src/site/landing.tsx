@@ -152,13 +152,22 @@ export const FREE_PLAN_CONFIRMED = false;
 
 const DAY_MS = 24 * 3600 * 1000;
 
+// A hyphenated word (« reste-t-il », « doit-elle ») never breaks at its hyphen: Geist has no
+// non-breaking hyphen (U+2011), so the word sits in a no-wrap span (review fix 8).
+function keepHyphenated(text: string): Child[] {
+  return text.split(/(\p{L}+(?:-\p{L}+)+)/u).flatMap((part, index): Child[] => {
+    if (part === "") return [];
+    return index % 2 === 1 ? [<span class="nobr">{part}</span>] : [part];
+  });
+}
+
 // One question of the list: the disclosure markup of the app (details.details), with the question
 // as an h3 inside the summary so that it sits in the outline of the page.
 function FaqItem(props: { question: string; children?: Child }) {
   return (
     <details class="details">
       <summary>
-        <h3>{fr(props.question)}</h3>
+        <h3>{keepHyphenated(fr(props.question))}</h3>
         <Icon name="chevron-down" />
       </summary>
       <div class="details-body">{props.children}</div>

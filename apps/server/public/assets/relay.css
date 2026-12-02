@@ -1965,6 +1965,11 @@ main:focus {
   font-weight: var(--weight-bold);
 }
 
+/* A hyphenated word that must not break at its hyphen (review fix 8): Geist has no U+2011. */
+.nobr {
+  white-space: nowrap;
+}
+
 /* The closing call: a hairline above, the heading and one secondary pill. */
 .closing {
   display: grid;
