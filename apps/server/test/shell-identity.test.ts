@@ -305,7 +305,9 @@ describe("one header frame, one row of items (review fix 3)", () => {
     ["signed in", "/securite", true],
     ["focus shell", "/connexion", false],
   ] as const) {
-    it(`${label}: header and footer sit in the wide landing frame`, async () => {
+    // Review pass 2 nice-to-have: the header keeps the wide frame; the footer (sentence, links,
+    // Apparence) lines up with the 40 rem content column it closes.
+    it(`${label}: the header sits in the wide frame, the footer in the page column`, async () => {
       const html = await get(path, signedIn ? cookie : undefined);
       expect(
         html.includes(
@@ -313,9 +315,7 @@ describe("one header frame, one row of items (review fix 3)", () => {
         ),
       ).toBe(true);
       expect(
-        html.includes(
-          '<footer class="site-footer"><div class="wrap wrap--wide">',
-        ),
+        html.includes('<footer class="site-footer"><div class="wrap">'),
       ).toBe(true);
       // The content keeps its 40 rem reading column.
       expect(
