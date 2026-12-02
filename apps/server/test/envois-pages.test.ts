@@ -32,6 +32,7 @@ import {
   recallOnWeb,
   sendBrief,
 } from "./helpers/phase5.ts";
+import { deliveredSkill, skillPair } from "./helpers/phase9.ts";
 import { decode, h1Of, post } from "./helpers/signin.ts";
 
 const NBSP = String.fromCharCode(0xa0);
@@ -1146,5 +1147,37 @@ describe("the sent pages", () => {
       expect(contact.text).toContain("Connectez-vous pour continuer.");
       expect(contact.text).not.toContain("messages envoyés");
     });
+  });
+});
+
+// Plan 09-07 (UI-SPEC D134, D145, P82, P83): the sender's list and page of a skill carry the tag
+// « Skill », the status words of a skill, the manifest and the numbered text, and no recall.
+describe("the sender's pages of a skill", () => {
+  it("lists a skill with its tag and status word, shows its manifest and text, and offers no recall", async () => {
+    const pair = await skillPair("p9-07-envois");
+    const delivered = await deliveredSkill(pair);
+    const list = await browse("/envois", pair.a.cookie);
+    const row = rowOf(list.html, delivered.messageId);
+    expect(strip(row)).toMatch(/En attente de décision\s+Skill/);
+    expect(strip(row)).not.toContain("Rappelé");
+    const detail = await browse(
+      `/envois/${delivered.messageId}`,
+      pair.a.cookie,
+    );
+    expect(detail.response.status).toBe(200);
+    expect(h1Of(detail.html)).toBe("Skill envoyée");
+    expect(detail.text).toContain(delivered.sha256);
+    expect(detail.html).toContain('id="L1"');
+    expect(strip(detail.html)).not.toContain("Rappeler");
+    expect(detail.html).not.toContain("/rappeler");
+    // The confirmation page of a recall does not open for a skill.
+    const confirm = await browse(
+      `/envois/${delivered.messageId}/rappeler`,
+      pair.a.cookie,
+    );
+    expect(confirm.response.status).toBe(303);
+    expect(confirm.response.headers.get("Location")).toBe(
+      `/envois/${delivered.messageId}`,
+    );
   });
 });

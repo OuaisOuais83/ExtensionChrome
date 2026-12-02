@@ -13,6 +13,7 @@ import {
   sampleBrief,
 } from "./helpers/phase3.ts";
 import { seedAcceptedMessage } from "./helpers/phase4.ts";
+import { deliveredSkill, skillPair } from "./helpers/phase9.ts";
 import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
 
 const CANARY = "CANARY-03-08-INBOX";
@@ -530,5 +531,32 @@ describe("the inbox with messages handed to Claude", () => {
     const { text } = await page("/messages", reader.cookie);
     expect(text).not.toMatch(/\blu\b/i);
     expect(text).not.toContain("Lu dans Claude");
+  });
+});
+
+// Plan 09-07 (UI-SPEC D134, D148, P82): a skill is listed like a message, with the plain tag « Skill »
+// after its state tag and an action worded for a skill; the header always links to /skills; a brief row
+// is the row it was.
+describe("the inbox with a skill", () => {
+  it("tags the skill row, words its action, links to /skills and leaves the brief row alone", async () => {
+    const pair = await skillPair("p9-07-inbox");
+    const delivered = await deliveredSkill(pair);
+    const brief = await send(pair.a, pair.b.email);
+    const briefId = String(brief.structured?.messageId);
+    const { html } = await page("/messages", pair.b.cookie);
+    const rows = rowsOf(html);
+    const skillRow = rows.find((row) => row.includes(delivered.messageId));
+    const briefRow = rows.find((row) => row.includes(briefId));
+    expect(skillRow).toBeDefined();
+    expect(briefRow).toBeDefined();
+    expect(tagsOf([skillRow as string])).toEqual(["À décider"]);
+    expect(skillRow as string).toMatch(
+      /À décider<\/span>\s*<span class="tag">Skill<\/span>/,
+    );
+    expect(decode(skillRow as string)).toContain("Examiner la skill");
+    expect(decode(briefRow as string)).not.toContain("Skill");
+    expect(decode(briefRow as string)).toContain("Examiner le message");
+    expect(html).toContain('href="/skills"');
+    expect(decode(html)).toContain("Vos skills reçues");
   });
 });

@@ -86,9 +86,11 @@ interface World {
   // Phase 9 (plan 09-06): a delivered skill (the preview), an installed one (the short message page
   // and the skill page) and one marked removed.
   skill: {
+    a: string;
     b: string;
     delivered: string;
     installedMessage: string;
+    installedSender: string;
     installed: string;
     removed: string;
   };
@@ -526,6 +528,49 @@ function rows(): Row[] {
     ),
   );
 
+  // The list of the received skills and the sender's page of a skill (plan 09-07, W8): the list has no
+  // copy button (the page policy), the sender's page carries the one of its manifest.
+  add(
+    "/skills",
+    "with installs",
+    "page",
+    200,
+    get(
+      () => "/skills",
+      (w) => skillCookie(w, "installed"),
+    ),
+  );
+  add(
+    "/skills",
+    "empty",
+    "page",
+    200,
+    get(
+      () => "/skills",
+      (w) => w.signedIn,
+    ),
+  );
+  add(
+    "/envois/:id",
+    "a delivered skill",
+    "copy",
+    200,
+    get(
+      (w) => `/envois/${w.skill.delivered}`,
+      (w) => w.skill.a,
+    ),
+  );
+  add(
+    "/envois/:id",
+    "an installed skill",
+    "copy",
+    200,
+    get(
+      (w) => `/envois/${w.skill.installedMessage}`,
+      (w) => w.skill.installedSender,
+    ),
+  );
+
   // Contacts.
   add(
     "/contacts",
@@ -857,9 +902,11 @@ beforeAll(async () => {
     heldReply: heldOne.pendingId,
     ticketPath: created.headers.get("Location") ?? "",
     skill: {
+      a: skills.a.cookie,
       b: skills.b.cookie,
       delivered: skillDelivered.messageId,
       installedMessage: skillInstalled.messageId,
+      installedSender: skillInstalled.a.cookie,
       installed: `${skillInstalled.b.cookie}|${skillInstalled.installId}`,
       removed: `${skillRemoved.b.cookie}|${skillRemoved.installId}`,
     },

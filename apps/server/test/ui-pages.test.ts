@@ -2385,6 +2385,8 @@ interface Phase9World {
   installedReader: ClaudeAccount;
   withdrawnReader: ClaudeAccount;
   removedReader: ClaudeAccount;
+  // Plan 09-07: the sender of the delivered skill (its page and the list), and a person with no install.
+  senderSkillId: string;
 }
 
 async function contactOf(owner: string, other: string): Promise<string> {
@@ -2445,6 +2447,7 @@ async function buildPhase9World(): Promise<Phase9World> {
     installedReader: installed.b,
     withdrawnReader: withdrawn.b,
     removedReader: removed.b,
+    senderSkillId: delivered.messageId,
   };
 }
 
@@ -2596,6 +2599,28 @@ const PHASE9_CASES: Phase9Case[] = [
     load: async (w) =>
       fetched("/skills/sk_AAAAAAAAAAAAAAAAAAAAAA", w.installedReader.cookie),
   },
+  // Plan 09-07: the list of the received skills (with installs, empty) and the sender's page of a skill.
+  {
+    name: "/skills, with installs",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched("/skills", w.installedReader.cookie),
+  },
+  {
+    name: "/skills, empty",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched("/skills", w.lonely.cookie),
+  },
+  {
+    name: "/envois/:id, the sender's skill",
+    status: 200,
+    shell: "app",
+    csp: "copy",
+    load: async (w) => fetched(`/envois/${w.senderSkillId}`, w.a.cookie),
+  },
 ];
 
 describe("phase 9 pages", { timeout: 120_000 }, () => {
@@ -2627,8 +2652,8 @@ describe("phase 9 pages", { timeout: 120_000 }, () => {
     expect(all).toEqual([]);
   });
 
-  it("lists thirteen pages and states, six of them refusals", () => {
-    expect(PHASE9_CASES).toHaveLength(13);
+  it("lists sixteen pages and states, six of them refusals", () => {
+    expect(PHASE9_CASES).toHaveLength(16);
     expect(PHASE9_CASES.filter((row) => row.status !== 200)).toHaveLength(6);
   });
 

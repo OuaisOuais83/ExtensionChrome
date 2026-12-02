@@ -360,3 +360,23 @@ describe("safeNext and an installed skill", () => {
     expect(safeNext(value)).toBe(FALLBACK);
   });
 });
+
+// Phase 9 (plan 09-07): the list of the received skills is a destination too: the exact path, no
+// trailing slash, no query, no sub-page.
+describe("safeNext and the list of received skills", () => {
+  it("accepts /skills exactly", () => {
+    expect(safeNext("/skills")).toBe("/skills");
+  });
+
+  it.each([
+    "/skills/",
+    "/skills?x=1",
+    "/skills#x",
+    "/Skills",
+    "/skillsx",
+    "/skills/../x",
+    "//evil.example/skills",
+  ])("falls back for %s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});
