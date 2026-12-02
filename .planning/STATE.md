@@ -3,11 +3,11 @@ gsd_state_version: "1.0"
 current_phase: 07
 current_phase_name: Identité visuelle et page d'accueil
 status: verifying
-stopped_at: Completed 07-10-PLAN.md
-last_updated: "2026-12-02T02:25:04.050Z"
+stopped_at: Completed quick 2026-12-02-phase7-review-fixes (revue indépendante phase 7)
+last_updated: "2026-12-02T02:56:15.063Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 07 execution started
-state_head: 68df1ba6495dc2f56e53585c0c6fed41f093faa2
+state_head: 703c696df9932881a5388912ef32e00732fd9867
 progress:
   total_phases: 8
   completed_phases: 0
@@ -304,6 +304,7 @@ Recent decisions affecting current work:
 - [Phase 7]: 07-08: the Free-plan sentence stays absent from the landing until FREE_PLAN_CONFIRMED is flipped by the PLAT-01 measurement; the confidentiality statement is rendered verbatim
 - [Phase 07]: 07-09: legal values stay owner-only; apex gated three ways (check-site-config routes refusal, visible [À COMPLÉTER] placeholder, check-site.ts --publish); local apex preview uses wrangler --local-upstream localhost:8788
 - [Phase 7]: 07-10: Innovation scored 7 at the floor on the four app scorecards (earned product move each, no decoration on trust pages); gate 59 wraps accepted (installer primary button, FAQ questions)
+- [Phase 7]: Phrase magique unique « Lis mes messages HopBrief. » construite depuis PRODUCT_NAME par openInClaudePhrase (src/core/claude-link.ts) et reprise par la démo de l'accueil, la phrase d'aide de /messages, la page de lecture, le guide du nouveau venu, le bouton « Ouvrir dans Claude », son champ à copier et le champ ask du push ; remplace « Ouvre mes briefs HopBrief en attente » (décision de l'orchestrateur, revue indépendante de la phase 7, 2026-12-02). Règle inchangée : phrase fixe, jamais le nom de l'expéditeur ni le contenu.
 
 ### Pending Todos
 
@@ -327,6 +328,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T02:25:03.905Z
-Stopped at: Completed 07-10-PLAN.md
+Last session: 2026-12-02T02:56:14.869Z
+Stopped at: Completed quick 2026-12-02-phase7-review-fixes (revue indépendante phase 7)
 Resume file: None

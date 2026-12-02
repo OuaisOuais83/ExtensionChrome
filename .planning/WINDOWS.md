@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 35
+open_count: 43
 waived_count: 1
 fixed_count: 6
-total_count: 42
-last_updated: 2026-12-02T02:23:36.361Z
+total_count: 50
+last_updated: 2026-12-02T02:51:04.568Z
 ---
 
 # Broken Windows Ledger
@@ -57,6 +57,14 @@ last_updated: 2026-12-02T02:23:36.361Z
 | 40 | 7 | unrun-verify | apps/server/src/site/landing.tsx |  | 07-10 end-of-phase manual checklist not run: landing on a real phone, keyboard only, VoiceOver or TalkBack (the demo is one sentence, not navigable), reduced motion on a device, 200 % zoom, Windows forced colours, theme round trip on both hosts | open |  | 2026-12-02T02:23:36.237Z |  |
 | 41 | 7 | unrun-verify | apps/server/scripts/check-site.ts |  | 07-10 deployed-host checks wait for the 07-USER-SETUP.md deploy step and the four LEGAL_* values: check-site.ts https://hopbrief.com --publish --www https://www.hopbrief.com prints SITE OK, /mcp answers 404 on the apex, www redirects, the app connector still works from Claude, landing on a real phone | open |  | 2026-12-02T02:23:36.300Z |  |
 | 42 | 7 | todo | apps/server/src/ui/page.tsx |  | 07-10 review quick-wins, not defects: the hairline before « Se déconnecter » hangs at the start of the second nav row from 40 rem when the nav wraps; the favicon arch has a small kink at the right stem at 64 px; installer primary button « Ouvrir Claude et préparer le connecteur » wraps to two lines up to 414 px (locked copy); demo stage left column is empty under the chat on desktop | open |  | 2026-12-02T02:23:36.361Z |  |
+| 43 | 7 | todo | apps/server/src/site/demo.tsx |  | 07 review fix pass (2026-12-02), nice-to-have not done: the 300-400 px void under Léa's chat in the landing demo at 1440 px. align-items: start does not remove it (the empty area is the frame itself), and a final « Paul a accepté » state in Léa's chat would add copy outside the locked P55 § 2 demo copy and suggest a push to Léa's Claude that the product does not make. Needs a layout decision (e.g. Léa's chat vertically centred, or a three-step stacked stage) by the owner or the next design pass | open |  | 2026-12-02T02:50:54.002Z |  |
+| 44 | 7 | deviation | apps/server/src/site/demo.tsx |  | 07 review fix pass (2026-12-02), nice-to-have kept as locked: the demo decision card keeps neutral pills (no accent primary: D106 makes the hero button the only accent fill of the landing) and the tag « Adresse vérifiée » (P55 § 2 copy) instead of the real page's line « Adresse vérifiée par HopBrief »; its button order (Accepter, Refuser) already matches the real decision page (P15-A, 04 D27) | open |  | 2026-12-02T02:50:54.061Z |  |
+| 45 | 7 | todo | apps/server/src/pages/confirmer.tsx |  | 07 review fix pass (2026-12-02), nice-to-have deferred: « Heures de Paris. » sits as a caption at the end of nine pages (confirmer, envois-en-attente, partager, messages, contact-request, envois, appareils, contacts, notifications) instead of next to the times it qualifies; moving it changes the locked DOM order of each page (phases 3 to 6 UI-SPECs) and their tests, so it waits for a per-page copy decision | open |  | 2026-12-02T02:50:54.121Z |  |
+| 46 | 7 | todo | apps/server/src/ui/page.tsx |  | 07 review fix pass (2026-12-02), milestone 2: copy buttons (Clipboard API, progressive enhancement) on the installer fields, the message Markdown and the fingerprints. Not done: CSP_PAGE is default-src 'none' with no script-src, so any button script needs a new same-origin script exception per page (only /notifications has one, D81); keep the select-then-copy fields until that CSP change is decided | open |  | 2026-12-02T02:50:54.179Z |  |
+| 47 | 7 | unrun-verify | apps/server/src/ui/brand.tsx |  | 07 review fix pass (2026-12-02) OWNER DECISION PENDING: the independent reviewer reads the hop-h mark as a lowercase « n »; logo not redesigned (owner decision pending), remark recorded for the owner | open |  | 2026-12-02T02:50:54.237Z |  |
+| 48 | 7 | deviation | apps/server/public/assets/relay.css |  | 07 review fix pass (2026-12-02), MUST-FIX 2 not applied as asked: the sender name inside the « Écrit par …, contenu non vérifié » band stays 16 px / 400 (third-party text at body size, never our 14 px bold) because 03-UI-SPEC D17 locks it, 04 D28 and 07 D100 restate it and 07-UI-SPEC says the D17 test is unchanged and must stay green. Owner to decide whether to amend D17 (14 px / 400) or keep the size contrast as the visual marker of foreign text | open |  | 2026-12-02T02:51:04.434Z |  |
+| 49 | 7 | deviation | apps/server/src/pages/message.tsx |  | 07 review fix pass (2026-12-02), MUST-FIX 4 not applied as asked: the message decision page keeps [Accepter ce message (primary)][Refuser ce message] while /confirmer keeps [Annuler l'envoi][Confirmer l'envoi (primary)]. 04-UI-SPEC D27 records the inversion on purpose (safe option first only on the irreversible outbound send; P12b, P13a and P15-A keep accept first) and 05/06 UI-SPECs apply safe-first to irreversible actions only. Owner to decide whether to extend safe-first to every decision pair | open |  | 2026-12-02T02:51:04.500Z |  |
+| 50 | 7 | deviation | apps/server/src/ui/page.tsx |  | 07 review fix pass (2026-12-02), MUST-FIX 3 minimal compliant variant: the nav keeps the D47 item set and order (Sécurité and Se déconnecter stay in the header, last) and the D111 hairline before « Se déconnecter »; the fix is structural instead (wide header frame, one row that never wraps, sideways scroll inside the nav under 40 rem). The conditional items (Envois en attente, Installer) still vary per account state by design (D26, D47) | open |  | 2026-12-02T02:51:04.568Z |  |
 
 ````json
 [
@@ -603,6 +611,110 @@ last_updated: 2026-12-02T02:23:36.361Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T02:23:36.361Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 43,
+    "kind": "todo",
+    "phase": "7",
+    "file": "apps/server/src/site/demo.tsx",
+    "line": null,
+    "description": "07 review fix pass (2026-12-02), nice-to-have not done: the 300-400 px void under Léa's chat in the landing demo at 1440 px. align-items: start does not remove it (the empty area is the frame itself), and a final « Paul a accepté » state in Léa's chat would add copy outside the locked P55 § 2 demo copy and suggest a push to Léa's Claude that the product does not make. Needs a layout decision (e.g. Léa's chat vertically centred, or a three-step stacked stage) by the owner or the next design pass",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:50:54.002Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 44,
+    "kind": "deviation",
+    "phase": "7",
+    "file": "apps/server/src/site/demo.tsx",
+    "line": null,
+    "description": "07 review fix pass (2026-12-02), nice-to-have kept as locked: the demo decision card keeps neutral pills (no accent primary: D106 makes the hero button the only accent fill of the landing) and the tag « Adresse vérifiée » (P55 § 2 copy) instead of the real page's line « Adresse vérifiée par HopBrief »; its button order (Accepter, Refuser) already matches the real decision page (P15-A, 04 D27)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:50:54.061Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 45,
+    "kind": "todo",
+    "phase": "7",
+    "file": "apps/server/src/pages/confirmer.tsx",
+    "line": null,
+    "description": "07 review fix pass (2026-12-02), nice-to-have deferred: « Heures de Paris. » sits as a caption at the end of nine pages (confirmer, envois-en-attente, partager, messages, contact-request, envois, appareils, contacts, notifications) instead of next to the times it qualifies; moving it changes the locked DOM order of each page (phases 3 to 6 UI-SPECs) and their tests, so it waits for a per-page copy decision",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:50:54.121Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 46,
+    "kind": "todo",
+    "phase": "7",
+    "file": "apps/server/src/ui/page.tsx",
+    "line": null,
+    "description": "07 review fix pass (2026-12-02), milestone 2: copy buttons (Clipboard API, progressive enhancement) on the installer fields, the message Markdown and the fingerprints. Not done: CSP_PAGE is default-src 'none' with no script-src, so any button script needs a new same-origin script exception per page (only /notifications has one, D81); keep the select-then-copy fields until that CSP change is decided",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:50:54.179Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 47,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": "apps/server/src/ui/brand.tsx",
+    "line": null,
+    "description": "07 review fix pass (2026-12-02) OWNER DECISION PENDING: the independent reviewer reads the hop-h mark as a lowercase « n »; logo not redesigned (owner decision pending), remark recorded for the owner",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:50:54.237Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 48,
+    "kind": "deviation",
+    "phase": "7",
+    "file": "apps/server/public/assets/relay.css",
+    "line": null,
+    "description": "07 review fix pass (2026-12-02), MUST-FIX 2 not applied as asked: the sender name inside the « Écrit par …, contenu non vérifié » band stays 16 px / 400 (third-party text at body size, never our 14 px bold) because 03-UI-SPEC D17 locks it, 04 D28 and 07 D100 restate it and 07-UI-SPEC says the D17 test is unchanged and must stay green. Owner to decide whether to amend D17 (14 px / 400) or keep the size contrast as the visual marker of foreign text",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:51:04.434Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 49,
+    "kind": "deviation",
+    "phase": "7",
+    "file": "apps/server/src/pages/message.tsx",
+    "line": null,
+    "description": "07 review fix pass (2026-12-02), MUST-FIX 4 not applied as asked: the message decision page keeps [Accepter ce message (primary)][Refuser ce message] while /confirmer keeps [Annuler l'envoi][Confirmer l'envoi (primary)]. 04-UI-SPEC D27 records the inversion on purpose (safe option first only on the irreversible outbound send; P12b, P13a and P15-A keep accept first) and 05/06 UI-SPECs apply safe-first to irreversible actions only. Owner to decide whether to extend safe-first to every decision pair",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:51:04.500Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 50,
+    "kind": "deviation",
+    "phase": "7",
+    "file": "apps/server/src/ui/page.tsx",
+    "line": null,
+    "description": "07 review fix pass (2026-12-02), MUST-FIX 3 minimal compliant variant: the nav keeps the D47 item set and order (Sécurité and Se déconnecter stay in the header, last) and the D111 hairline before « Se déconnecter »; the fix is structural instead (wide header frame, one row that never wraps, sideways scroll inside the nav under 40 rem). The conditional items (Envois en attente, Installer) still vary per account state by design (D26, D47)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T02:51:04.568Z",
     "resolved_at": null,
     "milestone": null
   }
