@@ -124,8 +124,8 @@ function failure(text: string, outcome: ToolStep["outcome"]): ToolStep {
 }
 
 function pick(row: SentRow): unknown {
-  // The receipt digest is not part of the answer.
-  const { contentSha256: _digest, ...shown } = row;
+  // The receipt digest and the web-only fact that a skill's text was erased are not part of the answer.
+  const { contentSha256: _digest, textErased: _erased, ...shown } = row;
   return shown;
 }
 

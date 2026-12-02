@@ -98,7 +98,12 @@ import {
 } from "./pages/partager.tsx";
 import { premiersPasGet } from "./pages/premiers-pas.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
-import { skillGet, skillsGet, skillZipGet } from "./pages/skill.tsx";
+import {
+  skillGet,
+  skillRemovedPost,
+  skillsGet,
+  skillZipGet,
+} from "./pages/skill.tsx";
 import { skillEnvoyerGet, skillEnvoyerPost } from "./pages/skill-envoyer.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
@@ -321,6 +326,8 @@ app.get("/skills/envoyer", skillEnvoyerGet);
 app.post("/skills/envoyer", skillEnvoyerPost);
 app.get("/skills/:id", skillGet);
 app.get("/skills/:id/telecharger", skillZipGet);
+// « Marquer comme retirée de mon Claude » (plan 09-08, P79): the person's own act, same-origin, checkbox required.
+app.post("/skills/:id/retiree", skillRemovedPost);
 // Public confidentiality page; both paths serve the same page, no redirect.
 app.get("/securite", async (c) => renderSecuritePage(c.env, await navFor(c)));
 app.get("/security", async (c) => renderSecuritePage(c.env, await navFor(c)));

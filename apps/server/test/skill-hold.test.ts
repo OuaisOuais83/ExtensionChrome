@@ -395,7 +395,7 @@ describe("mark removed", () => {
     });
     expect(crossOrigin.status).toBe(403);
     const visitor = await removePost({}, installId);
-    expect(visitor.status).toBe(303);
+    expect(visitor.status).toBe(302);
     expect(visitor.headers.get("Location") ?? "").toContain("/connexion");
     expect((await removePost(a, installId)).status).toBe(404);
     expect((await removePost(stranger, installId)).status).toBe(404);
@@ -466,6 +466,11 @@ describe("mark removed", () => {
       expect(archive.response.status).toBe(404);
       const list = await page("/skills", b.cookie);
       expect(strip(list.html)).toContain("Marquée retirée");
+
+      // The recipient's short message page still answers and carries no text.
+      const inbox = await page(`/messages/${messageId}`, b.cookie);
+      expect(inbox.response.status).toBe(200);
+      expect(inbox.html).not.toContain(CANARY_BODY);
 
       // The sender's page says the text is no longer held.
       const sender = await page(`/envois/${messageId}`, a.cookie);

@@ -816,6 +816,19 @@ export async function messageGet(c: Ctx): Promise<Response> {
     return notFound(c, id, user.email);
   }
   if (view.kind === "unavailable") {
+    // The text of an installed skill is erased when the person marks it removed or installs a newer
+    // version (plan 09-08, B3): its message has no content any more, but their install still has a page
+    // and the inbox row still links here. Only the owner's own install row says so.
+    const install = await getInstallByMessage(c.env.DB, id, user.id);
+    if (install !== null) {
+      return renderPage(
+        <SkillInstalledPage
+          productName={c.env.PRODUCT_NAME}
+          installId={install.id}
+          flash={flashOf(c)}
+        />,
+      );
+    }
     return unavailable(c);
   }
   const productName = c.env.PRODUCT_NAME;

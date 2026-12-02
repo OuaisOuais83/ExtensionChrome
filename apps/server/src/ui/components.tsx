@@ -391,7 +391,8 @@ export interface ChoiceFieldProps {
   // Radio only: the visible legend of the group.
   legend?: string;
   options: readonly ChoiceOption[];
-  // Radio only: the group error, shown between the legend and the first row.
+  // The error of the field: between the legend and the first row of a radio group, above the row of
+  // a checkbox (plan 09-08). Absent: the markup is unchanged.
   error?: string;
 }
 
@@ -433,14 +434,36 @@ function ChoiceRow(props: {
 export function ChoiceField(props: ChoiceFieldProps) {
   if (props.type === "checkbox") {
     const [option] = props.options;
-    return option === undefined ? null : (
-      <ChoiceRow
-        type="checkbox"
-        name={props.name}
-        option={option}
-        id={props.name}
-        invalid={false}
-      />
+    if (option === undefined) {
+      return null;
+    }
+    if (props.error === undefined) {
+      return (
+        <ChoiceRow
+          type="checkbox"
+          name={props.name}
+          option={option}
+          id={props.name}
+          invalid={false}
+        />
+      );
+    }
+    const checkboxErrorId = `${props.name}-err`;
+    return (
+      <>
+        <p class="field-message field-message--error" id={checkboxErrorId}>
+          <Icon name="alert-circle" />
+          <span>{props.error}</span>
+        </p>
+        <ChoiceRow
+          type="checkbox"
+          name={props.name}
+          option={option}
+          id={props.name}
+          invalid
+          describedby={checkboxErrorId}
+        />
+      </>
     );
   }
   const errorId = `${props.name}-err`;

@@ -389,3 +389,129 @@ export async function listInstalls(
     activeCount: active?.n ?? 0,
   };
 }
+
+// The statements that destroy the original skill message when its install stops holding (plan 09-08,
+// decision B3, retention truth): the sealed content of the message (ciphertext NULL, purged_at set)
+// and its key wraps. They run in the SAME batch as the statement that closes the install, and each one
+// acts only when that very install was closed at that very instant (`column` = `at`), so a stale or
+// foreign request never erases anything. The page copy and /securite say that HopBrief keeps no copy
+// of a skill once it is marked removed or replaced; this is what makes it true. `column` is a closed
+// union of two column names, never a request value. 09-09 reuses it for the replacement by a newer
+// version.
+export function skillMessageErasure(
+  db: D1Database,
+  input: {
+    installId: string;
+    userId: string;
+    column: "removed_at" | "replaced_at";
+    at: number;
+  },
+): D1PreparedStatement[] {
+  const closedHere = `EXISTS (SELECT 1 FROM skill_install i
+                       WHERE i."id" = ?1 AND i.user_id = ?2 AND i.${input.column} = ?3)`;
+  return [
+    db
+      .prepare(
+        `UPDATE message SET ciphertext = NULL, purged_at = ?3
+          WHERE canon_v = 3 AND ciphertext IS NOT NULL
+            AND "id" = (SELECT i.message_id FROM skill_install i
+                         WHERE i."id" = ?1 AND i.user_id = ?2 AND i.${input.column} = ?3)`,
+      )
+      .bind(input.installId, input.userId, input.at),
+    db
+      .prepare(
+        `DELETE FROM message_key
+          WHERE message_id = (SELECT i.message_id FROM skill_install i
+                               WHERE i."id" = ?1 AND i.user_id = ?2 AND i.${input.column} = ?3)
+            AND ${closedHere}`,
+      )
+      .bind(input.installId, input.userId, input.at),
+  ];
+}
+
+export type RemoveOutcome =
+  // This call closed the install.
+  | "removed"
+  // Already marked removed (another tab, a double submit, the loser of a race): nothing changed.
+  | "already_removed"
+  // Replaced by a newer version: the hold of this install ended with the replacement, nothing changed.
+  | "replaced"
+  // An unknown id, a malformed one and another person's install: one answer, no oracle.
+  | "not_found";
+
+// « Marquer comme retirée de mon Claude » (S12, plan 09-08): the person's own act, the only thing that
+// lifts the hold of an install that was not replaced. ONE batch: the conditional UPDATE of the install
+// (owner, not removed, not replaced: W4 — the CHECK of the table forbids both columns at once, so a
+// stale post on a replaced install must match nothing, never throw), then the erasure of the original
+// message content and its wraps (B3). The installed copy goes with it (ciphertext, wrap and wrap_ref
+// NULL, purged_at set). A withdrawal by the sender is not a condition: it never lifted the hold.
+export async function markRemoved(
+  db: D1Database,
+  id: string,
+  userId: string,
+  now: number,
+): Promise<RemoveOutcome> {
+  if (!INSTALL_ID_PATTERN.test(id)) {
+    return "not_found";
+  }
+  const [closed] = await db.batch([
+    db
+      .prepare(
+        `UPDATE skill_install
+            SET removed_at = ?3, purged_at = ?3, ciphertext = NULL, wrap = NULL, wrap_ref = NULL
+          WHERE "id" = ?1 AND user_id = ?2 AND removed_at IS NULL AND replaced_at IS NULL`,
+      )
+      .bind(id, userId, now),
+    ...skillMessageErasure(db, {
+      installId: id,
+      userId,
+      column: "removed_at",
+      at: now,
+    }),
+  ]);
+  if ((closed?.meta.changes ?? 0) === 1) {
+    return "removed";
+  }
+  const row = await db
+    .prepare(
+      `SELECT removed_at, replaced_at FROM skill_install WHERE "id" = ?1 AND user_id = ?2`,
+    )
+    .bind(id, userId)
+    .first<{ removed_at: number | null; replaced_at: number | null }>();
+  if (!row) {
+    return "not_found";
+  }
+  return row.replaced_at !== null ? "replaced" : "already_removed";
+}
+
+export interface InstallNotice {
+  // The owner has at least one install that holds their sends (neither removed nor replaced).
+  active: boolean;
+  // The destination of the held request is the author of one of those installs.
+  toAuthor: boolean;
+}
+
+// What /confirmer/<id> says about the installs of its owner (D144): one statement, the owner in every
+// WHERE. The destination is read from the owner's own held request; an invitation (no recipient)
+// is never an author, and no address is looked up (no oracle on whether an account exists).
+export async function activeInstallNotice(
+  db: D1Database,
+  userId: string,
+  pendingId: string,
+): Promise<InstallNotice> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS active,
+              COALESCE(SUM(i.sender_id IS NOT NULL AND i.sender_id = (
+                SELECT p.recipient_id FROM pending_send p
+                 WHERE p."id" = ?2 AND p.user_id = ?1)), 0) AS to_author
+         FROM skill_install i
+        WHERE i.user_id = ?1 AND i.removed_at IS NULL AND i.replaced_at IS NULL`,
+    )
+    .bind(userId, pendingId)
+    .first<{ active: number; to_author: number }>();
+  return {
+    active: (row?.active ?? 0) > 0,
+    toAuthor: (row?.to_author ?? 0) > 0,
+  };
+}

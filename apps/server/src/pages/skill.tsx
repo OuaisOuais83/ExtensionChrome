@@ -10,7 +10,7 @@
 // downloads are byte-identical.
 import { storedZip, validateSkill } from "@relay/shared";
 import type { Context } from "hono";
-import { readSession } from "../auth/internal.ts";
+import { isSameOriginPost, readSession } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import {
   getInstall,
@@ -18,6 +18,7 @@ import {
   type InstallRow,
   type ListedInstall,
   listInstalls,
+  markRemoved,
   openInstalledCopy,
 } from "../core/skill-install.ts";
 import { logEvent } from "../log.ts";
@@ -48,7 +49,7 @@ import {
   renderStatus,
 } from "../ui/page.tsx";
 import { keyringFromEnv } from "../vault/vault.ts";
-import { Moment, requireUser } from "./contacts.tsx";
+import { Moment, redirect, requireUser } from "./contacts.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 
@@ -86,6 +87,10 @@ const COPY = {
   removeHeading: "Vous l'avez retirée de votre Claude ?",
   removeCheckbox: "J'ai supprimé ou désactivé cette skill dans Claude",
   removeButton: "Marquer comme retirée de mon Claude",
+  removeError:
+    "Cochez la case pour confirmer que vous l'avez retirée de Claude.",
+  removeSummaryLead: "La skill n'est pas marquée retirée.",
+  removeSummaryLink: "Aller à la case à cocher",
   removeHelper: (product: string) =>
     `${product} ne peut pas le vérifier. Après ce clic, vos envois ne demanderont plus de confirmation à cause de cette skill, et ${product} efface sa copie.`,
   textHeading: "Empreinte et texte",
@@ -142,6 +147,8 @@ const LIST_COPY = {
   emptyAction: "Envoyer une skill",
   timezone: "Heures de Paris.",
 } as const;
+
+const REMOVE_SUMMARY_ID = "erreur-retiree";
 
 type FlashKey = keyof typeof COPY.flash;
 
@@ -234,6 +241,9 @@ function SkillPage(props: {
   // The install that replaced this one, when it can be told (state replaced).
   successorId: string | null;
   flash: FlashKey | undefined;
+  // The checkbox of « marquer comme retirée » was not ticked (plan 09-08, P79): the page is shown again
+  // with the error on the field and a summary above the heading.
+  removeError?: boolean;
 }) {
   const { productName, install, state, copy } = props;
   const sender = install.senderEmail ?? COPY.sentByErased;
@@ -247,6 +257,19 @@ function SkillPage(props: {
     >
       <div class="flow-page">
         <h1>{COPY.heading}</h1>
+        {props.removeError ? (
+          <Alert
+            kind="error"
+            lead={fr(COPY.removeSummaryLead)}
+            id={REMOVE_SUMMARY_ID}
+            tabindex={-1}
+            autofocus
+          >
+            <p>
+              <a href="#retiree">{COPY.removeSummaryLink}</a>
+            </p>
+          </Alert>
+        ) : null}
         {flash === null ? null : (
           <Alert kind={flash.kind}>{fr(flash.text)}</Alert>
         )}
@@ -325,6 +348,7 @@ function SkillPage(props: {
                   type="checkbox"
                   name="retiree"
                   options={[{ value: "oui", label: COPY.removeCheckbox }]}
+                  error={props.removeError ? COPY.removeError : undefined}
                 />
                 <div class="actions">
                   <Button variant="secondary">{COPY.removeButton}</Button>
@@ -376,18 +400,14 @@ async function successorOf(
   return row?.id ?? null;
 }
 
-export async function skillGet(c: Ctx): Promise<Response> {
-  const id = c.req.param("id") ?? "";
-  const path = `/skills/${id}`;
-  const user = await requireUser(c, path);
-  if (user instanceof Response) {
-    // A malformed id is a 404 for anyone; a valid one sends a visitor to the sign-in page.
-    return /^sk_[A-Za-z0-9_-]{22}$/.test(id) ? user : notFound(c, false);
-  }
-  const install = await getInstall(c.env.DB, id, user.id);
-  if (install === null) {
-    return notFound(c, true);
-  }
+// The page of one install, from its row: the installed copy is opened and proven intact first (nothing
+// of it is shown otherwise), then the state, the guide and the forms. Shared by the GET and by the
+// POST that shows the page again with an error.
+async function renderInstall(
+  c: Ctx,
+  install: InstallRow,
+  options: { flash?: FlashKey; removeError?: boolean; status?: 422 } = {},
+): Promise<Response> {
   const state = stateOf(install);
   let copy: { name: string; text: string } | null = null;
   if (install.ciphertext !== null) {
@@ -416,9 +436,75 @@ export async function skillGet(c: Ctx): Promise<Response> {
       successorId={
         state === "replaced" ? await successorOf(c.env.DB, install) : null
       }
-      flash={flashOf(c)}
+      flash={options.flash}
+      removeError={options.removeError}
     />,
+    options.status === undefined ? undefined : { status: options.status },
   );
+}
+
+export async function skillGet(c: Ctx): Promise<Response> {
+  const id = c.req.param("id") ?? "";
+  const path = `/skills/${id}`;
+  const user = await requireUser(c, path);
+  if (user instanceof Response) {
+    // A malformed id is a 404 for anyone; a valid one sends a visitor to the sign-in page.
+    return /^sk_[A-Za-z0-9_-]{22}$/.test(id) ? user : notFound(c, false);
+  }
+  const install = await getInstall(c.env.DB, id, user.id);
+  if (install === null) {
+    return notFound(c, true);
+  }
+  return renderInstall(c, install, { flash: flashOf(c) });
+}
+
+// The value of the checkbox of the form of the page: exactly « oui », nothing else counts.
+async function removalConfirmed(c: Ctx): Promise<boolean> {
+  try {
+    const body = await c.req.parseBody();
+    return body.retiree === "oui";
+  } catch {
+    return false;
+  }
+}
+
+// « Marquer comme retirée de mon Claude » (UI-SPEC P79, decision S12, threats T-09-39 and T-09-40): a
+// same-origin POST behind the session, the only thing that lifts the hold of an install that was not
+// replaced. The checkbox is checked here, on the server. A stranger, the sender, an unknown and a
+// malformed id are one and the same 404 page. A repeat lands on the same page and changes nothing; a
+// stale post on a replaced install lands on the page that says it was replaced (the hold of that
+// install ended with the replacement), never on a server error.
+export async function skillRemovedPost(c: Ctx): Promise<Response> {
+  if (!isSameOriginPost(c.req.raw, c.env)) {
+    return renderStatus(403, c.env.PRODUCT_NAME);
+  }
+  const id = c.req.param("id") ?? "";
+  const path = `/skills/${id}`;
+  const user = await requireUser(c, path);
+  if (user instanceof Response) {
+    return /^sk_[A-Za-z0-9_-]{22}$/.test(id) ? user : notFound(c, false);
+  }
+  const install = await getInstall(c.env.DB, id, user.id);
+  if (install === null) {
+    return notFound(c, true);
+  }
+  // The form only exists while the install holds the sends: a closed one has no checkbox to tick, and
+  // a post on it answers like a repeat, never a field error.
+  const open =
+    stateOf(install) === "installed" || stateOf(install) === "withdrawn";
+  if (open && !(await removalConfirmed(c))) {
+    return renderInstall(c, install, { removeError: true, status: 422 });
+  }
+  const outcome = await markRemoved(c.env.DB, id, user.id, Date.now());
+  if (outcome === "removed") {
+    logEvent({ event: "skill_removed" });
+    return redirect(`${path}?msg=retiree`, 303);
+  }
+  if (outcome === "already_removed") {
+    return redirect(`${path}?msg=retiree`, 303);
+  }
+  // Replaced meanwhile: the page shows the replaced state. Not found: a row that vanished.
+  return outcome === "replaced" ? redirect(path, 303) : notFound(c, true);
 }
 
 type ZipOutcome = NonNullable<

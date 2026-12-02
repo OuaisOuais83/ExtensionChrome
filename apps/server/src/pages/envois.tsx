@@ -186,6 +186,10 @@ const COPY = {
       `Vous avez retiré cette skill. Le texte a été effacé de ${product}.`,
     unavailableExpired: (product: string) =>
       `Cette skill n'est plus disponible : sa durée de validité est passée, ou le contact a pris fin avant que le destinataire la décide. Le texte est effacé de ${product}.`,
+    // The text of an installed skill that was erased (plan 09-08, B3): the person marked it removed from
+    // their Claude, or installed a newer version. The state stays « Installée », the text is gone.
+    unavailableErased: (product: string) =>
+      `Votre contact n'a plus cette skill installée : il l'a marquée retirée de son Claude, ou il a installé une version plus récente. ${product} n'en garde plus le texte.`,
     corruptedBody:
       "Il ne correspond pas à l'empreinte enregistrée, donc rien n'est affiché.",
   },
@@ -692,9 +696,10 @@ function IdentityFacts(props: { row: SentRow }) {
   const skill = row.isSkill;
   const name = row.recipientName?.trim() ?? "";
   const open =
-    row.state === "delivered" ||
-    row.state === "accepted" ||
-    row.state === "read";
+    (row.state === "delivered" ||
+      row.state === "accepted" ||
+      row.state === "read") &&
+    !row.textErased;
   const items = [
     ...(row.recipientActive && name !== ""
       ? [
@@ -783,7 +788,9 @@ function TextSection(props: {
         ? COPY.skill.unavailableRefused
         : row.state === "recalled"
           ? COPY.skill.unavailableRetired(productName)
-          : COPY.skill.unavailableExpired(productName)
+          : row.textErased
+            ? COPY.skill.unavailableErased(productName)
+            : COPY.skill.unavailableExpired(productName)
       : row.state === "refused"
         ? copy.unavailableRefused
         : row.state === "recalled"
@@ -1020,9 +1027,10 @@ function InvitationDetailPage(props: {
 // Delivered, accepted and read messages show their text; every other state has none to show.
 function showsText(row: SentRow): boolean {
   return (
-    row.state === "delivered" ||
-    row.state === "accepted" ||
-    row.state === "read"
+    (row.state === "delivered" ||
+      row.state === "accepted" ||
+      row.state === "read") &&
+    !row.textErased
   );
 }
 

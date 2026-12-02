@@ -45,6 +45,10 @@ export interface SentRow {
   // The message is a skill (canon_v 3, plan 09-07): its pages are the skill pages, an accepted one is an
   // installed one, and the generic recall never applies to it (a skill is withdrawn, plan 09-09).
   isSkill: boolean;
+  // The text of a skill was erased from HopBrief while its message is still « accepted » or « read »
+  // (plan 09-08, B3): the person marked it removed from their Claude, or installed a newer version.
+  // Always false for a brief or a reply: their text goes with the state.
+  textErased: boolean;
 }
 
 interface SentDbRow {
@@ -64,6 +68,7 @@ interface SentDbRow {
   reply_to_id: string | null;
   parent_created_at: number | null;
   canon_v: number;
+  purged_at: number | null;
 }
 
 // The contact row of the sender for the recipient, active only: an ended contact keeps its
@@ -71,7 +76,8 @@ interface SentDbRow {
 const SENT_QUERY = `SELECT m."id" AS id, u."email" AS recipient_email, u."name" AS recipient_name,
           (c.contact_user_id IS NOT NULL) AS recipient_active, m.state, m.created_at,
           m.size_chars, m.accepted_at, m.refused_at, m.read_at, m.recalled_at, m.expires_at,
-          m.content_sha256, m.reply_to_id, p.created_at AS parent_created_at, m.canon_v
+          m.content_sha256, m.reply_to_id, p.created_at AS parent_created_at, m.canon_v,
+          m.purged_at
      FROM message m
      JOIN "user" u ON u."id" = m.recipient_id
      LEFT JOIN contact c ON c.owner_id = m.sender_id AND c.contact_user_id = m.recipient_id
@@ -101,6 +107,7 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
     replyToId: row.reply_to_id,
     replyParentCreatedAt: row.parent_created_at,
     isSkill,
+    textErased: isSkill && row.purged_at !== null,
   };
 }
 

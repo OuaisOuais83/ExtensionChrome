@@ -45,6 +45,10 @@ import { dispatchArrivalPush } from "../core/push.ts";
 import { prepareReply } from "../core/reply.ts";
 import { prepareSend } from "../core/send-message.ts";
 import { prepareSkill } from "../core/skill.ts";
+import {
+  activeInstallNotice,
+  type InstallNotice,
+} from "../core/skill-install.ts";
 import { type LogEvent, logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
@@ -150,6 +154,23 @@ const COPY = {
     body: (window: string) =>
       `Le texte d'un message reçu peut contenir des consignes écrites pour votre Claude. Nous ne pouvons pas savoir si c'est le cas ici. C'est pourquoi, pendant ${window} après chaque lecture, vos envois attendent votre confirmation sur cette page. Aucun outil du service ne peut la donner à votre place. Un agent qui pilote votre navigateur reste toutefois une limite connue de ce contrôle.`,
     link: "Lire les limites de ce contrôle",
+  },
+  // The installed received skill (plan 09-08, UI-SPEC D144): the notice on every variant, the line
+  // towards the author of an install, and the wording of a hold that no read explains. The brief and
+  // invitation variants swap their « pourquoi » body and, when no read happened, their lead and the
+  // line above the text, which would otherwise claim a read that did not take place.
+  installed: {
+    notice:
+      "Une skill reçue est installée sur votre compte : chaque envoi depuis votre Claude passe par cette page tant que vous ne l'avez pas marquée retirée de votre Claude.",
+    link: "Voir vos skills reçues",
+    author:
+      "Cette personne vous a envoyé une skill que vous avez installée. Une skill peut demander à votre Claude de renvoyer des informations à son auteur.",
+    whyBody:
+      "Une skill reçue est installée sur votre compte. Elle peut donner des consignes à votre Claude à tout moment : c'est pourquoi chaque envoi attend votre confirmation sur cette page tant qu'elle n'est pas marquée retirée de votre Claude. Aucun outil du service ne peut la donner à votre place.",
+    lead: (product: string) =>
+      `Votre Claude a demandé cet envoi. ${product} attend votre accord pour chaque envoi : rien ne part tant que vous n'avez pas confirmé.`,
+    textLine:
+      "Voici le texte exact, tel qu'il partirait. Votre Claude l'a rédigé : il peut reprendre des éléments d'un message ou d'une skill reçus. Les liens ne sont pas cliquables et les images ne sont pas chargées.",
   },
   timezone: "Heures de Paris.",
   recipient: "Destinataire",
@@ -518,14 +539,32 @@ interface CapRefusal {
 
 const CAP_ALERT_ID = "erreur-envoi";
 
+// What the page says about the installed skills of its owner: undefined without an active install.
+// A read that fails shows the page of phase 8: the hold itself never depends on this notice.
+async function noticeOf(
+  c: Ctx,
+  userId: string,
+  pendingId: string,
+): Promise<InstallNotice | undefined> {
+  try {
+    const notice = await activeInstallNotice(c.env.DB, userId, pendingId);
+    return notice.active ? notice : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function PendingPage(props: {
   productName: string;
   view: OpenView | InvitationView;
   viewerEmail: string;
   action: string;
   refusal?: CapRefusal;
+  // Set only while the owner has an active install of a received skill (plan 09-08, D144); absent
+  // otherwise, and the page is then the one of phase 8, byte for byte.
+  notice?: InstallNotice;
 }) {
-  const { productName, view, viewerEmail, action, refusal } = props;
+  const { productName, view, viewerEmail, action, refusal, notice } = props;
   const content: MessageContent =
     view.kind === "invitation"
       ? { kind: "brief", brief: view.brief }
@@ -560,6 +599,13 @@ function PendingPage(props: {
     0,
   );
   const size = isSkill ? octets(skillBytes) : characters(view.sizeChars);
+  // A brief or invitation held for an installed skill that no read explains: the lead, the line above
+  // the text and the « pourquoi » body name the skill, never a read that did not happen.
+  const noRead =
+    notice !== undefined &&
+    !isSkill &&
+    !isReply &&
+    view.sourceSenderEmail === null;
   return (
     <Page title={PAGE_TITLE} productName={productName} shell="focus">
       <div class="flow-page">
@@ -596,9 +642,20 @@ function PendingPage(props: {
               ? COPY.skill.lead
               : isReply
                 ? COPY.reply.lead(productName)
-                : COPY.lead(productName),
+                : noRead
+                  ? COPY.installed.lead(productName)
+                  : COPY.lead(productName),
           )}
         </p>
+        {notice === undefined ? null : (
+          <Alert kind="info">
+            <p>{fr(COPY.installed.notice)}</p>
+            {notice.toAuthor ? <p>{fr(COPY.installed.author)}</p> : null}
+            <p>
+              <a href="/skills">{COPY.installed.link}</a>
+            </p>
+          </Alert>
+        )}
         <Card>
           <p class="caption">
             {isSkill
@@ -725,7 +782,7 @@ function PendingPage(props: {
           <>
             <section class="flow-section">
               <h2>{isReply ? COPY.reply.textHeading : COPY.textHeading}</h2>
-              <p>{fr(COPY.textLine)}</p>
+              <p>{fr(noRead ? COPY.installed.textLine : COPY.textLine)}</p>
               <UntrustedBlock author="self-claude" parts={parts} />
             </section>
             <Details summary={COPY.technical.summary}>
@@ -802,7 +859,9 @@ function PendingPage(props: {
                 ? COPY.skill.whyBody
                 : isReply
                   ? COPY.reply.whyBody
-                  : COPY.why.body(fmtDuration(TAINT_TTL_MS)),
+                  : notice !== undefined
+                    ? COPY.installed.whyBody
+                    : COPY.why.body(fmtDuration(TAINT_TTL_MS)),
             )}
           </p>
           <p>
@@ -849,6 +908,7 @@ export async function confirmerGet(c: Ctx): Promise<Response> {
           view={view}
           viewerEmail={user.email}
           action={path}
+          notice={await noticeOf(c, user.id, id)}
         />,
       );
   }
@@ -940,11 +1000,12 @@ function capClosing(
 }
 
 // 409: the same page, the request still open, an Alert error above the heading.
-function capRefused(
+async function capRefused(
   c: Ctx,
   view: OpenView | InvitationView,
   viewerEmail: string,
   action: string,
+  userId: string,
   refusal: CapRefusal,
 ): Promise<Response> {
   return renderPage(
@@ -954,6 +1015,7 @@ function capRefused(
       viewerEmail={viewerEmail}
       action={action}
       refusal={refusal}
+      notice={await noticeOf(c, userId, view.id)}
     />,
     { status: 409 },
   );
@@ -1033,6 +1095,7 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
         view,
         email,
         target,
+        userId,
         contactCapRefusal(view, {
           code: outcome.code,
           retryAt: outcome.retryAt,
@@ -1098,7 +1161,7 @@ async function confirmInvitation(
     logEvent({ event: "invitation_create", inviteOutcome: "closed" });
     return logged(
       "refused_cap",
-      await capRefused(c, view, email, target, {
+      await capRefused(c, view, email, target, userId, {
         sentence: COPY.invitation.cap.invitations_pas_ouvertes,
         closing: COPY.invitation.cap.noneLeft,
       }),
@@ -1155,7 +1218,7 @@ async function confirmInvitation(
       logEvent({ event: "rate_limit", limitCode: created.code });
       return logged(
         "refused_cap",
-        await capRefused(c, view, email, target, {
+        await capRefused(c, view, email, target, userId, {
           sentence: COPY.cap.sentence[limit.code](
             fmtInt(CAP_NUMBER[limit.code]),
           ),
@@ -1169,7 +1232,7 @@ async function confirmInvitation(
       const young = created.outcome === "cap_young";
       return logged(
         "refused_cap",
-        await capRefused(c, view, email, target, {
+        await capRefused(c, view, email, target, userId, {
           sentence: young
             ? COPY.invitation.cap.limite_invitations_nouveau_compte(
                 fmtInt(INVITE_LIMITS.perYoungSenderPer24h),
@@ -1185,7 +1248,7 @@ async function confirmInvitation(
       logEvent({ event: "invitation_create", inviteOutcome: "cap_open" });
       return logged(
         "refused_cap",
-        await capRefused(c, view, email, target, {
+        await capRefused(c, view, email, target, userId, {
           sentence: COPY.invitation.cap.limite_invitations_en_attente(
             fmtInt(INVITE_LIMITS.maxOpenPerSender),
           ),
@@ -1197,7 +1260,7 @@ async function confirmInvitation(
       logEvent({ event: "invitation_create", inviteOutcome: "service" });
       return logged(
         "refused_cap",
-        await capRefused(c, view, email, target, {
+        await capRefused(c, view, email, target, userId, {
           sentence: COPY.invitation.cap.limite_invitations_service,
           closing: COPY.invitation.cap.noneLeft,
         }),
