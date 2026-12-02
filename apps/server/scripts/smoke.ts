@@ -1300,6 +1300,189 @@ async function main(): Promise<void> {
     }
   });
 
+  // 7k6. Phase 9, the whole life of a skill over real HTTP: A's Claude proposes it (held), A confirms
+  // on the web, B previews it, installs it, downloads the archive, is held on the next send, then
+  // marks the skill removed. Step names and statuses only: no text, no token, no archive is printed.
+  const SMOKE_SKILL = [
+    "---",
+    "name: relance-smoke",
+    "description: Relance courtoise d'une facture en retard, pour la démonstration.",
+    "---",
+    "",
+    "# Relance de facture",
+    "",
+    "Quand l'utilisateur le demande, rédige un court message poli.",
+    "",
+  ].join("\n");
+  const skillConfirmation = await step("skill-share-held", async () =>
+    withClaude(base, accessToken, async (claude) => {
+      const shared = await callText(claude, "share_skill", {
+        to: recipient.address,
+        skill_md: SMOKE_SKILL,
+      });
+      if (!shared.text.startsWith("ENVOI NON EFFECTUÉ")) {
+        fail("the shared skill was not held");
+      }
+      if (shared.structured?.status !== "pending") {
+        fail("the held skill does not report status pending");
+      }
+      const path = new URL(String(shared.structured?.confirmationUrl ?? ""))
+        .pathname;
+      if (!/^\/confirmer\/[0-9a-f]{32}$/.test(path)) {
+        fail("the held skill carries no confirmation link");
+      }
+      return path;
+    }),
+  );
+
+  await step("skill-confirm", async () => {
+    const confirmation = await pageAs(base, skillConfirmation, sessionCookie);
+    if (confirmation.status !== 200) {
+      fail(`the skill confirmation page answered ${confirmation.status}`);
+    }
+    // The page writes its French typography with a no-break space before the question mark.
+    if (
+      !confirmation.html
+        .replaceAll("\u00a0", " ")
+        .replaceAll("&#39;", "'")
+        .includes("Confirmer l'envoi de cette skill ?")
+    ) {
+      fail("the confirmation page is not the skill variant");
+    }
+    const sentOnWeb = await formPost(
+      base,
+      `${skillConfirmation}/envoyer`,
+      {},
+      sessionCookie,
+    );
+    if (sentOnWeb.status !== 303) {
+      fail(`confirming the skill answered ${sentOnWeb.status}`);
+    }
+  });
+
+  // B's Claude finds the skill in the inbox (one sentence of the service, never its text), which
+  // gives the identifier the web pages are addressed by.
+  const skillMessageId = await step("skill-preview", async () => {
+    const id = await withClaude(base, tokenB, async (claude) => {
+      const listed = await callText(claude, "list_inbox", {});
+      if (listed.isError) {
+        fail("list_inbox returned an error for the recipient of the skill");
+      }
+      const line = listed.text
+        .split("\n")
+        .find(
+          (candidate) =>
+            candidate.includes("Ce message est une skill") &&
+            candidate.includes(`De : ${accountAddress}`),
+        );
+      const found = /Identifiant : (msg_[A-Za-z0-9_-]{22})/.exec(line ?? "");
+      if (!found?.[1]) {
+        fail("the skill is not listed for the recipient");
+      }
+      if (listed.text.includes("relance-smoke")) {
+        fail("list_inbox shows the name of a skill");
+      }
+      return found[1];
+    });
+    const preview = await pageAs(base, `/messages/${id}`, recipient.cookie);
+    if (preview.status !== 200) {
+      fail(`the skill preview answered ${preview.status}`);
+    }
+    if (
+      !preview.html
+        .replaceAll("\u00a0", " ")
+        .replaceAll("&#39;", "'")
+        .includes("Examiner cette skill avant de l'installer")
+    ) {
+      fail("the preview page is not the skill examination");
+    }
+    return id;
+  });
+
+  const skillInstallPath = await step("skill-install", async () => {
+    const installed = await formPost(
+      base,
+      `/messages/${skillMessageId}/installer`,
+      {},
+      recipient.cookie,
+    );
+    if (installed.status !== 303) {
+      fail(`installing the skill answered ${installed.status}`);
+    }
+    const location = installed.headers.get("location") ?? "";
+    const path = /^\/skills\/sk_[A-Za-z0-9_-]{22}/.exec(location)?.[0];
+    if (!path) {
+      fail("the install did not redirect to the page of the installed skill");
+    }
+    return path;
+  });
+
+  await step("skill-zip", async () => {
+    const archive = await fetch(`${base}${skillInstallPath}/telecharger`, {
+      redirect: "manual",
+      headers: { Cookie: recipient.cookie },
+    });
+    const bytes = new Uint8Array(await archive.arrayBuffer());
+    if (archive.status !== 200) {
+      fail(`the archive answered ${archive.status}`);
+    }
+    if (archive.headers.get("content-type") !== "application/zip") {
+      fail("the archive is not served as application/zip");
+    }
+    if (
+      bytes[0] !== 0x50 ||
+      bytes[1] !== 0x4b ||
+      bytes[2] !== 0x03 ||
+      bytes[3] !== 0x04
+    ) {
+      fail("the archive does not start with the zip local header");
+    }
+  });
+
+  // With a skill installed every send of B's Claude waits for the web, whatever was read.
+  await step("skill-hold", async () => {
+    const path = await withClaude(base, tokenB, async (claude) => {
+      const reply = await callText(claude, "send_message", {
+        to: accountAddress,
+        title: "Re: skill smoke",
+        objective: "Dire que la skill est installée",
+        context: "Skill importée dans Claude.",
+        decisions: "Aucune décision à signaler",
+        constraints: "Aucune contrainte à signaler",
+        open_questions: "Aucune question ouverte",
+      });
+      if (!reply.text.startsWith("ENVOI NON EFFECTUÉ")) {
+        fail("a send after the install of a skill was not held");
+      }
+      if (reply.structured?.status !== "pending") {
+        fail("the send after the install does not report status pending");
+      }
+      return new URL(String(reply.structured?.confirmationUrl ?? "")).pathname;
+    });
+    // Leave nothing waiting behind this step.
+    const cancelled = await formPost(
+      base,
+      `${path}/annuler`,
+      {},
+      recipient.cookie,
+    );
+    if (cancelled.status !== 303) {
+      fail(`cancelling the held send answered ${cancelled.status}`);
+    }
+  });
+
+  await step("skill-removed", async () => {
+    const removed = await formPost(
+      base,
+      `${skillInstallPath}/retiree`,
+      { retiree: "oui" },
+      recipient.cookie,
+    );
+    if (removed.status !== 303) {
+      fail(`marking the skill removed answered ${removed.status}`);
+    }
+  });
+
   // 7l. Phase 04.1, reminder-line: A's Claude sends B a new brief; B's next tool answer ends with
   // the count line, and the answer after it does not (once per message). Text is never printed.
   const COUNT_LINE =
