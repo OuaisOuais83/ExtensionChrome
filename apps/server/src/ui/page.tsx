@@ -326,8 +326,10 @@ export function Page(props: PageProps) {
         <main id="contenu" tabindex={-1}>
           <div class="wrap">{props.children}</div>
         </main>
+        {/* The footer closes the 40 rem content column, so it shares its edge (review pass 2); the
+            header keeps the wide frame. */}
         <footer class="site-footer">
-          <div class="wrap wrap--wide">
+          <div class="wrap">
             <p>{affiliationSentence(productName)}</p>
             <div class="footer-links">
               <a href="/securite">Sécurité et confidentialité</a>
