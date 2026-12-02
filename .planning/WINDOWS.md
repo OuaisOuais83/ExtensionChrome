@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 28
+open_count: 31
 waived_count: 1
 fixed_count: 6
-total_count: 35
-last_updated: 2026-12-02T01:42:36.598Z
+total_count: 38
+last_updated: 2026-12-02T01:56:22.729Z
 ---
 
 # Broken Windows Ledger
@@ -50,6 +50,9 @@ last_updated: 2026-12-02T01:42:36.598Z
 | 33 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-06-PLAN.md |  | 07-06 OWNER CHECK PENDING (visual approval): the empty-tray glyph (96 x 64, dashed ghost sheet on the tray) above the five empty states and the three pillar figures (FigSimple, FigFiable, FigSur) were checked by scratch screenshots of a standalone sample in both themes only; the owner confirms the look on the real empty pages (/messages, /envois, /contacts, /appareils, /envois-en-attente) in dark, light and system themes, and in Windows high-contrast mode (forced colours). | open |  | 2026-12-02T01:05:53.207Z |  |
 | 34 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-07-PLAN.md |  | 07-07 OWNER CHECK PENDING (visual approval): the landing header, hero and product-in-situation figure were checked by scratch screenshots at 320, 375, 800 and 1440 px in dark and light only (local wrangler dev, request host remapped); the owner confirms the look on hopbrief.com in the three themes, at 200% zoom, in Windows high-contrast mode (forced colours) and with a screen reader reading the figcaption description. | open |  | 2026-12-02T01:21:46.997Z |  |
 | 35 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-08-PLAN.md |  | 07-08 OWNER CHECK PENDING (visual approval and copy): the landing pillars, three steps, security section, questions, closing call and footer were checked by scratch screenshots at 375, 800 and 1440 px in dark and light only (local wrangler dev, request host remapped); the owner confirms the look on hopbrief.com in the three themes, at 200% zoom and in Windows high-contrast mode, re-reads the copy, and records the PLAT-01 Free-plan measurement before flipping FREE_PLAN_CONFIRMED (src/site/landing.tsx) to true. | open |  | 2026-12-02T01:42:36.598Z |  |
+| 36 | 7 | unrun-verify | apps/server/wrangler.jsonc |  | 07-09 OWNER ACTION PENDING (blocks publishing hopbrief.com, D107): fill LEGAL_PUBLISHER (name or company and legal form), LEGAL_ADDRESS (postal address), LEGAL_DIRECTOR (publication director) and LEGAL_CONTACT_EMAIL (a read address, shown as a mailto link) in apps/server/wrangler.jsonc vars, never invented by the executor; a value counts as filled only when non-empty without { or [À. Until then the committed config keeps them empty and no apex/www route; node apps/server/scripts/check-site-config.ts refuses the routes (site config: legal values unresolved) and check-site.ts --publish refuses a legal page that still shows [À COMPLÉTER. Then follow 07-USER-SETUP.md section 2 (site-local.sh must end with publish gate passes filled values, add the apex and www routes, deploy, check-site.ts https://hopbrief.com --publish --www https://www.hopbrief.com prints SITE OK) | open |  | 2026-12-02T01:55:29.472Z |  |
+| 37 | 7 | unrun-verify | apps/server/src/site/legal.tsx |  | 07-09 OWNER CHECK PENDING (publication): check the host block of /mentions-legales (constant HOST_FR: Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, États-Unis) against Cloudflare's current legal notice and correct it if it changed; owner approves the look and wording of /mentions-legales in both themes on a real browser; the www to apex 301 and the full site check run on production only (the local preview rewrites the host, so site-local.sh cannot check www) | open |  | 2026-12-02T01:55:29.534Z |  |
+| 38 | 7 | deviation | apps/server/src/site/legal.tsx |  | 07-09: the UI-SPEC gives a meta description for the landing only; the legal page uses a neutral one written by the executor (Éditeur, directeur de la publication, hébergeur et contact de {productName}.), also used as og:description; owner to ratify or amend. Status pages of the apex also lose the landing class on main (spec), so they gain the standard main top padding | open |  | 2026-12-02T01:56:22.729Z |  |
 
 ````json
 [
@@ -505,6 +508,45 @@ last_updated: 2026-12-02T01:42:36.598Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T01:42:36.598Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 36,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": "apps/server/wrangler.jsonc",
+    "line": null,
+    "description": "07-09 OWNER ACTION PENDING (blocks publishing hopbrief.com, D107): fill LEGAL_PUBLISHER (name or company and legal form), LEGAL_ADDRESS (postal address), LEGAL_DIRECTOR (publication director) and LEGAL_CONTACT_EMAIL (a read address, shown as a mailto link) in apps/server/wrangler.jsonc vars, never invented by the executor; a value counts as filled only when non-empty without { or [À. Until then the committed config keeps them empty and no apex/www route; node apps/server/scripts/check-site-config.ts refuses the routes (site config: legal values unresolved) and check-site.ts --publish refuses a legal page that still shows [À COMPLÉTER. Then follow 07-USER-SETUP.md section 2 (site-local.sh must end with publish gate passes filled values, add the apex and www routes, deploy, check-site.ts https://hopbrief.com --publish --www https://www.hopbrief.com prints SITE OK)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T01:55:29.472Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 37,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": "apps/server/src/site/legal.tsx",
+    "line": null,
+    "description": "07-09 OWNER CHECK PENDING (publication): check the host block of /mentions-legales (constant HOST_FR: Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, États-Unis) against Cloudflare's current legal notice and correct it if it changed; owner approves the look and wording of /mentions-legales in both themes on a real browser; the www to apex 301 and the full site check run on production only (the local preview rewrites the host, so site-local.sh cannot check www)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T01:55:29.534Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 38,
+    "kind": "deviation",
+    "phase": "7",
+    "file": "apps/server/src/site/legal.tsx",
+    "line": null,
+    "description": "07-09: the UI-SPEC gives a meta description for the landing only; the legal page uses a neutral one written by the executor (Éditeur, directeur de la publication, hébergeur et contact de {productName}.), also used as og:description; owner to ratify or amend. Status pages of the apex also lose the landing class on main (spec), so they gain the standard main top padding",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T01:56:22.729Z",
     "resolved_at": null,
     "milestone": null
   }
