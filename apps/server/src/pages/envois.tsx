@@ -68,6 +68,8 @@ const SIGNED_IN: NavState = { signedIn: true };
 
 const COPY = {
   title: "Messages envoyés",
+  // The entry to the web deposit of a skill (plan 09-05, UI-SPEC D148): always shown.
+  sendSkill: "Envoyer une skill",
   // The validity comes from the constant through fmtDuration, never from a literal.
   lead: (ttl: string) =>
     `Les briefs envoyés depuis votre Claude, avec leur état. Vous pouvez rappeler un message tant que votre contact ne l'a pas transmis à son Claude. Chaque message reste lisible ${ttl}, puis il est effacé.`,
@@ -431,6 +433,11 @@ function ListPage(props: {
       <div class="flow-page">
         <h1>{COPY.title}</h1>
         <p>{fr(COPY.lead(ttl))}</p>
+        <div class="actions">
+          <Button variant="link" href="/skills/envoyer">
+            {COPY.sendSkill}
+          </Button>
+        </div>
         {props.held ? (
           <p>
             {fr(COPY.heldBefore)}

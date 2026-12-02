@@ -16,10 +16,11 @@
 // to: the invited person's page (/i/ + the 40 lowercase hexadecimal characters of the link token),
 // the new contact's first steps (/premiers-pas/ + 32 lowercase hexadecimal characters) and the
 // sender's share page (/partager/ + 32 lowercase hexadecimal characters, no sub-page, no query).
+// Phase 9 adds the skill deposit page (/skills/envoyer, the exact path: no sub-page, no query).
 // Nothing else is added.
 const ID = "[A-Za-z0-9_-]";
 const ALLOWED = new RegExp(
-  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$|notifications$|envois$|envois/msg_${ID}{22}$|envois/msg_${ID}{22}/rappeler$|contacts/ct_${ID}{22}$|contacts/ct_${ID}{22}/supprimer$|contacts/ct_${ID}{22}/bloquer$|i/[0-9a-f]{40}$|premiers-pas/[0-9a-f]{32}$|partager/[0-9a-f]{32}$)`,
+  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$|notifications$|envois$|envois/msg_${ID}{22}$|envois/msg_${ID}{22}/rappeler$|contacts/ct_${ID}{22}$|contacts/ct_${ID}{22}/supprimer$|contacts/ct_${ID}{22}/bloquer$|i/[0-9a-f]{40}$|premiers-pas/[0-9a-f]{32}$|partager/[0-9a-f]{32}$|skills/envoyer$)`,
 );
 const BACKSLASH = /\\/;
 const ENCODED_SLASH_OR_BACKSLASH = /%2f|%5c/i;
