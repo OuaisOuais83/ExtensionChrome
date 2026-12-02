@@ -94,7 +94,7 @@ const COPY = {
     "Pour envoyer un brief, dites à votre Claude : « Envoie ce brief à [nom du contact] ».",
   contactTag: "Contact",
   contactSince: "Contact depuis le",
-  displayedName: "Nom affiché :",
+  displayedName: "Nom choisi par cette personne, non vérifié :",
   pendingHeading: "Invitations en attente",
   pendingTitle: (date: string) => `Lien d'invitation créé le ${date}`,
   pendingTag: "Pas encore utilisé",
@@ -294,7 +294,7 @@ function InvitationRowItem(props: { row: SenderInvitationRow }) {
       meta={
         <>
           <p>
-            {COPY.invitationSent} <Moment at={row.createdAt} /> ·{" "}
+            {COPY.invitationSent} <Moment at={row.createdAt} withTime /> ·{" "}
             {characters(row.sizeChars)}
           </p>
           {row.state === "pending" ? (
