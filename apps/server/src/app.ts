@@ -107,6 +107,7 @@ import {
 import { staticAssets } from "./static-assets.ts";
 import { navContextMiddleware } from "./ui/nav-context.ts";
 import { type NavState, renderStatus } from "./ui/page.tsx";
+import { handleApparence, themeMiddleware } from "./ui/theme.tsx";
 
 const TEXT_PLAIN = "text/plain; charset=utf-8";
 
@@ -196,12 +197,23 @@ app.use("/i/*", invitationsGate);
 app.use("/invitation", invitationsGate);
 app.use("/invitation-fermee", invitationsGate);
 
+// The theme of the visitor (cookie only, nothing read from the session or the database), before
+// the navigation facts and before any page route (plan 07-03, UI-SPEC D95 and D114).
+app.use("*", themeMiddleware);
+
 // The request-scoped facts of the shared navigation (the held sends that wait for the person),
 // read once for every HTML page and before any page route (plan 04-09, decision R16).
 app.use("*", navContextMiddleware);
 
 // The front door is the install guide. Fixed relative target, no user input.
 app.get("/", (c) => c.redirect("/installer", 302));
+// The theme choice of the footer form: same-origin check, a 303 back to a safe path of this site
+// and the cookie. No session is needed (plan 07-03, UI-SPEC P59).
+app.post("/apparence", (c) =>
+  handleApparence(c.req.raw, c.env.PUBLIC_BASE_URL, () =>
+    renderStatus(403, c.env.PRODUCT_NAME),
+  ),
+);
 app.get("/installer", installerGet);
 // Same-origin static files bundled in the Worker (stylesheet, fonts, favicon, installer
 // screenshots when present). Exact paths only: any other path falls through to the 404 below.

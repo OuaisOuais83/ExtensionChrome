@@ -398,6 +398,81 @@ main:focus {
   min-height: var(--control-h);
 }
 
+/* Theme form of the footer (D95, D114): a label above a pill group, three submit buttons, no script.
+   Each option is a 48 px hit box with a 40 px visual pill drawn behind its text. */
+.theme-switch {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  margin-block-start: var(--space-3);
+}
+
+.theme-switch-label {
+  margin: 0 0 var(--space-2);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
+}
+
+.theme-switch > div {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: var(--space-1);
+  background: var(--color-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+}
+
+.theme-option {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--color-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  line-height: var(--lh-label);
+  cursor: pointer;
+  outline: var(--ring-w) solid transparent;
+  outline-offset: calc(var(--ring-w) * -1);
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.theme-option::before {
+  content: "";
+  position: absolute;
+  inset: var(--space-1);
+  z-index: -1;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+.theme-option[aria-pressed="true"] {
+  color: var(--color-ink);
+  font-weight: var(--weight-bold);
+}
+
+.theme-option[aria-pressed="true"]::before {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.theme-option:focus-visible {
+  outline-color: var(--color-accent);
+}
+
+.theme-option:active {
+  transform: scale(0.97);
+}
+
 /* Long document: continuous prose, sections spaced by --space-8 */
 .prose {
   display: grid;
@@ -1413,6 +1488,16 @@ main:focus {
       transform var(--dur-micro) var(--ease-out);
   }
 
+  .theme-option {
+    transition:
+      color var(--dur-micro) var(--ease-out),
+      transform var(--dur-micro) var(--ease-out);
+  }
+
+  .theme-option:hover {
+    color: var(--color-ink);
+  }
+
   .btn--primary:hover {
     background: var(--color-accent-hover);
     border-color: var(--color-accent-hover);
@@ -1471,7 +1556,8 @@ main:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn:active {
+  .btn:active,
+  .theme-option:active {
     transform: none;
   }
 

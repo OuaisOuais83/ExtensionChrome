@@ -347,8 +347,14 @@ describe("P36 ended", { timeout: 60_000 }, () => {
       expect(/refus|signal|bloqu|expir/i.test(text)).toBe(false);
     }
     // The three are the same page.
-    expect(declinedPage.html === lapsedPage.html).toBe(true);
-    expect(declinedPage.html === silencedPage.html).toBe(true);
+    // The theme form of the footer carries the page's own path as its way back (07-03, D114), the
+    // only part of the three pages that holds the invitation id: compare them without it.
+    const sameWay = (html: string) =>
+      html.replace(/name="retour" value="[^"]*"/, 'name="retour" value=""');
+    expect(sameWay(declinedPage.html) === sameWay(lapsedPage.html)).toBe(true);
+    expect(sameWay(declinedPage.html) === sameWay(silencedPage.html)).toBe(
+      true,
+    );
     // The stored rows are untouched: the page does not write.
     expect((await invitationRow(lapsed.invitationId))?.state).toBe("claimed");
   });

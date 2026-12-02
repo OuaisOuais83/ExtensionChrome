@@ -160,7 +160,10 @@ describe("GET /notifications", () => {
     expect(shown.html).toMatch(
       /<button class="btn btn--secondary" type="submit" name="rappels" value="off">Désactiver les rappels dans Claude<\/button>/,
     );
-    expect(shown.html).not.toContain('type="hidden"');
+    // The page content holds no hidden field (the theme form of the footer, outside main, has one).
+    expect(shown.html.slice(0, shown.html.indexOf("</main>"))).not.toContain(
+      'type="hidden"',
+    );
     expect(strip(shown.html)).toContain(SCOPE_NOTE);
     expect(strip(shown.html)).toContain(
       `${PHRASE_LEAD} voir la phrase à copier`,

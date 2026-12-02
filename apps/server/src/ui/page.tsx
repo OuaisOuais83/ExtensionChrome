@@ -10,6 +10,12 @@
 import type { Child } from "hono/jsx";
 import { Button } from "./components.tsx";
 import { currentConnectedCount, currentPendingCount } from "./nav-context.ts";
+import {
+  currentTheme,
+  currentThemeSwitch,
+  ThemeMeta,
+  ThemeSwitch,
+} from "./theme.tsx";
 
 export const CSP_PAGE =
   "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -179,9 +185,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
 ];
 
-const THEME_COLOR_LIGHT = "#F1F6F6";
-const THEME_COLOR_DARK = "#070C0C";
-
 export interface PageProps {
   title: string;
   productName: string;
@@ -190,6 +193,9 @@ export interface PageProps {
   activeNav?: NavKey;
   // The one script of the site: set by /notifications only, under CSP_NOTIFICATIONS.
   script?: "/assets/push/activer.js";
+  // Where the theme form of the footer sends the person back to; the page's own path when absent.
+  // A page that must not echo the requested path (the status pages) sets « / ».
+  themeRetour?: string;
   children?: Child;
 }
 
@@ -231,22 +237,16 @@ function visibleNavItems(nav: NavState | undefined): NavItem[] {
 
 export function Page(props: PageProps) {
   const { productName } = props;
+  const theme = currentTheme();
+  // The theme form (D114): the app shell only, and only where the request context allows it (a GET
+  // that is not a one-time page). The focus shell and any page answering a POST never carry it.
+  const themeSwitch = props.shell === "app" ? currentThemeSwitch() : null;
   return (
-    <html lang="fr">
+    <html lang="fr" data-theme={theme}>
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="color-scheme" content="light dark" />
-        <meta
-          name="theme-color"
-          content={THEME_COLOR_LIGHT}
-          media="(prefers-color-scheme: light)"
-        />
-        <meta
-          name="theme-color"
-          content={THEME_COLOR_DARK}
-          media="(prefers-color-scheme: dark)"
-        />
+        <ThemeMeta theme={theme} />
         <meta name="robots" content="noindex" />
         <title>{`${props.title} — ${productName}`}</title>
         <link
@@ -305,6 +305,12 @@ export function Page(props: PageProps) {
               )}
             </p>
             <a href="/securite">Sécurité et confidentialité</a>
+            {themeSwitch === null ? null : (
+              <ThemeSwitch
+                theme={themeSwitch.theme}
+                retour={props.themeRetour ?? themeSwitch.retour}
+              />
+            )}
           </div>
         </footer>
         {props.script ? <script src={props.script} defer /> : null}
@@ -398,6 +404,7 @@ export function StatusPage(props: StatusPageProps) {
       shell={props.shell ?? "app"}
       nav={props.nav}
       activeNav={props.activeNav}
+      themeRetour="/"
     >
       <div class="status">
         <h1>{fr(copy.heading)}</h1>

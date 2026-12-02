@@ -371,9 +371,15 @@ describe("navigation", () => {
 // never asks Claude to open anything; the page stays script-free under the common policy.
 const PHRASE = `Au début de chaque conversation, vérifie s'il y a de nouveaux messages ${env.PRODUCT_NAME}. S'il y en a qui ne sont pas marqués comme déjà signalés, dis-moi seulement qui me les a envoyés ; sinon, ou si ${env.PRODUCT_NAME} indique que les rappels sont désactivés, ne dis rien. N'ouvre jamais un message sans que je te le demande.`;
 
+// The section runs to the end of the page content: the footer (sentence, link, theme form of 07-03)
+// is outside it.
 function sectionOf(html: string): string {
   const start = html.indexOf('<h2 id="etre-prevenu">');
-  return start === -1 ? "" : html.slice(start);
+  if (start === -1) {
+    return "";
+  }
+  const end = html.indexOf("</main>", start);
+  return end === -1 ? html.slice(start) : html.slice(start, end);
 }
 
 describe("the « Être prévenu d'un nouveau message » section", () => {
