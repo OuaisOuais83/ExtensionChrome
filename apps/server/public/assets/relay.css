@@ -1,31 +1,39 @@
-/* Hallmark · genre: modern-minimal · macrostructure: Long Document (prose pages) + Task Form (form pages) · theme: custom teal-195 (anchor hue 195, light+dark) · nav: N9 edge-aligned minimal · footer: Ft2 inline single line · pre-emit critique: P4 H4 E4 S4 R5 V4 · contrast: pass (46–50) · tokens: locked */
+/* Hallmark · genre: modern-minimal · macrostructure: Long Document (prose pages) + Task Form (form pages) + Workbench (landing) · theme: custom teal-195 dark-first (anchor hue 195, dark default + light) · nav: N9 edge-aligned minimal · footer: Ft2 inline single line · pre-emit critique: P4 H4 E4 S4 R4 V4 · contrast: pass (46–50) · tokens: locked */
 /* phase 3: no new token · components added: Untrusted, CopyField, JumpLinks, Tag status variants · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 /* phase 4: no new token · no new class · components extended: Untrusted (self label), nav (conditional pending item) · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 /* phase 04.1: no new token · no new class · one attribute rule [hidden] · one page script (/notifications only) · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 /* phase 5: no new token · no new class · icons added: undo-2, ban · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 /* phase 6: no new token · no new colour · component added: ChoiceField (radio, checkbox) · Field variant: invite-code (Geist sans, tabular-nums; mono slots unchanged) · pre-emit critique: P4 H4 E4 S4 R5 V4 */
+/* phase 7: tokens revised (D96) · theme by data-theme (D95) · classes added: see 07-UI-SPEC · landing page */
 
-/* Tokens. Colour literals and font stacks live here and in the @font-face rules only. */
+/* Tokens. Colour literals and font stacks live here and in the @font-face rules only.
+   The base block is the dark theme (the default for everyone) and holds every non-colour token.
+   The light theme is one data-theme value away (clair); « Comme l'appareil » (systeme) follows
+   the device through prefers-color-scheme: light. The light values of the two blocks are the same. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  --color-paper: oklch(97% 0.006 195);
-  --color-surface: oklch(99% 0.003 195);
-  --color-sunken: oklch(94% 0.008 195);
-  --color-ink: oklch(20% 0.012 195);
-  --color-muted: oklch(44% 0.012 195);
-  --color-rule: oklch(88% 0.008 195);
-  --color-border: oklch(58% 0.012 195);
-  --color-accent: oklch(45% 0.077 195);
-  --color-accent-hover: oklch(40% 0.069 195);
-  --color-accent-ink: oklch(98% 0.010 195);
-  --color-danger: oklch(47% 0.170 27);
-  --color-danger-hover: oklch(42% 0.160 27);
-  --color-danger-ink: oklch(98% 0.009 27);
-  --color-danger-surface: oklch(95% 0.025 27);
-  --color-ok: oklch(43% 0.100 155);
-  --color-warn: oklch(44% 0.096 70);
-  --color-warn-surface: oklch(95% 0.040 85);
+  --color-paper: oklch(14% 0.006 195);
+  --color-surface: oklch(17.5% 0.008 195);
+  --color-raised: oklch(21% 0.009 195);
+  --color-sunken: oklch(11% 0.005 195);
+  --color-ink: oklch(96% 0.004 195);
+  --color-muted: oklch(74% 0.010 195);
+  --color-faint: oklch(64% 0.010 195);
+  --color-rule: oklch(27% 0.008 195);
+  --color-border: oklch(56% 0.012 195);
+  --color-accent: oklch(78% 0.100 195);
+  --color-accent-hover: oklch(84% 0.090 195);
+  --color-accent-ink: oklch(16% 0.020 195);
+  --color-danger: oklch(72% 0.150 27);
+  --color-danger-hover: oklch(77% 0.130 27);
+  --color-danger-ink: oklch(16% 0.020 27);
+  --color-danger-surface: oklch(23% 0.050 27);
+  --color-ok: oklch(78% 0.120 155);
+  --color-warn: oklch(80% 0.110 80);
+  --color-warn-surface: oklch(23% 0.040 85);
+  --color-highlight: oklch(98% 0.004 195 / 0.06);
+  --color-shadow: oklch(4% 0.004 195 / 0.7);
 
   --font-sans:
     "Geist", "Geist Fallback", system-ui, -apple-system, "Segoe UI", Roboto,
@@ -37,10 +45,12 @@
   --text-base: 1rem;
   --text-lg: 1.25rem;
   --text-xl: 1.75rem;
+  --text-display: clamp(2.5rem, 4vw + 1.25rem, 4.5rem);
   --lh-body: 1.5;
   --lh-label: 1.4;
   --lh-heading: 1.25;
   --lh-display: 1.15;
+  --lh-hero: 1.05;
   --weight-regular: 400;
   --weight-bold: 700;
 
@@ -52,40 +62,90 @@
   --space-8: 2rem;
   --space-12: 3rem;
   --space-16: 4rem;
+  --space-24: 6rem;
+  --space-32: 8rem;
 
   --w-page: 40rem;
   --w-form: 28rem;
+  --w-site: 72rem;
   --measure: 65ch;
+  --measure-lead: 46ch;
   --control-h: 3rem;
   --icon-size: 1.25rem;
+  --logo-size: 1.5rem;
   --radius: 0.5rem;
   --radius-sm: 0.25rem;
+  --radius-lg: 0.75rem;
+  --radius-pill: 999px;
   --ring-w: 2px;
   --ring-offset: 2px;
 
+  --shadow-edge: inset 0 1px 0 0 var(--color-highlight);
+  --shadow-raised:
+    inset 0 1px 0 0 var(--color-highlight), 0 24px 48px -24px var(--color-shadow);
+
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms;
+  --dur-short: 200ms;
+  --dur-arrive: 400ms;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-paper: oklch(15% 0.008 195);
-    --color-surface: oklch(19% 0.010 195);
-    --color-sunken: oklch(12% 0.008 195);
-    --color-ink: oklch(94% 0.006 195);
-    --color-muted: oklch(75% 0.012 195);
-    --color-rule: oklch(30% 0.010 195);
+:root[data-theme="clair"] {
+  color-scheme: light;
+
+  --color-paper: oklch(97.5% 0.005 195);
+  --color-surface: oklch(99.5% 0.002 195);
+  --color-raised: oklch(99.5% 0.002 195);
+  --color-sunken: oklch(94% 0.008 195);
+  --color-ink: oklch(20% 0.012 195);
+  --color-muted: oklch(44% 0.012 195);
+  --color-faint: oklch(50% 0.012 195);
+  --color-rule: oklch(89% 0.007 195);
+  --color-border: oklch(58% 0.012 195);
+  --color-accent: oklch(45% 0.077 195);
+  --color-accent-hover: oklch(40% 0.069 195);
+  --color-accent-ink: oklch(98% 0.010 195);
+  --color-danger: oklch(47% 0.170 27);
+  --color-danger-hover: oklch(42% 0.160 27);
+  --color-danger-ink: oklch(98% 0.009 27);
+  --color-danger-surface: oklch(95% 0.025 27);
+  --color-ok: oklch(43% 0.100 155);
+  --color-warn: oklch(44% 0.096 70);
+  --color-warn-surface: oklch(95% 0.040 85);
+  --color-highlight: oklch(99.5% 0.002 195 / 0);
+  --color-shadow: oklch(30% 0.020 195 / 0.12);
+}
+
+:root[data-theme="systeme"] {
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme="systeme"] {
+    color-scheme: light;
+
+    --color-paper: oklch(97.5% 0.005 195);
+    --color-surface: oklch(99.5% 0.002 195);
+    --color-raised: oklch(99.5% 0.002 195);
+    --color-sunken: oklch(94% 0.008 195);
+    --color-ink: oklch(20% 0.012 195);
+    --color-muted: oklch(44% 0.012 195);
+    --color-faint: oklch(50% 0.012 195);
+    --color-rule: oklch(89% 0.007 195);
     --color-border: oklch(58% 0.012 195);
-    --color-accent: oklch(78% 0.100 195);
-    --color-accent-hover: oklch(84% 0.090 195);
-    --color-accent-ink: oklch(16% 0.020 195);
-    --color-danger: oklch(72% 0.150 27);
-    --color-danger-hover: oklch(77% 0.130 27);
-    --color-danger-ink: oklch(16% 0.020 27);
-    --color-danger-surface: oklch(24% 0.050 27);
-    --color-ok: oklch(78% 0.120 155);
-    --color-warn: oklch(80% 0.110 80);
-    --color-warn-surface: oklch(24% 0.040 85);
+    --color-accent: oklch(45% 0.077 195);
+    --color-accent-hover: oklch(40% 0.069 195);
+    --color-accent-ink: oklch(98% 0.010 195);
+    --color-danger: oklch(47% 0.170 27);
+    --color-danger-hover: oklch(42% 0.160 27);
+    --color-danger-ink: oklch(98% 0.009 27);
+    --color-danger-surface: oklch(95% 0.025 27);
+    --color-ok: oklch(43% 0.100 155);
+    --color-warn: oklch(44% 0.096 70);
+    --color-warn-surface: oklch(95% 0.040 85);
+    --color-highlight: oklch(99.5% 0.002 195 / 0);
+    --color-shadow: oklch(30% 0.020 195 / 0.12);
   }
 }
 
