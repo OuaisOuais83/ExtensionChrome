@@ -16,21 +16,27 @@ import {
   holdSend,
   openPending,
 } from "../src/core/policy/egress.ts";
+import { prepareReply } from "../src/core/reply.ts";
 import {
   commitSend,
   type PreparedSend,
   prepareResolved,
 } from "../src/core/send-message.ts";
 import { seal } from "../src/vault/vault.ts";
-import type { ClaudeAccount } from "./helpers/phase3.ts";
-import { countRows } from "./helpers/phase3.ts";
-import { pendingRows } from "./helpers/phase4.ts";
+import {
+  accountWithClaude,
+  type ClaudeAccount,
+  countRows,
+  insertContactPair,
+} from "./helpers/phase3.ts";
+import { pendingRows, seedAcceptedMessage } from "./helpers/phase4.ts";
 import {
   candidateOf,
   messageThreadRow,
   replyPair,
   ringOf,
 } from "./helpers/phase8.ts";
+import { post } from "./helpers/signin.ts";
 
 function replyContent(parentId: string, text: string): MessageContent {
   return { kind: "reply", reply: { replyTo: parentId, text } };
@@ -241,5 +247,342 @@ describe("content model", () => {
     expect(sealedPayloadOf(replyContent(`msg_${"D".repeat(22)}`, "x"))).toBe(
       JSON.stringify({ v: 2, replyTo: `msg_${"D".repeat(22)}`, text: "x" }),
     );
+  });
+});
+
+const DAY = 24 * 3600 * 1000;
+
+function replyDeps(
+  from: ClaudeAccount,
+  ring: Awaited<ReturnType<typeof ringOf>>,
+  now?: number,
+) {
+  return {
+    db: env.DB,
+    ring,
+    senderId: from.id,
+    ...(now === undefined ? {} : { now: () => now }),
+  };
+}
+
+async function setContact(
+  owner: ClaudeAccount,
+  other: ClaudeAccount,
+  status: "active" | "blocked" | "removed",
+): Promise<void> {
+  await env.DB.prepare(
+    "UPDATE contact SET status = ?1 WHERE owner_id = ?2 AND contact_user_id = ?3",
+  )
+    .bind(status, owner.id, other.id)
+    .run();
+}
+
+describe("prepareReply", () => {
+  it("prepares a reply to an accepted parent, sends it once and recognises the repeat", async () => {
+    const { a, b, parentId } = await replyPair("pr-ok");
+    const ring = await ringOf();
+    const first = await prepareReply(replyDeps(b, ring), {
+      parentId,
+      text: "Bien reçu, merci.",
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) {
+      return;
+    }
+    expect(first.prepared.recipient.userId).toBe(a.id);
+    expect(first.prepared.content.kind).toBe("reply");
+    expect(first.prepared.replyTo).toEqual({ parentId, threadId: parentId });
+    const sent = await commitSend(replyDeps(b, ring), first.prepared);
+    expect(sent.ok && sent.status).toBe("sent");
+    const again = await prepareReply(replyDeps(b, ring), {
+      parentId,
+      text: "Bien reçu, merci.",
+    });
+    expect(again.ok && again.prepared.existing !== null).toBe(true);
+  });
+
+  it("answers not_accepted for a parent still waiting for the decision", async () => {
+    const { a, b } = await replyPair("pr-delivered");
+    const waiting = await seedAcceptedMessage(a.id, b.id, {
+      title: "En attente",
+      body: "x",
+      state: "delivered",
+    });
+    const result = await prepareReply(replyDeps(b, await ringOf()), {
+      parentId: waiting,
+      text: "Trop tôt",
+    });
+    expect(result).toEqual({ ok: false, reason: "not_accepted" });
+  });
+
+  describe("unavailable", () => {
+    it("is one answer for an unknown id, a malformed id, a foreign message and a sent one", async () => {
+      const { a, b } = await replyPair("pr-un-1");
+      const c = await accountWithClaude("pr-un-1-c", "Clara Tierce");
+      await insertContactPair(a.id, c.id);
+      const ring = await ringOf();
+      const toC = await seedAcceptedMessage(a.id, c.id, {
+        title: "Pour Clara",
+        body: "x",
+      });
+      const ownSent = await seedAcceptedMessage(b.id, a.id, {
+        title: "Envoyé par Bruno",
+        body: "x",
+      });
+      for (const parentId of [
+        `msg_${"Z".repeat(22)}`,
+        "msg_trop-court",
+        "pas un id",
+        toC,
+        ownSent,
+      ]) {
+        const result = await prepareReply(replyDeps(b, ring), {
+          parentId,
+          text: "Réponse",
+        });
+        expect(result).toEqual({ ok: false, reason: "unavailable" });
+      }
+    });
+
+    it("is one answer for a refused, recalled, expired or purged parent", async () => {
+      const { a, b } = await replyPair("pr-un-2");
+      const ring = await ringOf();
+      const refused = await seedAcceptedMessage(a.id, b.id, {
+        title: "Refusé",
+        body: "x",
+        state: "refused",
+      });
+      const recalled = await seedAcceptedMessage(a.id, b.id, {
+        title: "Rappelé",
+        body: "x",
+      });
+      await env.DB.prepare(
+        "UPDATE message SET state = 'recalled', recalled_at = ?1 WHERE id = ?2",
+      )
+        .bind(Date.now(), recalled)
+        .run();
+      const purged = await seedAcceptedMessage(a.id, b.id, {
+        title: "Purgé",
+        body: "x",
+      });
+      await env.DB.prepare(
+        "UPDATE message SET ciphertext = NULL, purged_at = ?1 WHERE id = ?2",
+      )
+        .bind(Date.now(), purged)
+        .run();
+      const old = await seedAcceptedMessage(a.id, b.id, {
+        title: "Ancien",
+        body: "x",
+      });
+      for (const [parentId, now] of [
+        [refused, undefined],
+        [recalled, undefined],
+        [purged, undefined],
+        [old, Date.now() + 31 * DAY],
+      ] as const) {
+        const result = await prepareReply(replyDeps(b, ring, now), {
+          parentId,
+          text: "Réponse",
+        });
+        expect(result).toEqual({ ok: false, reason: "unavailable" });
+      }
+    });
+
+    it("is one answer when either side removed or blocked the other", async () => {
+      const { a, b, parentId } = await replyPair("pr-un-3");
+      const ring = await ringOf();
+      const cases: [ClaudeAccount, ClaudeAccount, "blocked" | "removed"][] = [
+        [b, a, "removed"],
+        [b, a, "blocked"],
+        [a, b, "blocked"],
+        [a, b, "removed"],
+      ];
+      for (const [owner, other, status] of cases) {
+        await setContact(owner, other, status);
+        const result = await prepareReply(replyDeps(b, ring), {
+          parentId,
+          text: "Réponse",
+        });
+        expect(result).toEqual({ ok: false, reason: "unavailable" });
+        await setContact(owner, other, "active");
+      }
+      const restored = await prepareReply(replyDeps(b, ring), {
+        parentId,
+        text: "Réponse",
+      });
+      expect(restored.ok).toBe(true);
+    });
+  });
+
+  it("refuses an empty text and a text of 8001 code points", async () => {
+    const { b, parentId } = await replyPair("pr-invalid");
+    const ring = await ringOf();
+    const empty = await prepareReply(replyDeps(b, ring), {
+      parentId,
+      text: "",
+    });
+    expect(empty).toEqual({
+      ok: false,
+      reason: "invalid",
+      refusal: { reason: "empty" },
+    });
+    const long = await prepareReply(replyDeps(b, ring), {
+      parentId,
+      text: "é".repeat(8001),
+    });
+    expect(long).toEqual({
+      ok: false,
+      reason: "invalid",
+      refusal: { reason: "too_long" },
+    });
+    const limit = await prepareReply(replyDeps(b, ring), {
+      parentId,
+      text: "é".repeat(8000),
+    });
+    expect(limit.ok).toBe(true);
+  });
+
+  it("keeps the root of the thread when a reply is answered", async () => {
+    const { a, b, parentId } = await replyPair("pr-thread");
+    const ring = await ringOf();
+    const first = await prepareReply(replyDeps(b, ring), {
+      parentId,
+      text: "Première réponse",
+    });
+    if (!first.ok) {
+      throw new Error("first reply refused");
+    }
+    await commitSend(replyDeps(b, ring), first.prepared);
+    const accepted = await post(
+      `/messages/${first.prepared.messageId}/accepter`,
+      {},
+      { cookie: a.cookie },
+    );
+    expect(accepted.status).toBe(303);
+    const second = await prepareReply(replyDeps(a, ring), {
+      parentId: first.prepared.messageId,
+      text: "Deuxième réponse",
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) {
+      return;
+    }
+    expect(second.prepared.recipient.userId).toBe(b.id);
+    expect(second.prepared.replyTo).toEqual({
+      parentId: first.prepared.messageId,
+      threadId: parentId,
+    });
+    await commitSend(replyDeps(a, ring), second.prepared);
+    expect(await messageThreadRow(second.prepared.messageId)).toEqual({
+      reply_to_id: first.prepared.messageId,
+      thread_id: parentId,
+      canon_v: REPLY_CANON_VERSION,
+    });
+  });
+
+  it("writes nothing when the parent is recalled between the preparation and the commit", async () => {
+    const { b, parentId } = await replyPair("pr-race");
+    const ring = await ringOf();
+    const prepared = await prepareReply(replyDeps(b, ring), {
+      parentId,
+      text: "Trop tard",
+    });
+    if (!prepared.ok) {
+      throw new Error("not prepared");
+    }
+    await env.DB.prepare(
+      "UPDATE message SET state = 'recalled', recalled_at = ?1 WHERE id = ?2",
+    )
+      .bind(Date.now(), parentId)
+      .run();
+    const result = await commitSend(replyDeps(b, ring), prepared.prepared);
+    expect(result).toEqual({ ok: false, reason: "reply_unavailable" });
+    const id = prepared.prepared.messageId;
+    expect(await countRows("message", "id = ?1", [id])).toBe(0);
+    expect(await countRows("message_key", "message_id = ?1", [id])).toBe(0);
+    expect(await countRows("credit_ledger", "ref_id = ?1", [id])).toBe(0);
+    expect(await countRows("notification", "ref_id = ?1", [id])).toBe(0);
+  });
+});
+
+describe("held reply on the web", () => {
+  it("is released by the confirmation with the same hash proof as a brief", async () => {
+    const { a, b, parentId } = await replyPair("hw-ok");
+    const ring = await ringOf();
+    const prepared = await prepareReply(replyDeps(b, ring), {
+      parentId,
+      text: "Réponse confirmée sur le site.",
+    });
+    if (!prepared.ok) {
+      throw new Error("not prepared");
+    }
+    const held = await holdSend(
+      env.DB,
+      ring,
+      prepared.prepared,
+      a.id,
+      Date.now(),
+    );
+    if (held.kind !== "held") {
+      throw new Error("not held");
+    }
+    const response = await post(
+      `/confirmer/${held.pendingId}/envoyer`,
+      {},
+      { cookie: b.cookie },
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe(
+      "/envois-en-attente?msg=envoye",
+    );
+    const stored = await env.DB.prepare(
+      "SELECT id, sender_id, recipient_id, reply_to_id, thread_id FROM message WHERE reply_to_id = ?1",
+    )
+      .bind(parentId)
+      .first<Record<string, string>>();
+    expect(stored).toMatchObject({
+      sender_id: b.id,
+      recipient_id: a.id,
+      reply_to_id: parentId,
+      thread_id: parentId,
+    });
+    const [pending] = await pendingRows(b.id);
+    expect(pending?.status).toBe("confirmed");
+    expect(pending?.ciphertext).toBeNull();
+    expect(pending?.wrap).toBeNull();
+    expect(pending?.message_id).toBe(stored?.id);
+  });
+
+  it("closes the request and sends nothing when the parent is no longer available", async () => {
+    const { a, b, parentId } = await replyPair("hw-gone");
+    const ring = await ringOf();
+    const prepared = await prepareReply(replyDeps(b, ring), {
+      parentId,
+      text: "Réponse qui ne partira pas.",
+    });
+    if (!prepared.ok) {
+      throw new Error("not prepared");
+    }
+    const held = await holdSend(
+      env.DB,
+      ring,
+      prepared.prepared,
+      a.id,
+      Date.now(),
+    );
+    if (held.kind !== "held") {
+      throw new Error("not held");
+    }
+    await setContact(a, b, "blocked");
+    const response = await post(
+      `/confirmer/${held.pendingId}/envoyer`,
+      {},
+      { cookie: b.cookie },
+    );
+    expect(response.status).toBe(409);
+    expect(await countRows("message", "reply_to_id = ?1", [parentId])).toBe(0);
+    const [pending] = await pendingRows(b.id);
+    expect(pending?.status).toBe("refused");
+    expect(pending?.ciphertext).toBeNull();
   });
 });
