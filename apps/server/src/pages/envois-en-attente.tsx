@@ -17,6 +17,8 @@ const COPY = {
   title: "Envois en attente",
   lead: "Votre Claude a demandé ces envois après avoir lu un message reçu. Aucun ne part sans votre confirmation.",
   tag: "À confirmer",
+  // A held reply (plan 08-03, UI-SPEC D120, D126): a plain tag after the status tag.
+  replyTag: "Réponse",
   preparedOn: "Préparé le",
   validUntil: "Valable jusqu'au",
   action: "Examiner l'envoi",
@@ -98,9 +100,12 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
                   headingLevel={2}
                   title={row.recipientEmail ?? COPY.invitationUnreadable}
                   tag={
-                    <Tag variant="attention" icon="mail">
-                      {COPY.tag}
-                    </Tag>
+                    <>
+                      <Tag variant="attention" icon="mail">
+                        {COPY.tag}
+                      </Tag>
+                      {row.kind === "reply" ? <Tag>{COPY.replyTag}</Tag> : null}
+                    </>
                   }
                   meta={
                     <>

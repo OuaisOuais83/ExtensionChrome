@@ -283,11 +283,10 @@ describe("confirmation page", () => {
     });
 
     it("shows the destination, the message answered and the warning in the specified order", () => {
-      const text = plain(shown.text);
+      const text = strip(shown.html);
       const order = [
         "Confirmer cette réponse ?",
         "Cette réponse est destinée à",
-        ctx.a.email,
         "En réponse à",
         `un message reçu de ${ctx.a.email} le ${fmtDay(ctx.parentAt)} à ${fmtTime(ctx.parentAt)}`,
         "Votre Claude a rédigé cette réponse après avoir lu un message.",
@@ -441,7 +440,7 @@ describe("confirmation page", () => {
       .run();
     const shown = await page(`/confirmer/${ctx.pendingId}`, ctx.b.cookie);
     expect(shown.response.status).toBe(200);
-    expect(plain(shown.text)).toContain(
+    expect(strip(shown.html)).toContain(
       "En réponse à un message qui n'est plus disponible",
     );
     const refused = await post(

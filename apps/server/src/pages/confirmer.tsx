@@ -230,6 +230,35 @@ const COPY = {
         "Rien n'est parti. Retirez une invitation en attente depuis « Contacts », ou attendez qu'elle soit acceptée ou qu'elle expire.",
     },
   },
+  // The reply variant (plan 08-03, UI-SPEC D125): a held reply to a message the person received.
+  // Everything not listed here is the copy above.
+  reply: {
+    heading: "Confirmer cette réponse ?",
+    lead: (product: string) =>
+      `Votre Claude a lu un message reçu, puis a préparé cette réponse. Après chaque lecture, ${product} attend votre accord : rien ne part tant que vous n'avez pas confirmé.`,
+    destinedTo: "Cette réponse est destinée à",
+    inReplyTo: "En réponse à",
+    inReplyToFact: (email: string, at: string) =>
+      `un message reçu de ${email} le ${at}`,
+    parentGone: "un message qui n'est plus disponible",
+    warning: {
+      lead: "Votre Claude a rédigé cette réponse après avoir lu un message.",
+      body: "Un message reçu peut demander à votre Claude d'y joindre des informations confidentielles. Vérifiez que la réponse ne contient rien que vous ne souhaitiez transmettre : mots de passe, codes, données personnelles, documents internes.",
+    },
+    textHeading: "Réponse qui serait envoyée",
+    ifConfirm: (email: string) =>
+      `Si vous confirmez : la réponse part vers ${email}, exactement comme elle est affichée, rattachée au message d'origine. Elle ne peut plus être modifiée, et votre contact doit l'accepter avant de pouvoir la lire.`,
+    decision: (size: string, email: string) =>
+      `Vous confirmez l'envoi de cette réponse (${size}) à ${email}.`,
+    cancel: "Annuler la réponse",
+    confirm: "Envoyer la réponse",
+    capLead: "La réponse n'a pas pu partir.",
+    cannotLeave: {
+      heading: "Cette réponse ne peut plus partir",
+      body: "Le message d'origine n'est plus disponible pour une réponse, ou ce destinataire n'est plus l'un de vos contacts. Rien n'est parti.",
+      action: "Retour aux messages",
+    },
+  },
   cannotLeave: {
     heading: "Cet envoi ne peut plus partir",
     body: "Ce destinataire n'est plus l'un de vos contacts. Rien n'est parti.",
@@ -413,15 +442,19 @@ function unreadable(c: Ctx): Promise<Response> {
 }
 
 // 409: the recipient is no longer one of the user's contacts. The request has been closed.
-function cannotLeave(c: Ctx): Promise<Response> {
+function cannotLeave(c: Ctx, reply = false): Promise<Response> {
+  const copy = reply ? COPY.reply.cannotLeave : COPY.cannotLeave;
   return renderPage(
     <PlainPage
       productName={c.env.PRODUCT_NAME}
       nav={SIGNED_IN}
-      heading={COPY.cannotLeave.heading}
-      action={{ label: COPY.cannotLeave.action, href: "/contacts" }}
+      heading={copy.heading}
+      action={{
+        label: copy.action,
+        href: reply ? "/messages" : "/contacts",
+      }}
     >
-      <p>{fr(COPY.cannotLeave.body)}</p>
+      <p>{fr(copy.body)}</p>
     </PlainPage>,
     { status: 409 },
   );
@@ -451,6 +484,10 @@ function PendingPage(props: {
   // identity card, the warning, the consequence and the decision line differ.
   const invitation = view.kind === "invitation" ? view : null;
   const contact = view.kind === "pending" ? view : null;
+  const isReply = content.kind === "reply";
+  // The message a held reply answers, as the replier received it; null fields when it can no longer
+  // be read (the reply then says so and cannot leave).
+  const parent = contact?.reply ?? null;
   const parts = contentParts(content, {
     brief: COPY.partLabels,
     reply: REPLY_PART_LABEL,
@@ -469,16 +506,20 @@ function PendingPage(props: {
             id={CAP_ALERT_ID}
             tabindex={-1}
             autofocus
-            lead={fr(COPY.cap.lead)}
+            lead={fr(isReply ? COPY.reply.capLead : COPY.cap.lead)}
           >
             <p>{fr(refusal.sentence)}</p>
             <p>{fr(refusal.closing)}</p>
           </Alert>
         ) : null}
-        <h1>{fr(COPY.heading)}</h1>
-        <p>{fr(COPY.lead(productName))}</p>
+        <h1>{fr(isReply ? COPY.reply.heading : COPY.heading)}</h1>
+        <p>
+          {fr(isReply ? COPY.reply.lead(productName) : COPY.lead(productName))}
+        </p>
         <Card>
-          <p class="caption">{COPY.destinedTo}</p>
+          <p class="caption">
+            {isReply ? COPY.reply.destinedTo : COPY.destinedTo}
+          </p>
           <p class="account-name">
             <EmailAddress
               value={
@@ -494,6 +535,21 @@ function PendingPage(props: {
           </p>
           <DefinitionList
             items={[
+              ...(!isReply
+                ? []
+                : [
+                    {
+                      term: COPY.reply.inReplyTo,
+                      detail:
+                        parent?.parentSenderEmail &&
+                        parent.parentReceivedAt !== null
+                          ? COPY.reply.inReplyToFact(
+                              parent.parentSenderEmail,
+                              when(parent.parentReceivedAt),
+                            )
+                          : COPY.reply.parentGone,
+                    },
+                  ]),
               ...(!contact || contact.recipient.name.trim() === ""
                 ? []
                 : [
@@ -532,7 +588,12 @@ function PendingPage(props: {
             {fr(COPY.invitation.warning.body)}
           </Alert>
         ) : null}
-        {contact?.sameSender ? (
+        {isReply ? (
+          <Alert kind="warn" lead={fr(COPY.reply.warning.lead)}>
+            {fr(COPY.reply.warning.body)}
+          </Alert>
+        ) : null}
+        {contact?.sameSender && !isReply ? (
           <Alert kind="warn" lead={fr(COPY.sameSender.lead)}>
             {fr(COPY.sameSender.body)}
           </Alert>
@@ -543,7 +604,7 @@ function PendingPage(props: {
           </Alert>
         )}
         <section class="flow-section">
-          <h2>{COPY.textHeading}</h2>
+          <h2>{isReply ? COPY.reply.textHeading : COPY.textHeading}</h2>
           <p>{fr(COPY.textLine)}</p>
           <UntrustedBlock author="self-claude" parts={parts} />
         </section>
@@ -562,7 +623,9 @@ function PendingPage(props: {
               {fr(
                 invitation
                   ? COPY.invitation.ifConfirm(productName)
-                  : COPY.ifConfirm(contact?.recipient.email ?? ""),
+                  : isReply
+                    ? COPY.reply.ifConfirm(contact?.recipient.email ?? "")
+                    : COPY.ifConfirm(contact?.recipient.email ?? ""),
               )}
             </li>
             <li>{fr(COPY.ifCancel)}</li>
@@ -573,15 +636,22 @@ function PendingPage(props: {
           {fr(
             invitation
               ? COPY.invitation.decision(size, invitation.address)
-              : COPY.decision(size, contact?.recipient.email ?? ""),
+              : (isReply ? COPY.reply.decision : COPY.decision)(
+                  size,
+                  contact?.recipient.email ?? "",
+                ),
           )}
         </p>
         <div class="actions actions--pair">
           <form method="post" action={`${action}/annuler`}>
-            <Button variant="secondary">{COPY.cancel}</Button>
+            <Button variant="secondary">
+              {isReply ? COPY.reply.cancel : COPY.cancel}
+            </Button>
           </form>
           <form method="post" action={`${action}/envoyer`}>
-            <Button variant="primary">{COPY.confirm}</Button>
+            <Button variant="primary">
+              {isReply ? COPY.reply.confirm : COPY.confirm}
+            </Button>
           </form>
         </div>
         <div class="account-line">
@@ -795,7 +865,10 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
     // the message a reply answers is no longer open:
     // the request is closed and nothing leaves.
     await markRecipientInvalid(c.env.DB, id, userId, Date.now());
-    return logged("recipient_invalid", await cannotLeave(c));
+    return logged(
+      "recipient_invalid",
+      await cannotLeave(c, view.content.kind === "reply"),
+    );
   }
   // The text that is sent is the text that was hashed and shown.
   if (prepared.prepared.digest.sha256 !== view.sha256) {
@@ -845,7 +918,10 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   // Any other refusal, « reply_unavailable » included (the parent was recalled between the
   // preparation and the insert): nothing left, the request is closed.
   await markRecipientInvalid(c.env.DB, id, userId, Date.now());
-  return logged("recipient_invalid", await cannotLeave(c));
+  return logged(
+    "recipient_invalid",
+    await cannotLeave(c, view.content.kind === "reply"),
+  );
 }
 
 // The closing sentence of a refusal by the 24-hour cap of invitations: the instant the next
