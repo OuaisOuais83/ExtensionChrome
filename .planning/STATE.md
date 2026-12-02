@@ -4,10 +4,10 @@ current_phase: 07
 current_phase_name: Identité visuelle et page d'accueil
 status: verifying
 stopped_at: Completed quick 2026-12-02-phase7-review-fixes-2 (revue indépendante phase 7, passe 2)
-last_updated: "2026-12-02T03:28:23.018Z"
+last_updated: "2026-12-02T03:39:43.528Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 07 execution started
-state_head: 931af2bd48d5c7b39dfc97e436988c7f9303a438
+state_head: e12a16afe07cd9fedc1ea4d6a4e96178d6d57ca1
 progress:
   total_phases: 8
   completed_phases: 0
@@ -307,6 +307,7 @@ Recent decisions affecting current work:
 - [Phase 7]: Phrase magique unique « Lis mes messages HopBrief. » construite depuis PRODUCT_NAME par openInClaudePhrase (src/core/claude-link.ts) et reprise par la démo de l'accueil, la phrase d'aide de /messages, la page de lecture, le guide du nouveau venu, le bouton « Ouvrir dans Claude », son champ à copier et le champ ask du push ; remplace « Ouvre mes briefs HopBrief en attente » (décision de l'orchestrateur, revue indépendante de la phase 7, 2026-12-02). Règle inchangée : phrase fixe, jamais le nom de l'expéditeur ni le contenu.
 - [Phase 7]: Footers (review pass 2, reverses pass 1 for the apex only): the public site (landing, mentions légales, apex 404/403) says « Fonctionne avec Claude. Non affilié à Anthropic. » beside the logo (D108, Ft2, div.footer-brand); the app footer keeps its locked phase-2 sentence via affiliationSentence()
 - [Phase 7]: Gate exception (review pass 2): Innovation 6 on /installer and /contacts is not raised by decoration (trust/task pages, no decoration on trust pages); recorded for owner acceptance (WINDOWS #53)
+- [Phase 7]: Phase 7 (app restylée) déployée en production (commit e12a16a, version e996060d) après trois revues indépendantes et deux passes de correctifs ; hopbrief.com et www non routés tant que les quatre LEGAL_* sont vides ; SMOKE PUBLIC OK. — Revue 3 : toutes les fiches ≥ 7 sauf Innovation 6 sur /installer et /contacts (exception proposée au propriétaire) ; les deux défauts de détail restants corrigés et vérifiés au rendu.
 
 ### Pending Todos
 
