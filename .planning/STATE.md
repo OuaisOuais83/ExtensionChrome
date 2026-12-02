@@ -4,17 +4,17 @@ milestone: v2.0
 milestone_name: Jalon 2
 current_phase: 08
 current_phase_name: Réponse en retour et boutons Copier
-status: executing
-stopped_at: Completed 08-07-PLAN.md
-last_updated: "2026-12-02T16:04:59.944Z"
+status: verifying
+stopped_at: Completed 08-08-PLAN.md
+last_updated: "2026-12-02T16:19:47.205Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 08 execution started
-state_head: 5d1c0a2c2dc43dbc6c9d996c7ada5b8aaaf80a58
+state_head: d616ac0e02eb2e3bcf6bfce225fd44d45b5ad4ef
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 8
-  completed_plans: 7
+  completed_plans: 8
   percent: 0
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 Phase: 08 (Réponse en retour et boutons Copier) — EXECUTING
 Plan: 8 of 8
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-02 — Phase 08 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -65,6 +65,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 8 P05 | 25 min | 2 tasks | 8 files |
 | Phase 8 P06 | 22min | 2 tasks | 11 files |
 | Phase 8 P07 | 14 min | 2 tasks | 21 files |
+| Phase 8 P08 | 18 min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -89,6 +90,7 @@ Recent decisions affecting current work:
 - [Phase 8]: 08-05: a message id is a server fact removed before the word and tool-name rules of the assume-breach harness (a random id can spell PAY); the not-accepted reply refusal stays outside the byte-identical refusal matrix
 - [Phase 8]: 08-06: the copy script finds buttons by tag name and data attribute and is served from a TS constant; renderPage picks CSP_COPY and the script tag from the rendered markup
 - [Phase 8]: 08-07: copy stays opt-in per call site (slug id + copy), /confirmer passes copy={false}; policy proven route by route over app.routes
+- [Phase 8]: 08-08: smoke reply-delivered matches the thread sentence plus the sender, never the sender alone; /messages may carry the page or the copy policy only
 
 ### Pending Todos
 
@@ -114,8 +116,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T16:04:59.908Z
-Stopped at: Completed 08-07-PLAN.md
+Last session: 2026-12-02T16:19:47.167Z
+Stopped at: Completed 08-08-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

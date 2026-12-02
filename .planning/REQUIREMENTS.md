@@ -12,8 +12,8 @@ Jalon 2 : HopBrief devient un échange à double sens utilisable au quotidien pa
 
 ### Réponse et copie
 
-- [ ] **REPLY-01**: Le destinataire d'un brief peut demander à son Claude d'y répondre ; la réponse part vers l'expéditeur rattachée au brief d'origine (même fil, visible comme telle sur le web et dans `list_inbox`), et arrive chez l'expéditeur avec les mêmes protections qu'un brief : métadonnées seules avant acceptation, enveloppe non fiable à la lecture, taint et confirmation web de la sortie, plafonds d'envoi
-- [ ] **COPY-01**: Boutons Copier sur l'installation, le message et les empreintes, via un script minimal de même origine autorisé par la CSP sans l'élargir au-delà du nécessaire (`script-src 'self'` sur les seules pages qui portent un champ à copier ; sans JavaScript, le champ « sélectionner puis copier » actuel reste utilisable)
+- [x] **REPLY-01**: Le destinataire d'un brief peut demander à son Claude d'y répondre ; la réponse part vers l'expéditeur rattachée au brief d'origine (même fil, visible comme telle sur le web et dans `list_inbox`), et arrive chez l'expéditeur avec les mêmes protections qu'un brief : métadonnées seules avant acceptation, enveloppe non fiable à la lecture, taint et confirmation web de la sortie, plafonds d'envoi
+- [x] **COPY-01**: Boutons Copier sur l'installation, le message et les empreintes, via un script minimal de même origine autorisé par la CSP sans l'élargir au-delà du nécessaire (`script-src 'self'` sur les seules pages qui portent un champ à copier ; sans JavaScript, le champ « sélectionner puis copier » actuel reste utilisable)
 
 ### Partage de skills
 
@@ -115,8 +115,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| REPLY-01 | Phase 8 | Pending |
-| COPY-01 | Phase 8 | Pending |
+| REPLY-01 | Phase 8 | Complete |
+| COPY-01 | Phase 8 | Complete |
 | SKILL-01 | Phase 9 | Pending |
 | BRIEF-01 | Phase 10 | Pending |
 | BRIEF-02 | Phase 10 | Pending |
