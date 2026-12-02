@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 62
+open_count: 64
 waived_count: 1
 fixed_count: 9
-total_count: 72
-last_updated: 2026-12-02T19:18:32.256Z
+total_count: 74
+last_updated: 2026-12-02T19:47:15.636Z
 ---
 
 # Broken Windows Ledger
@@ -87,6 +87,8 @@ last_updated: 2026-12-02T19:18:32.256Z
 | 70 | 9 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (09-04): the /confirmer skill variant (Confirmer l'envoi de cette skill ?) at 320 and 768 px in both themes, and a screen reader pass of the flags list, the numbered source and the manifest, in reading order | open |  | 2026-12-02T18:53:57.376Z |  |
 | 71 | 9 | unrun-verify | apps/server/src/pages/skill-envoyer.tsx |  | OWNER CHECK PENDING (09-05): the /skills/envoyer deposit page and its 422, 413 and 409 re-renders at 320 and 768 px in both themes (radio group, native file control, 16-row text area, refusal list), a keyboard and screen reader pass of the error summary links, and a real browser multipart upload of a SKILL.md and of a .zip | open |  | 2026-12-02T19:18:32.190Z |  |
 | 72 | 9 | deviation | apps/server/src/pages/skill-envoyer.tsx |  | 09-05: a refused hold cap on the web deposit shows the phase-4 model-facing wording (holdRefusalText, with its limite_attentes code) as the plan asks; a person-facing rewording is a later copy decision | open |  | 2026-12-02T19:18:32.256Z |  |
+| 73 | 9 | unrun-verify | apps/server/src/pages/skill.tsx |  | OWNER CHECK PENDING (09-06): the skill preview (/messages/:id of a delivered skill), the short installed message page and /skills/:id (installed, withdrawn, marked removed) at 320 and 768 px in both themes; and the REAL import of the downloaded .zip in claude.ai (Personnaliser > Skills > + > Créer une skill > Importer une skill) on a real account, to confirm the five-step wording and that the archive layout <name>/SKILL.md is accepted | open |  | 2026-12-02T19:47:15.557Z |  |
+| 74 | 9 | deviation | apps/server/src/pages/skill.tsx |  | 09-06: the mark-removed form of /skills/:id posts to /skills/<id>/retiree, a route created in 09-08; until then the form answers 404. The deploy gate of the phase (no deploy before 09-10) covers it. Field names: checkbox name retiree, value oui | open |  | 2026-12-02T19:47:15.636Z |  |
 
 ````json
 [
@@ -1023,6 +1025,32 @@ last_updated: 2026-12-02T19:18:32.256Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T19:18:32.256Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 73,
+    "kind": "unrun-verify",
+    "phase": "9",
+    "file": "apps/server/src/pages/skill.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (09-06): the skill preview (/messages/:id of a delivered skill), the short installed message page and /skills/:id (installed, withdrawn, marked removed) at 320 and 768 px in both themes; and the REAL import of the downloaded .zip in claude.ai (Personnaliser > Skills > + > Créer une skill > Importer une skill) on a real account, to confirm the five-step wording and that the archive layout <name>/SKILL.md is accepted",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T19:47:15.557Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 74,
+    "kind": "deviation",
+    "phase": "9",
+    "file": "apps/server/src/pages/skill.tsx",
+    "line": null,
+    "description": "09-06: the mark-removed form of /skills/:id posts to /skills/<id>/retiree, a route created in 09-08; until then the form answers 404. The deploy gate of the phase (no deploy before 09-10) covers it. Field names: checkbox name retiree, value oui",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T19:47:15.636Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

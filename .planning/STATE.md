@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 09
 current_phase_name: Partage de skills, tranche A
 status: executing
-stopped_at: Completed 09-05-PLAN.md
-last_updated: "2026-12-02T19:19:20.267Z"
+stopped_at: Completed 09-06-PLAN.md
+last_updated: "2026-12-02T19:48:18.727Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: 3dcc18895d530a08e47881f7646f74f03dcc53bd
+state_head: 6e9cb0c38565d4655376b7609251606142c04019
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 18
-  completed_plans: 13
+  completed_plans: 14
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 09 (Partage de skills, tranche A) — EXECUTING
-Plan: 6 of 10
+Plan: 7 of 10
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 09 execution started
 
@@ -71,6 +71,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 9 P03 | 21min | 2 tasks | 12 files |
 | Phase 9 P04 | 20min | 2 tasks | 23 files |
 | Phase 9 P05 | 25min | 2 tasks | 15 files |
+| Phase 09 P06 | 50min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -109,6 +110,9 @@ Recent decisions affecting current work:
 - [Phase 9]: 09-03: a content kind is decided from the stored (canon_v, reply link) pair before any payload is parsed; open_message fails closed on a skill until the install of 09-08/09-09
 - [Phase 9]: 09-04: share_skill has no minimum length on skill_md; the model-facing load-time command sentence spells its forms without backticks (phase-4 text contract); SkillSource uses the untrusted-label band; fr() lives in ui/typography.ts
 - [Phase 9]: 09-05: the web deposit of a skill bounds the body itself (declared length, then bytes counted while reading) and only looks up a ct_ contact id; /skills/envoyer joins the sign-in next allow-list
+- [Phase 09]: 09-06: the install batch inserts the skill_install row first and accepts the message second; the installed copy is sealed under skl_<install id> (installSubject) and re-hashed at every opening
+- [Phase 09]: 09-06: markTransmitted requires an active install for a skill (B3), so any reading path is gated in one place
+- [Phase 09]: 09-06: the archive is stamped from installed_at only (I2) and built from the installed copy, never from the message; replaced_at must equal the successor's installed_at (09-09)
 
 ### Pending Todos
 
@@ -140,8 +144,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T19:19:20.111Z
-Stopped at: Completed 09-05-PLAN.md
+Last session: 2026-12-02T19:48:18.579Z
+Stopped at: Completed 09-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
