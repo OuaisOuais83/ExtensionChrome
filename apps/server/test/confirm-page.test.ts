@@ -678,7 +678,11 @@ describe("confirmation page", () => {
       });
       const shown = await page(`/confirmer/${seeded.id}`, b.cookie);
       expect(shown.response.status).toBe(200);
-      expect(shown.html).toContain(`<p class="account-name">${longEmail}</p>`);
+      // Review pass 2: the local part and « @domain » are two wrapping boxes with a break
+      // opportunity between them, so the address never breaks at a hyphen when it fits.
+      expect(shown.html).toContain(
+        `<p class="account-name"><span class="addr-part">${"x".repeat(240)}</span><wbr/><span class="addr-part">@relay.invalid</span></p>`,
+      );
       expect(shown.html).toContain("N".repeat(80));
       const css = await (await SELF.fetch(`${BASE}/assets/relay.css`)).text();
       for (const selector of [

@@ -116,9 +116,12 @@ describe("/confirmer/:id for a held invitation", { timeout: 60_000 }, () => {
     const text = plain(visible(html));
     expect(text).toContain("Cet envoi est destiné à");
     expect(text).toContain(target);
+    const at = target.lastIndexOf("@");
     expect(
-      html.includes(`<p class="account-name">${target}</p>`),
-      "the address at heading size",
+      html.includes(
+        `<p class="account-name"><span class="addr-part">${target.slice(0, at)}</span><wbr/><span class="addr-part">${target.slice(at)}</span></p>`,
+      ),
+      "the address at heading size, breakable before « @ » only",
     ).toBe(true);
     expect(text).toContain("Adresse indiquée par votre Claude, non vérifiée");
     expect(text).not.toContain("Nom choisi par ce contact");

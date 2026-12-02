@@ -149,6 +149,12 @@ describe("the decision page and the decisions", () => {
     expect(hasNav(html)).toBe(false);
     expect(text).toContain("Message envoyé par");
     expect(text).toContain(alice.email);
+    // Review pass 2: at 375 px the address broke at its hyphen. Local part and « @domain » are two
+    // wrapping boxes with a break opportunity between them.
+    const at = alice.email.lastIndexOf("@");
+    expect(html).toContain(
+      `<p class="account-name"><span class="addr-part">${alice.email.slice(0, at)}</span><wbr/><span class="addr-part">${alice.email.slice(at)}</span></p>`,
+    );
     expect(text).toContain(`Adresse vérifiée par ${PRODUCT}`);
     // The chosen name sits in the inline box, beside its label.
     expect(text).toContain("Nom choisi par l'expéditeur, non vérifié");

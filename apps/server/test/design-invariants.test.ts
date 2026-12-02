@@ -379,6 +379,18 @@ describe("D100 invariant 3c: the inline name badge sits on the line", () => {
   });
 });
 
+// Review pass 2 nice-to-have (2026-12-02): the address of the sender or recipient (security text)
+// broke at its hyphen at 375 px. Each half is a box that wraps inside only when it is wider than the
+// line, and never hyphenates.
+describe("an address breaks before « @ », not at its hyphen", () => {
+  it("draws each half of the address as a wrapping inline box", async () => {
+    const rules = rulesOf(await stylesheet());
+    expect(lastValue(rules, ".addr-part", "display")).toBe("inline-block");
+    expect(lastValue(rules, ".addr-part", "max-width")).toBe("100%");
+    expect(lastValue(rules, ".addr-part", "hyphens")).toBe("none");
+  });
+});
+
 // Review nice-to-have (2026-12-02): a link-style button (« Retour aux messages », « Voir
 // l'installation ») sat centred in the reading column while every other line starts on the left.
 describe("link-style buttons start on the left of their column", () => {
