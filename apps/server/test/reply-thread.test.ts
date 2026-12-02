@@ -464,7 +464,10 @@ describe("web, after the reply is accepted", () => {
     expect(text).not.toContain("Texte complet, au format Markdown");
     const heading = text.indexOf("Fil de cette réponse");
     expect(heading).toBeGreaterThan(-1);
-    expect(heading).toBeLessThan(text.indexOf("Le lire dans Claude"));
+    // The jump link at the top also names « Le lire dans Claude »: the section heading comes after.
+    expect(text.indexOf("Le lire dans Claude", heading)).toBeGreaterThan(
+      heading,
+    );
 
     const items = itemsOf(shown.html);
     expect(items).toHaveLength(2);

@@ -5,6 +5,7 @@
 /* phase 5: no new token · no new class · icons added: undo-2, ban · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 /* phase 6: no new token · no new colour · component added: ChoiceField (radio, checkbox) · Field variant: invite-code (Geist sans, tabular-nums; mono slots unchanged) · pre-emit critique: P4 H4 E4 S4 R5 V4 */
 /* phase 7: tokens revised (D96) · theme by data-theme (D95) · classes added: see 07-UI-SPEC · landing page */
+/* 08-04 (phase 8): no new token · classes added: thread, thread-item, thread-current */
 
 /* Tokens. Colour literals and font stacks live here and in the @font-face rules only.
    The base block is the dark theme (the default for everyone) and holds every non-colour token.
@@ -1278,6 +1279,31 @@ main:focus {
   display: block;
   width: fit-content;
   margin-block-start: var(--space-1);
+}
+
+/* The thread of a message (08-04, D122): a plain ordered list, one line per message, a hairline
+   under each line. Not a card, not outlined with the control border, not an Untrusted look-alike
+   (D100). The message the page is about is bold and carries no link. */
+.thread {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thread-item {
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-rule);
+  overflow-wrap: anywhere;
+}
+
+.thread-item time {
+  white-space: nowrap;
+}
+
+.thread-current {
+  font-weight: var(--weight-bold);
 }
 
 .empty {

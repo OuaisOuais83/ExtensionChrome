@@ -25,6 +25,7 @@ import {
   type SentInvitationRow,
   type SentRow,
 } from "../core/sent.ts";
+import { type ThreadItem, threadFor } from "../core/thread.ts";
 import { logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
@@ -57,6 +58,7 @@ import {
   renderPage,
   renderStatus,
 } from "../ui/page.tsx";
+import { ThreadList } from "../ui/thread-list.tsx";
 import { keyringFromEnv } from "../vault/vault.ts";
 import { Moment, redirect, requireUser } from "./contacts.tsx";
 
@@ -82,6 +84,13 @@ const COPY = {
     `Expiré : sa durée de ${ttl} est passée, ou le contact a pris fin avant que le destinataire l'accepte ; personne ne peut plus l'ouvrir et le texte est effacé.`,
   ],
   sentOn: "Envoyé le",
+  // A reply (plan 08-04, UI-SPEC D120, D121): a plain tag after the state tag and one line.
+  replyTag: "Réponse",
+  replyTo: "En réponse au message reçu le",
+  replyGone: "En réponse à un message qui n'est plus disponible",
+  // The thread section (UI-SPEC D122): a reply sees the thread, a message sees its replies.
+  threadOfReply: "Fil de cette réponse",
+  threadOfMessage: "Réponses à ce message",
   action: "Voir l'envoi",
   limit: "Les 50 messages les plus récents sont affichés.",
   timezone: "Heures de Paris.",
@@ -463,13 +472,31 @@ function ListPage(props: {
                   <ListRow
                     headingLevel={2}
                     title={row.recipientEmail}
-                    tag={<StateTag state={row.state} />}
+                    tag={
+                      row.replyToId === null ? (
+                        <StateTag state={row.state} />
+                      ) : (
+                        <div>
+                          <StateTag state={row.state} />{" "}
+                          <Tag>{COPY.replyTag}</Tag>
+                        </div>
+                      )
+                    }
                     meta={
                       <>
                         <p>
                           {COPY.sentOn} <Moment at={row.createdAt} withTime />
                           <MetaTail>{characters(row.sizeChars)}</MetaTail>
                         </p>
+                        {row.replyToId ===
+                        null ? null : row.replyParentCreatedAt === null ? (
+                          <p>{fr(COPY.replyGone)}</p>
+                        ) : (
+                          <p>
+                            {COPY.replyTo}{" "}
+                            <Moment at={row.replyParentCreatedAt} />
+                          </p>
+                        )}
                         <p>
                           {fact.term}{" "}
                           <Moment at={fact.at} withTime={fact.withTime} />
@@ -706,6 +733,8 @@ function DetailPage(props: {
   flash: string | undefined;
   // The text that was sent, proven intact; null when the state shows none.
   opened: Opened | null;
+  // The messages of the thread the sender sent or received, oldest first (empty when none).
+  thread: readonly ThreadItem[];
 }) {
   const { row, productName, opened } = props;
   const copy = COPY.detail;
@@ -729,6 +758,12 @@ function DetailPage(props: {
           <Alert kind={flash.kind}>{fr(flash.text(productName))}</Alert>
         ) : null}
         <IdentityCard row={row} productName={productName} />
+        <ThreadList
+          heading={
+            row.replyToId === null ? COPY.threadOfMessage : COPY.threadOfReply
+          }
+          items={props.thread}
+        />
         <RecallSection row={row} />
         {opened === null ? null : <JumpLinks links={jumpLinks} />}
         <TextSection row={row} productName={productName} opened={opened} />
@@ -893,12 +928,14 @@ export async function envoiGet(c: Ctx): Promise<Response> {
       }
     }
   }
+  const thread = await threadFor(c.env.DB, id, user.id, Date.now());
   return renderPage(
     <DetailPage
       productName={productName}
       row={row}
       flash={c.req.query("msg")}
       opened={opened}
+      thread={thread}
     />,
   );
 }

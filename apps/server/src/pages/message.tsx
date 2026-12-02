@@ -17,6 +17,7 @@ import {
   readAccepted,
 } from "../core/messages.ts";
 import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
+import { type ThreadItem, threadFor } from "../core/thread.ts";
 import { logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
@@ -31,6 +32,7 @@ import {
   EmailAddress,
   Icon,
   JumpLinks,
+  MetaTail,
   UntrustedBlock,
   UntrustedInline,
 } from "../ui/components.tsx";
@@ -45,6 +47,7 @@ import {
   renderPage,
   renderStatus,
 } from "../ui/page.tsx";
+import { ThreadList } from "../ui/thread-list.tsx";
 import { keyringFromEnv } from "../vault/vault.ts";
 import { Moment, redirect, requireUser } from "./contacts.tsx";
 
@@ -66,6 +69,14 @@ const COPY = {
   contactLabel: "Contact",
   contactEnded: "Ne fait plus partie de vos contacts",
   receivedOn: "Reçu le",
+  // A reply (plan 08-04, UI-SPEC D123): only the message answered, from verified metadata.
+  replyTerm: "En réponse à",
+  replyOriginal: "votre envoi du",
+  replyView: "Voir votre envoi",
+  replyGone: "un message qui n'est plus disponible",
+  // The thread section (UI-SPEC D122): a reply sees the thread, a message sees its replies.
+  threadOfReply: "Fil de cette réponse",
+  threadOfMessage: "Réponses à ce message",
   size: "Taille",
   readableUntil: "Lisible jusqu'au",
   noPreview: "Le texte du message ne s'affiche pas avant votre décision.",
@@ -116,6 +127,7 @@ const COPY = {
   recallable:
     "Tant que vous ne l'avez pas transmis à votre Claude, l'expéditeur peut le rappeler.",
   copyLabel: "Texte complet, au format Markdown",
+  copyLabelReply: "Texte complet de la réponse, au format Markdown",
   copyHint:
     "Dans le cadre, sélectionnez tout le texte (Ctrl+A ou Cmd+A), puis copiez-le (Ctrl+C ou Cmd+C). Sur mobile, appuyez longuement dans le cadre.",
   download: "Télécharger le fichier .md",
@@ -245,6 +257,27 @@ function DecisionPage(props: {
                 term: COPY.receivedOn,
                 detail: <Moment at={meta.createdAt} withTime />,
               },
+              ...(meta.replyToId === null
+                ? []
+                : [
+                    {
+                      term: COPY.replyTerm,
+                      detail:
+                        meta.parentCreatedAt === null ? (
+                          fr(COPY.replyGone)
+                        ) : (
+                          <>
+                            {COPY.replyOriginal}{" "}
+                            <Moment at={meta.parentCreatedAt} withTime />
+                            <MetaTail>
+                              <a href={`/envois/${meta.replyToId}`}>
+                                {COPY.replyView}
+                              </a>
+                            </MetaTail>
+                          </>
+                        ),
+                    },
+                  ]),
               { term: COPY.size, detail: characters(meta.sizeChars) },
               {
                 term: COPY.readableUntil,
@@ -282,6 +315,8 @@ function ReadingPage(props: {
   meta: MessageMeta;
   opened: Extract<OpenedMessage, { ok: true }>;
   flash: FlashKey | undefined;
+  // The messages of the thread the reader sent or received, oldest first (empty when none).
+  thread: readonly ThreadItem[];
 }) {
   const { productName, meta, opened } = props;
   const parts = contentParts(opened.content, {
@@ -367,7 +402,11 @@ function ReadingPage(props: {
           {meta.readAt === null ? <p>{fr(COPY.recallable)}</p> : null}
           <CopyField
             id="copie"
-            label={COPY.copyLabel}
+            label={
+              opened.content.kind === "reply"
+                ? COPY.copyLabelReply
+                : COPY.copyLabel
+            }
             value={opened.canonical}
             hint={fr(COPY.copyHint)}
           />
@@ -413,6 +452,12 @@ function ReadingPage(props: {
             />
           </Details>
         </section>
+        <ThreadList
+          heading={
+            meta.replyToId === null ? COPY.threadOfMessage : COPY.threadOfReply
+          }
+          items={props.thread}
+        />
         <section class="flow-section">
           <h2 id="claude">{COPY.claudeHeading}</h2>
           <p>{fr(COPY.claudeBody(productName))}</p>
@@ -617,12 +662,14 @@ export async function messageGet(c: Ctx): Promise<Response> {
   if (!opened.ok || opened.recomputedSha256 !== meta.contentSha256) {
     return corrupted(c);
   }
+  const thread = await threadFor(c.env.DB, id, user.id, Date.now());
   return renderPage(
     <ReadingPage
       productName={productName}
       meta={meta}
       opened={opened}
       flash={flashOf(c)}
+      thread={thread}
     />,
   );
 }

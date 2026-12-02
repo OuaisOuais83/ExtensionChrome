@@ -168,11 +168,25 @@ export const PHASE7_CSS_CLASSES: readonly string[] = [
   "theme-switch-label",
 ];
 
+// Phase 8 (reply and copy) adds its classes here, on purpose (UI-SPEC « CSS classes added »): plan
+// 08-04 declares the thread list; plan 08-06 appends copy-control. A class added to the stylesheet
+// without being declared here, or dropped, fails every interface test.
+export const PHASE8_CSS_CLASSES: readonly string[] = [
+  // 08-04: the thread of a message (a plain ordered list), its lines and the message the page is about.
+  "thread",
+  "thread-item",
+  "thread-current",
+];
+
 // The one definition of the stylesheet class set (single definition since 07-01): the as-built set of
-// phases 2 to 6 plus what phase 7 declares. Every interface and guard test compares the stylesheet
+// phases 2 to 6 plus what phases 7 and 8 declare. Every interface and guard test compares the stylesheet
 // with this constant and with nothing else.
 export const CURRENT_CSS_CLASSES: readonly string[] = [
-  ...new Set([...PHASE6_CSS_CLASSES, ...PHASE7_CSS_CLASSES]),
+  ...new Set([
+    ...PHASE6_CSS_CLASSES,
+    ...PHASE7_CSS_CLASSES,
+    ...PHASE8_CSS_CLASSES,
+  ]),
 ].sort();
 
 // Class selectors of a stylesheet: comments, strings and url(...) removed first (a font file

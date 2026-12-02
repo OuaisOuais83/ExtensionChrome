@@ -100,12 +100,18 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
                   headingLevel={2}
                   title={row.recipientEmail ?? COPY.invitationUnreadable}
                   tag={
-                    <>
+                    row.kind === "reply" ? (
+                      <div>
+                        <Tag variant="attention" icon="mail">
+                          {COPY.tag}
+                        </Tag>{" "}
+                        <Tag>{COPY.replyTag}</Tag>
+                      </div>
+                    ) : (
                       <Tag variant="attention" icon="mail">
                         {COPY.tag}
                       </Tag>
-                      {row.kind === "reply" ? <Tag>{COPY.replyTag}</Tag> : null}
-                    </>
+                    )
                   }
                   meta={
                     <>

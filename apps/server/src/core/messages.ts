@@ -44,6 +44,9 @@ export interface MessageMeta {
   // The message this one answers and the root of its thread (plan 08-02); null for a brief.
   replyToId: string | null;
   threadId: string | null;
+  // The creation time of the message this one answers, only when the recipient sent it to this
+  // sender (both people in the join); null for a brief and for an original that is gone.
+  parentCreatedAt: number | null;
 }
 
 // `unavailable` is now only the open message that lost its bytes with no closed state (should not
@@ -76,6 +79,7 @@ interface ViewRow {
   contact_status: string | null;
   reply_to_id: string | null;
   thread_id: string | null;
+  parent_created_at: number | null;
 }
 
 // The recipient is part of the WHERE. The payload column is only tested for presence here.
@@ -91,10 +95,12 @@ export async function getRecipientView(
               m.size_chars, m.size_bytes, m.created_at, m.expires_at, m.accepted_at,
               m.refused_at, m.read_at, m.recalled_at, u."email" AS sender_email,
               u."name" AS sender_name, c.created_at AS contact_since, c.status AS contact_status,
-              m.reply_to_id, m.thread_id
+              m.reply_to_id, m.thread_id, p.created_at AS parent_created_at
          FROM message m
          JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN contact c ON c.owner_id = m.recipient_id AND c.contact_user_id = m.sender_id
+         LEFT JOIN message p ON p."id" = m.reply_to_id
+                            AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
         WHERE m."id" = ?1 AND m.recipient_id = ?2`,
     )
     .bind(id, recipientId)
@@ -143,6 +149,7 @@ export async function getRecipientView(
       contentSha256: row.content_sha256,
       replyToId: row.reply_to_id,
       threadId: row.thread_id,
+      parentCreatedAt: row.parent_created_at,
     },
   };
 }
@@ -338,6 +345,10 @@ export interface InboxRow {
   // The date of the closure for « Rappelé le » and « Expiré le »; null for every other tag (and for
   // a recall written without its time).
   closedAt: number | null;
+  // A reply (plan 08-04): the id of the message it answers, and that message's creation time when
+  // the recipient sent it to this sender (null when it is gone); both null for a brief.
+  replyToId: string | null;
+  parentCreatedAt: number | null;
 }
 
 export interface Inbox {
@@ -355,6 +366,8 @@ interface InboxDbRow {
   size_chars: number;
   tag: InboxTag;
   closed_at: number | null;
+  reply_to_id: string | null;
+  parent_created_at: number | null;
   total: number;
 }
 
@@ -390,8 +403,10 @@ async function inboxSection(
                    WHEN m.state = 'refused' THEN NULL
                    WHEN m.state = 'expired' OR m.expires_at <= ?2 THEN m.expires_at
                    ELSE NULL END AS closed_at,
-              COUNT(*) OVER () AS total
+              m.reply_to_id, p.created_at AS parent_created_at, COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
+         LEFT JOIN message p ON p."id" = m.reply_to_id
+                            AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
         WHERE m.recipient_id = ?1 AND ${pending ? "" : "NOT "}(${AWAITING_DECISION})
         ORDER BY m.created_at DESC, m."id" DESC
         LIMIT ?3`,
@@ -405,6 +420,8 @@ async function inboxSection(
     sizeChars: row.size_chars,
     tag: row.tag,
     closedAt: row.closed_at,
+    replyToId: row.reply_to_id,
+    parentCreatedAt: row.parent_created_at,
   }));
   return { rows, total: result.results[0]?.total ?? 0 };
 }

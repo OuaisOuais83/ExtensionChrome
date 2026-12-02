@@ -52,6 +52,7 @@ import {
   classSetOf,
   PHASE6_CSS_CLASSES,
   PHASE7_CSS_CLASSES,
+  PHASE8_CSS_CLASSES,
 } from "./helpers/css-classes.ts";
 import { BASE } from "./helpers/oauth-flow.ts";
 
@@ -169,8 +170,15 @@ describe("phase-2 to phase-6 interfaces named in the reconciliation table", () =
 
 describe("the stylesheet class set has one definition", () => {
   it("declares phase 7 on top of the as-built phase-6 set, sorted and without duplicates", () => {
+    // Phase 8 declares its own classes in PHASE8_CSS_CLASSES (additive edit of plan 08-04).
     expect([...CURRENT_CSS_CLASSES]).toEqual(
-      [...new Set([...PHASE6_CSS_CLASSES, ...PHASE7_CSS_CLASSES])].sort(),
+      [
+        ...new Set([
+          ...PHASE6_CSS_CLASSES,
+          ...PHASE7_CSS_CLASSES,
+          ...PHASE8_CSS_CLASSES,
+        ]),
+      ].sort(),
     );
     expect(new Set(CURRENT_CSS_CLASSES).size).toBe(CURRENT_CSS_CLASSES.length);
     // 07-01 adds nothing: every phase-7 plan that adds a class appends it to PHASE7_CSS_CLASSES.

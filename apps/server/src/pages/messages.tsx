@@ -40,6 +40,10 @@ const COPY = {
   pendingHeading: (count: string) => `À décider (${count})`,
   doneHeading: (count: string) => `Déjà traités (${count})`,
   receivedOn: "Reçu le",
+  // A reply (plan 08-04, UI-SPEC D120, D121): a plain tag after the status tag and one line.
+  replyTag: "Réponse",
+  replyTo: "En réponse à votre envoi du",
+  replyGone: "En réponse à un message qui n'est plus disponible",
   limit: "Les 50 messages les plus récents sont affichés.",
   timezone: "Heures de Paris.",
   emptyHeading: "Aucun message pour le moment.",
@@ -122,9 +126,18 @@ function MessageRow(props: { row: InboxRow }) {
       headingLevel={3}
       title={row.senderEmail}
       tag={
-        <Tag variant={tag.variant} icon={tag.icon}>
-          {tag.label}
-        </Tag>
+        row.replyToId === null ? (
+          <Tag variant={tag.variant} icon={tag.icon}>
+            {tag.label}
+          </Tag>
+        ) : (
+          <div>
+            <Tag variant={tag.variant} icon={tag.icon}>
+              {tag.label}
+            </Tag>{" "}
+            <Tag>{COPY.replyTag}</Tag>
+          </div>
+        )
       }
       meta={
         <>
@@ -132,6 +145,13 @@ function MessageRow(props: { row: InboxRow }) {
             {COPY.receivedOn} <Moment at={row.createdAt} withTime />
             <MetaTail>{characters(row.sizeChars)}</MetaTail>
           </p>
+          {row.replyToId === null ? null : row.parentCreatedAt === null ? (
+            <p>{fr(COPY.replyGone)}</p>
+          ) : (
+            <p>
+              {COPY.replyTo} <Moment at={row.parentCreatedAt} />
+            </p>
+          )}
           {tag.closedOn === undefined || row.closedAt === null ? null : (
             <p>
               {tag.closedOn} <Moment at={row.closedAt} />
