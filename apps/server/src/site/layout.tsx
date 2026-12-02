@@ -16,6 +16,13 @@ export interface SitePageProps {
   // The whole document title.
   title: string;
   robots: "index, follow" | "noindex";
+  // What the page is, which decides the class of its main element: the landing and the legal notice
+  // have their own rules, a status page has none.
+  kind?: "landing" | "legal" | "status";
+  // The indexing head (D102), given together on the two public pages only: the description, the
+  // canonical URL and the Open Graph set that derives from them and from the title. Never an image.
+  description?: string;
+  canonical?: string;
   // The path the theme form sends the person back to, when it must not be the current path.
   retour?: string;
   productName: string;
@@ -23,8 +30,27 @@ export interface SitePageProps {
   children?: Child;
 }
 
+// The five Open Graph tags of the public pages (D102). No preview image until a same-origin PNG exists.
+function OpenGraph(props: {
+  title: string;
+  description: string;
+  canonical: string;
+}) {
+  return (
+    <>
+      <meta property="og:title" content={props.title} />
+      <meta property="og:description" content={props.description} />
+      <meta property="og:url" content={props.canonical} />
+      <meta property="og:type" content="website" />
+      <meta property="og:locale" content="fr_FR" />
+    </>
+  );
+}
+
 export function SitePage(props: SitePageProps) {
   const { productName, publicBaseUrl } = props;
+  const mainClass =
+    props.kind === "landing" || props.kind === "legal" ? props.kind : undefined;
   const switcher = currentThemeSwitch();
   return (
     <html lang="fr" data-theme={currentTheme()}>
@@ -34,6 +60,18 @@ export function SitePage(props: SitePageProps) {
         <ThemeMeta theme={currentTheme()} />
         <meta name="robots" content={props.robots} />
         <title>{props.title}</title>
+        {props.description === undefined ||
+        props.canonical === undefined ? null : (
+          <>
+            <meta name="description" content={props.description} />
+            <link rel="canonical" href={props.canonical} />
+            <OpenGraph
+              title={props.title}
+              description={props.description}
+              canonical={props.canonical}
+            />
+          </>
+        )}
         <link
           rel="preload"
           href="/assets/fonts/geist-sans-1.9.2.woff2"
@@ -77,7 +115,7 @@ export function SitePage(props: SitePageProps) {
             </nav>
           </div>
         </header>
-        <main id="contenu" class="landing" tabindex={-1}>
+        <main id="contenu" class={mainClass} tabindex={-1}>
           <div class="wrap wrap--wide">{props.children}</div>
         </main>
         <footer class="site-footer">
@@ -129,6 +167,7 @@ export function SiteStatusPage(props: {
     <SitePage
       title={fr(`${copy.heading} — ${props.productName}`)}
       robots="noindex"
+      kind="status"
       retour="/"
       productName={props.productName}
       publicBaseUrl={props.publicBaseUrl}

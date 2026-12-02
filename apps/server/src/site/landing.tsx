@@ -258,9 +258,15 @@ function Closing(props: { publicBaseUrl: string }) {
   );
 }
 
+// The meta description of the landing (UI-SPEC « Landing (P55) »); the same words feed og:description.
+export const LANDING_DESCRIPTION_FR =
+  "Dites à votre Claude d'envoyer un brief à un contact. Il arrive dans le Claude de cette personne, tel quel, après son accord. Fonctionne avec Claude, non affilié à Anthropic.";
+
 export function LandingPage(props: {
   productName: string;
   publicBaseUrl: string;
+  // The canonical URL of the landing: the configured site base and « / » (landingGet always gives it).
+  canonical?: string;
   // Whether invitation by link is open (invitationsOpen(env)): the second answer follows it.
   invitationsOpen: boolean;
   freePlanConfirmed?: boolean;
@@ -271,6 +277,9 @@ export function LandingPage(props: {
     <SitePage
       title={fr(`${productName} : envoyez un brief d'un Claude à l'autre`)}
       robots="index, follow"
+      kind="landing"
+      description={fr(LANDING_DESCRIPTION_FR)}
+      canonical={props.canonical}
       productName={productName}
       publicBaseUrl={publicBaseUrl}
     >
@@ -322,6 +331,7 @@ export async function landingGet(c: Context<{ Bindings: Env }>) {
     <LandingPage
       productName={c.env.PRODUCT_NAME}
       publicBaseUrl={c.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}
+      canonical={`${c.env.SITE_BASE_URL.replace(/\/+$/, "")}/`}
       invitationsOpen={invitationsOpen(c.env)}
     />,
     { status: 200 },

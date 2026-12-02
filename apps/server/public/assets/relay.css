@@ -1967,6 +1967,29 @@ main:focus {
   border-top: 1px solid var(--color-rule);
 }
 
+/* The legal notice (P57): the prose rhythm of long documents, one reading measure, two heading
+   sizes (28 and 20 px) on a 16 px body; no landing rule applies to it. */
+.legal .wrap {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.legal section {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  max-width: var(--measure);
+}
+
+.legal h1 {
+  max-width: var(--measure);
+  font-size: var(--text-xl);
+}
+
+.legal h2 {
+  font-size: var(--text-lg);
+}
+
 /* The landing footer: the logo and sentence, the three links, then the theme form, 16 px apart. */
 .site-footer .wrap--wide {
   gap: var(--space-4);

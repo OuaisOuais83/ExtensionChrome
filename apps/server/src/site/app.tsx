@@ -16,6 +16,7 @@ import { handleApparence, themeMiddleware } from "../ui/theme.tsx";
 import { siteHostKind } from "./config.ts";
 import { landingGet } from "./landing.tsx";
 import { renderSite, SiteStatusPage } from "./layout.tsx";
+import { legalGet } from "./legal.tsx";
 
 type SiteContext = Context<{ Bindings: Env }>;
 
@@ -60,6 +61,8 @@ function statusPage(c: SiteContext, status: 403 | 404): Promise<Response> {
 }
 
 siteApp.get("/", landingGet);
+
+siteApp.get("/mentions-legales", legalGet);
 
 // Exact paths only: anything else under /assets falls through to the 404.
 siteApp.get("/assets/*", (c, next) =>
