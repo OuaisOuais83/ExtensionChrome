@@ -6,10 +6,10 @@ current_phase: 09
 current_phase_name: Partage de skills, tranche A
 status: verifying
 stopped_at: Completed 09-10-PLAN.md
-last_updated: "2026-12-02T22:31:43.502Z"
+last_updated: "2026-12-02T22:53:05.844Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: 07bed3bd78cd7a8db23c0c858a3ce04e170ba7b0
+state_head: 3c56d13f87a010de2bfdc779c83248ca50d12619
 progress:
   total_phases: 11
   completed_phases: 0
@@ -125,6 +125,7 @@ Recent decisions affecting current work:
 - [Phase 9]: Quick 2026-12-02-skill-bang-fence (revue sécurité HIGH) : la règle commande_au_chargement refuse toute ligne contenant ```! ou !`, ou 3 accents graves/tildes suivis (espaces Unicode/format éventuels) d'un !, partout sur la ligne et sur sa forme NFKC — sur-ensemble des deux motifs d'extraction de Claude Code, prouvé par un test de propriété. scanSkill signale ces lignes (execution). installSkill revalide le texte ouvert et refuse (422, rien d'écrit, refus par POST conservé) une skill livrée sous l'ancienne règle. /securite : règle sans limite de durée, chaque demande confirmable fmtDuration(PENDING_TTL_MS).
 - [Phase 9]: Quick 2026-12-02-skill-bang-fence passe 2 : commande_au_chargement refuse toute ligne qui contient un jeton de substitution de Claude Code ($ARGUMENTS, $ARGUMENTS[n], $ et un chiffre, ${ ouvert ou fermé) avec un accent grave, un tilde ou un point d'exclamation (brut et NFKC), et refait le test de commande sur la ligne privée de ses jetons ; scanSkill signale execution sur les mêmes lignes ; $ARGUMENTS reste permis sur une ligne sans ces caractères ; phrase de la règle étendue à la variable d'arguments, même code
 - [Phase 9]: Quick 2026-12-02-skill-bang-fence passe 3 (sécurité d'abord, tranche A) : une skill partagée par HopBrief n'utilise aucune substitution de Claude Code. Nouvelle règle fermée substitution (SKILL_RULES, phrases web et modèle, enum de journal skillRule) : toute occurrence de $ARGUMENTS (avec ou sans [n]), de $ suivi d'un chiffre ou de ${, n'importe où (en-tête ou corps, brut et NFKC), est refusée avec le numéro de ligne, après commande_au_chargement (dont les contrôles de la passe 2 restent). scanSkill signale ces lignes execution ; installSkill refuse une skill semée qui en contient. Ferme le risque résiduel de la passe 2 (ouvreur fourni par l'appelant).
+- [Phase 9]: Passe 4 (quick 2026-12-02-skill-bang-fence, HIGH du relecteur) : règle fermée mention — validateSkill refuse partout (en-tête compris, brut et NFKC, avec la ligne) tout @ en début de ligne ou après un blanc et suivi d'un non-blanc (/(^|\s)@\S/u), car Claude Code 2.1.42 transforme @fichier, @"…", @serveur:uri et @agent-… du texte d'une skill invoquée en lecture Read, ls Bash, lecture de ressource MCP ou mention d'agent sans accord ; e-mails acceptés ; scanSkill signale execution ; aucune autre construction déclenchant un outil trouvée dans getPromptForCommand → iQ4 → MG1/oQY
 
 ### Pending Todos
 
