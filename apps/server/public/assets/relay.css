@@ -1264,6 +1264,12 @@ main:focus {
   min-width: 0;
 }
 
+/* A date of a list row never splits; the words before it and « · N caractères » after it wrap
+   around it (review pass 2). */
+.row-meta time {
+  white-space: nowrap;
+}
+
 /* In a list row the declared-name badge takes its own line under its label, at every width, so
    the label never breaks before « vérifié ». */
 .row-meta .untrusted--inline {
