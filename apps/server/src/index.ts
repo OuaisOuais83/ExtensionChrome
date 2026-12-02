@@ -7,6 +7,8 @@ import { runEgressMaintenance } from "./core/policy/egress.ts";
 import { runPushMaintenance } from "./core/push.ts";
 import { type LogEvent, logEvent, routeTemplate } from "./log.ts";
 import { getOAuthProvider } from "./oauth.ts";
+import { siteApp } from "./site/app.tsx";
+import { siteHostKind } from "./site/config.ts";
 import { runVaultMaintenance } from "./vault/rewrap.ts";
 
 type GrantType = NonNullable<LogEvent["grantType"]>;
@@ -51,11 +53,16 @@ export default {
     const start = Date.now();
     const { pathname } = new URL(request.url);
     const route = routeTemplate(pathname);
+    // The host dispatch is the first step (UI-SPEC D101): a site host (the apex, www) goes to the
+    // site router only and never reaches the OAuth provider, /mcp or any page of the application.
+    const onSite = siteHostKind(env, request.url) !== null;
     const grantType =
-      route === "/token" ? await readGrantType(request) : undefined;
+      !onSite && route === "/token" ? await readGrantType(request) : undefined;
 
     // No redirect is added anywhere: Claude loses the Authorization header across hosts.
-    const response = await getOAuthProvider(env).fetch(request, env, ctx);
+    const response = onSite
+      ? await siteApp.fetch(request, env, ctx)
+      : await getOAuthProvider(env).fetch(request, env, ctx);
 
     logEvent({
       event: "http_request",

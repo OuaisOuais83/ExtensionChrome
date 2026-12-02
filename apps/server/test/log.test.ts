@@ -78,6 +78,9 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/premiers-pas/:id": `/premiers-pas/${INVITATION_ID}`,
   "/partager/:id": `/partager/${INVITATION_ID}`,
   "/partager/:id/retirer": `/partager/${INVITATION_ID}/retirer`,
+  "/apparence": "/apparence",
+  "/mentions-legales": "/mentions-legales",
+  "/robots.txt": "/robots.txt",
 };
 
 describe("GET / on the Worker", () => {

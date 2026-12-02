@@ -78,6 +78,9 @@ export const ROUTE_TEMPLATES = [
   "/premiers-pas/:id",
   "/partager/:id",
   "/partager/:id/retirer",
+  "/apparence",
+  "/mentions-legales",
+  "/robots.txt",
   "other",
 ] as const;
 
@@ -414,6 +417,9 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/notifications",
   "/invitation",
   "/invitation-fermee",
+  "/apparence",
+  "/mentions-legales",
+  "/robots.txt",
 ]);
 
 const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =

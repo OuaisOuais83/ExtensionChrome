@@ -25,7 +25,7 @@ function baseOf(env: Env): string {
 //   - Sec-Fetch-Site present: it decides (same-origin passes, anything else refuses);
 //   - absent (older browsers, non-browser clients): Origin must equal the public origin.
 // Absent both, or "null" without Sec-Fetch-Site, is refused.
-export function isSameOriginPost(request: Request, env: Env): boolean {
+export function isSameOriginTo(request: Request, base: string): boolean {
   const site = request.headers.get("sec-fetch-site");
   if (site !== null) {
     return site === "same-origin";
@@ -35,10 +35,15 @@ export function isSameOriginPost(request: Request, env: Env): boolean {
     return false;
   }
   try {
-    return new URL(origin).origin === new URL(env.PUBLIC_BASE_URL).origin;
+    return new URL(origin).origin === new URL(base).origin;
   } catch {
     return false;
   }
+}
+
+// The same rule against the public origin of the application host.
+export function isSameOriginPost(request: Request, env: Env): boolean {
+  return isSameOriginTo(request, env.PUBLIC_BASE_URL);
 }
 
 // JSON POST to Better Auth's handler. Only the cookie and the client address are copied from

@@ -38,7 +38,9 @@ describe("the apex landing (D95, D98, D106)", () => {
     expect(response.headers.get("x-frame-options")).toBe("DENY");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(response.headers.get("content-type")).toBe(
+      "text/html; charset=utf-8",
+    );
   });
 
   it("renders the dark hero with the brand mark, the CTA and the theme form", async () => {
@@ -62,9 +64,9 @@ describe("the apex landing (D95, D98, D106)", () => {
     expect(html.match(/class="brand-ink"/g)).toHaveLength(2);
     expect(html.includes("M10.5 16.5C13 9 19 8 23.25 12")).toBe(true);
     expect(html.includes("<span>HopBrief</span>")).toBe(true);
-    expect(html.includes("Envoyez un brief de votre Claude à celui de Paul.")).toBe(
-      true,
-    );
+    expect(
+      html.includes("Envoyez un brief de votre Claude à celui de Paul."),
+    ).toBe(true);
     // One primary call to action, pointing at the application host.
     expect(html.match(/btn--primary/g)).toHaveLength(1);
     const cta = `href="${env.PUBLIC_BASE_URL}/connexion?next=/installer"`;
