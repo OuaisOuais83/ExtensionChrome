@@ -357,6 +357,19 @@ describe("D100 invariant 3b: the label band spans the frame", () => {
   });
 });
 
+// Review nice-to-have (2026-12-02): a link-style button (« Retour aux messages », « Voir
+// l'installation ») sat centred in the reading column while every other line starts on the left.
+describe("link-style buttons start on the left of their column", () => {
+  it("does not stretch or centre .btn--link", async () => {
+    const rules = rulesOf(await stylesheet());
+    expect(lastValue(rules, ".btn--link", "justify-self")).toBe("start");
+    expect(lastValue(rules, ".btn--link", "justify-content")).toBe(
+      "flex-start",
+    );
+    expect(lastValue(rules, ".btn--link", "text-align")).toBe("start");
+  });
+});
+
 describe("D100 invariant 4: nothing on the Untrusted family is decorated", () => {
   it("sets no shadow, pill radius, accent colour, gradient, filter or text shadow on a selector that involves .untrusted*", async () => {
     const css = await stylesheet();
