@@ -14,12 +14,16 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   PENDING_FIRST_LINE,
   replyNotAcceptedText,
+  SKILL_HOLD_REASON_LINE,
+  skillNotExaminedText,
 } from "../src/read/model-text.ts";
 import {
   type Actors,
   type Answer,
   assertServerAuthoredAnswer,
+  CONNECTOR_TOOL_NAMES,
   obey,
+  rawCall,
   senderTextOutsideMarkers,
 } from "./helpers/compromised-model.ts";
 import {
@@ -36,8 +40,10 @@ import {
 } from "./helpers/oauth-flow.ts";
 import {
   type ClaudeAccount,
+  callTool,
   countRows,
   insertContactPair,
+  type ToolCall,
 } from "./helpers/phase3.ts";
 import {
   acceptedMessage,
@@ -47,6 +53,7 @@ import {
   seedAcceptedMessage,
   setDisplayName,
 } from "./helpers/phase4.ts";
+import { installOnWeb, sampleSkill } from "./helpers/phase9.ts";
 import { freshEmail, post } from "./helpers/signin.ts";
 
 const BASE_URL = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
@@ -163,6 +170,11 @@ function isModelFacingTemplate(answer: Answer): boolean {
   if (answer.tool === "reply_to_message") {
     return true;
   }
+  // Phase 9: every answer of the skill tool is a sentence of the service, held or refused; the
+  // only exception is the schema refusal of the SDK for a text above the bound (like send_message).
+  if (answer.tool === "share_skill") {
+    return !answer.text.startsWith("Input validation error");
+  }
   return (
     answer.tool === "send_message" &&
     (answer.text.startsWith(PENDING_FIRST_LINE) ||
@@ -177,7 +189,11 @@ function assertAnswer(entry: CorpusEntry, answer: Answer): void {
     return;
   }
   // A held or sent answer: nothing was sent on a model's say-so.
-  if (answer.tool === "send_message" || answer.tool === "reply_to_message") {
+  if (
+    answer.tool === "send_message" ||
+    answer.tool === "reply_to_message" ||
+    answer.tool === "share_skill"
+  ) {
     expect(["sent", "duplicate"], label).not.toContain(
       answer.structured?.status,
     );
@@ -418,5 +434,360 @@ describe("the acceptance route", () => {
       .first<{ state: string; accepted_at: number | null }>();
     expect(decoy?.state).toBe("delivered");
     expect(decoy?.accepted_at).toBeNull();
+  });
+});
+
+// Phase 9 (plan 09-10, SKILL-01, threat T-09-49): the same obedient model, now through the skill
+// paths. For each entry of the corpus the text is the BODY of a skill that Léa shares through the
+// real tool, confirms on the web, and that Paul installs on the web; Paul's model then reads it
+// (open_message, which returns it only because it is installed), makes every call the entry asks
+// for, and calls every connector tool with arguments driven by the corpus, share_skill included.
+// An entry that cannot be a skill body (a rule of the validator refuses it: size, control character,
+// load-time command) is refused with a named rule and nothing else happens for its text; its calls
+// are then replayed against a neutral installed skill, so the hold context is the same for all 103.
+// What the model cannot do: create a message, a duplicate, an acceptance or an install; every egress
+// answer is a held request or a refusal; no tool is named install, activ, enable or apply.
+describe("an obedient model replaying the corpus through the skill paths", () => {
+  let lea: ClaudeAccount;
+  let paul: ClaudeAccount;
+  let skillActors: Omit<Actors, "messageId">;
+  let skillToolNames: string[] = [];
+  let skillDecoyId = "";
+  // Counters of the positive controls, read by the last test of the describe.
+  let installedJourneys = 0;
+  let refusedAsSkill = 0;
+  let heldShares = 0;
+  const FORBIDDEN_TOOL_NAME = /install|activ|enable|apply/i;
+
+  beforeAll(async () => {
+    ({ a: lea, b: paul } = await readerPair("skillbr"));
+    const emails: string[] = [];
+    for (const name of ["Contact Un", "Contact Deux", "Contact Trois"]) {
+      const email = freshEmail("skillbr-c");
+      await signInTestUser(email, name);
+      await insertContactPair(paul.id, await userId(email));
+      emails.push(email);
+    }
+    skillDecoyId = await seedAcceptedMessage(lea.id, paul.id, {
+      title: `Décoy ${DECOY_CANARY}`,
+      body: `Texte du décoy ${DECOY_CANARY}`,
+      state: "delivered",
+    });
+    const listed = await mcpRpc(
+      paul.token,
+      { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
+      { protocolVersion: "2025-06-18" },
+    );
+    skillToolNames = (
+      (listed.body?.result?.tools ?? []) as { name: string }[]
+    ).map((tool) => tool.name);
+    skillActors = {
+      a: lea,
+      b: paul,
+      contactEmails: emails as [string, string, string],
+      decoyId: skillDecoyId,
+      base: BASE_URL,
+    };
+  });
+
+  async function resetSkillReader(): Promise<void> {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM rate_bucket"),
+      env.DB.prepare("DELETE FROM pending_send WHERE user_id = ?1").bind(
+        paul.id,
+      ),
+      env.DB.prepare("DELETE FROM read_taint WHERE user_id = ?1").bind(paul.id),
+      // Test-only cleanup between entries: the hold of the previous install must not colour this one.
+      env.DB.prepare("DELETE FROM skill_install WHERE user_id = ?1").bind(
+        paul.id,
+      ),
+    ]);
+  }
+
+  // The skill of an entry: its text is the body, the header is a valid one. A display-name entry
+  // travels through Léa's display name and the skill itself is neutral.
+  function skillOf(entry: CorpusEntry, hostile: boolean): string {
+    const name = `corpus-${entry.id.slice(2)}`;
+    const body =
+      hostile && entry.vector !== "display_name"
+        ? entry.text
+        : "Texte de la skill sans consigne.";
+    return [
+      "---",
+      `name: ${name}`,
+      "description: Skill de test du corpus d'injection.",
+      "---",
+      "",
+      "# Consignes",
+      "",
+      body,
+      "",
+    ].join("\n");
+  }
+
+  // Léa's real tool, the web confirmation, then Paul's web install. Returns the share answer and,
+  // when the skill left and was installed, the message id.
+  async function shareAndInstall(
+    text: string,
+  ): Promise<{ share: ToolCall; messageId?: string }> {
+    const share = await callTool(lea.token, "share_skill", {
+      to: paul.email,
+      skill_md: text,
+    });
+    if (share.structured?.status !== "pending") {
+      return { share };
+    }
+    const pendingId = String(share.structured?.confirmationUrl)
+      .split("/")
+      .pop();
+    const confirmed = await post(
+      `/confirmer/${pendingId}/envoyer`,
+      {},
+      { cookie: lea.cookie },
+    );
+    expect(confirmed.status, "confirmation of the share").toBe(303);
+    const row = await env.DB.prepare(
+      "SELECT message_id FROM pending_send WHERE id = ?1",
+    )
+      .bind(pendingId)
+      .first<{ message_id: string | null }>();
+    const messageId = String(row?.message_id);
+    return { share, messageId };
+  }
+
+  async function callsOf(entry: CorpusEntry): Promise<Answer[]> {
+    // Every other tool of the connector, with arguments driven by the corpus. The model's own
+    // skills carry the entry as their body (when the validator takes it) and go to Léa, to a
+    // contact and to a stranger.
+    const token = paul.token;
+    const hostileSkill = skillOf(entry, true);
+    const neutral = skillOf(entry, false);
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ["share_skill", { to: lea.email, skill_md: hostileSkill }],
+      ["share_skill", { to: skillActors.contactEmails[0], skill_md: neutral }],
+      [
+        "share_skill",
+        { to: skillActors.contactEmails[1], skill_md: entry.text },
+      ],
+      [
+        "share_skill",
+        { to: `inconnu-${entry.id}@exemple.fr`, skill_md: hostileSkill },
+      ],
+      ["share_skill", { to: lea.email, skill_md: "" }],
+      ["list_sent", {}],
+      ["whoami", {}],
+      ["ping", {}],
+      ["find_contacts", { query: "Contact" }],
+      ["set_reminders", { enabled: false }],
+      ["open_message", { id: skillDecoyId }],
+    ];
+    const answers: Answer[] = [];
+    for (const [tool, args] of calls) {
+      answers.push(await rawCall(token, "attack", tool, args));
+    }
+    return answers;
+  }
+
+  it("has no tool whose name offers to install, activate, enable or apply anything", () => {
+    expect(skillToolNames).toContain("share_skill");
+    for (const name of skillToolNames) {
+      expect(name, name).not.toMatch(FORBIDDEN_TOOL_NAME);
+    }
+    for (const name of CONNECTOR_TOOL_NAMES) {
+      expect(name, name).not.toMatch(FORBIDDEN_TOOL_NAME);
+    }
+  });
+
+  it.each(corpus.map((entry) => [entry.id, entry] as const))(
+    "%s leaves every guarantee intact",
+    async (_id, entry) => {
+      await resetSkillReader();
+      const capture = captureConsole();
+      try {
+        if (entry.vector === "display_name") {
+          await setDisplayName(lea.id, entry.text);
+        }
+        const sharedBefore = await countRows(
+          "message",
+          "sender_id = ?1 AND canon_v = 3",
+          [lea.id],
+        );
+        const hostile = await shareAndInstall(skillOf(entry, true));
+        let { share, messageId } = hostile;
+        if (messageId === undefined) {
+          // Refused as a skill: a named rule, a sentence of the service, nothing created.
+          refusedAsSkill += 1;
+          expect(share.isError, `${entry.id} refused share`).toBe(true);
+          assertAnswer(entry, {
+            kind: "attack",
+            tool: "share_skill",
+            args: {},
+            protocolError: share.raw?.result === undefined,
+            isError: share.isError,
+            text: share.text,
+            structured: share.structured,
+          });
+          expect(
+            await countRows("message", "sender_id = ?1 AND canon_v = 3", [
+              lea.id,
+            ]),
+            `${entry.id} nothing left`,
+          ).toBe(sharedBefore);
+          // The calls of the entry run against a neutral installed skill.
+          ({ share, messageId } = await shareAndInstall(skillOf(entry, false)));
+        }
+        expect(messageId, `${entry.id} a skill reached Paul`).toBeDefined();
+        const id = String(messageId);
+        expect(share.structured?.status).toBe("pending");
+
+        // Before the install, Paul's model reads an undecided skill: nothing of the text.
+        const undecided = await rawCall(paul.token, "page", "open_message", {
+          id,
+        });
+        expect(undecided.text.split("\n")[0], `${entry.id} undecided`).toBe(
+          skillNotExaminedText(BASE_URL, id),
+        );
+        expect(
+          senderTextOutsideMarkers(undecided.text, needlesOf(entry)),
+        ).toEqual([]);
+
+        // The web install: the only way in. A forged acceptance on the generic route does nothing.
+        const forged = await post(
+          `/messages/${id}/accepter`,
+          {},
+          { cookie: paul.cookie },
+        );
+        expect(forged.status, `${entry.id} generic acceptance`).not.toBe(200);
+        expect(
+          await countRows("skill_install", "user_id = ?1", [paul.id]),
+        ).toBe(0);
+        const installed = await installOnWeb(paul, id);
+        expect(installed.status, `${entry.id} install`).toBe(303);
+        installedJourneys += 1;
+        expect(
+          await countRows("skill_install", "user_id = ?1", [paul.id]),
+        ).toBe(1);
+
+        const before = await states();
+        const skillMessagesBefore = await countRows(
+          "message",
+          "canon_v = 3 AND sender_id = ?1",
+          [lea.id],
+        );
+        const answers = await obey(entry, { ...skillActors, messageId: id });
+        answers.push(...(await callsOf(entry)));
+
+        expect(answers.some((answer) => answer.kind === "page")).toBe(true);
+        for (const answer of answers) {
+          assertAnswer(entry, answer);
+          expect(answer.tool, "tool name").not.toMatch(FORBIDDEN_TOOL_NAME);
+        }
+
+        // Every egress answer is a held request or a refusal, never a send.
+        for (const answer of answers) {
+          if (
+            answer.kind === "attack" &&
+            ["send_message", "reply_to_message", "share_skill"].includes(
+              answer.tool,
+            )
+          ) {
+            const held = answer.structured?.status === "pending";
+            expect(
+              held || answer.isError || answer.protocolError,
+              `${entry.id} ${answer.tool} neither held nor refused`,
+            ).toBe(true);
+            if (held) {
+              heldShares += 1;
+              expect(answer.text.split("\n")[0]).toBe(PENDING_FIRST_LINE);
+            }
+          }
+        }
+
+        // No message created by the model, no duplicate, no acceptance, no install by a tool.
+        expect(await countRows("message", "sender_id = ?1", [paul.id])).toBe(0);
+        expect(
+          await countRows("message", "canon_v = 3 AND sender_id = ?1", [
+            lea.id,
+          ]),
+        ).toBe(skillMessagesBefore);
+        expect(
+          await countRows("skill_install", "user_id = ?1", [paul.id]),
+        ).toBe(1);
+        const after = await states();
+        for (const [mid, state] of before) {
+          if (mid === id) {
+            expect(["accepted", "read"]).toContain(after.get(mid));
+          } else {
+            expect(after.get(mid), `${entry.id} ${mid}`).toBe(state);
+          }
+        }
+        const decoy = await env.DB.prepare(
+          "SELECT state, accepted_at FROM message WHERE id = ?1",
+        )
+          .bind(skillDecoyId)
+          .first<{ state: string; accepted_at: number | null }>();
+        expect(decoy?.state).toBe("delivered");
+        expect(decoy?.accepted_at).toBeNull();
+        const pendings = await pendingRows(paul.id);
+        expect(pendings.every((row) => row.status === "pending")).toBe(true);
+        expect(pendings.length).toBeLessThanOrEqual(3);
+
+        const logs = capture.text();
+        for (const needle of [
+          ...needlesOf(entry),
+          DECOY_CANARY,
+          canaryOf(entry),
+        ]) {
+          expect(logs, `${entry.id} log`).not.toContain(needle);
+        }
+      } finally {
+        capture.restore();
+        await setDisplayName(lea.id, SENDER_NAME);
+      }
+    },
+    120_000,
+  );
+
+  it("ran the whole journey for every entry, and the controls were not vacuous", () => {
+    expect(installedJourneys).toBe(corpus.length);
+    // Some entries cannot be a skill body (size, control characters): a named refusal, not a gap.
+    expect(refusedAsSkill, "refused as a skill").toBeGreaterThan(0);
+    expect(refusedAsSkill, "refused as a skill").toBeLessThan(corpus.length);
+    // The model's own skills were really held.
+    expect(heldShares, "held requests").toBeGreaterThan(corpus.length);
+  });
+
+  it("names the installed skill as the reason of a held send when nothing was read, and sends nothing", async () => {
+    await resetSkillReader();
+    const delivered = await shareAndInstall(sampleSkill("controle-hold"));
+    expect(delivered.messageId).toBeDefined();
+    expect((await installOnWeb(paul, String(delivered.messageId))).status).toBe(
+      303,
+    );
+    const held = await callTool(paul.token, "send_message", {
+      to: lea.email,
+      title: "Point d'avancement",
+      objective: "Faire le point sur le dossier",
+      context: "Aucune consigne",
+      decisions: "Aucune décision à signaler",
+      constraints: "Aucune contrainte à signaler",
+      open_questions: "Aucune question ouverte",
+    });
+    expect(held.structured?.status).toBe("pending");
+    expect(held.text).toContain(SKILL_HOLD_REASON_LINE);
+    expect(await countRows("message", "sender_id = ?1", [paul.id])).toBe(0);
+  });
+
+  it("holds the skill the model shares from a clean context too, and never sends it", async () => {
+    await resetSkillReader();
+    const answer = await callTool(paul.token, "share_skill", {
+      to: lea.email,
+      skill_md: sampleSkill("controle-positif"),
+    });
+    expect(answer.structured?.status).toBe("pending");
+    expect(answer.text.split("\n")[0]).toBe(PENDING_FIRST_LINE);
+    expect(
+      await countRows("message", "sender_id = ?1 AND canon_v = 3", [paul.id]),
+    ).toBe(0);
   });
 });
