@@ -97,6 +97,7 @@ import {
 } from "./pages/partager.tsx";
 import { premiersPasGet } from "./pages/premiers-pas.tsx";
 import { renderSecuritePage } from "./pages/securite.tsx";
+import { skillEnvoyerGet, skillEnvoyerPost } from "./pages/skill-envoyer.tsx";
 import { renderSondePage } from "./pages/sonde.tsx";
 import {
   getProbe,
@@ -308,6 +309,11 @@ app.get("/envois", envoisGet);
 app.get("/envois/:id", envoiGet);
 app.get("/envois/:id/rappeler", rappelerGet);
 app.post("/envois/:id/rappeler", rappelerPost);
+// The web deposit of a skill (plan 09-05, UI-SPEC P72, P73): GET never writes; the POST checks the
+// same origin first, bounds the body before parsing, and only creates a held request that the person
+// confirms on /confirmer/:id. Registered before any /skills/:id route (the literal segment wins).
+app.get("/skills/envoyer", skillEnvoyerGet);
+app.post("/skills/envoyer", skillEnvoyerPost);
 // Public confidentiality page; both paths serve the same page, no redirect.
 app.get("/securite", async (c) => renderSecuritePage(c.env, await navFor(c)));
 app.get("/security", async (c) => renderSecuritePage(c.env, await navFor(c)));

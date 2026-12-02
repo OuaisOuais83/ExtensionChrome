@@ -292,6 +292,89 @@ export function Field(props: FieldProps) {
   );
 }
 
+export interface TextAreaFieldProps {
+  name: string;
+  label: string;
+  value?: string;
+  helper?: string;
+  error?: string;
+}
+
+// A multi-line text field (plan 09-05, UI-SPEC « TextAreaField »): visible label, helper slot always
+// rendered so an error never moves the page, monospace, 16 rows, no spell check, no capitals. The
+// value is the person's own text, escaped like every text node; paste is never blocked.
+export function TextAreaField(props: TextAreaFieldProps) {
+  const message = props.error ?? props.helper;
+  const messageId = `${props.name}-${props.error ? "err" : "help"}`;
+  return (
+    <div class="field">
+      <label for={props.name}>{props.label}</label>
+      <textarea
+        class="input input--area"
+        id={props.name}
+        name={props.name}
+        rows={16}
+        spellcheck={false}
+        autocapitalize="off"
+        aria-invalid={props.error ? "true" : undefined}
+        aria-describedby={message ? messageId : undefined}
+      >
+        {props.value}
+      </textarea>
+      {props.error ? (
+        <p class="field-message field-message--error" id={messageId}>
+          <Icon name="alert-circle" />
+          <span>{props.error}</span>
+        </p>
+      ) : (
+        <p class="field-message" id={messageId}>
+          {props.helper}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export interface FileFieldProps {
+  name: string;
+  label: string;
+  helper?: string;
+  error?: string;
+  // The accept list of the native control; a hint for the file picker, never a check.
+  accept?: string;
+}
+
+// A native file control (plan 09-05, UI-SPEC « FileField »): the browser's own picker, a visible
+// label and the same helper and error slots as Field. A file is never read in the page.
+export function FileField(props: FileFieldProps) {
+  const message = props.error ?? props.helper;
+  const messageId = `${props.name}-${props.error ? "err" : "help"}`;
+  return (
+    <div class="field">
+      <label for={props.name}>{props.label}</label>
+      <input
+        class="input input--file"
+        type="file"
+        id={props.name}
+        name={props.name}
+        accept={props.accept ?? ".md,text/markdown,text/plain"}
+        aria-invalid={props.error ? "true" : undefined}
+        aria-describedby={message ? messageId : undefined}
+      />
+      {props.error ? (
+        <p class="field-message field-message--error" id={messageId}>
+          <Icon name="alert-circle" />
+          <span>{props.error}</span>
+        </p>
+      ) : (
+        <p class="field-message" id={messageId}>
+          {props.helper}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export interface ChoiceOption {
   value: string;
   label: string;

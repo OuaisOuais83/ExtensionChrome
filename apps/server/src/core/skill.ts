@@ -12,7 +12,11 @@
 // stranger, an address with a pending invitation, a removed or blocked contact, and a contact who
 // ended the relation on their side), so it reveals nothing about the other person's choices.
 import { type SkillRefusal, validateSkill } from "@relay/shared";
-import { type ContactCandidate, resolveContacts } from "./resolve-contact.ts";
+import {
+  type ContactCandidate,
+  resolveContacts,
+  safeLabel,
+} from "./resolve-contact.ts";
 import {
   type PreparedSend,
   prepareResolved,
@@ -67,4 +71,46 @@ export async function prepareSkill(
     null,
   );
   return prepared.ok ? prepared : { ok: false, reason: "conflict" };
+}
+
+// A contact the person can send a skill to, as the deposit page lists it (plan 09-05, UI-SPEC D142).
+export interface SkillRecipient {
+  contactId: string;
+  email: string;
+  // The display name when it is a short human name (safeLabel), else undefined: never a raw name.
+  name?: string;
+}
+
+// Most contacts a page lists; a book larger than this is cut (the tool path reaches the others).
+const SKILL_RECIPIENTS_MAX = 200;
+
+// The caller's contacts that prepareSkill would accept: active on the caller's side AND active on
+// the other side (E1), by verified e-mail. The other directed row is read in the same statement, so
+// the page never offers a contact that the preparation would refuse as « not a contact ».
+export async function listSkillRecipients(
+  db: D1Database,
+  ownerId: string,
+): Promise<SkillRecipient[]> {
+  const rows = await db
+    .prepare(
+      `SELECT c."id" AS contact_id, u."email" AS email, u."name" AS name
+         FROM contact c JOIN "user" u ON u."id" = c.contact_user_id
+        WHERE c.owner_id = ?1 AND c.status = 'active'
+          AND EXISTS (
+            SELECT 1 FROM contact r
+             WHERE r.owner_id = c.contact_user_id AND r.contact_user_id = c.owner_id
+               AND r.status = 'active')
+        ORDER BY lower(u."email"), c."id"
+        LIMIT ?2`,
+    )
+    .bind(ownerId, SKILL_RECIPIENTS_MAX)
+    .all<{ contact_id: string; email: string; name: string | null }>();
+  return rows.results.map((row) => {
+    const name = safeLabel(row.name);
+    return {
+      contactId: row.contact_id,
+      email: row.email,
+      ...(name === undefined ? {} : { name }),
+    };
+  });
 }

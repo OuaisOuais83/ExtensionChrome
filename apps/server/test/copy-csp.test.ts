@@ -431,6 +431,26 @@ function rows(): Row[] {
     ),
   );
 
+  // The skill deposit (plan 09-05): a form page, no copy button, the page policy, with and without a
+  // contact (W8: every new GET route has a row or an exclusion).
+  add(
+    "/skills/envoyer",
+    "with contacts",
+    "page",
+    200,
+    get(() => "/skills/envoyer", a5),
+  );
+  add(
+    "/skills/envoyer",
+    "no contact",
+    "page",
+    200,
+    get(
+      () => "/skills/envoyer",
+      (w) => w.signedIn,
+    ),
+  );
+
   // Contacts.
   add(
     "/contacts",

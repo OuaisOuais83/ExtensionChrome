@@ -115,7 +115,7 @@ export async function postMultipart(
   if (parts.file) {
     form.set(
       parts.file.field,
-      new File([parts.file.bytes as BlobPart], parts.file.name, {
+      new File([parts.file.bytes], parts.file.name, {
         type: "application/octet-stream",
       }),
     );

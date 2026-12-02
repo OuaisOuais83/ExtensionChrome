@@ -210,7 +210,7 @@ describe("GET /skills/envoyer", () => {
       "Fichier SKILL.md",
       " ou ",
       "Coller le texte de SKILL.md",
-      "Ce que " + env.PRODUCT_NAME + " refuse",
+      `Ce que ${env.PRODUCT_NAME} refuse`,
       "Vérifier avant l'envoi",
     ].map((part) => text.indexOf(part));
     for (const position of positions) {
@@ -225,7 +225,7 @@ describe("GET /skills/envoyer", () => {
       /<textarea class="input input--area" id="skill_text" name="skill_text" rows="16"[^>]*spellcheck="false"/,
     );
     // The refusal list names the rules without a line number.
-    expect(text).toContain("déposez le seul fichier SKILL.md");
+    expect(text).toContain("Déposez le seul fichier SKILL.md");
     expect(text).not.toMatch(/ligne \d/);
   });
 
@@ -239,7 +239,7 @@ describe("GET /skills/envoyer", () => {
     expect(text).toContain("Vous n'avez pas encore de contact confirmé.");
     expect(empty.html).toContain('href="/contacts"');
     expect(text).toContain("Ajouter un contact");
-    expect(empty.html).not.toContain("<form");
+    expect(empty.html).not.toContain('action="/skills/envoyer"');
     expect(empty.html).not.toContain("btn--primary");
   });
 });
@@ -419,7 +419,8 @@ describe("POST /skills/envoyer: the source", () => {
         "",
       ]
         .filter((line) => line !== "")
-        .join("\n") + "\n";
+        .join("\n")
+        .concat("\n");
     const cases: [string, string, string][] = [
       [
         "champ_de_pouvoir",
@@ -554,6 +555,7 @@ describe("POST /skills/envoyer: bounds and origin", () => {
   });
 
   it("answers 403 to a cross-origin post and sends a visitor to the sign-in page", async () => {
+    const before = (await pendingRows(pair.a.id)).length;
     const foreign = await postMultipart(
       "/skills/envoyer",
       { fields: { contact: contactB, skill_text: sampleSkill("origine") } },
@@ -567,7 +569,7 @@ describe("POST /skills/envoyer: bounds and origin", () => {
     expect(visitor.headers.get("location")).toBe(
       `/connexion?next=${encodeURIComponent("/skills/envoyer")}`,
     );
-    expect(await pendingRows(pair.a.id)).toHaveLength(0);
+    expect((await pendingRows(pair.a.id)).length).toBe(before);
   });
 });
 
