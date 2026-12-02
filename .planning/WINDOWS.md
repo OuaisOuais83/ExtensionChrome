@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 21
+open_count: 22
 waived_count: 1
 fixed_count: 6
-total_count: 28
-last_updated: 2026-12-01T23:23:46.384Z
+total_count: 29
+last_updated: 2026-12-02T00:02:15.629Z
 ---
 
 # Broken Windows Ledger
@@ -43,6 +43,7 @@ last_updated: 2026-12-01T23:23:46.384Z
 | 26 | 6 | deviation | apps/server/src/pages/envois.tsx |  | 06-11: the invitation detail page of /envois/:id carries copy the UI-SPEC does not give (caption « Adresse invitée, pas encore un contact… », heading « Invitation », the dated fact terms « Lien valable jusqu'au », « Acceptée le », « À confirmer avant le », « Refusée le », « Non confirmée le », « Retirée le », « Expirée le »), and the /envois legend has no line for the invitation words; wording to be reviewed with the UI-SPEC owner | open |  | 2026-12-01T23:02:44.169Z |  |
 | 27 | 6 | unrun-verify | .planning/phases/06-invitation-par-lien-magique/06-12-PLAN.md |  | 06-12 OWNER CHECK PENDING (now, local: pnpm --filter @relay/server run dev, invitations opened by .dev.vars, two browsers, Claude Code on A's account): invitation from Claude Code to prenom@exemple.invalid (link, backup code, proposed text, no mail sent); Contacts > Transmettre l'invitation; private window: link, proof with a wrong then the right address, code, name, Accepter after Refuser; A confirms (Refuser cette demande before Confirmer ce contact), invitee reads the brief on the web and in a Claude; refuse, report, retire branches (A sees Refusee, never signalee); manual list on P33, P35, P38, P43, P44 at 320/375/414/768 px, 200 % zoom, keyboard only, VoiceOver or TalkBack, dark theme, forced-colors, throttled double click on every button | open |  | 2026-12-01T23:23:46.324Z |  |
 | 28 | 6 | unrun-verify | .planning/phases/06-invitation-par-lien-magique/06-12-PLAN.md |  | 06-12 OWNER CHECK PENDING (after deploy 01-07 and legal review, before INVITATIONS_ENABLED goes true in production): fill LEGAL_RESPONSABLE and LEGAL_CONTACT_RGPD, have the link-page notice and /securite#invitations reviewed, then flip the flag; link sent by WhatsApp and opened in its in-app browser, code read from the Mail app on the same phone; WhatsApp and iMessage preview cards (generic title, no image); wording of the Free-slot-taken and non-owner-organisation member cases on real accounts; both e-mail variants on a phone; install from /premiers-pas on a phone and a computer; apply remote migrations 0013 and 0014 before the code | open |  | 2026-12-01T23:23:46.384Z |  |
+| 29 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-01-PLAN.md |  | 07-01 OWNER CHECK PENDING (real Claude account): the install guide now says to choose « Toujours autoriser » for « Lister les messages reçus » and « Ouvrir un message reçu » only and never for « Envoyer un brief »; confirm on a real account that Claude's connector settings use the label « Toujours autoriser » and these tool titles, and that Claude Code accepts the two allow rules mcp__hopbrief__list_inbox and mcp__hopbrief__open_message | open |  | 2026-12-02T00:02:15.629Z |  |
 
 ````json
 [
@@ -407,6 +408,19 @@ last_updated: 2026-12-01T23:23:46.384Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-01T23:23:46.384Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 29,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": ".planning/phases/07-identite-visuelle-et-page-d-accueil/07-01-PLAN.md",
+    "line": null,
+    "description": "07-01 OWNER CHECK PENDING (real Claude account): the install guide now says to choose « Toujours autoriser » for « Lister les messages reçus » and « Ouvrir un message reçu » only and never for « Envoyer un brief »; confirm on a real account that Claude's connector settings use the label « Toujours autoriser » and these tool titles, and that Claude Code accepts the two allow rules mcp__hopbrief__list_inbox and mcp__hopbrief__open_message",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T00:02:15.629Z",
     "resolved_at": null,
     "milestone": null
   }

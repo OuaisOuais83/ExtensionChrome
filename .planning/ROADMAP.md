@@ -363,11 +363,11 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
   2. La page d'accueil `hopbrief.com` (et `www`) présente le produit (promesse, démonstration en situation d'un brief envoyé puis reçu, trois piliers illustrés au trait, appel à l'action vers `app.hopbrief.com`), sans script tiers ni police ou image distante, avec la mention « fonctionne avec Claude, non affilié à Anthropic »
   3. Les contraintes de sécurité restent intactes : CSP stricte, aucun script sur les pages de lecture, contenu tiers confiné dans les encadrés « non vérifié »
   4. Une revue Critique de chaque page clé atteint au moins 7 sur chaque dimension
-**Plans:** 10 plans
+**Plans:** 1/10 plans executed
 
 Plans:
 **Wave 1** *(blocked on phases 5 and 6 completion: every 05-* and 06-*-SUMMARY.md)*
-- [ ] 07-01-PLAN.md — Vague 0 : rapprochement des pages, composants, classes et tests des phases 2 à 6 telles que construites (tableau dans 07-01-SUMMARY.md), définition unique du jeu de classes CSS, configuration du site (`SITE_BASE_URL`, `SITE_HOSTS`, `LEGAL_*` vides) et contrôle de déploiement, sans changer les routes (vague 1)
+- [x] 07-01-PLAN.md — Vague 0 : rapprochement des pages, composants, classes et tests des phases 2 à 6 telles que construites (tableau dans 07-01-SUMMARY.md), définition unique du jeu de classes CSS, configuration du site (`SITE_BASE_URL`, `SITE_HOSTS`, `LEGAL_*` vides) et contrôle de déploiement, sans changer les routes (vague 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 07-02-PLAN.md — Traceur : hopbrief.com affiche l'en-tête HopBrief en thème sombre, le choix « Clair » tient sans JavaScript, www redirige, l'apex n'atteint jamais le code de l'app, d'OAuth ou du MCP ; chemins de l'apex fermés, robots et 404 (vague 2)

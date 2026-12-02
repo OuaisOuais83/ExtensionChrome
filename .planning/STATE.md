@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 07
 current_phase_name: Identité visuelle et page d'accueil
 status: executing
-stopped_at: Completed 06-12-PLAN.md
-last_updated: "2026-12-01T23:45:59.309Z"
+stopped_at: Completed 07-01-PLAN.md
+last_updated: "2026-12-02T00:02:21.614Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 07 execution started
-state_head: bf4d5b28616a7e228d3fddddde1fc4e573d810e0
+state_head: f7f2d332e020ebdcd65bae6bcfb9265f8c39d430
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 65
+  completed_plans: 66
   percent: 0
 ---
 
@@ -28,8 +28,8 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 07 (Identité visuelle et page d'accueil) — EXECUTING
-Plan: 1 of 10
-Status: Executing Phase 07
+Plan: 2 of 10
+Status: Ready to execute
 Last activity: 2026-12-01 — Phase 07 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -121,6 +121,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 06 P10 | 12 min | 3 tasks | 12 files |
 | Phase 06 P11 | 31 min | 3 tasks | 13 files |
 | Phase 6 P12 | 16 min | 2 tasks | 7 files |
+| Phase 7 P01 | 15 min | 2 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -282,6 +283,9 @@ Recent decisions affecting current work:
 - [Phase 6]: 06-12: the stylesheet header carries the UI-SPEC phase-6 stamp once (replaces the interim line); the privacy scan excludes addresses that asked for a sign-in code
 - [Phase 6]: Phase 6 déployée en production (commit 1571bc0, version 4d3c8784) : migrations distantes 0013 et 0014 appliquées, secret INVITATION_SECRET aléatoire posé (jamais affiché), INVITATIONS_ENABLED reste « false » ; /i/<token> et /invitation répondent 503 (page fermée), SMOKE PUBLIC OK. — Vérification de phase human_needed sans écart de code ; l'ouverture attend la relecture juridique et les valeurs LEGAL_*.
 - [Phase quick]: « Ouvrir dans Claude » livré : bouton + copie sur /messages (message en attente) et sur la page de décision, action de notification push ; phrase fixe issue de PRODUCT_NAME, transmise à sw.js par la charge utile (clé ask). — Clic + Entrée ; aucun contenu d'expéditeur dans la zone de saisie du destinataire.
+- [Phase 7]: 07-01: CURRENT_CSS_CLASSES is the one class-set definition of six suites; every phase-7 plan that adds a class appends it to PHASE7_CSS_CLASSES in the same commit
+- [Phase 7]: 07-01: « Toujours autoriser » for list_inbox and open_message only, never send_message, carried by 07-01 (Rule 2) in ApprovalDetails on /installer and /premiers-pas/:id
+- [Phase 7]: 07-01: a SITE_HOSTS entry or SITE_BASE_URL equal to the connector host is never a site host; scripts/check-site-config.ts refuses an apex or www route while a LEGAL_* publisher value is unresolved
 
 ### Pending Todos
 
@@ -305,6 +309,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T23:27:17.972Z
-Stopped at: Completed 06-12-PLAN.md
+Last session: 2026-12-02T00:02:21.478Z
+Stopped at: Completed 07-01-PLAN.md
 Resume file: None
