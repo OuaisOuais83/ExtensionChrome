@@ -35,7 +35,7 @@ import {
   signInTestUser,
   startAuthorize,
 } from "./helpers/oauth-flow.ts";
-import type { ClaudeAccount } from "./helpers/phase3.ts";
+import { accountWithClaude, type ClaudeAccount } from "./helpers/phase3.ts";
 import { buildJourney, type Journey } from "./helpers/phase3-journey.ts";
 import {
   buildHeldJourney,
@@ -53,6 +53,7 @@ import {
   type Phase6World,
 } from "./helpers/phase6-journey.ts";
 import { heldReply, replyPair, sentReply } from "./helpers/phase8.ts";
+import { postMultipart, sampleSkill, skillPair } from "./helpers/phase9.ts";
 import { decode, freshEmail, freshIp, page, post } from "./helpers/signin.ts";
 import { newBrowserKeys } from "./helpers/webpush-decrypt.ts";
 
@@ -2345,6 +2346,218 @@ describe("phase 8 pages", { timeout: 120_000 }, () => {
   it("lists twelve pages and states", () => {
     expect(PHASE8_CASES).toHaveLength(12);
     expect(PHASE8_CASES.filter((row) => row.status !== 200)).toHaveLength(3);
+  });
+});
+
+// Phase 9 (plan 09-05): the skill deposit under the same contract, in each of its states (empty, form,
+// refusal, too large, cap, cross-origin). The app shell, no script, no copy button, no danger button,
+// the exact count of primary buttons: one on the form and its re-renders, none on the empty state.
+interface Phase9Case {
+  name: string;
+  status: number;
+  shell: "focus" | "app";
+  primary?: number;
+  load: (w: Phase9World) => Promise<{ response: Response; html: string }>;
+}
+
+interface Phase9World {
+  a: ClaudeAccount;
+  contact: string;
+  lonely: ClaudeAccount;
+  capped: ClaudeAccount;
+  cappedContact: string;
+}
+
+async function contactOf(owner: string, other: string): Promise<string> {
+  const row = await env.DB.prepare(
+    "SELECT id FROM contact WHERE owner_id = ?1 AND contact_user_id = ?2",
+  )
+    .bind(owner, other)
+    .first<{ id: string }>();
+  return String(row?.id);
+}
+
+async function buildPhase9World(): Promise<Phase9World> {
+  const pair = await skillPair("ui9");
+  const capped = await skillPair("ui9-cap");
+  const cappedContact = await contactOf(capped.a.id, capped.b.id);
+  for (let n = 0; n < 3; n += 1) {
+    const held = await postMultipart(
+      "/skills/envoyer",
+      {
+        fields: {
+          contact: cappedContact,
+          skill_text: sampleSkill(`ui9-plafond-${n}`),
+        },
+      },
+      { cookie: capped.a.cookie },
+    );
+    if (held.status !== 303) {
+      throw new Error("deposit refused");
+    }
+  }
+  return {
+    a: pair.a,
+    contact: await contactOf(pair.a.id, pair.b.id),
+    lonely: await accountWithClaude("ui9-lonely", "Personne Seule"),
+    capped: capped.a,
+    cappedContact,
+  };
+}
+
+const PHASE9_CASES: Phase9Case[] = [
+  {
+    name: "/skills/envoyer, with contacts",
+    status: 200,
+    shell: "app",
+    primary: 1,
+    load: async (w) => fetched("/skills/envoyer", w.a.cookie),
+  },
+  {
+    name: "/skills/envoyer, no contact",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) => fetched("/skills/envoyer", w.lonely.cookie),
+  },
+  {
+    name: "POST /skills/envoyer, a refused skill (422)",
+    status: 422,
+    shell: "app",
+    primary: 1,
+    load: async (w) => {
+      const response = await postMultipart(
+        "/skills/envoyer",
+        { fields: { contact: w.contact, skill_text: "Pas d'en-tête.\n" } },
+        { cookie: w.a.cookie },
+      );
+      return { response, html: await response.text() };
+    },
+  },
+  {
+    name: "POST /skills/envoyer, a file that is not SKILL.md (422)",
+    status: 422,
+    shell: "app",
+    primary: 1,
+    load: async (w) => {
+      const response = await postMultipart(
+        "/skills/envoyer",
+        {
+          fields: { contact: w.contact },
+          file: { field: "skill_file", name: "ton.zip", bytes: "PK" },
+        },
+        { cookie: w.a.cookie },
+      );
+      return { response, html: await response.text() };
+    },
+  },
+  {
+    name: "POST /skills/envoyer, too large (413)",
+    status: 413,
+    shell: "app",
+    primary: 1,
+    load: async (w) => {
+      const response = await postMultipart(
+        "/skills/envoyer",
+        {
+          fields: { contact: w.contact },
+          file: {
+            field: "skill_file",
+            name: "SKILL.md",
+            bytes: new Uint8Array(300_100).fill(0x61),
+          },
+        },
+        { cookie: w.a.cookie },
+      );
+      return { response, html: await response.text() };
+    },
+  },
+  {
+    name: "POST /skills/envoyer, the held-request cap (409)",
+    status: 409,
+    shell: "app",
+    primary: 1,
+    load: async (w) => {
+      const response = await postMultipart(
+        "/skills/envoyer",
+        {
+          fields: {
+            contact: w.cappedContact,
+            skill_text: sampleSkill("ui9-plafond-x"),
+          },
+        },
+        { cookie: w.capped.cookie },
+      );
+      return { response, html: await response.text() };
+    },
+  },
+  {
+    name: "POST /skills/envoyer, cross-origin (403)",
+    status: 403,
+    shell: "app",
+    load: async (w) => {
+      const response = await postMultipart(
+        "/skills/envoyer",
+        { fields: { contact: w.contact, skill_text: sampleSkill("ui9-x") } },
+        { cookie: w.a.cookie, headers: { Origin: "https://evil.example" } },
+      );
+      return { response, html: await response.text() };
+    },
+  },
+];
+
+describe("phase 9 pages", { timeout: 120_000 }, () => {
+  let w: Phase9World;
+  beforeAll(async () => {
+    w = await buildPhase9World();
+  });
+
+  it("holds the skill deposit and its refusals to the page contract", async () => {
+    const all: string[] = [];
+    for (const row of PHASE9_CASES) {
+      const { response, html } = await row.load(w);
+      all.push(
+        ...violations(
+          row.name,
+          {
+            name: row.name,
+            status: row.status,
+            shell: row.shell,
+            primary: row.primary,
+            noDanger: true,
+          },
+          response,
+          html,
+        ),
+      );
+    }
+    expect(all).toEqual([]);
+  });
+
+  it("lists seven pages and states, five of them refusals", () => {
+    expect(PHASE9_CASES).toHaveLength(7);
+    expect(PHASE9_CASES.filter((row) => row.status !== 200)).toHaveLength(5);
+  });
+
+  it("sends a visitor without a session to /connexion?next=/skills/envoyer, on GET and on POST", async () => {
+    const asked = await SELF.fetch(`${BASE}/skills/envoyer`, {
+      redirect: "manual",
+    });
+    await asked.text();
+    expect(asked.status).toBe(302);
+    expect(asked.headers.getSetCookie()).toEqual([]);
+    expect(asked.headers.get("location")).toBe(
+      `/connexion?next=${encodeURIComponent("/skills/envoyer")}`,
+    );
+    expect(safeNext("/skills/envoyer")).toBe("/skills/envoyer");
+    const posted = await postMultipart("/skills/envoyer", {
+      fields: { skill_text: sampleSkill("ui9-visiteur") },
+    });
+    await posted.text();
+    expect(posted.status).toBe(302);
+    expect(posted.headers.get("location")).toBe(
+      `/connexion?next=${encodeURIComponent("/skills/envoyer")}`,
+    );
   });
 });
 

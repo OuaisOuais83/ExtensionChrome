@@ -329,6 +329,27 @@ describe("the sent pages", () => {
     });
   });
 
+  describe("the entry link to the skill deposit (plan 09-05, UI-SPEC D148)", () => {
+    const LINK =
+      '<a class="btn btn--link" href="/skills/envoyer">Envoyer une skill</a>';
+
+    it("shows the secondary text link with sent messages, before the list, once", async () => {
+      const { html } = await browse("/envois", a.cookie);
+      expect(html.split(LINK)).toHaveLength(2);
+      expect(html.indexOf(LINK)).toBeLessThan(
+        html.indexOf('<ul class="rows">'),
+      );
+      expect(hasButton(html, "primary")).toBe(false);
+    });
+
+    it("shows it without any sent message too, and still one primary button for a user with no contact", async () => {
+      const lonely = await accountWithClaude("p9-ep-lonely", "Personne Seule");
+      const { html } = await browse("/envois", lonely.cookie);
+      expect(html.split(LINK)).toHaveLength(2);
+      expect(html.match(/class="btn btn--primary"/g)).toHaveLength(1);
+    });
+  });
+
   describe("/envois empty, limit and the held-sends line", () => {
     it("tells a user with no contact how to start, with the one primary button", async () => {
       const lonely = await accountWithClaude("p5-ep-lonely", "Personne Seule");

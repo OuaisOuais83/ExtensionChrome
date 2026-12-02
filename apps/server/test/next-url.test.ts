@@ -319,3 +319,21 @@ describe("safeNext refuses what only looks like a phase-6 destination", () => {
     expect(safeNext(value)).toBe(FALLBACK);
   });
 });
+
+// Phase 9 (plan 09-05): the skill deposit is a destination a sign-in can lead back to. The exact
+// path only: no sub-page, no query, no trailing slash.
+describe("safeNext and the skill deposit", () => {
+  it("accepts /skills/envoyer exactly", () => {
+    expect(safeNext("/skills/envoyer")).toBe("/skills/envoyer");
+  });
+
+  it.each([
+    "/skills/envoyer/",
+    "/skills/envoyer?x=1",
+    "/skills/envoyer/../x",
+    "/skills/envoyers",
+    "/Skills/envoyer",
+  ])("falls back for %s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});
