@@ -363,7 +363,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
   2. La page d'accueil `hopbrief.com` (et `www`) présente le produit (promesse, démonstration en situation d'un brief envoyé puis reçu, trois piliers illustrés au trait, appel à l'action vers `app.hopbrief.com`), sans script tiers ni police ou image distante, avec la mention « fonctionne avec Claude, non affilié à Anthropic »
   3. Les contraintes de sécurité restent intactes : CSP stricte, aucun script sur les pages de lecture, contenu tiers confiné dans les encadrés « non vérifié »
   4. Une revue Critique de chaque page clé atteint au moins 7 sur chaque dimension
-**Plans:** 2/10 plans executed
+**Plans:** 3/10 plans executed
 
 Plans:
 **Wave 1** *(blocked on phases 5 and 6 completion: every 05-* and 06-*-SUMMARY.md)*
@@ -373,7 +373,7 @@ Plans:
 - [x] 07-02-PLAN.md — Traceur : hopbrief.com affiche l'en-tête HopBrief en thème sombre, le choix « Clair » tient sans JavaScript, www redirige, l'apex n'atteint jamais le code de l'app, d'OAuth ou du MCP ; chemins de l'apex fermés, robots et 404 (vague 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 07-03-PLAN.md — Jetons révisés (sombre par défaut, clair, « Comme l'appareil »), contrastes AA dans les deux thèmes, thème du cookie sur toutes les pages de l'app, formulaire « Apparence » dans le pied de page, `POST /apparence` sur l'hôte de l'app (vague 3)
+- [x] 07-03-PLAN.md — Jetons révisés (sombre par défaut, clair, « Comme l'appareil »), contrastes AA dans les deux thèmes, thème du cookie sur toutes les pages de l'app, formulaire « Apparence » dans le pied de page, `POST /apparence` sur l'hôte de l'app (vague 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 07-04-PLAN.md — Logo « hop-h » et marque, navigation discrète avec pastille « Se connecter », rangée de liens du pied de page (« Mentions légales » dès que publiables), favicon (vague 4)
