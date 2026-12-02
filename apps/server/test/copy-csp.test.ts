@@ -42,6 +42,11 @@ import {
   type Phase6World,
 } from "./helpers/phase6-journey.ts";
 import { heldReply, replyPair, sentReply } from "./helpers/phase8.ts";
+import {
+  deliveredSkill,
+  installedSkillPair,
+  skillPair,
+} from "./helpers/phase9.ts";
 import { freshEmail, freshIp, post } from "./helpers/signin.ts";
 
 const COPIER_TAG = '<script src="/assets/copier.js" defer=""></script>';
@@ -61,6 +66,8 @@ const EXCLUDED: Readonly<Record<string, string>> = {
   "/spike/sonde/:id": "text probe of the argument-fidelity spike, not a page",
   "/spike/corpus/:size": "generated text corpus of the spike, not a page",
   "/messages/:id/original.md": "a file download with its own headers",
+  "/skills/:id/telecharger":
+    "the archive of an installed skill: application/zip with its own headers (asserted in skill-install.test.ts)",
   "/connexion/google": "a redirect to the identity provider, no page",
 };
 
@@ -76,6 +83,15 @@ interface World {
   recalledReply: string;
   heldReply: string;
   ticketPath: string;
+  // Phase 9 (plan 09-06): a delivered skill (the preview), an installed one (the short message page
+  // and the skill page) and one marked removed.
+  skill: {
+    b: string;
+    delivered: string;
+    installedMessage: string;
+    installed: string;
+    removed: string;
+  };
 }
 
 interface Row {
@@ -110,6 +126,7 @@ const COPY_ROUTES = [
   "/installer",
   "/messages",
   "/messages/:id",
+  "/skills/:id",
   "/envois/:id",
   "/contacts/invitations/lien/:ticket",
   "/premiers-pas/:id",
@@ -451,6 +468,64 @@ function rows(): Row[] {
     ),
   );
 
+  // The skills of the recipient (plan 09-06, W8): the preview of a delivered skill and the installed
+  // skill page carry the copy button of their manifest; the short installed message page and the
+  // removed state carry none.
+  const skillCookie = (w: World, key: "installed" | "removed") =>
+    w.skill[key].split("|")[0];
+  const skillId = (w: World, key: "installed" | "removed") =>
+    w.skill[key].split("|")[1];
+  add(
+    "/messages/:id",
+    "a skill to examine",
+    "copy",
+    200,
+    get(
+      (w) => `/messages/${w.skill.delivered}`,
+      (w) => w.skill.b,
+    ),
+  );
+  add(
+    "/messages/:id",
+    "an installed skill",
+    "page",
+    200,
+    get(
+      (w) => `/messages/${w.skill.installedMessage}`,
+      (w) => skillCookie(w, "installed"),
+    ),
+  );
+  add(
+    "/skills/:id",
+    "installed",
+    "copy",
+    200,
+    get(
+      (w) => `/skills/${skillId(w, "installed")}`,
+      (w) => skillCookie(w, "installed"),
+    ),
+  );
+  add(
+    "/skills/:id",
+    "marked removed",
+    "page",
+    200,
+    get(
+      (w) => `/skills/${skillId(w, "removed")}`,
+      (w) => skillCookie(w, "removed"),
+    ),
+  );
+  add(
+    "/skills/:id",
+    "unknown",
+    "page",
+    404,
+    get(
+      () => "/skills/sk_AAAAAAAAAAAAAAAAAAAAAA",
+      (w) => w.signedIn,
+    ),
+  );
+
   // Contacts.
   add(
     "/contacts",
@@ -753,6 +828,17 @@ beforeAll(async () => {
     {},
     { cookie: journey.alice.cookie },
   );
+  // Skills (plan 09-06): b has one delivered, one installed and one installed then marked removed.
+  const skills = await skillPair("cc9");
+  const skillDelivered = await deliveredSkill(skills);
+  const skillInstalled = await installedSkillPair("cc9-i");
+  const skillRemoved = await installedSkillPair("cc9-r");
+  await env.DB.prepare(
+    `UPDATE skill_install SET removed_at = ?1, purged_at = ?1, ciphertext = NULL, wrap = NULL,
+            wrap_ref = NULL WHERE id = ?2`,
+  )
+    .bind(Date.now(), skillRemoved.installId)
+    .run();
   world = {
     journey,
     held,
@@ -770,6 +856,13 @@ beforeAll(async () => {
     recalledReply: recalled,
     heldReply: heldOne.pendingId,
     ticketPath: created.headers.get("Location") ?? "",
+    skill: {
+      b: skills.b.cookie,
+      delivered: skillDelivered.messageId,
+      installedMessage: skillInstalled.messageId,
+      installed: `${skillInstalled.b.cookie}|${skillInstalled.installId}`,
+      removed: `${skillRemoved.b.cookie}|${skillRemoved.installId}`,
+    },
   };
   table = rows();
 }, 300_000);

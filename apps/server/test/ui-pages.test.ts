@@ -53,7 +53,13 @@ import {
   type Phase6World,
 } from "./helpers/phase6-journey.ts";
 import { heldReply, replyPair, sentReply } from "./helpers/phase8.ts";
-import { postMultipart, sampleSkill, skillPair } from "./helpers/phase9.ts";
+import {
+  deliveredSkill,
+  installedSkillPair,
+  postMultipart,
+  sampleSkill,
+  skillPair,
+} from "./helpers/phase9.ts";
 import { decode, freshEmail, freshIp, page, post } from "./helpers/signin.ts";
 import { newBrowserKeys } from "./helpers/webpush-decrypt.ts";
 
@@ -2357,6 +2363,8 @@ interface Phase9Case {
   status: number;
   shell: "focus" | "app";
   primary?: number;
+  // The manifest of a skill carries a copy button: its pages take the copy policy (plan 09-06).
+  csp?: "copy";
   load: (w: Phase9World) => Promise<{ response: Response; html: string }>;
 }
 
@@ -2366,6 +2374,17 @@ interface Phase9World {
   lonely: ClaudeAccount;
   capped: ClaudeAccount;
   cappedContact: string;
+  // Plan 09-06: a skill to examine, an installed one (message and skill pages), a withdrawn one and
+  // one marked removed, all of the same reader.
+  reader: ClaudeAccount;
+  delivered: string;
+  installedMessage: string;
+  installId: string;
+  withdrawnId: string;
+  removedId: string;
+  installedReader: ClaudeAccount;
+  withdrawnReader: ClaudeAccount;
+  removedReader: ClaudeAccount;
 }
 
 async function contactOf(owner: string, other: string): Promise<string> {
@@ -2396,12 +2415,36 @@ async function buildPhase9World(): Promise<Phase9World> {
       throw new Error("deposit refused");
     }
   }
+  const delivered = await deliveredSkill(pair, sampleSkill("ui9-a-examiner"));
+  const installed = await installedSkillPair("ui9-inst");
+  const withdrawn = await installedSkillPair("ui9-with");
+  const removed = await installedSkillPair("ui9-rem");
+  await env.DB.prepare(
+    "UPDATE skill_install SET withdrawn_at = ?1 WHERE id = ?2",
+  )
+    .bind(Date.now(), withdrawn.installId)
+    .run();
+  await env.DB.prepare(
+    `UPDATE skill_install SET removed_at = ?1, purged_at = ?1, ciphertext = NULL, wrap = NULL,
+            wrap_ref = NULL WHERE id = ?2`,
+  )
+    .bind(Date.now(), removed.installId)
+    .run();
   return {
     a: pair.a,
     contact: await contactOf(pair.a.id, pair.b.id),
     lonely: await accountWithClaude("ui9-lonely", "Personne Seule"),
     capped: capped.a,
     cappedContact,
+    reader: pair.b,
+    delivered: delivered.messageId,
+    installedMessage: installed.messageId,
+    installId: installed.installId,
+    withdrawnId: withdrawn.installId,
+    removedId: removed.installId,
+    installedReader: installed.b,
+    withdrawnReader: withdrawn.b,
+    removedReader: removed.b,
   };
 }
 
@@ -2504,6 +2547,55 @@ const PHASE9_CASES: Phase9Case[] = [
       return { response, html: await response.text() };
     },
   },
+  {
+    name: "/messages/:id, a skill to examine",
+    status: 200,
+    shell: "focus",
+    primary: 1,
+    csp: "copy",
+    load: async (w) => fetched(`/messages/${w.delivered}`, w.reader.cookie),
+  },
+  {
+    name: "/messages/:id, an installed skill",
+    status: 200,
+    shell: "app",
+    primary: 1,
+    load: async (w) =>
+      fetched(`/messages/${w.installedMessage}`, w.installedReader.cookie),
+  },
+  {
+    name: "/skills/:id, installed",
+    status: 200,
+    shell: "app",
+    primary: 1,
+    csp: "copy",
+    load: async (w) =>
+      fetched(`/skills/${w.installId}`, w.installedReader.cookie),
+  },
+  {
+    name: "/skills/:id, withdrawn by the sender",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    csp: "copy",
+    load: async (w) =>
+      fetched(`/skills/${w.withdrawnId}`, w.withdrawnReader.cookie),
+  },
+  {
+    name: "/skills/:id, marked removed",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    load: async (w) =>
+      fetched(`/skills/${w.removedId}`, w.removedReader.cookie),
+  },
+  {
+    name: "/skills/:id, unknown (404)",
+    status: 404,
+    shell: "app",
+    load: async (w) =>
+      fetched("/skills/sk_AAAAAAAAAAAAAAAAAAAAAA", w.installedReader.cookie),
+  },
 ];
 
 describe("phase 9 pages", { timeout: 120_000 }, () => {
@@ -2524,6 +2616,7 @@ describe("phase 9 pages", { timeout: 120_000 }, () => {
             status: row.status,
             shell: row.shell,
             primary: row.primary,
+            csp: row.csp,
             noDanger: true,
           },
           response,
@@ -2534,9 +2627,9 @@ describe("phase 9 pages", { timeout: 120_000 }, () => {
     expect(all).toEqual([]);
   });
 
-  it("lists seven pages and states, five of them refusals", () => {
-    expect(PHASE9_CASES).toHaveLength(7);
-    expect(PHASE9_CASES.filter((row) => row.status !== 200)).toHaveLength(5);
+  it("lists thirteen pages and states, six of them refusals", () => {
+    expect(PHASE9_CASES).toHaveLength(13);
+    expect(PHASE9_CASES.filter((row) => row.status !== 200)).toHaveLength(6);
   });
 
   it("sends a visitor without a session to /connexion?next=/skills/envoyer, on GET and on POST", async () => {

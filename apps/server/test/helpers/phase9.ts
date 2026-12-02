@@ -13,6 +13,7 @@ import {
 } from "../../src/core/send-message.ts";
 import { BASE } from "./oauth-flow.ts";
 import { type ClaudeAccount, callTool, sha256Hex } from "./phase3.ts";
+import { readerPair } from "./phase4.ts";
 import { candidateOf, ringOf } from "./phase8.ts";
 import { freshIp, post } from "./signin.ts";
 
@@ -33,7 +34,7 @@ export function sampleSkill(name = "relance-clients"): string {
 }
 
 // Two accounts with a connected Claude and an active contact pair: a is the sender, b the reader.
-export { readerPair as skillPair } from "./phase4.ts";
+export { readerPair as skillPair };
 
 // A skill prepared by the send core for `to`, with nothing written (the content kind alone: the
 // rule checks and the recipient resolution of prepareSkill are exercised by their own tests).
@@ -194,4 +195,41 @@ export function installOf(
   return env.DB.prepare("SELECT * FROM skill_install WHERE message_id = ?1")
     .bind(messageId)
     .first<Record<string, unknown>>();
+}
+
+// The install of a delivered skill by its recipient on the web: the same-origin POST of the page.
+export function installOnWeb(
+  who: { cookie: string },
+  messageId: string,
+): Promise<Response> {
+  return post(`/messages/${messageId}/installer`, {}, { cookie: who.cookie });
+}
+
+// A skill taken through the whole real path (plan 09-06): shared by a, confirmed by a on the web,
+// installed by b on the web. Returns the pair, the message id, the install id and the exact text.
+export async function installedSkillPair(
+  prefix: string,
+  text: string = sampleSkill(),
+): Promise<{
+  a: ClaudeAccount;
+  b: ClaudeAccount;
+  messageId: string;
+  installId: string;
+  canonical: string;
+  sha256: string;
+}> {
+  const pair = await readerPair(prefix);
+  const delivered = await deliveredSkill(pair, text);
+  const answer = await installOnWeb(pair.b, delivered.messageId);
+  if (answer.status !== 303) {
+    throw new Error(`install answered ${answer.status}`);
+  }
+  const row = await installOf(delivered.messageId);
+  return {
+    ...pair,
+    messageId: delivered.messageId,
+    installId: String(row?.id),
+    canonical: delivered.canonical,
+    sha256: delivered.sha256,
+  };
 }
