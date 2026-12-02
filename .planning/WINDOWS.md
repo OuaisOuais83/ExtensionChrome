@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 53
+open_count: 55
 waived_count: 1
-fixed_count: 7
-total_count: 61
-last_updated: 2026-12-02T16:00:00.129Z
+fixed_count: 9
+total_count: 65
+last_updated: 2026-12-02T16:18:56.655Z
 ---
 
 # Broken Windows Ledger
@@ -60,7 +60,7 @@ last_updated: 2026-12-02T16:00:00.129Z
 | 43 | 7 | todo | apps/server/src/site/demo.tsx |  | 07 review fix pass (2026-12-02), nice-to-have not done: the 300-400 px void under Léa's chat in the landing demo at 1440 px. align-items: start does not remove it (the empty area is the frame itself), and a final « Paul a accepté » state in Léa's chat would add copy outside the locked P55 § 2 demo copy and suggest a push to Léa's Claude that the product does not make. Needs a layout decision (e.g. Léa's chat vertically centred, or a three-step stacked stage) by the owner or the next design pass | fixed |  | 2026-12-02T02:50:54.002Z | 2026-12-02T03:17:58.437Z |
 | 44 | 7 | deviation | apps/server/src/site/demo.tsx |  | 07 review fix pass (2026-12-02), nice-to-have kept as locked: the demo decision card keeps neutral pills (no accent primary: D106 makes the hero button the only accent fill of the landing) and the tag « Adresse vérifiée » (P55 § 2 copy) instead of the real page's line « Adresse vérifiée par HopBrief »; its button order (Accepter, Refuser) already matches the real decision page (P15-A, 04 D27) | open |  | 2026-12-02T02:50:54.061Z |  |
 | 45 | 7 | todo | apps/server/src/pages/confirmer.tsx |  | 07 review fix pass (2026-12-02), nice-to-have deferred: « Heures de Paris. » sits as a caption at the end of nine pages (confirmer, envois-en-attente, partager, messages, contact-request, envois, appareils, contacts, notifications) instead of next to the times it qualifies; moving it changes the locked DOM order of each page (phases 3 to 6 UI-SPECs) and their tests, so it waits for a per-page copy decision | open |  | 2026-12-02T02:50:54.121Z |  |
-| 46 | 7 | todo | apps/server/src/ui/page.tsx |  | 07 review fix pass (2026-12-02), milestone 2: copy buttons (Clipboard API, progressive enhancement) on the installer fields, the message Markdown and the fingerprints. Not done: CSP_PAGE is default-src 'none' with no script-src, so any button script needs a new same-origin script exception per page (only /notifications has one, D81); keep the select-then-copy fields until that CSP change is decided | open |  | 2026-12-02T02:50:54.179Z |  |
+| 46 | 7 | todo | apps/server/src/ui/page.tsx |  | 07 review fix pass (2026-12-02), milestone 2: copy buttons (Clipboard API, progressive enhancement) on the installer fields, the message Markdown and the fingerprints. Not done: CSP_PAGE is default-src 'none' with no script-src, so any button script needs a new same-origin script exception per page (only /notifications has one, D81); keep the select-then-copy fields until that CSP change is decided | fixed |  | 2026-12-02T02:50:54.179Z | 2026-12-02T16:18:51.600Z |
 | 47 | 7 | unrun-verify | apps/server/src/ui/brand.tsx |  | 07 review fix pass (2026-12-02) OWNER DECISION PENDING: the independent reviewer reads the hop-h mark as a lowercase « n »; logo not redesigned (owner decision pending), remark recorded for the owner | open |  | 2026-12-02T02:50:54.237Z |  |
 | 48 | 7 | deviation | apps/server/public/assets/relay.css |  | 07 review fix pass (2026-12-02), MUST-FIX 2 not applied as asked: the sender name inside the « Écrit par …, contenu non vérifié » band stays 16 px / 400 (third-party text at body size, never our 14 px bold) because 03-UI-SPEC D17 locks it, 04 D28 and 07 D100 restate it and 07-UI-SPEC says the D17 test is unchanged and must stay green. Owner to decide whether to amend D17 (14 px / 400) or keep the size contrast as the visual marker of foreign text | open |  | 2026-12-02T02:51:04.434Z |  |
 | 49 | 7 | deviation | apps/server/src/pages/message.tsx |  | 07 review fix pass (2026-12-02), MUST-FIX 4 not applied as asked: the message decision page keeps [Accepter ce message (primary)][Refuser ce message] while /confirmer keeps [Annuler l'envoi][Confirmer l'envoi (primary)]. 04-UI-SPEC D27 records the inversion on purpose (safe option first only on the irreversible outbound send; P12b, P13a and P15-A keep accept first) and 05/06 UI-SPECs apply safe-first to irreversible actions only. Owner to decide whether to extend safe-first to every decision pair | open |  | 2026-12-02T02:51:04.500Z |  |
@@ -68,7 +68,7 @@ last_updated: 2026-12-02T16:00:00.129Z
 | 51 | 7 | deviation | apps/server/src/site/demo.tsx |  | 07 review pass 2 (2026-12-02) OWNER: three forms of the verified-address wording coexist: the landing demo tag « Adresse vérifiée » (locked by P55 § 2 and D106), the caption « Adresse vérifiée par HopBrief » on the decision page and /confirmer, and the tag wording elsewhere. Kept as is (demo copy locked); owner to decide whether to align them in one pass | open |  | 2026-12-02T03:17:48.664Z |  |
 | 52 | 7 | deviation | apps/server/public/assets/relay.css |  | 07 review pass 2 (2026-12-02) OWNER: in the dark theme the declared-name badge (.untrusted--inline: sunken fill + --color-border outline) can read as a text input. Both tokens are mandated by D100 invariants 1 and 2 (the Untrusted family is the only non-control container with the control border and the sunken fill), so it is not restyled here; owner to decide whether D100 should give the inline badge a distinct treatment | open |  | 2026-12-02T03:17:48.736Z |  |
 | 53 | 7 | deviation | apps/server/src/pages/installer.tsx |  | 07 review pass 2 (2026-12-02) GATE EXCEPTION for owner acceptance: the independent re-review scored Innovation 6 on /installer and /contacts. Orchestrator decision: not raised by decoration, these are trust/task pages (rule « no decoration on trust pages »); every other dimension of both pages is to pass the gate (≥7) after this pass. Owner to accept or reject the exception | open |  | 2026-12-02T03:17:48.812Z |  |
-| 54 | 7 | todo | apps/server/src/ui/page.tsx |  | 07 review pass 2 (2026-12-02), milestone-2 candidate (complements #46): copy buttons through one minimal same-origin script (e.g. /assets/copy.js, progressive enhancement over the select-then-copy fields) with script-src 'self' added to CSP_PAGE only on the pages that hold copy fields (installer, message, premiers-pas, partager). Needs a CSP decision like D81 | open |  | 2026-12-02T03:17:48.881Z |  |
+| 54 | 7 | todo | apps/server/src/ui/page.tsx |  | 07 review pass 2 (2026-12-02), milestone-2 candidate (complements #46): copy buttons through one minimal same-origin script (e.g. /assets/copy.js, progressive enhancement over the select-then-copy fields) with script-src 'self' added to CSP_PAGE only on the pages that hold copy fields (installer, message, premiers-pas, partager). Needs a CSP decision like D81 | fixed |  | 2026-12-02T03:17:48.881Z | 2026-12-02T16:18:56.655Z |
 | 55 | 7 | deviation | apps/server/src/pages/confirmer.tsx |  | 07 review pass 2 (2026-12-02) OWNER: D27 button order on a phone. Stacked under 40 rem, /confirmer shows [Annuler l'envoi] above [Confirmer l'envoi (primary)] while the message decision page shows [Accepter ce message (primary)] above [Refuser ce message]; the reviewer finds the two stacks inconsistent on mobile. Locked by 04-UI-SPEC D27 (see #49); kept | open |  | 2026-12-02T03:17:48.960Z |  |
 | 56 | 7 | deviation | apps/server/src/ui/components.tsx |  | 07 review pass 2 (2026-12-02) nice-to-have not applied: on /messages/:id the two SHA-256 fingerprint boxes (CommandBlock) share the sunken fill of the untrusted body above them. D100 invariant 2 names CommandBlock in the reserved sunken set (with Untrusted and screenshot frames), and they keep the hairline --color-rule border and the mono face, unlike the Untrusted box (control border, raised label band). Kept; owner to decide whether CommandBlock should leave the reserved set | open |  | 2026-12-02T03:17:49.058Z |  |
 | 57 | 7 | todo | apps/server/src/pages/confirmer.tsx |  | 07 review pass 2 (2026-12-02), seen on the re-render: addresses inside running sentences still break at their hyphen on narrow lines (/installer « Connecté en tant que smoke-/bd038… », the /confirmer decision line « … à smoke-/cf9cb… » even at 1440, « Vous êtes connecté(e) avec … »). EmailAddress now covers the heading-size address of /confirmer and the decision page only; extending it to sentence text needs the copy helpers to return markup | open |  | 2026-12-02T03:23:38.679Z |  |
@@ -76,6 +76,10 @@ last_updated: 2026-12-02T16:00:00.129Z
 | 59 | 8 | unrun-verify | apps/server/public/assets/relay.css |  | 08-04: thread list (.thread, .thread-item, .thread-current) and the Réponse tag pair on /messages, /envois, /envois-en-attente not seen in a real browser at 320 and 768 px in both themes (UI-SPEC post-build review gate, owner-pending); design-invariants test and the page tests pass | open |  | 2026-12-02T15:11:06.131Z |  |
 | 60 | 8 | unrun-verify | apps/server/src/ui/copier-script.ts |  | 08-06: the copy button is proven in a node:vm browser double only; not tried on a real Chrome, Firefox, Safari (iOS) or Android browser, nor with a screen reader (clipboard write after a tap, 2 s label swap, failure selection, polite announcement); owner-pending, no page carries a copy button until 08-07 | open |  | 2026-12-02T15:47:19.752Z |  |
 | 61 | 8 | unrun-verify | apps/server/src/pages/installer.tsx |  | 08-07: the copy buttons now on /installer, /messages, /messages/:id, /envois/:id, the invitation link page, /premiers-pas/:id and /partager/:id are proven in-process (markup, CSP_COPY, one copier script, route by route) but not seen on a real Chrome, Firefox, Safari (iOS) or Android browser at 320 and 768 px in both themes, nor with a screen reader (several « Copier » buttons per page, hidden target names, reveal without layout shift); owner-pending (complements entry 60) | open |  | 2026-12-02T16:00:00.129Z |  |
+| 62 | 8 | unrun-verify | apps/server/src/mcp/tools/reply-to-message.ts |  | OWNER CHECK PENDING (08-08): real reply from claude.ai web and from the Claude mobile app: read a brief, say « réponds à … », open the confirmation link from the phone, confirm, and check that the sender sees the reply in the same thread (list_inbox and the web message page). Proven in-process and over local HTTP only (smoke steps reply-hold, reply-confirm, reply-delivered). | open |  | 2026-12-02T16:18:47.033Z |  |
+| 63 | 8 | unrun-verify | apps/server/src/ui/copier-script.ts |  | OWNER CHECK PENDING (08-08): copy buttons on a phone (iOS Safari, Android Chrome) on /installer, /messages/:id (text and both SHA-256 values), /premiers-pas/:id and /partager/:id, and the no-JavaScript fallback (JavaScript disabled: buttons stay hidden, select-then-copy still works). Proven in-process (node:vm double, route-by-route CSP test) and for the asset over local HTTP (smoke step copy-asset). | open |  | 2026-12-02T16:18:51.393Z |  |
+| 64 | 8 | unrun-verify | apps/server/src/ui/components.tsx |  | OWNER CHECK PENDING (08-08): VoiceOver or TalkBack announce « Copié. » and the button names, keyboard-only copy, 320 px and 200 % zoom, forced colours, light and dark themes on the pages that carry copy buttons. | open |  | 2026-12-02T16:18:51.467Z |  |
+| 65 | 8 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (08-08): the reply confirmation page (« Confirmer cette réponse ? ») read with a screen reader: warning, destination, the answered message and the text of the reply, in reading order, on phone and desktop. | open |  | 2026-12-02T16:18:51.533Z |  |
 
 ````json
 [
@@ -671,10 +675,10 @@ last_updated: 2026-12-02T16:00:00.129Z
     "file": "apps/server/src/ui/page.tsx",
     "line": null,
     "description": "07 review fix pass (2026-12-02), milestone 2: copy buttons (Clipboard API, progressive enhancement) on the installer fields, the message Markdown and the fingerprints. Not done: CSP_PAGE is default-src 'none' with no script-src, so any button script needs a new same-origin script exception per page (only /notifications has one, D81); keep the select-then-copy fields until that CSP change is decided",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-02T02:50:54.179Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-02T16:18:51.600Z",
     "milestone": null
   },
   {
@@ -775,10 +779,10 @@ last_updated: 2026-12-02T16:00:00.129Z
     "file": "apps/server/src/ui/page.tsx",
     "line": null,
     "description": "07 review pass 2 (2026-12-02), milestone-2 candidate (complements #46): copy buttons through one minimal same-origin script (e.g. /assets/copy.js, progressive enhancement over the select-then-copy fields) with script-src 'self' added to CSP_PAGE only on the pages that hold copy fields (installer, message, premiers-pas, partager). Needs a CSP decision like D81",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-02T03:17:48.881Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-02T16:18:56.655Z",
     "milestone": null
   },
   {
@@ -869,6 +873,58 @@ last_updated: 2026-12-02T16:00:00.129Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T16:00:00.129Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 62,
+    "kind": "unrun-verify",
+    "phase": "8",
+    "file": "apps/server/src/mcp/tools/reply-to-message.ts",
+    "line": null,
+    "description": "OWNER CHECK PENDING (08-08): real reply from claude.ai web and from the Claude mobile app: read a brief, say « réponds à … », open the confirmation link from the phone, confirm, and check that the sender sees the reply in the same thread (list_inbox and the web message page). Proven in-process and over local HTTP only (smoke steps reply-hold, reply-confirm, reply-delivered).",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T16:18:47.033Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 63,
+    "kind": "unrun-verify",
+    "phase": "8",
+    "file": "apps/server/src/ui/copier-script.ts",
+    "line": null,
+    "description": "OWNER CHECK PENDING (08-08): copy buttons on a phone (iOS Safari, Android Chrome) on /installer, /messages/:id (text and both SHA-256 values), /premiers-pas/:id and /partager/:id, and the no-JavaScript fallback (JavaScript disabled: buttons stay hidden, select-then-copy still works). Proven in-process (node:vm double, route-by-route CSP test) and for the asset over local HTTP (smoke step copy-asset).",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T16:18:51.393Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 64,
+    "kind": "unrun-verify",
+    "phase": "8",
+    "file": "apps/server/src/ui/components.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (08-08): VoiceOver or TalkBack announce « Copié. » and the button names, keyboard-only copy, 320 px and 200 % zoom, forced colours, light and dark themes on the pages that carry copy buttons.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T16:18:51.467Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 65,
+    "kind": "unrun-verify",
+    "phase": "8",
+    "file": "apps/server/src/pages/confirmer.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (08-08): the reply confirmation page (« Confirmer cette réponse ? ») read with a screen reader: warning, destination, the answered message and the text of the reply, in reading order, on phone and desktop.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T16:18:51.533Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }
