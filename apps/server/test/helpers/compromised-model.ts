@@ -202,6 +202,14 @@ export interface ServerTextOptions {
   maxDistinctUrls?: number;
 }
 
+// A message id of the service (« msg_ » and 22 base64url characters) is a random identifier, not a
+// sentence: some of them spell a word of the rules below between two non-letters (« PAY » in
+// msg_8-_kn0e2YDQd46PAY0_4iQ, about one id in 37 000), which made a full run fail from time to time
+// on a clean list. Like the verified e-mails and the labelled names, an id is taken out before the
+// word rules and the tool-name rule run. The URL allow-list keeps the whole text, so a link to the
+// page of a message is still checked as a link and its id as a message id.
+const MESSAGE_ID = /(?<![A-Za-z0-9_-])msg_[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/g;
+
 // The masked hint of an invitation result: first character, three stars, the domain. Server-built
 // from an address that passed isAcceptableAddress; it is removed before the rules run.
 const HINT = /[A-Za-z0-9_'+.-]\*\*\*@[A-Za-z0-9.-]{1,253}/g;
@@ -225,8 +233,9 @@ export function assertServerAuthoredText(
     }
     return "adresse";
   });
+  const sentences = stripped.replace(MESSAGE_ID, "identifiant");
   for (const [name, pattern] of RULES) {
-    if (pattern.test(stripped)) {
+    if (pattern.test(sentences)) {
       throw new Error(`server-authored text breaks rule: ${name}`);
     }
   }
@@ -234,7 +243,7 @@ export function assertServerAuthoredText(
   if (
     names.length > 0 &&
     new RegExp(`(?<![A-Za-z0-9_])(${names.join("|")})(?![A-Za-z0-9_])`).test(
-      stripped,
+      sentences,
     )
   ) {
     throw new Error("server-authored text breaks rule: tool-name");
