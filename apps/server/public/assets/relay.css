@@ -1615,6 +1615,133 @@ main:focus {
   }
 }
 
+/* Landing (plan 07-07, UI-SPEC « Landing shell »): the quiet header, the hero, the sections' rhythm.
+   Tokens only; no sticky or fixed element; the one accent fill of the page is the hero button (D106). */
+.site-header--landing .wrap {
+  flex-wrap: nowrap;
+}
+
+/* The nav sits on the right at every width; below 48 rem only the pill stays (the links are repeated
+   in the hero, the security section and the footer, so nothing is unreachable). */
+.site-header--landing .nav {
+  flex: 0 1 auto;
+}
+
+.site-header--landing .nav li:not(:last-child) {
+  display: none;
+}
+
+.wrap--wide {
+  max-width: calc(var(--w-site) + 2 * var(--space-4));
+}
+
+.landing {
+  padding-block: 0 var(--space-16);
+}
+
+.landing h2 {
+  max-width: 24ch;
+  font-size: var(--text-xl);
+  line-height: var(--lh-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+/* Landing sections: 64 px apart on mobile, 96 from 40 rem, 128 from 64 rem. */
+.section {
+  min-width: 0;
+  margin-block-start: var(--space-16);
+}
+
+/* The mock follows the hero at 64 px whatever the width (CTA row to frame). */
+.hero + .section {
+  margin-block-start: var(--space-16);
+}
+
+.section-head {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  margin-block-end: var(--space-8);
+}
+
+.hero {
+  min-width: 0;
+  padding-top: var(--space-16);
+}
+
+.hero-title {
+  min-width: 0;
+  max-width: 22ch;
+  font-size: var(--text-display);
+  line-height: var(--lh-hero);
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.hero-lead {
+  max-width: var(--measure-lead);
+  margin-block-start: var(--space-6);
+  color: var(--color-muted);
+}
+
+.hero-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-block-start: var(--space-8);
+}
+
+.hero-note {
+  margin-block-start: var(--space-4);
+  color: var(--color-faint);
+  font-size: var(--text-sm);
+  line-height: var(--lh-label);
+}
+
+@media (min-width: 40rem) {
+  .wrap--wide {
+    max-width: calc(var(--w-site) + 2 * var(--space-8));
+  }
+
+  .section {
+    margin-block-start: var(--space-24);
+  }
+
+  .hero {
+    padding-top: var(--space-24);
+  }
+
+  .hero-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}
+
+@media (min-width: 48rem) {
+  .site-header--landing .nav li:not(:last-child) {
+    display: flex;
+  }
+}
+
+@media (min-width: 64rem) {
+  .wrap--wide {
+    max-width: calc(var(--w-site) + 2 * var(--space-12));
+    padding-inline-start: max(var(--space-12), env(safe-area-inset-left));
+    padding-inline-end: max(var(--space-12), env(safe-area-inset-right));
+  }
+
+  .section {
+    margin-block-start: var(--space-32);
+  }
+
+  .section-head {
+    margin-block-end: var(--space-12);
+  }
+}
+
 /* Motion: colour changes only, hover devices only */
 @media (hover: hover) and (pointer: fine) {
   a {
