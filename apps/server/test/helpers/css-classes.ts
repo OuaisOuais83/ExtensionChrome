@@ -108,6 +108,16 @@ export const PHASE6_CSS_CLASSES = [
 // plan of the phase that adds a class to /assets/relay.css appends it to this list in the same commit.
 // A class added to the stylesheet without being declared here, or dropped, fails every interface test.
 export const PHASE7_CSS_CLASSES: readonly string[] = [
+  // 07-07: the product in situation (framed mock, chat) and its arrival steps.
+  "chat",
+  "chat-msg",
+  "chat-msg--user",
+  "chat-tool",
+  "demo",
+  "demo-caption",
+  "demo-panel",
+  "demo-stage",
+  "demo-step",
   // 07-07: the landing shell and hero (header, wide wrap, sections).
   "hero",
   "hero-actions",

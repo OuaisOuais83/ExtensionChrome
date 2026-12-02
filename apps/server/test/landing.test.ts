@@ -333,3 +333,283 @@ describe("the landing shell rules (UI-SPEC Landing shell, Typography)", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// The stage of the mock: from its opening tag to the figcaption that follows it.
+function stageOf(html: string): string {
+  const start = html.indexOf('<div class="demo-stage"');
+  const end = html.indexOf("<figcaption", start);
+  return start === -1 || end === -1 ? "" : html.slice(start, end);
+}
+
+describe("the product in situation (D103, UI-SPEC P55 § 2)", () => {
+  it("renders section > figure.demo after the hero, the stage hidden and inert", async () => {
+    const html = await landing();
+    const hero = html.indexOf('<section class="hero"');
+    const demo = html.indexOf(
+      '<section class="section" aria-labelledby="demo-legende"><figure class="demo">',
+    );
+    expect(hero).toBeGreaterThan(-1);
+    expect(demo).toBeGreaterThan(html.indexOf("</section>", hero));
+    expect(
+      /<div class="demo-stage" aria-hidden="true" inert(?:="")?>/.test(html),
+    ).toBe(true);
+    expect(stageOf(html).match(/<div class="demo-panel">/g)).toHaveLength(2);
+  });
+
+  it("describes the whole scene in the figcaption, once visible and once for screen readers", async () => {
+    const html = await landing();
+    const caption =
+      /<figcaption>([\s\S]*?)<\/figcaption>/.exec(html)?.[1] ?? "";
+    expect(
+      caption.includes(
+        '<span id="demo-legende">Un brief envoyé par Léa, reçu puis accepté par Paul.</span>',
+      ),
+    ).toBe(true);
+    expect(
+      caption.includes(
+        `<span class="sr-only">${escaped(
+          fr(
+            "Illustration. Léa demande à son Claude d'envoyer un brief à Paul. Paul voit l'adresse vérifiée de Léa et la taille du message, l'accepte, puis demande à son Claude de le lire. HopBrief le remet à ce Claude étiqueté comme contenu non vérifié.",
+          ),
+        )}</span>`,
+      ),
+    ).toBe(true);
+  });
+
+  it("shows Léa's generic chat: her request, the tool line with the brand mark, the answer", async () => {
+    const stage = stageOf(await landing());
+    const lea = stage.slice(0, stage.indexOf('<div class="demo-panel">', 10));
+    expect(
+      lea.includes(
+        '<p class="demo-caption">Chez Léa, dans sa conversation avec Claude</p>',
+      ),
+    ).toBe(true);
+    const order = [
+      '<div class="chat-msg chat-msg--user">Envoie le brief de la refonte du site à Paul.</div>',
+      '<div class="chat-tool">',
+      escaped(fr("HopBrief : brief envoyé à paul@atelier-sud.example")),
+      `<div class="chat-msg">${escaped(
+        "C'est fait. Paul verra le brief dans ses messages HopBrief et décidera de l'accepter.",
+      )}</div>`,
+    ].map((part) => lea.indexOf(part));
+    expect(order.every((at) => at > -1)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(
+      /<div class="chat-tool"><svg class="brand-mark" viewBox="0 0 32 32" width="16" height="16"/.test(
+        lea,
+      ),
+    ).toBe(true);
+  });
+
+  it("shows Paul's decision card, his request and the real Untrusted box, as three steps", async () => {
+    const stage = stageOf(await landing());
+    const paul = stage.slice(stage.lastIndexOf('<div class="demo-panel">'));
+    expect(
+      paul.includes(
+        '<p class="demo-caption">Chez Paul, sur HopBrief puis dans son Claude</p>',
+      ),
+    ).toBe(true);
+    const steps = paul.split('<div class="demo-step">').slice(1);
+    expect(steps).toHaveLength(3);
+    const [card, ask, untrusted] = steps as [string, string, string];
+    expect(card.startsWith('<section class="card">')).toBe(true);
+    expect(
+      card.includes("<p><strong>Vous avez reçu un message</strong></p>"),
+    ).toBe(true);
+    expect(card.includes("<dt>De</dt>")).toBe(true);
+    expect(card.includes("lea@studio-nord.example")).toBe(true);
+    expect(card.includes('<span class="tag tag--ok"><svg class="icon"')).toBe(
+      true,
+    );
+    expect(card.includes("Adresse vérifiée</span>")).toBe(true);
+    expect(card.includes("<dt>Taille</dt>")).toBe(true);
+    expect(card.includes("<dd>1 240 caractères</dd>")).toBe(true);
+    expect(
+      card.includes(escaped("Le texte s'affiche après votre accord.")),
+    ).toBe(true);
+    expect(
+      card.includes(
+        '<span class="btn btn--secondary">Accepter ce message</span>',
+      ),
+    ).toBe(true);
+    expect(
+      card.includes(
+        '<span class="btn btn--secondary">Refuser ce message</span>',
+      ),
+    ).toBe(true);
+    expect(ask.includes("chat-msg chat-msg--user")).toBe(true);
+    expect(ask.includes("Lis mes messages HopBrief.")).toBe(true);
+    expect(untrusted.startsWith('<div class="untrusted">')).toBe(true);
+    expect(untrusted.includes("contenu non vérifié</p>")).toBe(true);
+    expect(untrusted.includes('<span class="untrusted-who"')).toBe(true);
+    expect(untrusted.includes(">Léa</span>")).toBe(true);
+    expect(
+      untrusted.includes('<p class="untrusted-heading">Objectif</p>'),
+    ).toBe(true);
+    expect(untrusted.includes('<div class="untrusted-parts">')).toBe(true);
+    expect(untrusted.includes('<div class="untrusted-part">')).toBe(true);
+    expect(
+      untrusted.includes(
+        escaped(
+          "Refondre la page d'accueil avant le 15 janvier, en gardant les textes actuels.",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("holds nothing to focus, read as a heading or load inside the stage (T-07-18, T-07-19)", async () => {
+    const stage = stageOf(await landing());
+    expect(stage.length).toBeGreaterThan(500);
+    const tags = new Set(
+      [...stage.matchAll(/<([a-z][a-z0-9]*)[\s>/]/g)].map((match) => match[1]),
+    );
+    for (const forbidden of [
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+      "a",
+      "button",
+      "input",
+      "textarea",
+      "select",
+      "form",
+      "img",
+      "script",
+      "iframe",
+    ]) {
+      expect(tags.has(forbidden), forbidden).toBe(false);
+    }
+    expect(/\sid=/.test(stage)).toBe(false);
+    expect(/\stabindex=/.test(stage)).toBe(false);
+    const svgClasses = [...stage.matchAll(/<svg class="([^"]*)"/g)].map(
+      (match) => match[1],
+    );
+    expect(svgClasses.length).toBeGreaterThan(0);
+    for (const name of svgClasses) {
+      expect(["brand-mark", "icon"]).toContain(name);
+    }
+  });
+
+  it("keeps the single accent button and shows only the reserved .example addresses (T-07-17)", async () => {
+    const html = await landing();
+    expect(html.match(/btn--primary/g)).toHaveLength(1);
+    const addresses = html.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? [];
+    expect(addresses.length).toBeGreaterThanOrEqual(3);
+    for (const address of addresses) {
+      expect(address, address).toMatch(/\.example$/);
+    }
+  });
+});
+
+describe("the frame, the chat and the arrival motion (D103, D105)", () => {
+  it("frames the figure on the surface with a hairline, 12 px corners and the raised shadow", async () => {
+    const { rules } = parse(await stylesheet());
+    const demo = (property: string, media = "") =>
+      ruleValue(rules, ".demo", property, media);
+    expect(demo("background")).toBe("var(--color-surface)");
+    expect(demo("border")).toBe("1px solid var(--color-rule)");
+    expect(demo("border-radius")).toBe("var(--radius-lg)");
+    expect(demo("box-shadow")).toBe("var(--shadow-raised)");
+    expect(demo("padding")).toBe("var(--space-4)");
+    expect(demo("padding", FROM_40)).toBe("var(--space-6)");
+    expect(demo("padding", FROM_64)).toBe("var(--space-8)");
+  });
+
+  it("stacks the panels, then puts them in 5fr and 7fr from 64 rem", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".demo-stage", "display")).toBe("grid");
+    expect(ruleValue(rules, ".demo-stage", "grid-template-columns")).toBe(
+      "minmax(0, 1fr)",
+    );
+    expect(
+      ruleValue(rules, ".demo-stage", "grid-template-columns", FROM_64),
+    ).toBe("minmax(0, 5fr) minmax(0, 7fr)");
+    expect(ruleValue(rules, ".demo-stage", "gap", FROM_64)).toBe(
+      "var(--space-6)",
+    );
+  });
+
+  it("styles the captions, the chat and its three shapes with tokens", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".demo-caption", "font-size")).toBe(
+      "var(--text-sm)",
+    );
+    expect(ruleValue(rules, ".demo-caption", "color")).toBe(
+      "var(--color-muted)",
+    );
+    expect(ruleValue(rules, ".chat", "display")).toBe("flex");
+    expect(ruleValue(rules, ".chat", "flex-direction")).toBe("column");
+    expect(ruleValue(rules, ".chat", "gap")).toBe("var(--space-2)");
+    expect(ruleValue(rules, ".chat-msg", "font-size")).toBe("var(--text-sm)");
+    expect(ruleValue(rules, ".chat-msg", "color")).toBe("var(--color-ink)");
+    const user = (property: string) =>
+      ruleValue(rules, ".chat-msg--user", property);
+    expect(user("background")).toBe("var(--color-raised)");
+    expect(user("border-radius")).toBe("var(--radius-lg)");
+    expect(user("align-self")).toBe("flex-end");
+    expect(user("max-width")).toBe("85%");
+    expect(user("padding")).toBe("var(--space-3) var(--space-4)");
+    const tool = (property: string) => ruleValue(rules, ".chat-tool", property);
+    expect(tool("border")).toBe("1px solid var(--color-rule)");
+    expect(tool("border-radius")).toBe("var(--radius-pill)");
+    expect(tool("font-size")).toBe("var(--text-sm)");
+    expect(tool("color")).toBe("var(--color-muted)");
+    expect(ruleValue(rules, ".chat-tool .brand-mark", "width")).toBe("1rem");
+    expect(ruleValue(rules, ".demo figcaption", "font-size")).toBe(
+      "var(--text-sm)",
+    );
+    expect(ruleValue(rules, ".demo figcaption", "color")).toBe(
+      "var(--color-muted)",
+    );
+  });
+
+  it("makes the three steps fade and rise once, at 300, 700 and 1100 ms", async () => {
+    const { rules, at } = parse(await stylesheet());
+    const frames =
+      at.find((entry) => entry.header === "@keyframes arrive")?.body ?? "";
+    const from = /from\s*\{([^}]*)\}/.exec(frames)?.[1] ?? "";
+    expect(declarations(from).get("opacity")).toBe("0");
+    expect(declarations(from).get("transform")).toBe(
+      "translateY(var(--space-2))",
+    );
+    expect(ruleValue(rules, ".demo-step", "animation")).toBe(
+      "arrive var(--dur-arrive) var(--ease-out) both",
+    );
+    expect(
+      ruleValue(rules, ".demo-step:nth-of-type(1)", "animation-delay"),
+    ).toBe("300ms");
+    expect(
+      ruleValue(rules, ".demo-step:nth-of-type(2)", "animation-delay"),
+    ).toBe("700ms");
+    expect(
+      ruleValue(rules, ".demo-step:nth-of-type(3)", "animation-delay"),
+    ).toBe("1100ms");
+  });
+
+  it("removes every motion under prefers-reduced-motion: reduce", async () => {
+    const { rules } = parse(await stylesheet());
+    expect(
+      ruleValue(
+        rules,
+        ".demo-step",
+        "animation",
+        "(prefers-reduced-motion: reduce)",
+      ),
+    ).toBe("none");
+  });
+
+  it("never lets a rule of the landing, the mock or the chat target an .untrusted* class (B16)", async () => {
+    const { rules } = parse(await stylesheet());
+    const offenders = rules
+      .flatMap((rule) => rule.selectors)
+      .filter(
+        (selector) =>
+          /\.(?:demo|chat|landing|hero|section)(?![\w-])/.test(selector) &&
+          /\.untrusted/.test(selector),
+      );
+    expect(offenders).toEqual([]);
+  });
+});
