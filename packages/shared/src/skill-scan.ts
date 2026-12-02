@@ -181,8 +181,9 @@ export function scanSkill(text: string): SkillFlag[] {
       found.add("invisible");
     }
     // A command run when the skill loads (```! or !`, anywhere on the line, even a two-character
-    // one): the same test as the load-time command rule of validateSkill, on the raw line. Defence in
-    // depth for the preview, since validateSkill refuses such a text before any page shows it.
+    // one, or an argument token such as $9 beside a backtick, a tilde or a bang): the same test as
+    // the load-time command rule of validateSkill, on the raw line. Defence in depth for the
+    // preview, since validateSkill refuses such a text before any page shows it.
     if (hasLoadTimeCommand(line)) {
       found.add("execution");
     }

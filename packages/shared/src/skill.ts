@@ -391,15 +391,52 @@ function holdsLoadCommand(line: string): boolean {
   return line.includes("```!") || line.includes("!`") || fenceThenBang(line);
 }
 
-// True when one line of a skill holds a command run at load time, in any of the forms above. Shared
-// with scanSkill, which flags such a line on the preview (defence in depth: validateSkill refuses
-// the text first).
+// Claude Code (CLI 2.1.42, getPromptForCommand) substitutes the arguments before it extracts the
+// two forms: « $ARGUMENTS[n] » and « $n » become the n-th argument, « $ARGUMENTS » the whole
+// argument string, all of them empty with no argument, then « ${CLAUDE_SESSION_ID} » the session
+// id. A token between a fence and its bang (« ```$9!id``` ») vanishes and the command runs. Strict
+// rule (defence in depth): a line that holds a substitution token (« $ARGUMENTS », « $ » and a
+// digit, or « ${ », closed or not) together with a backtick, a tilde or a bang anywhere is refused;
+// a line with a token and none of the three is still allowed, the arguments having no syntax of
+// their own in the skill. HAS_TOKEN reads « ${ » alone, wider than « ${…} » and linear.
+const HAS_TOKEN = /\$ARGUMENTS|\$\d|\$\{/;
+const COMMAND_CHARACTER = /[`~!]/;
+// The tokens Claude Code replaces, in the order of its alternation ($ARGUMENTS[n] before
+// $ARGUMENTS); « ${…} » stops at a « $ » so that a line of unclosed « ${ » stays linear.
+const SUBSTITUTION_TOKEN = /\$ARGUMENTS(?:\[\d+\])?|\$\d+|\$\{[^$}]*\}/g;
+
+function tokenBesideCommand(line: string): boolean {
+  return HAS_TOKEN.test(line) && COMMAND_CHARACTER.test(line);
+}
+
+// One line, one form: the load command itself, a token beside a command character, or a load
+// command once every token is removed (what Claude Code sees with no argument). Removing tokens
+// once is enough: a line whose stripped form holds a backtick or a bang held it already, so
+// tokenBesideCommand refused it; the stripped test is a second, independent net.
+function holdsAnyForm(line: string): boolean {
+  if (holdsLoadCommand(line) || tokenBesideCommand(line)) {
+    return true;
+  }
+  const stripped = line.replace(SUBSTITUTION_TOKEN, "");
+  if (stripped === line) {
+    return false;
+  }
+  if (holdsLoadCommand(stripped)) {
+    return true;
+  }
+  const foldedStripped = stripped.normalize("NFKC");
+  return foldedStripped !== stripped && holdsLoadCommand(foldedStripped);
+}
+
+// True when one line of a skill holds a command run at load time, in any of the forms above, on the
+// line and on its NFKC form (« ＄９ », « ！ », « ｀ »). Shared with scanSkill, which flags such a
+// line on the preview (defence in depth: validateSkill refuses the text first).
 export function hasLoadTimeCommand(line: string): boolean {
-  if (holdsLoadCommand(line)) {
+  if (holdsAnyForm(line)) {
     return true;
   }
   const folded = line.normalize("NFKC");
-  return folded !== line && holdsLoadCommand(folded);
+  return folded !== line && holdsAnyForm(folded);
 }
 
 // The first failing rule wins, in this order: encodage, trop_gros, controle, vide, entete_absent,

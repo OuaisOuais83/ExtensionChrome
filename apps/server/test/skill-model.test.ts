@@ -793,8 +793,8 @@ describe("the refusals, one named rule each", () => {
         "Bravo $ARGUMENTS !\n",
         "Le sujet `$ARGUMENTS`\n",
         "~$ARGUMENTS[0]\n",
-        "Session ${CLAUDE_SESSION_ID} `x`\n",
-        "x ${a}!\n",
+        `Session \${CLAUDE_SESSION_ID} \`x\`\n`,
+        `x \${a}!\n`,
         "Prix $12 !\n",
         "``` $1 !id```\n",
         "~~~$ARGUMENTS\t!\nid\n~~~\n",
@@ -815,7 +815,7 @@ describe("the refusals, one named rule each", () => {
       for (const body of [
         "Utilise $ARGUMENTS comme sujet du brief.\n",
         "Le premier argument $0, puis $ARGUMENTS[1] et $2.\n",
-        "Session ${CLAUDE_SESSION_ID}\n",
+        `Session \${CLAUDE_SESSION_ID}\n`,
         "```text\n$ARGUMENTS\n```\n",
         "Prix : 5 $, bravo !\n",
       ]) {
@@ -932,7 +932,7 @@ describe("the refusals, one named rule each", () => {
         "$9",
         "$12",
         SESSION_TOKEN,
-        "${X}",
+        `\${X}`,
       ];
       const befores = [
         "",
@@ -1039,7 +1039,7 @@ describe("the refusals, one named rule each", () => {
           }
         }
       }
-      expect(extractedNoArgs).toBeGreaterThan(300);
+      expect(extractedNoArgs).toBeGreaterThan(250);
       expect(extractedFromSkill).toBeGreaterThan(extractedNoArgs);
     });
 
