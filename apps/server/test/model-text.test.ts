@@ -61,11 +61,15 @@ import {
   replySentText,
   type SentListed,
   SKILL_FAILED_TEXT,
+  SKILL_HEADER_LINE,
+  SKILL_INBOX_SENTENCE,
   SKILL_NOT_CONTACT_TEXT,
+  SKILL_SENT_SENTENCE,
   SKILL_SHARE_REASON_LINE,
   skillDuplicateText,
   skillHeldLines,
   skillInvalidText,
+  skillNotExaminedText,
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../src/read/model-text.ts";
@@ -1027,4 +1031,109 @@ describe("skill texts", () => {
       "Le partage a échoué de notre côté : rien n'a été envoyé.",
     );
   });
+});
+
+// Plan 09-07 (UI-SPEC « Read sentences »): what Claude is told about a skill, from facts only.
+describe("skill read sentences", () => {
+  const ID = `msg_${"C".repeat(22)}`;
+
+  it("the fixed sentences pass the contract and name no tool", () => {
+    for (const text of [
+      SKILL_INBOX_SENTENCE,
+      SKILL_HEADER_LINE,
+      SKILL_SENT_SENTENCE,
+      skillNotExaminedText(BASE, ID),
+    ]) {
+      passes(text);
+    }
+    expect(skillNotExaminedText(BASE, ID)).toBe(
+      `Cette skill n'a pas encore été examinée. Elle s'examine sur ${BASE}/messages/${ID} avant toute installation.`,
+    );
+  });
+
+  it("listInboxText adds the skill sentence to skill rows only, after the state and before the signalled mark", () => {
+    const rows: ListedMessage[] = [
+      { ...(ROWS[0] as ListedMessage), isSkill: true, remindedAt: null },
+      { ...(ROWS[1] as ListedMessage), isSkill: true, remindedAt: NOW - 5000 },
+      { ...(ROWS[2] as ListedMessage), remindedAt: null },
+    ];
+    const text = listInboxText({ total: 3, rows, base: BASE });
+    passes(text);
+    const lines = text.split("\n");
+    expect(lines[1]?.endsWith(` ${SKILL_INBOX_SENTENCE}`)).toBe(true);
+    expect(lines[2]).toContain(` ${SKILL_INBOX_SENTENCE} Déjà signalé`);
+    expect(lines[3]).not.toContain("skill");
+    // A row without the flag is the row of phase 8, byte for byte.
+    expect(
+      listInboxText({ total: 1, rows: [ROWS[2] as ListedMessage], base: BASE }),
+    ).toBe(
+      listInboxText({
+        total: 1,
+        rows: [{ ...(ROWS[2] as ListedMessage), isSkill: false }],
+        base: BASE,
+      }),
+    );
+  });
+
+  it("listSentText says installed for an accepted or read skill, adds the sentence and announces no recall", () => {
+    const base = {
+      recipientEmail: HOSTILE_EMAILS[0] as string,
+      recipientName: null,
+      recipientActive: true,
+      createdAt: NOW - 10_000,
+      sizeChars: 120,
+      acceptedAt: NOW - 5000,
+      refusedAt: null,
+      readAt: NOW - 2000,
+      recalledAt: null,
+      expiresAt: NOW + 86_400_000,
+      recallable: false,
+      isSkill: true,
+    };
+    const rows: SentListed[] = [
+      { ...base, id: `msg_${"D".repeat(22)}`, state: "accepted" },
+      { ...base, id: `msg_${"E".repeat(22)}`, state: "read" },
+      { ...base, id: `msg_${"F".repeat(22)}`, state: "delivered" },
+    ];
+    const text = listSentText({ total: 3, rows, more: false, base: BASE });
+    passes(text);
+    const lines = text.split("\n");
+    expect(lines[1]).toContain("installée");
+    expect(lines[2]).toContain("installée");
+    expect(lines[3]).toContain("livré, en attente de décision");
+    for (const line of lines.slice(1, 4)) {
+      expect(line.endsWith(` ${SKILL_SENT_SENTENCE}`)).toBe(true);
+    }
+    expect(text).not.toContain("Le rappel d'un message");
+  });
+
+  it.each(corpus.slice(0, 40).map((entry) => [entry.id, entry] as const))(
+    "%s: the skill envelope keeps the text between the markers, prints no title and carries the file label",
+    (_id, entry) => {
+      const text = buildEnvelope({
+        productName: PRODUCT,
+        senderEmail: HOSTILE_EMAILS[0] as string,
+        senderName: entry.text,
+        receivedAt: NOW,
+        acceptedAt: NOW + 60_000,
+        page: 1,
+        pages: 2,
+        sha256: SHA,
+        title: null,
+        headerLine: SKILL_HEADER_LINE,
+        fileLabel: "SKILL.md",
+        body: entry.text,
+        report,
+        sanitizerVersion: "1",
+      });
+      const markers = markersOf(text);
+      expect(text.split(markers.nonce).length).toBe(3);
+      expect(text).not.toContain("Titre :");
+      expect(markers.before).toContain(SKILL_HEADER_LINE);
+      expect(markers.before).toContain("Fichier : SKILL.md.");
+      expect(markers.inside).toBe(entry.text.replace(/\n$/, ""));
+      passes(text);
+      expect(senderTextOutsideMarkers(text, needlesOf(entry))).toEqual([]);
+    },
+  );
 });
