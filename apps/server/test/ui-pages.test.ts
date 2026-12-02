@@ -2394,6 +2394,11 @@ interface Phase9World {
   versionReader: ClaudeAccount;
   replacedId: string;
   replacedReader: ClaudeAccount;
+  // Plan 09-09: a skill its sender can withdraw (the confirmation page) and one already withdrawn.
+  withdrawableId: string;
+  withdrawableSender: ClaudeAccount;
+  withdrawnMessageId: string;
+  withdrawnSender: ClaudeAccount;
 }
 
 async function contactOf(owner: string, other: string): Promise<string> {
@@ -2447,6 +2452,16 @@ async function buildPhase9World(): Promise<Phase9World> {
   if ((await installOnWeb(replaced.b, replacedNext.messageId)).status !== 303) {
     throw new Error("replacement install refused");
   }
+  const withdrawable = await installedSkillPair("ui9-wdb");
+  const gone = await installedSkillPair("ui9-wdn");
+  const withdrawal = await post(
+    `/envois/${gone.messageId}/retirer`,
+    {},
+    { cookie: gone.a.cookie },
+  );
+  if (withdrawal.status !== 303) {
+    throw new Error("withdrawal refused");
+  }
   return {
     a: pair.a,
     contact: await contactOf(pair.a.id, pair.b.id),
@@ -2467,6 +2482,10 @@ async function buildPhase9World(): Promise<Phase9World> {
     versionReader: versioned.b,
     replacedId: replaced.installId,
     replacedReader: replaced.b,
+    withdrawableId: withdrawable.messageId,
+    withdrawableSender: withdrawable.a,
+    withdrawnMessageId: gone.messageId,
+    withdrawnSender: gone.a,
   };
 }
 
@@ -2651,6 +2670,27 @@ const PHASE9_CASES: Phase9Case[] = [
     load: async (w) => fetched("/skills", w.lonely.cookie),
   },
   {
+    name: "/envois/:id/retirer, a skill to withdraw",
+    status: 200,
+    shell: "focus",
+    primary: 1,
+    load: async (w) =>
+      fetched(
+        `/envois/${w.withdrawableId}/retirer`,
+        w.withdrawableSender.cookie,
+      ),
+  },
+  {
+    name: "/envois/:id, a withdrawn skill",
+    status: 200,
+    shell: "app",
+    primary: 0,
+    // The receipt hash of a skill whose text is gone keeps its copy button.
+    csp: "copy",
+    load: async (w) =>
+      fetched(`/envois/${w.withdrawnMessageId}`, w.withdrawnSender.cookie),
+  },
+  {
     name: "/envois/:id, the sender's skill",
     status: 200,
     shell: "app",
@@ -2688,8 +2728,8 @@ describe("phase 9 pages", { timeout: 120_000 }, () => {
     expect(all).toEqual([]);
   });
 
-  it("lists eighteen pages and states, six of them refusals", () => {
-    expect(PHASE9_CASES).toHaveLength(18);
+  it("lists twenty pages and states, six of them refusals", () => {
+    expect(PHASE9_CASES).toHaveLength(20);
     expect(PHASE9_CASES.filter((row) => row.status !== 200)).toHaveLength(6);
   });
 

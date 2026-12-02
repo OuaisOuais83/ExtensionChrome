@@ -124,8 +124,15 @@ function failure(text: string, outcome: ToolStep["outcome"]): ToolStep {
 }
 
 function pick(row: SentRow): unknown {
-  // The receipt digest and the web-only fact that a skill's text was erased are not part of the answer.
-  const { contentSha256: _digest, textErased: _erased, ...shown } = row;
+  // The receipt digest and the web-only facts about a skill (its text was erased, an install still holds
+  // it, the sender may withdraw it) are not part of the answer.
+  const {
+    contentSha256: _digest,
+    textErased: _erased,
+    installActive: _installActive,
+    withdrawable: _withdrawable,
+    ...shown
+  } = row;
   return shown;
 }
 

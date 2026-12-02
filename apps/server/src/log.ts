@@ -252,6 +252,7 @@ export const LogEventSchema = z.strictObject({
       "contact_request",
       "contact_confirmed",
       "send_pending",
+      "skill_withdrawn",
     ])
     .optional(),
   notifyOutcome: z.enum(["queued", "suppressed", "sent", "failed"]).optional(),

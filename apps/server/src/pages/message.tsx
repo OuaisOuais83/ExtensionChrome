@@ -881,6 +881,21 @@ export async function messageGet(c: Ctx): Promise<Response> {
     );
   }
   if (view.kind === "recalled" || view.kind === "expired") {
+    // A skill the person installed keeps its own page after its sender withdrew the message or its 30
+    // days ended (plan 09-09): the inbox link leads there, never to a closed-message page that would
+    // hide the steps to deactivate it. Only the owner's own install row says so.
+    if (meta.isSkill) {
+      const install = await getInstallByMessage(c.env.DB, id, user.id);
+      if (install !== null) {
+        return renderPage(
+          <SkillInstalledPage
+            productName={productName}
+            installId={install.id}
+            flash={flashOf(c)}
+          />,
+        );
+      }
+    }
     return renderPage(
       <ClosedPage productName={productName} meta={meta} variant={view.kind} />,
       { status: 404 },

@@ -14,6 +14,7 @@ import type { AuthorizeBindings } from "../authorize.tsx";
 import { SENDER_WORDS } from "../core/invite/state.ts";
 import { MESSAGE_ID_PATTERN, type SentState } from "../core/message-state.ts";
 import { type OpenedMessage, readAccepted } from "../core/messages.ts";
+import { dispatchNotification } from "../core/notify.ts";
 import { fmtDuration } from "../core/policy/egress.ts";
 import { MESSAGE_TTL_MS } from "../core/send-message.ts";
 import {
@@ -25,6 +26,7 @@ import {
   type SentInvitationRow,
   type SentRow,
 } from "../core/sent.ts";
+import { withdrawSkill } from "../core/skill-withdraw.ts";
 import { type ThreadItem, threadFor } from "../core/thread.ts";
 import { logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
@@ -184,6 +186,10 @@ const COPY = {
       "Votre contact a refusé cette skill sans l'installer. Le texte n'est plus disponible ici.",
     unavailableRetired: (product: string) =>
       `Vous avez retiré cette skill. Le texte a été effacé de ${product}.`,
+    // A retired skill that its contact had installed: the copy they keep to identify it is the one
+    // thing HopBrief still holds (decision S9, UI-SPEC D145).
+    unavailableRetiredKept: (product: string) =>
+      `Vous avez retiré cette skill. Le texte a été effacé de ${product}, sauf la copie que votre contact garde pour l'identifier jusqu'à ce qu'elle soit marquée retirée.`,
     unavailableExpired: (product: string) =>
       `Cette skill n'est plus disponible : sa durée de validité est passée, ou le contact a pris fin avant que le destinataire la décide. Le texte est effacé de ${product}.`,
     // The text of an installed skill that was erased (plan 09-08, B3): the person marked it removed from
@@ -192,6 +198,24 @@ const COPY = {
       `Votre contact n'a plus cette skill installée : il l'a marquée retirée de son Claude, ou il a installé une version plus récente. ${product} n'en garde plus le texte.`,
     corruptedBody:
       "Il ne correspond pas à l'empreinte enregistrée, donc rien n'est affiché.",
+    // The withdrawal (plan 09-09, UI-SPEC D145, P83): the action, the confirmation page and its words.
+    withdraw: {
+      heading: "Retirer cette skill",
+      installed: (day: string) =>
+        `Votre contact l'a installée le ${day}. Si vous la retirez, un e-mail le prévient ; elle reste dans son Claude tant qu'il ne la désactive pas.`,
+      undecided:
+        "Votre contact ne l'a pas encore examinée. Si vous la retirez, il ne pourra jamais l'ouvrir.",
+      action: "Retirer cette skill",
+      title: "Retirer une skill",
+      confirmHeading: "Retirer cette skill ?",
+      sentTo: "Cette skill a été envoyée à",
+      installedBody: (email: string, product: string) =>
+        `Un e-mail prévient votre contact ${email}. Si votre contact l'a déjà importée dans son Claude, ${product} ne peut pas l'en retirer : la désactiver reste à sa main. ${product} efface tout de suite la skill de ses serveurs, sauf la copie que votre contact garde pour l'identifier jusqu'à ce qu'elle soit marquée retirée.`,
+      undecidedBody: (product: string) =>
+        `Votre contact ne l'a pas encore examinée : il ne pourra jamais l'ouvrir. ${product} efface tout de suite la skill de ses serveurs. Votre contact n'est pas prévenu par e-mail.`,
+      keep: "Garder la skill",
+      confirm: "Retirer la skill",
+    },
   },
   // An invitation whose brief is held for a person who is not yet a contact (plan 06-11, UI-SPEC
   // « /envois » deltas). The words of the state are the D74 ones, shared with the share page.
@@ -223,6 +247,21 @@ const COPY = {
       kind: "info",
       text: () =>
         "Le message n'a pas pu être rappelé : son état a changé entre-temps. Voici son état actuel.",
+    },
+    // The withdrawal of a skill (plan 09-09, UI-SPEC D145): the one that notified an installed copy's
+    // owner, the one of a skill nobody had decided yet, and the one that found it already closed.
+    retiree: {
+      kind: "success",
+      text: () => "Skill retirée. Un e-mail a prévenu votre contact.",
+    },
+    "retiree-non-installee": {
+      kind: "success",
+      text: () => "Skill retirée. Votre contact ne peut plus l'ouvrir.",
+    },
+    "retrait-impossible": {
+      kind: "info",
+      text: () =>
+        "La skill n'a pas pu être retirée : son état a changé entre-temps. Voici son état actuel.",
     },
   },
   notFound: {
@@ -646,9 +685,28 @@ export async function envoisGet(c: Ctx): Promise<Response> {
 function RecallSection(props: { row: SentRow }) {
   const { row } = props;
   const copy = COPY.detail;
-  // A skill has no recall: its withdrawal is its own act (decision S15, plan 09-09).
+  // A skill has no recall: its withdrawal is its own act (decision S15, plan 09-09, UI-SPEC D145). The
+  // action leads to its own confirmation page; a refused, retired or closed skill offers nothing.
   if (row.isSkill) {
-    return null;
+    if (!row.withdrawable) {
+      return null;
+    }
+    const withdraw = COPY.skill.withdraw;
+    return (
+      <section class="flow-section">
+        <h2 id="retrait">{withdraw.heading}</h2>
+        <p>
+          {fr(
+            row.installActive
+              ? withdraw.installed(fmtDay(row.acceptedAt ?? row.createdAt))
+              : withdraw.undecided,
+          )}
+        </p>
+        <Button variant="secondary" href={`/envois/${row.id}/retirer`}>
+          {withdraw.action}
+        </Button>
+      </section>
+    );
   }
   if (row.recallable) {
     return (
@@ -787,7 +845,9 @@ function TextSection(props: {
       ? row.state === "refused"
         ? COPY.skill.unavailableRefused
         : row.state === "recalled"
-          ? COPY.skill.unavailableRetired(productName)
+          ? row.installActive
+            ? COPY.skill.unavailableRetiredKept(productName)
+            : COPY.skill.unavailableRetired(productName)
           : row.textErased
             ? COPY.skill.unavailableErased(productName)
             : COPY.skill.unavailableExpired(productName)
@@ -1212,4 +1272,112 @@ export async function rappelerPost(c: Ctx): Promise<Response> {
       : `/envois/${id}?msg=rappel-impossible`,
     303,
   );
+}
+
+// The confirmation of a skill withdrawal (plan 09-09, UI-SPEC D145, P83): focus shell, the safe button
+// first. What it promises is what the batch does: an e-mail only when an install holds the skill.
+function WithdrawPage(props: { productName: string; row: SentRow }) {
+  const { row, productName } = props;
+  const copy = COPY.skill.withdraw;
+  return (
+    <Page title={copy.title} productName={productName} shell="focus">
+      <div class="flow-page">
+        <h1>{copy.confirmHeading}</h1>
+        <Card>
+          <p class="caption">{copy.sentTo}</p>
+          <p class="account-name">{row.recipientEmail}</p>
+          <p class="caption">{fr(COPY.detail.verifiedBy(productName))}</p>
+          <DefinitionList
+            items={[
+              {
+                term: COPY.sentOn,
+                detail: <Moment at={row.createdAt} withTime />,
+              },
+              {
+                term: COPY.detail.state,
+                detail: <StateTag state={row.state} skill />,
+              },
+            ]}
+          />
+        </Card>
+        <p>
+          {fr(
+            row.installActive
+              ? copy.installedBody(row.recipientEmail, productName)
+              : copy.undecidedBody(productName),
+          )}
+        </p>
+        <div class="actions actions--pair">
+          <Button variant="secondary" href={`/envois/${row.id}`}>
+            {copy.keep}
+          </Button>
+          <form method="post" action={`/envois/${row.id}/retirer`}>
+            <Button variant="primary">{copy.confirm}</Button>
+          </form>
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+// The confirmation, never a write. Only a skill of this sender that can still be withdrawn gets the
+// page; a brief, a reply, a stranger's message, an unknown or a malformed id are the same 404 (the
+// brief and the reply keep « Rappeler »). A skill that is closed already goes back to its message.
+export async function retirerSkillGet(c: Ctx): Promise<Response> {
+  const id = c.req.param("id") ?? "";
+  const user = await requireUser(c, `/envois/${id}/retirer`);
+  if (user instanceof Response) {
+    return MESSAGE_ID_PATTERN.test(id) ? user : notFound(c, id, null);
+  }
+  const row = await getSentView(c.env.DB, id, user.id, Date.now());
+  if (row === null || !row.isSkill || row.replyToId !== null) {
+    return notFound(c, id, user.email);
+  }
+  if (!row.withdrawable) {
+    return redirect(`/envois/${id}`, 303);
+  }
+  return renderPage(
+    <WithdrawPage productName={c.env.PRODUCT_NAME} row={row} />,
+  );
+}
+
+// Same origin first (nothing else is read before it), then the session, then the id. The sender is in
+// the statement itself; whatever it changes or not, the answer is a redirect to the message, which
+// shows what the server committed. The e-mail, when one was queued, is sent after the answer.
+export async function retirerSkillPost(c: Ctx): Promise<Response> {
+  if (!isSameOriginPost(c.req.raw, c.env)) {
+    return renderStatus(403, c.env.PRODUCT_NAME);
+  }
+  const id = c.req.param("id") ?? "";
+  const user = await requireUser(c, `/envois/${id}/retirer`);
+  if (user instanceof Response) {
+    return MESSAGE_ID_PATTERN.test(id) ? user : notFound(c, id, null);
+  }
+  if (!MESSAGE_ID_PATTERN.test(id)) {
+    return notFound(c, id, user.email);
+  }
+  const result = await withdrawSkill(c.env.DB, {
+    messageId: id,
+    senderId: user.id,
+    now: Date.now(),
+  });
+  logEvent({ event: "skill_withdraw", skillWithdrawOutcome: result.outcome });
+  if (result.outcome === "not_found") {
+    return notFound(c, id, user.email);
+  }
+  if (result.outcome === "already_closed") {
+    return redirect(`/envois/${id}?msg=retrait-impossible`, 303);
+  }
+  if (result.notificationId !== null) {
+    logEvent({
+      event: "notification",
+      notifyKind: "skill_withdrawn",
+      notifyOutcome: "queued",
+    });
+    c.executionCtx.waitUntil(
+      dispatchNotification(c.env, result.notificationId),
+    );
+    return redirect(`/envois/${id}?msg=retiree`, 303);
+  }
+  return redirect(`/envois/${id}?msg=retiree-non-installee`, 303);
 }

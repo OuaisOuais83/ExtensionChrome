@@ -98,10 +98,11 @@ interface World {
     removed: string;
     // The held send of the owner of an active install (plan 09-08): the /confirmer notice of D144.
     heldNotice: string;
-    // Plan 09-09: a new version waiting for its reader (cookie|message id), and an install replaced by
-    // a newer version (cookie|install id).
+    // Plan 09-09: a new version waiting for its reader (cookie|message id), an install replaced by
+    // a newer version (cookie|install id), and a skill its sender withdrew (cookie|message id).
     version: string;
     replaced: string;
+    withdrawn: string;
   };
 }
 
@@ -459,6 +460,45 @@ function rows(): Row[] {
     "page",
     200,
     get((w) => `/envois/${w.p5.ids.delivered}/rappeler`, a5),
+  );
+  // The withdrawal of a skill (plan 09-09, W8): the confirmation page in its states and the sender's
+  // page once the skill was withdrawn (its receipt hash keeps the copy button).
+  add(
+    "/envois/:id/retirer",
+    "an installed skill",
+    "page",
+    200,
+    get(
+      (w) => `/envois/${w.skill.installedMessage}/retirer`,
+      (w) => w.skill.installedSender,
+    ),
+  );
+  add(
+    "/envois/:id/retirer",
+    "a skill nobody decided",
+    "page",
+    200,
+    get(
+      (w) => `/envois/${w.skill.delivered}/retirer`,
+      (w) => w.skill.a,
+    ),
+  );
+  add(
+    "/envois/:id/retirer",
+    "unknown",
+    "page",
+    404,
+    get(() => `/envois/${UNKNOWN_MESSAGE}/retirer`, a5),
+  );
+  add(
+    "/envois/:id",
+    "a withdrawn skill",
+    "copy",
+    200,
+    get(
+      (w) => `/envois/${w.skill.withdrawn.split("|")[1]}`,
+      (w) => w.skill.withdrawn.split("|")[0],
+    ),
   );
   add(
     "/envois/:id",
@@ -936,6 +976,12 @@ beforeAll(async () => {
     `${sampleSkill("cc9-remplacee")}\nUne ligne de plus.\n`,
   );
   await installOnWeb(skillReplaced.b, replacedNext.messageId);
+  const skillWithdrawn = await installedSkillPair("cc9-w");
+  await post(
+    `/envois/${skillWithdrawn.messageId}/retirer`,
+    {},
+    { cookie: skillWithdrawn.a.cookie },
+  );
   await env.DB.prepare(
     `UPDATE skill_install SET removed_at = ?1, purged_at = ?1, ciphertext = NULL, wrap = NULL,
             wrap_ref = NULL WHERE id = ?2`,
@@ -978,6 +1024,7 @@ beforeAll(async () => {
       heldNotice: `${skillInstalled.b.cookie}|${noticeId}`,
       version: `${skillVersioned.b.cookie}|${versionNext.messageId}`,
       replaced: `${skillReplaced.b.cookie}|${skillReplaced.installId}`,
+      withdrawn: `${skillWithdrawn.a.cookie}|${skillWithdrawn.messageId}`,
     },
   };
   table = rows();

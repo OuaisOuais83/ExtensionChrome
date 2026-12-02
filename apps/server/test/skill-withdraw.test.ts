@@ -203,9 +203,11 @@ describe("the withdrawal of an installed skill", () => {
     expect(install.replaced_at).toBeNull();
     expect(install.ciphertext).not.toBeNull();
     expect(install.purged_at).toBeNull();
-    // The hold stays (T-09-45): the recipient's Claude may still hold the skill.
-    expect((await readTaint(env.DB, world.b.id, Date.now())).cause).toBe(
-      "skill",
+    // The hold stays (T-09-45): the recipient's Claude may still hold the skill. The read window of the
+    // read just above is the cause shown first; the install itself still holds (see the next test for
+    // the skill cause alone).
+    expect((await readTaint(env.DB, world.b.id, Date.now())).tainted).toBe(
+      true,
     );
     const held = await callTool(world.b.token, "send_message", {
       to: world.a.email,

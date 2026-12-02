@@ -18,11 +18,12 @@
 // sender's share page (/partager/ + 32 lowercase hexadecimal characters, no sub-page, no query).
 // Phase 9 adds the list of the received skills (/skills), the skill deposit page (/skills/envoyer) and
 // one installed skill (/skills/ + sk_ + 22 characters), each the exact path: no sub-page such as the
-// archive, no query.
+// archive, no query. Plan 09-09 adds the withdrawal confirmation of a skill
+// (/envois/ + msg_ + 22 characters + /retirer), the exact path.
 // Nothing else is added.
 const ID = "[A-Za-z0-9_-]";
 const ALLOWED = new RegExp(
-  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$|notifications$|envois$|envois/msg_${ID}{22}$|envois/msg_${ID}{22}/rappeler$|contacts/ct_${ID}{22}$|contacts/ct_${ID}{22}/supprimer$|contacts/ct_${ID}{22}/bloquer$|i/[0-9a-f]{40}$|premiers-pas/[0-9a-f]{32}$|partager/[0-9a-f]{32}$|skills$|skills/envoyer$|skills/sk_${ID}{22}$)`,
+  `^/(?:authorize\\?|appareils$|installer$|bienvenue$|contacts$|messages$|messages/msg_${ID}{22}$|invitations/${ID}{43}$|contacts/demandes/inv_${ID}{22}$|confirmer/[0-9a-f]{32}$|envois-en-attente$|notifications$|envois$|envois/msg_${ID}{22}$|envois/msg_${ID}{22}/rappeler$|envois/msg_${ID}{22}/retirer$|contacts/ct_${ID}{22}$|contacts/ct_${ID}{22}/supprimer$|contacts/ct_${ID}{22}/bloquer$|i/[0-9a-f]{40}$|premiers-pas/[0-9a-f]{32}$|partager/[0-9a-f]{32}$|skills$|skills/envoyer$|skills/sk_${ID}{22}$)`,
 );
 const BACKSLASH = /\\/;
 const ENCODED_SLASH_OR_BACKSLASH = /%2f|%5c/i;

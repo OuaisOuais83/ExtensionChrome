@@ -2,7 +2,7 @@
 // happened and from which verified address, never what it says: no title, no excerpt, no display
 // name (D14), one link on our own host, no image, no tracking. The text and the HTML part carry the same
 // sentences. Builders take plain values and resolve nothing themselves.
-import { fr } from "../ui/page.tsx";
+import { fmtDay, fr } from "../ui/page.tsx";
 import { escapeHtml, type MailMessage } from "./sender.ts";
 
 export interface MessageReceivedArgs {
@@ -296,6 +296,57 @@ export function buildSendPendingMail(args: SendPendingArgs): MailMessage {
   return {
     to: args.to,
     subject: `Un envoi attend votre confirmation sur ${args.productName}`,
+    text,
+    html,
+  };
+}
+
+export interface SkillWithdrawnArgs {
+  productName: string;
+  baseUrl: string;
+  // The recipient who installed the skill.
+  to: string;
+  // The sender's verified address, as stored by the sign-in (never a name they chose).
+  senderEmail: string;
+  // When the skill was sent (the creation of its message), in milliseconds.
+  sentAt: number;
+  // The install of the recipient: the one link is its page.
+  installId: string;
+}
+
+// To the person who installed a skill, when its sender withdrew it (UI-SPEC D146, decisions E8 and
+// E11). Metadata only: the sender's verified address, the day it was sent and the link to the install
+// page, never the name, the description or the text of the skill. The mail says honestly that the
+// skill stays in their Claude until they deactivate it.
+export function buildSkillWithdrawnMail(args: SkillWithdrawnArgs): MailMessage {
+  const link = `${args.baseUrl.replace(/\/+$/, "")}/skills/${args.installId}`;
+  const greeting = "Bonjour,";
+  const withdrawn = fr(
+    `${args.senderEmail} a retiré une skill envoyée le ${fmtDay(args.sentAt)}.`,
+  );
+  const stays = fr(
+    `Si vous l'avez importée dans Claude, elle y reste : ${args.productName} ne peut pas la retirer de votre Claude.`,
+  );
+  const open = fr("Pour savoir laquelle et la désactiver :");
+  const footer = footerOf(args.productName);
+  const text = [
+    greeting,
+    "",
+    withdrawn,
+    "",
+    stays,
+    "",
+    open,
+    "",
+    link,
+    "",
+    footer,
+    "",
+  ].join("\n");
+  const html = htmlPage([greeting, withdrawn, stays, open], link, [], footer);
+  return {
+    to: args.to,
+    subject: `Une skill reçue de ${args.senderEmail} a été retirée`,
     text,
     html,
   };

@@ -53,6 +53,8 @@ import {
   envoisGet,
   rappelerGet,
   rappelerPost,
+  retirerSkillGet,
+  retirerSkillPost,
 } from "./pages/envois.tsx";
 import { envoisEnAttenteGet } from "./pages/envois-en-attente.tsx";
 import { installerGet } from "./pages/installer.tsx";
@@ -317,6 +319,10 @@ app.get("/envois", envoisGet);
 app.get("/envois/:id", envoiGet);
 app.get("/envois/:id/rappeler", rappelerGet);
 app.post("/envois/:id/rappeler", rappelerPost);
+// The withdrawal of a skill by its sender (plan 09-09, UI-SPEC P83): a confirmation page and a
+// same-origin POST. A brief and a reply keep « Rappeler ».
+app.get("/envois/:id/retirer", retirerSkillGet);
+app.post("/envois/:id/retirer", retirerSkillPost);
 // The list of the skills the person installed (plan 09-07, UI-SPEC P71): GET never writes.
 app.get("/skills", skillsGet);
 // The web deposit of a skill (plan 09-05, UI-SPEC P72, P73): GET never writes; the POST checks the

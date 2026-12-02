@@ -10,6 +10,7 @@ import {
   buildContactRequestMail,
   buildMessageReceivedMail,
   buildSendPendingMail,
+  buildSkillWithdrawnMail,
 } from "../email/notifications.ts";
 import { type EmailTransport, selectSender } from "../email/sender.ts";
 import { logEvent } from "../log.ts";
@@ -19,7 +20,8 @@ export type NotificationKind =
   | "message_received"
   | "contact_request"
   | "contact_confirmed"
-  | "send_pending";
+  | "send_pending"
+  | "skill_withdrawn";
 
 export type NotificationState =
   | "pending"
@@ -86,7 +88,10 @@ export interface NotificationArgs {
 // invitation must be in the very state the e-mail reports (claimed by the actor for
 // contact_request, and not silenced: a claim by a person the inviter blocked is never announced;
 // confirmed for the invitee by the actor for contact_confirmed), so an e-mail never announces a
-// change that did not happen.
+// change that did not happen. A skill withdrawal (plan 09-09, B2) is keyed by the message id: its row
+// is written only when the install of that message, owned by the notified user and sent by the actor,
+// was marked withdrawn at this very instant (?6) and still holds (neither removed nor replaced), so
+// only the batch that withdrew it leaves the row behind.
 export function notificationStatement(
   db: D1Database,
   args: NotificationArgs,
@@ -127,7 +132,12 @@ export function notificationStatement(
            OR (?2 = 'contact_confirmed'
                  AND EXISTS (SELECT 1 FROM contact_invitation
                               WHERE id = ?3 AND state = 'confirmed'
-                                AND invitee_id = ?4 AND inviter_id IS ?5))`,
+                                AND invitee_id = ?4 AND inviter_id IS ?5))
+           OR (?2 = 'skill_withdrawn' AND ?5 IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM skill_install i
+                              WHERE i.message_id = ?3 AND i.user_id = ?4 AND i.sender_id = ?5
+                                AND i.withdrawn_at = ?6
+                                AND i.removed_at IS NULL AND i.replaced_at IS NULL))`,
     )
     .bind(args.id, args.kind, args.refId, args.userId, args.actorId, args.now);
 }
@@ -265,6 +275,42 @@ async function buildSendPendingMessage(env: Env, id: string): Promise<Mail> {
   });
 }
 
+interface WithdrawnRow {
+  recipient_email: string;
+  sender_email: string;
+  sent_at: number;
+  install_id: string;
+}
+
+// A withdrawn skill (plan 09-09, UI-SPEC D146): the sender's verified address, the day the skill was
+// sent and the install id for the link. The name, the description and the text are never loaded, so
+// the mail cannot carry any of them.
+async function buildSkillWithdrawnMessage(env: Env, id: string): Promise<Mail> {
+  const row = await env.DB.prepare(
+    `SELECT r.email AS recipient_email, s.email AS sender_email, m.created_at AS sent_at,
+            i."id" AS install_id
+       FROM notification n
+       JOIN "user" r ON r.id = n.user_id
+       JOIN "user" s ON s.id = n.actor_id
+       JOIN message m ON m.id = n.ref_id
+       JOIN skill_install i ON i.message_id = m.id AND i.user_id = n.user_id
+      WHERE n.id = ?1`,
+  )
+    .bind(id)
+    .first<WithdrawnRow>();
+  if (!row) {
+    throw new NotifyError("data_missing");
+  }
+  return buildSkillWithdrawnMail({
+    productName: env.PRODUCT_NAME,
+    baseUrl: env.PUBLIC_BASE_URL,
+    to: row.recipient_email,
+    senderEmail: row.sender_email,
+    sentAt: row.sent_at,
+    installId: row.install_id,
+  });
+}
+
 function buildMail(
   env: Env,
   id: string,
@@ -275,6 +321,9 @@ function buildMail(
   }
   if (kind === "send_pending") {
     return buildSendPendingMessage(env, id);
+  }
+  if (kind === "skill_withdrawn") {
+    return buildSkillWithdrawnMessage(env, id);
   }
   if (kind === "contact_request" || kind === "contact_confirmed") {
     return buildContactMail(env, id, kind);
@@ -427,11 +476,12 @@ export async function dispatchNotification(
 //     makes a repeat harmless, the closed-message re-check suppresses an e-mail about a recalled,
 //     refused or expired message, and the provider's idempotency key (the row id) absorbs a mail
 //     that had in fact left.
-// A held-send notification is not retried: its request lives 30 minutes.
+// A held-send notification is not retried: its request lives 30 minutes. A skill withdrawal is retried
+// like an arrival: the person must learn that a skill they may have imported was withdrawn.
 const STUCK_AFTER_MS = 5 * 60 * 1000;
 const STUCK_BATCH = 20;
 const STUCK_KINDS =
-  "('message_received', 'contact_request', 'contact_confirmed')";
+  "('message_received', 'contact_request', 'contact_confirmed', 'skill_withdrawn')";
 
 export async function retryStuckNotifications(
   env: Env,
