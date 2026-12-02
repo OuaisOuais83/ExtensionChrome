@@ -1939,6 +1939,40 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+/* The questions (plan 07-08): the disclosures of the app, one per question, in a column of at most
+   48 rem. The question is an h3 inside the summary, at body size, next to its chevron. */
+.faq .section-head + div {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 48rem;
+  min-width: 0;
+}
+
+.faq summary {
+  padding-block: var(--space-3);
+}
+
+.faq summary h3 {
+  min-width: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+/* The closing call: a hairline above, the heading and one secondary pill. */
+.closing {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-6);
+  padding-block-start: var(--space-12);
+  border-top: 1px solid var(--color-rule);
+}
+
+/* The landing footer: the logo and sentence, the three links, then the theme form, 16 px apart. */
+.site-footer .wrap--wide {
+  gap: var(--space-4);
+  justify-items: start;
+}
+
 @media (min-width: 40rem) {
   .wrap--wide {
     max-width: calc(var(--w-site) + 2 * var(--space-8));
@@ -1966,6 +2000,13 @@ main:focus {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: var(--space-8);
     row-gap: var(--space-12);
+  }
+
+  .closing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
   }
 }
 

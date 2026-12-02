@@ -82,7 +82,18 @@ export function SitePage(props: SitePageProps) {
         </main>
         <footer class="site-footer">
           <div class="wrap wrap--wide">
+            <a class="wordmark" href="/">
+              <BrandMark />
+              <span>{productName}</span>
+            </a>
             <p>{fr("Fonctionne avec Claude. Non affilié à Anthropic.")}</p>
+            <div class="footer-links">
+              <a href={`${publicBaseUrl}/securite`}>
+                Sécurité et confidentialité
+              </a>
+              <a href="/mentions-legales">Mentions légales</a>
+              <a href={`${publicBaseUrl}/connexion`}>Se connecter</a>
+            </div>
             {switcher === null ? null : (
               <ThemeSwitch
                 theme={switcher.theme}

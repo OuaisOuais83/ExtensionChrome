@@ -2,10 +2,14 @@
 // situation (§ 2, plan 07-07); the other sections are added to this file by the following plans.
 import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import type { Context } from "hono";
+import type { Child } from "hono/jsx";
+import { invitationsOpen } from "../core/invite/config.ts";
 import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
+import { MESSAGE_TTL_MS } from "../core/send-message.ts";
+import { FREE_PLAN_SENTENCE } from "../pages/installer.tsx";
 import { Button, Icon } from "../ui/components.tsx";
 import { FigFiable, FigSimple, FigSur } from "../ui/figures.tsx";
-import { fr } from "../ui/page.tsx";
+import { fmtInt, fr } from "../ui/page.tsx";
 import { DemoStage } from "./demo.tsx";
 import { renderSite, SitePage } from "./layout.tsx";
 
@@ -140,11 +144,129 @@ function Trust(props: { productName: string; publicBaseUrl: string }) {
   );
 }
 
+// Whether the Free-plan sentence may be shown in the first answer of the questions (D110, decision
+// B10). False until the PLAT-01 measurement of a real Free account is recorded in the SPIKE-LOG;
+// that entry is what flips this constant, in the same commit. While it is false the sentence is
+// absent from the page, never shown with a placeholder.
+export const FREE_PLAN_CONFIRMED = false;
+
+const DAY_MS = 24 * 3600 * 1000;
+
+// One question of the list: the disclosure markup of the app (details.details), with the question
+// as an h3 inside the summary so that it sits in the outline of the page.
+function FaqItem(props: { question: string; children?: Child }) {
+  return (
+    <details class="details">
+      <summary>
+        <h3>{fr(props.question)}</h3>
+        <Icon name="chevron-down" />
+      </summary>
+      <div class="details-body">{props.children}</div>
+    </details>
+  );
+}
+
+// § 6. The answers say what HopBrief does on its server and nothing about how Claude behaves; the
+// variable ones follow the real flags and constants (D110, D116).
+function Questions(props: {
+  productName: string;
+  publicBaseUrl: string;
+  invitationsOpen: boolean;
+  freePlanConfirmed: boolean;
+}) {
+  const { productName } = props;
+  return (
+    <section
+      class="section faq"
+      id="questions"
+      aria-labelledby="questions-titre"
+    >
+      <div class="section-head">
+        <h2 id="questions-titre">Questions fréquentes</h2>
+      </div>
+      <div>
+        <FaqItem question="Quel abonnement Claude faut-il ?">
+          <p>
+            {fr(
+              `${productName} s'ajoute à Claude comme connecteur personnalisé.`,
+            )}
+            {props.freePlanConfirmed ? ` ${FREE_PLAN_SENTENCE}` : ""}
+            {" Le "}
+            <a href={`${props.publicBaseUrl}/installer`}>
+              guide d'installation
+            </a>
+            {" indique comment l'ajouter selon votre situation."}
+          </p>
+        </FaqItem>
+        <FaqItem question="La personne doit-elle avoir un compte ?">
+          <p>
+            {fr(
+              props.invitationsOpen
+                ? "Non. Si elle n'a pas de compte, vous recevez un lien à lui transmettre. Elle prouve son adresse, accepte, et lit le brief dans son Claude ou sur le web."
+                : "Oui, pour l'instant : vous échangez avec vos contacts confirmés. L'envoi à une personne sans compte, par lien d'invitation, ouvrira plus tard.",
+            )}
+          </p>
+        </FaqItem>
+        <FaqItem question={`${productName} peut-il lire mes conversations ?`}>
+          <p>
+            {fr(
+              `Non. ${productName} ne reçoit que ce que vous demandez à votre Claude d'envoyer, et ce que vos contacts vous envoient. Il n'a pas accès à vos autres conversations.`,
+            )}
+          </p>
+        </FaqItem>
+        <FaqItem question="Et si un brief contient des instructions piégées ?">
+          <p>
+            {fr(
+              `${productName} remet le brief au Claude du destinataire étiqueté comme contenu non vérifié, et retient tout envoi demandé depuis son compte après cette lecture jusqu'à sa confirmation. Aucune protection n'est parfaite : la page Sécurité détaille ce qui est couvert et ce qui ne l'est pas.`,
+            )}
+          </p>
+        </FaqItem>
+        <FaqItem question="Combien de temps un brief reste-t-il disponible ?">
+          <p>
+            {fr(
+              `${fmtInt(MESSAGE_TTL_MS / DAY_MS)} jours après l'envoi, puis il expire. Tant que le destinataire ne l'a pas transmis à son Claude, vous pouvez aussi le rappeler.`,
+            )}
+          </p>
+        </FaqItem>
+        <FaqItem question="Combien ça coûte ?">
+          <p>{fr("Pendant la phase de test, l'envoi n'est pas facturé.")}</p>
+        </FaqItem>
+        <FaqItem question={`${productName} est-il un produit d'Anthropic ?`}>
+          <p>
+            {fr(
+              `Non. ${productName} fonctionne avec Claude, mais n'est pas affilié à Anthropic.`,
+            )}
+          </p>
+        </FaqItem>
+      </div>
+    </section>
+  );
+}
+
+// § 7: the page closes on one secondary call; the hero keeps the only accent-filled button.
+function Closing(props: { publicBaseUrl: string }) {
+  return (
+    <section class="section closing" aria-labelledby="closing-titre">
+      <h2 id="closing-titre">Le prochain brief part de votre Claude.</h2>
+      <Button
+        variant="secondary"
+        href={`${props.publicBaseUrl}/connexion?next=/installer`}
+      >
+        Créer un compte
+      </Button>
+    </section>
+  );
+}
+
 export function LandingPage(props: {
   productName: string;
   publicBaseUrl: string;
+  // Whether invitation by link is open (invitationsOpen(env)): the second answer follows it.
+  invitationsOpen: boolean;
+  freePlanConfirmed?: boolean;
 }) {
   const { productName, publicBaseUrl } = props;
+  const freePlanConfirmed = props.freePlanConfirmed ?? FREE_PLAN_CONFIRMED;
   return (
     <SitePage
       title={fr(`${productName} : envoyez un brief d'un Claude à l'autre`)}
@@ -184,6 +306,13 @@ export function LandingPage(props: {
       <Pillars productName={productName} />
       <HowItWorks publicBaseUrl={publicBaseUrl} />
       <Trust productName={productName} publicBaseUrl={publicBaseUrl} />
+      <Questions
+        productName={productName}
+        publicBaseUrl={publicBaseUrl}
+        invitationsOpen={props.invitationsOpen}
+        freePlanConfirmed={freePlanConfirmed}
+      />
+      <Closing publicBaseUrl={publicBaseUrl} />
     </SitePage>
   );
 }
@@ -193,6 +322,7 @@ export async function landingGet(c: Context<{ Bindings: Env }>) {
     <LandingPage
       productName={c.env.PRODUCT_NAME}
       publicBaseUrl={c.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}
+      invitationsOpen={invitationsOpen(c.env)}
     />,
     { status: 200 },
   );
