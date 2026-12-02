@@ -234,3 +234,118 @@ donne 285 extractions sans argument) ; littéraux `${…}` des tests écrits en 
 ## Self-Check passe 2 : PASSED
 
 - Commits 132521f et bba1a46 ancêtres de HEAD ; fichiers modifiés présents.
+
+---
+
+# Passe 3 : aucun jeton de substitution dans une skill partagée
+
+commits : 07bed3b (RED), c7bc25e (GREEN) ; plan_head_before : 1696bf5 ; plan_head_after : c7bc25e
+(avant le commit de documentation).
+
+## Constat
+
+Risque résiduel de la passe 2 : une skill acceptée pouvait contenir « $ARGUMENTS » seul sur une
+ligne, puis une commande, puis « ``` ». Appelée avec l'argument « ```! » (consigne en langage
+naturel de la skill), la substitution de Claude Code fabrique un bloc exécutable. Aucun contrôle
+syntaxique de la ligne du jeton ne peut le voir : l'ouvreur vient de l'appelant.
+
+## Décision (orchestrateur, sécurité d'abord, tranche A)
+
+Une skill partagée par le service n'utilise aucune substitution de Claude Code. Nouvelle règle
+fermée `substitution` : toute occurrence de `$ARGUMENTS` (avec ou sans `[n]`), de `$` suivi d'un
+chiffre ou de `${`, n'importe où dans le fichier (en-tête ou corps), forme brute et NFKC, est
+refusée avec son numéro de ligne. Enregistrée dans STATE.md (`state.add-decision`, phase 9).
+
+## Réalisation
+
+- **`packages/shared/src/skill.ts`** : `SKILL_RULES` gagne `substitution` (17 codes, l'enum de
+  journal `skillRule` en dérive). `hasSubstitutionToken(line)` = `/\$ARGUMENTS|\$\d|\$\{/` sur la
+  ligne, puis sur sa forme NFKC si elle diffère (« ＄ARGUMENTS », « ＄ＡＲＧＵＭＥＮＴＳ », « $１ »,
+  « ＄｛…｝ »). Regex sans répétition, donc linéaire ; sensible à la casse comme le remplacement de
+  Claude Code. Étape 9 de `validateSkill`, après `commande_au_chargement` sur tout le fichier : une
+  ligne qui porte un jeton et un accent grave, un tilde ou un « ! » reste refusée en
+  `commande_au_chargement` (contrôles de la passe 2 gardés, redondants et sans effet de bord) ; sinon
+  la première ligne qui porte un jeton est refusée en `substitution`.
+- **`packages/shared/src/skill-scan.ts`** : `execution` sur toute ligne où `hasLoadTimeCommand` ou
+  `hasSubstitutionToken` répond vrai.
+- **Phrases** : web (`read/skill-text.ts`, ligne ajoutée au tableau de 09-UI-SPEC) « la ligne {n}
+  contient une variable de commande ($ARGUMENTS, $1, ${…}) : {produit} n'en accepte aucune dans une
+  skill partagée » ; modèle (`read/model-text.ts`, sans accent grave, même convention que la règle de
+  commande) « la ligne {n} contient une variable de commande (signe dollar suivi de ARGUMENTS, d'un
+  chiffre ou d'une accolade) : {produit} n'en accepte aucune dans une skill partagée ». La liste « Ce
+  que {produit} refuse » de `/skills/envoyer` la reprend automatiquement (sans numéro de ligne).
+- **`/securite`** : inchangée. Elle ne décrit pas la syntaxe acceptée (aucune phrase sur
+  `$ARGUMENTS` ni sur les commandes au chargement), donc reste exacte.
+- `installSkill` : inchangé (revalide via `validateSkill`), prouvé par un test.
+
+## Tests
+
+- `skill-model.test.ts`, nouveau bloc « substitution, with the line » : motif résiduel de la passe 2
+  (« Relis ceci : » / « $ARGUMENTS » / « ls -la ~ » / « ``` ») dont le test montre d'abord que la
+  substitution par « ```! » produit une extraction, puis le refus ligne 8 ; `${CLAUDE_SESSION_ID}`,
+  `${CLAUDE_SKILL_DIR}`, `$0`, `$ARGUMENTS[2]`, `$ARGUMENTS`, `$9`, `$12`, `${` non fermé (ligne 7) ;
+  jeton dans la description (ligne 3), dans une description en bloc (ligne 5), dans une valeur de
+  metadata (ligne 5) ; formes NFKC pleine chasse ; ordre (commande sur tout le fichier d'abord, puis
+  le premier jeton, en-tête compris) ; dollars qui ne sont pas des jetons toujours acceptés
+  (« 5 $ », « $ seul », `$nom`, `$a1`, « $ ARGUMENTS », `US$`, `$$`, `$-1`, « { $ } »).
+- **Propriété simplifiée** (« an accepted skill yields no extraction under any argument set ») :
+  X01 de Claude Code 2.1.42 copié tel quel, 21 jeux d'arguments (vide, mots, « ! », « ` », « ``` »,
+  « ```! », « ~~~ », « !`id` », retours à la ligne, et désormais des arguments avec « $ » :
+  `$ARGUMENTS`, `$1 $2`, `${CLAUDE_SESSION_ID}`, `` $&$`$' ``, « ```! $0 »). Corpus : 13 préfixes ×
+  13 jetons (dont `${`, `＄ARGUMENTS`, `＄１`) × 12 suffixes, 3 000 chaînes à graine fixe, et la copie
+  de chaque texte où les jetons sont remplacés par un mot. Exigences : tout texte qui porte un jeton
+  (brut ou NFKC) est refusé (`commande_au_chargement` ou `substitution`) ; pour tout texte accepté et
+  tout jeu d'arguments, la partie skill ressort octet pour octet, le seul ajout est la ligne
+  « ARGUMENTS: … » de Claude Code, et aucune commande extraite ne commence dans la partie skill.
+  Seuils : plus de 2 000 refus, plus de 300 textes acceptés, et au moins une commande de l'appelant
+  vue dans la ligne « ARGUMENTS: » (la frontière que trace la propriété).
+- `skill-scan.test.ts` : `execution` sur `$ARGUMENTS`, `$ARGUMENTS[2]`, `$0`,
+  `${CLAUDE_SESSION_ID}`, `＄ARGUMENTS`.
+- `skill-install.test.ts` : skill semée `delivered` avec « $ARGUMENTS » seul sur une ligne, puis
+  « ls -la ~ » et « ``` » → `installSkill` renvoie `{ kind: "invalid" }`, aucune installation, message
+  toujours `delivered`.
+- `skill-tracer.test.ts` : refus par l'outil `share_skill` avec la phrase modèle exacte et
+  `skillRule: "substitution"` dans le journal. `model-text.test.ts` : la phrase respecte le contrat
+  (pas d'accent grave) et son texte exact. `log.test.ts` : l'enum accepte le nouveau code (boucle
+  existante sur `SKILL_RULES`).
+
+### Tests existants modifiés délibérément
+
+1. `skill-model.test.ts` « lists the sixteen rule codes… » → « seventeen », `substitution` ajouté.
+2. `skill-model.test.ts` « still accepts the arguments on a line without a backtick, a tilde or a
+   bang » → « refuses the arguments even on a line without… (substitution) » : « Utilise $ARGUMENTS
+   comme sujet du brief. », « Le premier argument $0, puis $ARGUMENTS[1] et $2. »,
+   « Session ${CLAUDE_SESSION_ID} » (ligne 7) et le bloc ```text contenant `$ARGUMENTS` (ligne 8)
+   sont désormais refusés ; « Prix : 5 $, bravo ! » reste accepté.
+3. `skill-model.test.ts` propriété de la passe 2 (« refuses whatever Claude Code would extract after
+   its argument substitution », copie suivie par provenance) → remplacée par la propriété simplifiée
+   ci-dessus.
+4. `skill-scan.test.ts` : « Utilise $ARGUMENTS comme sujet du brief » passe de la liste négative à
+   la liste positive `execution` ; nouvelle ligne négative « Prix : 5 $, une variable $nom ».
+5. `skill-core.test.ts` : 18 codes avec `pas_skill_md`, phrase attendue de `substitution` ajoutée.
+
+Vérifications : `pnpm -r --workspace-concurrency=1 run test` (139 fichiers, 3 558 tests vitest et
+92 tests node, 0 échec), `pnpm -r run typecheck` (OK), `pnpm exec biome check .` (0 erreur,
+0 avertissement, 4 infos préexistantes hors périmètre), `bash apps/server/scripts/smoke-local.sh`
+(SMOKE OK et SMOKE PUBLIC OK du premier coup). Aucun déploiement, aucune commande distante,
+`wrangler.jsonc` intact.
+
+## Écarts
+
+Aucun sur le fond. Formulation : la phrase web suggérée (« Ligne {n} : les variables … ne sont pas
+acceptées … ») est adaptée au format du tableau existant (phrase sans préfixe, commençant par
+« la ligne {n} », la surface ajoute « Skill refusée : » et la majuscule). La propriété n'exige pas
+« aucune extraction » au sens littéral pour des arguments non vides : Claude Code ajoute la ligne
+« ARGUMENTS: {arguments} » à toute skill sans jeton, si bien qu'un appelant qui passe « !`id` » fait
+extraire sa propre commande quelle que soit la skill. La propriété exige qu'aucune extraction ne
+commence dans le texte de la skill, qui ressort intact.
+
+## Risque restant
+
+- La ligne « ARGUMENTS: » ajoutée par Claude Code peut porter une commande fournie par l'appelant :
+  hors du texte de la skill, indépendante de la skill, donc hors de portée de la validation.
+- Skills déjà installées sous une règle plus ancienne : échouent fermé (voir passe 1).
+
+## Self-Check passe 3 : PASSED
+
+- Commits 07bed3b et c7bc25e ancêtres de HEAD ; fichiers modifiés présents.
