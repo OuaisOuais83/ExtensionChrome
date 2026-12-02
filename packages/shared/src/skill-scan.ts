@@ -3,12 +3,13 @@
 // number of the line and a code of a closed list. It never returns a verdict, a score or a safe
 // mark, and never quotes the text: a skill with no flag can still be dangerous, and the page that
 // shows the flags says so (UI-SPEC D136). Flags are computed at display time from the opened text;
-// nothing is stored. Pure function, no dependency, erasable TypeScript only.
+// nothing is stored. Pure function, no dependency outside this package, erasable TypeScript only.
 //
 // Cost: the text is bounded to 100 000 bytes by validateSkill before it is ever scanned, every
 // pattern below is linear or bounded (no nested unbounded repetition), a line is folded once, and
 // a (line, code) pair is reported once so the work stops at the first match of a pattern.
 import { splitLines } from "./line-diff.ts";
+import { hasLoadTimeCommand } from "./skill.ts";
 
 // The closed list of codes, in the order flags of one line are reported. The labels shown to the
 // reader are in the page copy (09-UI-SPEC « Flag labels »), one per code.
@@ -178,6 +179,12 @@ export function scanSkill(text: string): SkillFlag[] {
     }
     if (INVISIBLE.test(line)) {
       found.add("invisible");
+    }
+    // A command run when the skill loads (```! or !`, anywhere on the line, even a two-character
+    // one): the same test as the load-time command rule of validateSkill, on the raw line. Defence in
+    // depth for the preview, since validateSkill refuses such a text before any page shows it.
+    if (hasLoadTimeCommand(line)) {
+      found.add("execution");
     }
     if (line.length >= 3) {
       const folded = fold(line);

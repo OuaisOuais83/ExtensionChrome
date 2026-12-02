@@ -29,7 +29,11 @@ import {
   invitationsOpen,
   legalValues,
 } from "../core/invite/config.ts";
-import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
+import {
+  fmtDuration,
+  PENDING_TTL_MS,
+  TAINT_TTL_MS,
+} from "../core/policy/egress.ts";
 import { MESSAGE_TTL_MS } from "../core/send-message.ts";
 import { Card } from "../ui/components.tsx";
 import { fr, type NavState, Page, renderPage } from "../ui/page.tsx";
@@ -83,6 +87,9 @@ function invitationsSection(env: SecuriteEnv): Section {
 function skillsSection(env: SecuriteEnv): Section {
   const product = env.PRODUCT_NAME;
   const lifetime = fmtDuration(MESSAGE_TTL_MS);
+  // How long one held request stays confirmable (the rule itself has no time limit): the runtime
+  // constant, never a literal.
+  const pending = fmtDuration(PENDING_TTL_MS);
   return {
     title: "Skills reçues",
     id: "skills",
@@ -90,7 +97,7 @@ function skillsSection(env: SecuriteEnv): Section {
       `Une skill est un fichier d'instructions, SKILL.md, que votre Claude peut suivre dans vos conversations sans vous redemander. Un contact confirmé peut vous en envoyer une ; ${product} ne l'installe jamais à votre place.`,
       `Avant toute installation, vous lisez le texte de la skill tel qu'il est écrit, en texte brut, sur une page web de ce service, avec l'adresse e-mail vérifiée de l'expéditeur et l'empreinte du fichier. ${product} n'affiche pas la skill mise en forme et n'exécute rien de ce qu'elle contient. Avant l'installation, votre Claude ne voit que des informations produites par le service (l'adresse e-mail vérifiée de l'expéditeur, la date et la taille) et le nom que l'expéditeur a lui-même choisi, présenté comme non vérifié, jamais le texte de la skill. Aucun outil du service ne permet d'installer, d'activer ou d'accepter une skill : vous l'installez vous-même sur le web, puis vous importez le fichier .zip dans votre Claude.`,
       `Chaque envoi d'une skill est confirmé par son expéditeur sur une page web avant de partir : il y voit le texte exact et l'empreinte SHA-256 du fichier, calculée par ${product}.`,
-      "Tant qu'une skill reçue est installée sur votre compte, chaque envoi demandé par votre Claude (brief, réponse, invitation, skill) reste en attente jusqu'à ce que vous le confirmiez sur une page web de ce service, à toute heure et sans limite de durée. Aucun outil du service ne peut donner cette confirmation. Cette règle prend fin quand vous avez marqué chaque skill reçue comme retirée de votre Claude, sur la page de la skill ; le retrait par l'expéditeur ne la lève pas.",
+      `Tant qu'une skill reçue est installée sur votre compte, chaque envoi demandé par votre Claude (brief, réponse, invitation, skill) est retenu : il ne part que si vous le confirmez sur une page web de ce service dans les ${pending} qui suivent la demande ; passé ce délai, la demande expire sans rien envoyer. Cette règle s'applique à toute heure, sans limite de durée. Aucun outil du service ne peut donner cette confirmation. Cette règle prend fin quand vous avez marqué chaque skill reçue comme retirée de votre Claude, sur la page de la skill ; le retrait par l'expéditeur ne la lève pas.`,
       `Quand vous installez une skill, nous gardons une copie chiffrée de son texte, avec une clé propre, pour que vous puissiez télécharger de nouveau le fichier .zip et comparer une nouvelle version, même après les ${lifetime} de validité du message. Cette copie est effacée, avec le message d'origine de la skill, quand vous marquez la skill comme retirée de votre Claude ou quand vous installez une version qui la remplace. Elle disparaît aussi avec votre compte s'il est supprimé.`,
       "L'expéditeur peut retirer une skill qu'il a envoyée, même installée ou lue. Son message est alors effacé chez nous immédiatement. Si vous l'aviez installée, vous recevez un e-mail qui ne contient que son adresse e-mail vérifiée, la date d'envoi et un lien vers la page de la skill. Nous gardons votre copie jusqu'à ce que vous la marquiez retirée de votre Claude, pour vous montrer laquelle désactiver ; le téléchargement du fichier est alors coupé.",
       "Ce que ces règles ne couvrent pas, pour une skill :",

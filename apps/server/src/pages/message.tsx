@@ -246,6 +246,14 @@ const SKILL_COPY = {
     heading: "Skill refusée",
     body: "Vous avez refusé cette skill. Elle reste fermée : elle ne peut plus être installée.",
   },
+  // A delivered skill whose text no longer passes the shared rule (a message delivered under an
+  // older, weaker load-time command rule): never shown, never installed, still refusable.
+  invalid: {
+    heading: "Cette skill ne peut pas être installée",
+    body: (product: string) =>
+      `Son texte ne respecte pas les règles des skills de ${product} : il contient par exemple une commande que Claude lancerait au chargement de la skill. Rien n'a été installé. Vous pouvez la refuser pour la fermer.`,
+    action: "Refuser cette skill",
+  },
   installed: {
     heading: "Skill installée",
     body: "Cette skill a été installée depuis cette page. Le fichier et les étapes d'import se trouvent sur la page de la skill installée.",
@@ -825,6 +833,23 @@ function unavailable(c: Ctx): Promise<Response> {
   });
 }
 
+// The refusal of a skill that fails the shared rule (422): fixed copy only, never a character of the
+// text, and the one action is the existing same-origin refusal of the message.
+function invalidSkill(c: Ctx, id: string): Promise<Response> {
+  return renderStatus(400, c.env.PRODUCT_NAME, {
+    shell: "app",
+    nav: SIGNED_IN,
+    activeNav: "messages",
+    httpStatus: 422,
+    copy: {
+      heading: SKILL_COPY.invalid.heading,
+      body: SKILL_COPY.invalid.body(c.env.PRODUCT_NAME),
+      action: SKILL_COPY.invalid.action,
+      actionPost: { path: `/messages/${id}/refuser` },
+    },
+  });
+}
+
 function corrupted(c: Ctx): Promise<Response> {
   return renderStatus(500, c.env.PRODUCT_NAME, {
     shell: "app",
@@ -957,7 +982,10 @@ async function skillPreview(
     return corrupted(c);
   }
   const checked = validateSkill(opened.content.skill.text);
-  if (!checked.ok || checked.skill.text !== opened.canonical) {
+  if (!checked.ok) {
+    return invalidSkill(c, id);
+  }
+  if (checked.skill.text !== opened.canonical) {
     return corrupted(c);
   }
   // The version this skill would replace, if the person installed one from the same sender with the
@@ -1078,6 +1106,10 @@ export async function messageInstallPost(c: Ctx): Promise<Response> {
   if (result.kind === "not_found") {
     logInstall("not_found");
     return redirect(path, 303);
+  }
+  if (result.kind === "invalid") {
+    logInstall("refused");
+    return invalidSkill(c, id);
   }
   logInstall("failed");
   return corrupted(c);

@@ -346,29 +346,60 @@ function isReservedName(value: string): boolean {
   );
 }
 
-// A line whose first non-blank characters are three or more backticks or tildes followed by
-// optional spaces and a bang: a fenced block run at load time.
-function opensBangFence(line: string): boolean {
+// A command Claude Code runs when the skill loads (security review, finding HIGH of 2026-12-02). Its
+// CLI extracts a block with /```!\s*\n?([\s\S]*?)\n?```/g and an inline command with
+// /(?<!\w|\$|`)!`([^`]+)`/g, with no line anchor: a fence in a list item, a quote, the middle of a
+// sentence or a single line runs as well as one at the start of a line. A match of either pattern
+// holds « ```! » or « !` » on one line (the canonical text has LF only and neither form spans a
+// line), so refusing every line that holds one is a superset of what the two patterns extract. The
+// rule is wider still: a run of three backticks or tildes followed, after any spaces (Unicode ones
+// included) or format characters, by a bang, anywhere on the line; and the same tests on the NFKC
+// form of the line, so a full-width bang or backtick (U+FF01, U+FF40) is refused too. Linear: each
+// character is read a bounded number of times (the blank run after a fence is skipped once, from the
+// end of the fence run), on the line and on its NFKC form.
+const BLANK_RUN = /[\s\p{Cf}]*/uy;
+
+function fenceThenBang(line: string): boolean {
   let index = 0;
-  while (line[index] === " " || line[index] === "\t") {
-    index += 1;
+  while (index < line.length) {
+    const fence = line[index];
+    if (fence !== "`" && fence !== "~") {
+      index += 1;
+      continue;
+    }
+    let run = 0;
+    while (line[index] === fence) {
+      run += 1;
+      index += 1;
+    }
+    if (run < 3) {
+      continue;
+    }
+    BLANK_RUN.lastIndex = index;
+    BLANK_RUN.exec(line);
+    const after = BLANK_RUN.lastIndex;
+    if (line[after] === "!") {
+      return true;
+    }
+    // The blank run holds no fence character: the scan resumes after it.
+    index = Math.max(index, after);
   }
-  const fence = line[index];
-  if (fence !== "`" && fence !== "~") {
-    return false;
+  return false;
+}
+
+function holdsLoadCommand(line: string): boolean {
+  return line.includes("```!") || line.includes("!`") || fenceThenBang(line);
+}
+
+// True when one line of a skill holds a command run at load time, in any of the forms above. Shared
+// with scanSkill, which flags such a line on the preview (defence in depth: validateSkill refuses
+// the text first).
+export function hasLoadTimeCommand(line: string): boolean {
+  if (holdsLoadCommand(line)) {
+    return true;
   }
-  let run = 0;
-  while (line[index] === fence) {
-    run += 1;
-    index += 1;
-  }
-  if (run < 3) {
-    return false;
-  }
-  while (line[index] === " ") {
-    index += 1;
-  }
-  return line[index] === "!";
+  const folded = line.normalize("NFKC");
+  return folded !== line && holdsLoadCommand(folded);
 }
 
 // The first failing rule wins, in this order: encodage, trop_gros, controle, vide, entete_absent,
@@ -615,7 +646,7 @@ export function validateSkill(input: string): SkillValidation {
   // 8. A command run when the skill loads, anywhere in the file (header and body alike).
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] as string;
-    if (line.includes("!`") || opensBangFence(line)) {
+    if (hasLoadTimeCommand(line)) {
       return refuse("commande_au_chargement", index + 1);
     }
   }

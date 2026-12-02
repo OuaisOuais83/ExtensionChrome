@@ -48,6 +48,10 @@ export type InstallResult =
   // An unknown id, a stranger, the sender, a message that is not a skill, a recalled or expired one:
   // one answer for all of them, so the route is no oracle.
   | { kind: "not_found" }
+  // The opened text no longer passes validateSkill (a message delivered under an older, weaker rule,
+  // or a row written without the parser): nothing is installed, the message stays delivered and can
+  // still be refused (security review, finding HIGH of 2026-12-02).
+  | { kind: "invalid" }
   // The text could not be opened or did not match its hash, or the write failed: nothing changed.
   | { kind: "failed" };
 
@@ -85,17 +89,20 @@ export async function installSkill(
     return { kind: "failed" };
   }
 
-  // The previous version of this skill, by the same sender and with the same validated name (S14):
-  // it is replaced in the very batch that installs this one. A text that does not validate has no
-  // name to compare; it is installed as it always was and replaces nothing.
+  // Defence in depth: the opened canonical text must pass the shared rule of today, whatever rule it
+  // was delivered under, and be its own canonical form. A text that fails is never installed.
   const checked = validateSkill(opened.canonical);
-  const previous = checked.ok
-    ? await findPreviousInstall(db, ring, {
-        recipientId,
-        messageId,
-        name: checked.skill.name,
-      })
-    : null;
+  if (!checked.ok || checked.skill.text !== opened.canonical) {
+    return { kind: "invalid" };
+  }
+
+  // The previous version of this skill, by the same sender and with the same validated name (S14):
+  // it is replaced in the very batch that installs this one.
+  const previous = await findPreviousInstall(db, ring, {
+    recipientId,
+    messageId,
+    name: checked.skill.name,
+  });
 
   const installId = newInstallId();
   try {
