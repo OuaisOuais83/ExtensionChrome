@@ -37,6 +37,10 @@ export interface SentRow {
   expiresAt: number;
   contentSha256: string;
   recallable: boolean;
+  // The message this one answers (plan 08-04); null for a brief. The creation time of that message
+  // when the sender received it from this recipient, null when it is no longer such a message.
+  replyToId: string | null;
+  replyParentCreatedAt: number | null;
 }
 
 interface SentDbRow {
@@ -53,6 +57,8 @@ interface SentDbRow {
   recalled_at: number | null;
   expires_at: number;
   content_sha256: string;
+  reply_to_id: string | null;
+  parent_created_at: number | null;
 }
 
 // The contact row of the sender for the recipient, active only: an ended contact keeps its
@@ -60,11 +66,13 @@ interface SentDbRow {
 const SENT_QUERY = `SELECT m."id" AS id, u."email" AS recipient_email, u."name" AS recipient_name,
           (c.contact_user_id IS NOT NULL) AS recipient_active, m.state, m.created_at,
           m.size_chars, m.accepted_at, m.refused_at, m.read_at, m.recalled_at, m.expires_at,
-          m.content_sha256
+          m.content_sha256, m.reply_to_id, p.created_at AS parent_created_at
      FROM message m
      JOIN "user" u ON u."id" = m.recipient_id
      LEFT JOIN contact c ON c.owner_id = m.sender_id AND c.contact_user_id = m.recipient_id
-                        AND c.status = 'active'`;
+                        AND c.status = 'active'
+     LEFT JOIN message p ON p."id" = m.reply_to_id
+                        AND p.recipient_id = m.sender_id AND p.sender_id = m.recipient_id`;
 
 function toSentRow(row: SentDbRow, now: number): SentRow {
   const recipientActive = row.recipient_active === 1;
@@ -83,6 +91,8 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
     expiresAt: row.expires_at,
     contentSha256: row.content_sha256,
     recallable: isRecallable(row, now),
+    replyToId: row.reply_to_id,
+    replyParentCreatedAt: row.parent_created_at,
   };
 }
 

@@ -22,6 +22,7 @@ import {
   NOT_FOUND_TEXT,
   notAcceptedText,
   pageOutOfRangeText,
+  replyHeaderLine,
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../../read/model-text.ts";
@@ -84,6 +85,23 @@ async function senderOf(
   return row?.sender_id ?? null;
 }
 
+// The creation time of the message a reply answers, only when the reader sent it to the sender of
+// the reply (both people in the WHERE); null when it is gone or not such a message.
+async function parentCreatedAt(
+  db: D1Database,
+  parentId: string,
+  readerId: string,
+  replierId: string,
+): Promise<number | null> {
+  const row = await db
+    .prepare(
+      "SELECT created_at FROM message WHERE id = ?1 AND sender_id = ?2 AND recipient_id = ?3",
+    )
+    .bind(parentId, readerId, replierId)
+    .first<{ created_at: number }>();
+  return row?.created_at ?? null;
+}
+
 function sumReports(a: Report, b: Report): Report {
   return {
     invisibleRemoved: a.invisibleRemoved + b.invisibleRemoved,
@@ -138,11 +156,13 @@ export async function openMessageStep(
 
   // Taint first. Nothing below runs, and no byte of the message exists in this call, unless the
   // read is recorded.
+  let senderId: string;
   try {
     const sender = await senderOf(db, args.id, userId);
     if (sender === null) {
       return failure(NOT_FOUND_TEXT, "not_found");
     }
+    senderId = sender;
     await markTainted(db, userId, sender, now);
   } catch {
     return failure(TAINT_FAILED_TEXT, "taint_failed");
@@ -156,6 +176,26 @@ export async function openMessageStep(
   }
   if (!opened.ok || opened.recomputedSha256 !== meta.contentSha256) {
     return failure(NOT_FOUND_TEXT, "failed");
+  }
+  // A reply has no title: its envelope prints no « Titre : » line and carries one header sentence
+  // naming the message of the reader that it answers (ids and dates only, plan 08-04). The parent
+  // is read before the mark, so a failed lookup marks nothing and returns nothing.
+  const reply = opened.content.kind === "reply" ? opened.content.reply : null;
+  let replyLine: string | undefined;
+  if (reply !== null) {
+    try {
+      replyLine = replyHeaderLine({
+        parentId: reply.replyTo,
+        parentCreatedAt: await parentCreatedAt(
+          db,
+          reply.replyTo,
+          userId,
+          senderId,
+        ),
+      });
+    } catch {
+      return failure(NOT_FOUND_TEXT, "failed");
+    }
   }
   // The mark is the gate (UI-SPEC D52, decision P7): the content is in memory but no page of it
   // is built, and none is returned, unless this conditional UPDATE changed a row. A recall that
@@ -177,15 +217,9 @@ export async function openMessageStep(
   // web page keep the sender's original.
   const slice = slicePage(bodyOf(opened.canonical), pages, part);
   const cleanBody = sanitizeForModel(slice);
-  // A reply has no title: until plan 08-04 gives it its own envelope, the first line of its
-  // canonical text (« Réponse au message <id> ») stands in.
   const cleanTitle =
-    part === 1
-      ? sanitizeForModel(
-          opened.content.kind === "brief"
-            ? opened.content.brief.title
-            : (opened.canonical.split("\n", 1)[0] ?? "").replace(/^# /, ""),
-        )
+    part === 1 && opened.content.kind === "brief"
+      ? sanitizeForModel(opened.content.brief.title)
       : null;
   const common = {
     productName: deps.productName,
@@ -196,7 +230,8 @@ export async function openMessageStep(
     page: part,
     pages,
     sha256: meta.contentSha256,
-    title: cleanTitle?.text ?? "",
+    title: reply === null ? (cleanTitle?.text ?? "") : null,
+    replyLine,
     report: cleanTitle
       ? sumReports(cleanTitle.report, cleanBody.report)
       : cleanBody.report,

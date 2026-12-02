@@ -61,6 +61,9 @@ const RowSchema = z
     recalledAt: Timestamp.nullable(),
     expiresAt: Timestamp,
     recallable: z.boolean(),
+    // The message answered: only its id reaches the sentence (plan 08-04).
+    replyToId: z.string().regex(MESSAGE_ID_PATTERN).nullable(),
+    replyParentCreatedAt: Timestamp.nullable(),
   })
   .refine((row) => {
     switch (row.state) {

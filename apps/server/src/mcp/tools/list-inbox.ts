@@ -1,7 +1,8 @@
 // list_inbox (plan 04-03, RECV-04 and RECV-03): « lis mes messages ». The list is server metadata
 // only: the opaque identifier, the verified e-mail of the sender, the reception date, the size and
 // the state. No title, no preview, no text for any state, and no query below selects the payload
-// column or the Vault. A sender-chosen name appears only through safeDisplayName, in its labelled
+// column or the Vault. A reply row adds one server sentence naming the message it answers (an id and
+// a date, plan 08-04). A sender-chosen name appears only through safeDisplayName, in its labelled
 // sentence. The tool writes nothing (decision R8). What it showed is stamped as « signalled » by the
 // wrapper in register.ts, after this handler has read (plan 04.1-02, research Pitfall 15 and A14):
 // the handler only reports the ids it listed (ToolStep.signalled) and so stays read-only.
@@ -51,6 +52,13 @@ const RowSchema = z.strictObject({
   size_chars: z.number().int().positive(),
   state: z.enum(["delivered", "accepted", "read"]),
   reminded_at: z.number().int().positive().nullable(),
+  // The message this one answers, and the creation time of that message when it is one the reader
+  // sent to this sender (null otherwise): the thread sentence is built from these two only.
+  reply_to_id: z
+    .string()
+    .regex(/^msg_[A-Za-z0-9_-]{22}$/)
+    .nullable(),
+  parent_created_at: z.number().int().positive().nullable(),
   total: z.number().int().nonnegative(),
 });
 
@@ -91,8 +99,11 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
   const result = await db
     .prepare(
       `SELECT m."id" AS id, u."email" AS sender_email, u."name" AS sender_name,
-              m.created_at, m.size_chars, m.state, m.reminded_at, COUNT(*) OVER () AS total
+              m.created_at, m.size_chars, m.state, m.reminded_at, m.reply_to_id,
+              p.created_at AS parent_created_at, COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
+         LEFT JOIN message p ON p."id" = m.reply_to_id
+                            AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
         WHERE m.recipient_id = ?1
           AND m.state IN ('delivered', 'accepted', 'read')
           AND m.expires_at > ?2
@@ -119,6 +130,13 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
       sizeChars: row.size_chars,
       state: row.state,
       remindedAt: row.reminded_at,
+      replyTo:
+        row.reply_to_id === null
+          ? null
+          : {
+              parentId: row.reply_to_id,
+              parentCreatedAt: row.parent_created_at,
+            },
     });
   }
   // The user's own switch: the listing says so on its first line. A preference that cannot be read
