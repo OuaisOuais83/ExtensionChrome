@@ -66,7 +66,7 @@ const BODY_FIELDS: readonly (keyof Brief)[] = [
 
 // C0 except tab (0x09) and line feed (0x0A), DEL and the C1 range. Format characters (bidi
 // controls, zero-width, tags) are deliberately not here: the page marks them visibly (03-08).
-function hasControlCharacter(text: string): boolean {
+export function hasControlCharacter(text: string): boolean {
   for (let index = 0; index < text.length; index += 1) {
     const unit = text.charCodeAt(index);
     if (
@@ -79,7 +79,7 @@ function hasControlCharacter(text: string): boolean {
   return false;
 }
 
-function codePointLength(text: string): number {
+export function codePointLength(text: string): number {
   let count = 0;
   for (const _ of text) {
     count += 1;

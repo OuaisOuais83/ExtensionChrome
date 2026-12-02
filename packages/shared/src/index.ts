@@ -13,6 +13,20 @@ export {
 export { CONFIDENTIALITY_STATEMENT_FR } from "./confidentiality.ts";
 export type { TextMeasurement } from "./measure.ts";
 export { measureText } from "./measure.ts";
+export type {
+  MessageContent,
+  ReplyContent,
+  ReplyRefusal,
+} from "./reply.ts";
+export {
+  canonicalContent,
+  canonicalReplyMarkdown,
+  canonVersionOf,
+  REPLY_CANON_VERSION,
+  REPLY_LIMITS,
+  sealedPayloadOf,
+  validateReply,
+} from "./reply.ts";
 export {
   findLastMarker,
   generateSpikeCorpus,

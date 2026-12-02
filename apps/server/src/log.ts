@@ -27,6 +27,10 @@ import { emitAllowed } from "./console-guard.ts";
 // invitation_config) and closed-enum or integer fields. Never a link token, a backup code, an
 // invited address, a hint, an invitation or message id, or a name in a phase-6 event: the
 // token-bearing paths fold into their template and a count says how many rows, never which.
+//
+// Phase 8 (plan 08-01) adds the reply to the send event: sendKind (brief | reply) and two refusal
+// outcomes (refused_reply_unavailable, refused_reply_not_accepted). Closed enums only, never an
+// id, a size or any text; the thread link and the reply text never reach a log line.
 export const ROUTE_TEMPLATES = [
   "/",
   "/authorize",
@@ -201,9 +205,14 @@ export const LogEventSchema = z.strictObject({
       "refused_invalid",
       "refused_conflict",
       "refused_account",
+      "refused_reply_unavailable",
+      "refused_reply_not_accepted",
       "failed",
     ])
     .optional(),
+  // Phase 8 (plan 08-01): which kind of message a message_send event is about. Closed enum: never
+  // an id, a size or any text.
+  sendKind: z.enum(["brief", "reply"]).optional(),
   messageDecision: z
     .enum(["accepted", "refused", "already_decided"])
     .optional(),
