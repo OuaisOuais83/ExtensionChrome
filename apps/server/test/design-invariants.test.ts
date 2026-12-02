@@ -379,6 +379,16 @@ describe("D100 invariant 3c: the inline name badge sits on the line", () => {
   });
 });
 
+// Review pass 2 nice-to-have (2026-12-02): with « · N caractères » kept together, the line of an
+// invitation row broke inside its date (« … 2026 à / 03:06 »). A date of a list row never splits;
+// the words before it and the « · » segment after it wrap around it.
+describe("a date in a list row never splits", () => {
+  it("keeps the time element of .row-meta on one line", async () => {
+    const rules = rulesOf(await stylesheet());
+    expect(lastValue(rules, ".row-meta time", "white-space")).toBe("nowrap");
+  });
+});
+
 // Review pass 2 nice-to-have (2026-12-02): at 375 px the second line of « Écrit par …, contenu non
 // vérifié » wrapped under the icon. The band hangs the icon: every line of the text starts after it.
 describe("the label band hangs its icon", () => {
