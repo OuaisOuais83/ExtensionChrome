@@ -268,6 +268,68 @@ describe("the quiet nav (D111)", () => {
   });
 });
 
+// Review fix 3 (2026-12-02): the app nav wrapped onto two rows at 1440 px and three at 375 px, and
+// the hairline before « Se déconnecter » could start a row. The header and the footer now use the
+// landing frame (wrap--wide: logo left, nav right when it fits), and the items form ONE row that
+// never wraps: it scrolls sideways inside the nav when the screen is too narrow. The D47 item set
+// and order and the D111 hairline are kept (locked decisions); a row that cannot wrap cannot
+// orphan the hairline.
+describe("one header frame, one row of items (review fix 3)", () => {
+  for (const [label, path, signedIn] of [
+    ["signed out", "/securite", false],
+    ["signed in", "/securite", true],
+    ["focus shell", "/connexion", false],
+  ] as const) {
+    it(`${label}: header and footer sit in the wide landing frame`, async () => {
+      const html = await get(path, signedIn ? cookie : undefined);
+      expect(
+        html.includes(
+          '<header class="site-header"><div class="wrap wrap--wide">',
+        ),
+      ).toBe(true);
+      expect(
+        html.includes(
+          '<footer class="site-footer"><div class="wrap wrap--wide">',
+        ),
+      ).toBe(true);
+      // The content keeps its 40 rem reading column.
+      expect(
+        html.includes('<main id="contenu" tabindex="-1"><div class="wrap">'),
+      ).toBe(true);
+    });
+  }
+
+  it("never wraps the items: the nav sizes to its content, shrinks and scrolls", () => {
+    const nav = ruleBody(stylesheet, ".nav");
+    expect(has(nav, "flex: 0 1 auto")).toBe(true);
+    expect(has(nav, "min-width: 0")).toBe(true);
+    expect(has(nav, "overflow-x: auto")).toBe(true);
+    expect(has(nav, "100%")).toBe(false);
+    const list = ruleBody(stylesheet, ".nav ul");
+    expect(has(list, "flex-wrap: nowrap")).toBe(true);
+    expect(has(list, "flex-wrap: wrap")).toBe(false);
+    // Text 24 px apart: 8 px of gap plus 8 px of padding on each side of every item.
+    expect(has(list, "column-gap: var(--space-2)")).toBe(true);
+    expect(
+      has(ruleBody(stylesheet, ".nav a"), "padding-inline: var(--space-2)"),
+    ).toBe(true);
+    expect(
+      has(
+        ruleBody(stylesheet, ".nav .btn--link"),
+        "padding-inline: var(--space-2)",
+      ),
+    ).toBe(true);
+  });
+
+  it("draws the focus ring inside the scrolling nav so it is never clipped", () => {
+    const ring =
+      /\.nav a:focus-visible,\s*\.nav \.btn--link:focus-visible\s*\{([^}]*)\}/.exec(
+        withoutComments(stylesheet),
+      )?.[1] ?? null;
+    expect(has(ring, "outline-offset: calc(var(--ring-w) * -1)")).toBe(true);
+  });
+});
+
 describe("the footer (D108, B7, T-07-12)", () => {
   it("default environment: sentence, then the links row with the security link only, then the theme form", async () => {
     const html = await get("/securite");
