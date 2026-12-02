@@ -6,38 +6,48 @@
     {
       "number": "1",
       "name": "Spike de plateforme et choix fondateurs",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "2",
       "name": "Compte et connecteur",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "3",
       "name": "Envoi de brief entre contacts",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "4",
       "name": "Lecture dans Claude sans danger",
-      "status": "in_progress"
+      "status": "complete"
+    },
+    {
+      "number": "04.1",
+      "name": "Notifications sans e-mail",
+      "status": "complete"
     },
     {
       "number": "5",
       "name": "Suivi, rappel et blocage",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "6",
       "name": "Invitation par lien magique",
-      "status": "in_progress"
+      "status": "complete"
+    },
+    {
+      "number": "7",
+      "name": "Identité visuelle et page d'accueil",
+      "status": "complete"
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step (verify)",
-    "reason": "Phase 8 of 8 · 0% · ready to verify"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-12-02T02:25:03.110Z"
+  "updated_at": "2026-12-02T13:23:50.467Z"
 }

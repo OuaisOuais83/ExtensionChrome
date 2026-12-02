@@ -60,6 +60,10 @@ human_verification:
   - test: "Relecture juridique de la mention de la page du lien et de /securite#invitations ; renseigner LEGAL_RESPONSABLE et LEGAL_CONTACT_RGPD ; appliquer les migrations distantes 0013 et 0014 avant le code ; poser INVITATION_SECRET (wrangler secret) ; seulement ensuite INVITATIONS_ENABLED = \"true\""
     expected: "Le contrôle de configuration refuse le drapeau ouvert tant qu'une valeur légale est vide ; en production, l'ouverture suit la relecture"
     why_human: "Décision et action du porteur et d'un juriste ; le drapeau reste « false » d'ici là (aucune commande distante n'a été lancée par cette vérification)"
+audit_acknowledged:
+  milestone: v1.0
+  at: 2026-12-02
+  status: human_needed
 ---
 
 # Phase 6 : Vérification de « Invitation par lien magique »

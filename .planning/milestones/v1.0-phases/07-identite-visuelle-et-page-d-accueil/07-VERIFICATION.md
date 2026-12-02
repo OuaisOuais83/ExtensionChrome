@@ -53,6 +53,10 @@ human_verification:
   - test: "Valeurs LEGAL_* fournies, puis routage de hopbrief.com et www (07-USER-SETUP.md, étapes 1 à 9)"
     expected: "check-site.ts https://hopbrief.com --publish --www https://www.hopbrief.com affiche SITE OK ; /mcp de l'apex répond 404 ; www redirige vers l'apex ; le connecteur app.hopbrief.com/mcp est inchangé depuis Claude"
     why_human: "Identité éditoriale du porteur et routage de production réservés (orchestrateur) ; l'apex n'est volontairement pas routé tant que les quatre valeurs sont vides"
+audit_acknowledged:
+  milestone: v1.0
+  at: 2026-12-02
+  status: human_needed
 ---
 
 # Phase 7 : Identité visuelle et page d'accueil, rapport de vérification

@@ -1,3 +1,10 @@
+---
+audit_acknowledged:
+  milestone: v1.0
+  at: 2026-12-02
+  status: unknown
+---
+
 # Quick : « Ouvrir dans Claude » (2026-12-01)
 
 Décision du propriétaire : réduire la friction de lecture à « clic, Entrée ».
