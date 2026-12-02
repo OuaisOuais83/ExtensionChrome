@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 07
 current_phase_name: Identité visuelle et page d'accueil
 status: executing
-stopped_at: Completed 07-08-PLAN.md
-last_updated: "2026-12-02T01:43:06.719Z"
+stopped_at: Completed 07-09-PLAN.md
+last_updated: "2026-12-02T01:56:30.256Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 07 execution started
-state_head: 1adec644375b9ecbda442b46bca3be21a2116140
+state_head: d81874adcff0756dd72c66d76592206e825d61ea
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 73
+  completed_plans: 74
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 07 (Identité visuelle et page d'accueil) — EXECUTING
-Plan: 9 of 10
+Plan: 10 of 10
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 07 execution started
 
@@ -129,6 +129,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 7 P06 | 10min | 2 tasks | 10 files |
 | Phase 7 P07 | 13 min | 2 tasks | 6 files |
 | Phase 7 P08 | 25min | 2 tasks | 5 files |
+| Phase 07 P09 | 16 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -300,6 +301,7 @@ Recent decisions affecting current work:
 - [Phase 7]: 07-06: empty tray drawn unfilled so the dashed ghost sheet shows (.empty-figure .fig-line fill none)
 - [Phase 7]: 07-07: demo arrival delays use :nth-of-type(1..3) on .demo-step (the caption paragraph is the first child of Paul's panel); hero-to-mock gap fixed at 64 px; user bubble gets a rule hairline so it shows in the light theme
 - [Phase 7]: 07-08: the Free-plan sentence stays absent from the landing until FREE_PLAN_CONFIRMED is flipped by the PLAT-01 measurement; the confidentiality statement is rendered verbatim
+- [Phase 07]: 07-09: legal values stay owner-only; apex gated three ways (check-site-config routes refusal, visible [À COMPLÉTER] placeholder, check-site.ts --publish); local apex preview uses wrangler --local-upstream localhost:8788
 
 ### Pending Todos
 
@@ -323,6 +325,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T01:43:06.575Z
-Stopped at: Completed 07-08-PLAN.md
+Last session: 2026-12-02T01:56:30.115Z
+Stopped at: Completed 07-09-PLAN.md
 Resume file: None
