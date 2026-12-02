@@ -1264,7 +1264,8 @@ async function main(): Promise<void> {
   });
 
   // 7k5. Phase 8, copy-asset: the copier script is served on the app host, the page that carries a
-  // copy button gets the copy policy (script-src 'self' only), a page without one keeps the page
+  // copy button gets the copy policy (script-src 'self' only, worker-src 'none' since quick task
+  // M1), a page without one keeps the page
   // policy with no script. The policies are written out, not imported from the server.
   await step("copy-asset", async () => {
     const asset = await fetch(`${base}/assets/copier.js`, {
@@ -1282,7 +1283,10 @@ async function main(): Promise<void> {
     const installer = await fetch(`${base}/installer`, { redirect: "manual" });
     const installerHtml = await installer.text();
     const installerPolicy = installer.headers.get("content-security-policy");
-    if (installerPolicy !== `${EXPECTED_PAGE_CSP}; script-src 'self'`) {
+    if (
+      installerPolicy !==
+      `${EXPECTED_PAGE_CSP}; script-src 'self'; worker-src 'none'`
+    ) {
       fail("/installer does not carry the copy policy");
     }
     if (
@@ -1441,11 +1445,13 @@ async function main(): Promise<void> {
       fail(`/messages answered ${messages.status}`);
     }
     // Since phase 8 the page may carry the copy policy (the « Ouvrir dans Claude » field has a copy
-    // button): the page policy, or the page policy plus script-src 'self' and nothing wider.
+    // button): the page policy, or the page policy plus script-src 'self' and worker-src 'none'
+    // (quick task M1) and nothing wider.
     const messagesPolicy = messages.headers.get("content-security-policy");
     if (
       messagesPolicy !== EXPECTED_PAGE_CSP &&
-      messagesPolicy !== `${EXPECTED_PAGE_CSP}; script-src 'self'`
+      messagesPolicy !==
+        `${EXPECTED_PAGE_CSP}; script-src 'self'; worker-src 'none'`
     ) {
       fail(
         "/messages carries a policy that is neither the page nor the copy policy",

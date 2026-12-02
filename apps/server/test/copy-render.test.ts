@@ -54,8 +54,11 @@ const CONTROL = (id: string, what: string) =>
   `<span data-etat="fait" hidden=""><svg`;
 
 describe("CSP_COPY", () => {
-  it("is the page policy plus script-src 'self' and nothing else", () => {
-    expect(CSP_COPY).toBe(`${CSP_PAGE}; script-src 'self'`);
+  // Quick task M1 hardening: worker-src 'none', so that a same-origin script (the notifications
+  // opt-in, the push worker) can never register a service worker from a copy page.
+  it("is the page policy plus script-src 'self' and worker-src 'none', and nothing else", () => {
+    expect(CSP_COPY).toBe(`${CSP_PAGE}; script-src 'self'; worker-src 'none'`);
+    expect(CSP_COPY).toContain("worker-src 'none'");
     expect(CSP_COPY).not.toContain("connect-src");
     expect(CSP_COPY).not.toContain("unsafe");
     expect(CSP_COPY).not.toContain("nonce");

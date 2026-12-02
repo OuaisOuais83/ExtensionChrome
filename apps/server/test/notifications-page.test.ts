@@ -1138,12 +1138,12 @@ describe("every other page", () => {
     expect(signIn.html).not.toContain("<script");
   });
 
-  it("gives /installer, which holds copy buttons, the page policy plus script-src 'self' and the one copier script (plan 08-07)", async () => {
+  it("gives /installer, which holds copy buttons, the page policy plus script-src 'self', worker-src 'none' and the one copier script (plan 08-07, quick task M1)", async () => {
     const me = await user("p41-sc-copy");
     const shown = await show("/installer", me.cookie);
     expect(shown.response.status).toBe(200);
     expect(shown.response.headers.get("Content-Security-Policy")).toBe(
-      `${CSP_PAGE_HEAD}; script-src 'self'`,
+      `${CSP_PAGE_HEAD}; script-src 'self'; worker-src 'none'`,
     );
     expect(
       (shown.html.match(/<script[\s\S]*?<\/script>/g) ?? []).join(""),
