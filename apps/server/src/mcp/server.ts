@@ -11,6 +11,7 @@ import { registerPingTool } from "./tools/ping.ts";
 import { registerReplyToMessageTool } from "./tools/reply-to-message.ts";
 import { registerSendMessageTool } from "./tools/send-message.ts";
 import { registerSetRemindersTool } from "./tools/set-reminders.ts";
+import { registerShareSkillTool } from "./tools/share-skill.ts";
 import { registerWhoamiTool } from "./tools/whoami.ts";
 
 // Per-request metadata holder: filled by the handler (client capabilities read from the request)
@@ -60,6 +61,7 @@ export function buildMcpServer({
   registerFindContactsTool(server, ctx);
   registerSendMessageTool(server, ctx);
   registerReplyToMessageTool(server, ctx);
+  registerShareSkillTool(server, ctx);
   registerListInboxTool(server, ctx);
   registerListSentTool(server, ctx);
   registerOpenMessageTool(server, ctx);

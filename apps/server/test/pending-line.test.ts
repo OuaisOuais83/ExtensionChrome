@@ -43,6 +43,7 @@ import {
   type SeedOptions,
   seedAcceptedMessage,
 } from "./helpers/phase4.ts";
+import { sampleSkill } from "./helpers/phase9.ts";
 import { post } from "./helpers/signin.ts";
 
 const FROZEN = Date.now();
@@ -652,6 +653,15 @@ describe("every tool carries the line", () => {
       reply_to_message: {
         args: () => ({ message_id: messageId, text: "Réponse minimale." }),
         repeatable: true,
+      },
+      // Phase 9 (plan 09-04, B1): a skill is always held, so the answer is the held request; a repeat
+      // carries the duplicate line and is not byte-identical to the first answer.
+      share_skill: {
+        args: () => ({
+          to: a.email,
+          skill_md: sampleSkill(`every-${seedCounter}`),
+        }),
+        repeatable: false,
       },
     };
     for (const name of names) {

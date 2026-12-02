@@ -414,10 +414,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "to",
-        "skill_md"
-      ],
+      "required": ["to", "skill_md"],
       "type": "object"
     },
     "name": "share_skill",
@@ -447,10 +444,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "contactId",
-            "email"
-          ],
+          "required": ["contactId", "email"],
           "type": "object"
         },
         "sendsTotal": {
@@ -469,21 +463,11 @@
           "type": "number"
         },
         "status": {
-          "enum": [
-            "sent",
-            "duplicate",
-            "pending"
-          ],
+          "enum": ["sent", "duplicate", "pending"],
           "type": "string"
         }
       },
-      "required": [
-        "status",
-        "recipient",
-        "sizeChars",
-        "sizeBytes",
-        "sha256"
-      ],
+      "required": ["status", "recipient", "sizeChars", "sizeBytes", "sha256"],
       "type": "object"
     },
     "title": "Partager une skill avec un contact"

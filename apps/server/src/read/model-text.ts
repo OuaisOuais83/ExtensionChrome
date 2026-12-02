@@ -6,7 +6,11 @@
 // Claude, never a sentence that could read as coming from the sender, never Markdown, never a
 // tool name, at most one URL and it is always ours.
 
-import { REPLY_LIMITS, type ReplyRefusal } from "@relay/shared";
+import {
+  REPLY_LIMITS,
+  type ReplyRefusal,
+  type SkillRefusal,
+} from "@relay/shared";
 import type { InvitationState } from "../core/invite/state.ts";
 import type { HoldRefused } from "../core/policy/egress.ts";
 import { CAP_NUMBER, type CapCode, LIMITS } from "../core/policy/limits.ts";
@@ -14,6 +18,7 @@ import type { SentRow } from "../core/sent.ts";
 import { safeDisplayName } from "./display-name.ts";
 import { pageCount } from "./paginate.ts";
 import type { Report } from "./sanitize.ts";
+import { skillRuleSentence } from "./skill-text.ts";
 
 // The marker words are a fixed token: no brand, so a future rename touches nothing here.
 const MARKER = "DONNEES_NON_FIABLES";
@@ -605,6 +610,69 @@ export function replyInvalidText(refusal: ReplyRefusal): string {
   };
   return `Réponse refusée : le texte ${reasons[refusal.reason]}. ${REPLY_NOT_SENT}`;
 }
+
+// The answers of share_skill (plan 09-04, UI-SPEC « Model-facing text »). Server-authored facts
+// only: never the name, the description or a line of the skill. ASCII spaces, no markdown, no
+// imperative, plain URLs.
+export const SKILL_SHARE_REASON_LINE =
+  "Raison : chaque partage de skill est confirmé par l'utilisateur sur une page web avant de partir.";
+
+// The held-skill answer: the phase-4 lines (first, duplicate, validity) with the skill reason, the
+// recipient with the size in bytes and the SHA-256 of the exact file, and the web link. Not an
+// error; the first words say that nothing was sent.
+export function skillHeldLines(
+  input: Omit<PendingResultInput, "sizeChars"> & {
+    sizeChars?: number;
+    sizeBytes: number;
+    sha256: string;
+  },
+): string[] {
+  const lines = pendingResultLines({
+    ...input,
+    sizeChars: input.sizeChars ?? 0,
+  });
+  const phrase = contactNamePhrase(input.recipientName);
+  const recipient =
+    phrase === ""
+      ? `Destinataire : ${input.recipientEmail}.`
+      : `Destinataire : ${input.recipientEmail} (${phrase}).`;
+  return [
+    lines.first,
+    ...(lines.duplicate === null ? [] : [lines.duplicate]),
+    SKILL_SHARE_REASON_LINE,
+    `${recipient} Taille : ${input.sizeBytes} octets. Empreinte SHA-256 : ${input.sha256}.`,
+    `Ouvrir dans le navigateur pour confirmer : ${input.base}/confirmer/${input.pendingId}`,
+    lines.validity,
+  ];
+}
+
+export function skillDuplicateText(input: {
+  email: string;
+  messageId: string;
+  sizeBytes: number;
+  sha256: string;
+}): string {
+  return `Skill déjà envoyée à ${input.email} — identifiant ${input.messageId}, ${input.sizeBytes} octets, empreinte SHA-256 ${input.sha256}.`;
+}
+
+// The rule sentence of the shared table (read/skill-text.ts), with one adaptation for the model:
+// the load-time command rule names its two forms with backticks on the web, and the model-facing
+// contract forbids backticks (no markdown), so the forms are spelled out in words here.
+export function skillInvalidText(
+  refusal: SkillRefusal,
+  productName: string,
+): string {
+  const sentence =
+    refusal.rule === "commande_au_chargement"
+      ? `${refusal.line === undefined ? "une ligne" : `la ligne ${refusal.line}`} contient une commande exécutée au chargement (point d'exclamation suivi d'un accent grave, ou bloc de code ouvert par un point d'exclamation)`
+      : skillRuleSentence(refusal, productName);
+  return `Skill refusée : ${sentence}. ${REPLY_NOT_SENT}`;
+}
+
+export const SKILL_NOT_CONTACT_TEXT = `Partage impossible : une skill ne s'envoie qu'à un contact confirmé des deux côtés, jamais par invitation. ${REPLY_NOT_SENT}`;
+
+export const SKILL_FAILED_TEXT =
+  "Le partage a échoué de notre côté : rien n'a été envoyé.";
 
 // The refusal of a held request by a cap (owner decision O2): a factual error, no name, no title,
 // no text of the brief. The hour is UTC.
