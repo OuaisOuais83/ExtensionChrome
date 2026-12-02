@@ -1022,7 +1022,12 @@ describe("the questions (D110, UI-SPEC P55 § 6)", () => {
     expect(items).toHaveLength(7);
     for (const item of items) {
       expect(item.closed).toBe(true);
-      expect(/^<h3>[^<]+<\/h3><svg class="icon"/.test(item.summary)).toBe(true);
+      // Plain text, or text whose hyphenated inversions sit in a no-wrap span (review fix 8).
+      expect(
+        /^<h3>(?:[^<]+|<span class="nobr">[^<]+<\/span>)+<\/h3><svg class="icon"/.test(
+          item.summary,
+        ),
+      ).toBe(true);
     }
   });
 
@@ -1079,6 +1084,29 @@ describe("the questions (D110, UI-SPEC P55 § 6)", () => {
     );
     const openItems = faqOf(await open.text());
     expect(openItems[1]?.answer.startsWith("Non. Si elle n'a pas")).toBe(true);
+  });
+
+  // Review fix 8 (2026-12-02): at 375 px « reste-t-il » broke into « reste-t- / il ». Geist has no
+  // non-breaking hyphen (U+2011), so each hyphenated word of a question sits in a no-wrap span.
+  it("never breaks a question at the hyphen of « reste-t-il », « peut-il », « doit-elle »", async () => {
+    const items = faqOf(await render());
+    const hyphenated = items.flatMap((item) => {
+      const h3 = /<h3>([\s\S]*?)<\/h3>/.exec(item.summary)?.[1] ?? "";
+      const outside = h3.replace(/<span class="nobr">[^<]+<\/span>/g, "");
+      expect(/\p{L}-\p{L}/u.test(outside), h3).toBe(false);
+      return [...h3.matchAll(/<span class="nobr">([^<]+)<\/span>/g)].map(
+        (match) => match[1],
+      );
+    });
+    expect(hyphenated).toEqual([
+      "faut-il",
+      "doit-elle",
+      "peut-il",
+      "reste-t-il",
+      "est-il",
+    ]);
+    const { rules } = parse(await stylesheet());
+    expect(ruleValue(rules, ".nobr", "white-space")).toBe("nowrap");
   });
 
   it("states the lifetime from MESSAGE_TTL_MS and the price as a test phase without a figure", async () => {
