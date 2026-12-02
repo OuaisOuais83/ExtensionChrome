@@ -8,6 +8,7 @@ import { registerListSentTool } from "./tools/list-sent.ts";
 import { registerMeasureTextTool } from "./tools/measure-text.ts";
 import { registerOpenMessageTool } from "./tools/open-message.ts";
 import { registerPingTool } from "./tools/ping.ts";
+import { registerReplyToMessageTool } from "./tools/reply-to-message.ts";
 import { registerSendMessageTool } from "./tools/send-message.ts";
 import { registerSetRemindersTool } from "./tools/set-reminders.ts";
 import { registerWhoamiTool } from "./tools/whoami.ts";
@@ -58,6 +59,7 @@ export function buildMcpServer({
   registerWhoamiTool(server, ctx);
   registerFindContactsTool(server, ctx);
   registerSendMessageTool(server, ctx);
+  registerReplyToMessageTool(server, ctx);
   registerListInboxTool(server, ctx);
   registerListSentTool(server, ctx);
   registerOpenMessageTool(server, ctx);

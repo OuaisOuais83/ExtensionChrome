@@ -647,6 +647,12 @@ describe("every tool carries the line", () => {
         args: () => ({ to: a.email, ...sampleBrief(`every-${seedCounter}`) }),
         repeatable: false,
       },
+      // Phase 8 (plan 08-03): the message is still waiting for b's decision, so the answer is the
+      // fixed refusal, the same twice; the line follows it like any other answer.
+      reply_to_message: {
+        args: () => ({ message_id: messageId, text: "Réponse minimale." }),
+        repeatable: true,
+      },
     };
     for (const name of names) {
       expect(

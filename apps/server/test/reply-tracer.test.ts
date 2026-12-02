@@ -4,6 +4,7 @@
 // the reply on the web before their Claude can read it.
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { notAcceptedText } from "../src/read/model-text.ts";
 import { assertServerAuthoredAnswer } from "./helpers/compromised-model.ts";
 import { mcpRpc } from "./helpers/oauth-flow.ts";
 import { callTool, countRows, sampleBrief } from "./helpers/phase3.ts";
@@ -154,7 +155,7 @@ describe("tool", () => {
     const notAccepted = await reply(b.token, waitingId);
     expect(notAccepted.isError).toBe(true);
     expect(notAccepted.structured).toBeUndefined();
-    expect(notAccepted.text).toBe(
+    expect(notAccepted.blocks[0]).toBe(
       `Réponse impossible : ce message n'a pas encore été accepté. Il s'accepte sur ${BASE}/messages/${waitingId}. Rien n'a été envoyé.`,
     );
     expectFactsOnly(notAccepted.text);
@@ -165,22 +166,22 @@ describe("tool", () => {
       const refused = await reply(b.token, id);
       expect(refused.isError, id).toBe(true);
       expect(refused.structured, id).toBeUndefined();
-      expect(refused.text, id).toBe(unavailable);
+      expect(refused.blocks[0], id).toBe(unavailable);
     }
     // a never received that message: a message of the other side is the same answer.
     const foreign = await reply(a.token, parent.id);
     expect(foreign.isError).toBe(true);
-    expect(foreign.text).toBe(unavailable);
+    expect(foreign.blocks[0]).toBe(unavailable);
 
     const empty = await reply(b.token, parent.id, "   ");
     expect(empty.isError).toBe(true);
     expect(empty.structured).toBeUndefined();
-    expect(empty.text).toBe(
+    expect(empty.blocks[0]).toBe(
       "Réponse refusée : le texte est vide. Rien n'a été envoyé.",
     );
     const tooLong = await reply(b.token, parent.id, "x".repeat(8001));
     expect(tooLong.isError).toBe(true);
-    expect(tooLong.text).toBe(
+    expect(tooLong.blocks[0]).toBe(
       "Réponse refusée : le texte dépasse 8 000 caractères. Rien n'a été envoyé.",
     );
     for (const refused of [empty, tooLong]) {
@@ -196,7 +197,7 @@ describe("tool", () => {
     });
     expect(conflict.isError).toBe(true);
     expect(conflict.structured).toBeUndefined();
-    expect(conflict.text).toBe(
+    expect(conflict.blocks[0]).toBe(
       "Cette clé d'idempotence a déjà servi pour un autre envoi : rien n'a été envoyé.",
     );
     expect(await countRows("message", "sender_id = ?1", [b.id])).toBe(1);
@@ -212,9 +213,10 @@ describe("tool", () => {
     expect(listed.text).toContain("en attente d'acceptation");
 
     const early = await openMessage(a.token, id);
-    expect(early.isError).toBe(true);
+    // Not an error: the same plain answer as for a brief that waits for its decision.
+    expect(early.isError).toBe(false);
     expect(early.text).not.toContain(CANARY_REPLY);
-    expect(early.text).toContain("pas encore été accepté");
+    expect(early.blocks[0]).toBe(notAcceptedText(BASE));
 
     const accepted = await post(
       `/messages/${id}/accepter`,

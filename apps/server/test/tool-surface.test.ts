@@ -524,7 +524,8 @@ describe("tool surface", () => {
     expect(
       production
         .filter((tool) => tool.annotations?.destructiveHint === true)
-        .map((tool) => tool.name),
+        .map((tool) => tool.name)
+        .sort(),
     ).toEqual(["reply_to_message", "send_message"]);
     for (const tool of production.filter(
       (entry) => !writers.includes(entry.name),
@@ -656,6 +657,11 @@ describe("tool surface", () => {
         ["list_sent", {}, "ok"],
         ["set_reminders", { enabled: true }, "ok"],
         ["open_message", { id: "msg_unknown-canary-id-0000" }, "not_found"],
+        [
+          "reply_to_message",
+          { message_id: "msg_unknown-canary-id-0000", text: "x" },
+          "refused",
+        ],
         [
           "send_message",
           {

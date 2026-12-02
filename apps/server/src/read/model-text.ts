@@ -6,6 +6,7 @@
 // Claude, never a sentence that could read as coming from the sender, never Markdown, never a
 // tool name, at most one URL and it is always ours.
 
+import { REPLY_LIMITS, type ReplyRefusal } from "@relay/shared";
 import type { InvitationState } from "../core/invite/state.ts";
 import type { HoldRefused } from "../core/policy/egress.ts";
 import { CAP_NUMBER, type CapCode, LIMITS } from "../core/policy/limits.ts";
@@ -479,6 +480,78 @@ export function pendingResultText(input: PendingResultInput): string {
     lines.confirm,
     lines.validity,
   ].join("\n");
+}
+
+// The answers of reply_to_message (plan 08-03, UI-SPEC « Model-facing text »). Server-authored facts
+// only: never the reply text, the title of the message answered or a name outside the labelled
+// phrase. ASCII spaces, no markdown, no imperative, plain URLs.
+export interface ReplyReceiptInput {
+  email: string;
+  messageId: string;
+  parentId: string;
+  sizeChars: number;
+  sha256: string;
+  sendsTotal: number;
+}
+
+function replyReceiptLine(verb: string, input: ReplyReceiptInput): string {
+  return `${verb} ${input.email} — identifiant ${input.messageId}, en réponse au message ${input.parentId}, ${input.sizeChars} caractères, empreinte SHA-256 ${input.sha256}. Envois effectués : ${input.sendsTotal}.`;
+}
+
+export function replySentText(input: ReplyReceiptInput): string {
+  return replyReceiptLine("Réponse envoyée à", input);
+}
+
+export function replyDuplicateText(input: ReplyReceiptInput): string {
+  return replyReceiptLine("Réponse déjà envoyée à", input);
+}
+
+// The held-reply answer: the phase-4 lines (first, duplicate, reason, recipient, validity) with the
+// parent line and the web link in place of the « pour que l'envoi parte » line. Not an error; the
+// first words say that nothing was sent.
+export function replyHeldLines(
+  input: PendingResultInput & { parentId: string },
+): string[] {
+  const lines = pendingResultLines(input);
+  return [
+    lines.first,
+    ...(lines.duplicate === null ? [] : [lines.duplicate]),
+    lines.reason,
+    lines.recipient,
+    `Réponse au message ${input.parentId}.`,
+    `Ouvrir dans le navigateur pour confirmer : ${input.base}/confirmer/${input.pendingId}`,
+    lines.validity,
+  ];
+}
+
+const REPLY_NOT_SENT = "Rien n'a été envoyé.";
+
+export const REPLY_UNAVAILABLE_TEXT = `Réponse impossible : aucun message reçu accessible avec cet identifiant ne peut recevoir de réponse. ${REPLY_NOT_SENT}`;
+
+export const REPLY_CONFLICT_TEXT =
+  "Cette clé d'idempotence a déjà servi pour un autre envoi : rien n'a été envoyé.";
+
+export const REPLY_FAILED_TEXT =
+  "La réponse a échoué de notre côté : rien n'a été envoyé.";
+
+// Only for the caller's own message that still waits for their decision: the id is theirs, so the
+// page it points to is theirs too.
+export function replyNotAcceptedText(base: string, parentId: string): string {
+  return `Réponse impossible : ce message n'a pas encore été accepté. Il s'accepte sur ${base}/messages/${parentId}. ${REPLY_NOT_SENT}`;
+}
+
+// One fixed reason per refusal of the text, the reasons of a brief field applied to « le texte ».
+// No submitted value is echoed.
+export function replyInvalidText(refusal: ReplyRefusal): string {
+  const reasons: Record<ReplyRefusal["reason"], string> = {
+    empty: "est vide",
+    too_short: "est trop court (minimum 1 caractère)",
+    // ASCII space in the thousands: the model-facing typography rule forbids U+00A0.
+    too_long: `dépasse ${String(REPLY_LIMITS.text.max).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} caractères`,
+    control_character: "contient un caractère de contrôle",
+    malformed_unicode: "contient un caractère Unicode invalide",
+  };
+  return `Réponse refusée : le texte ${reasons[refusal.reason]}. ${REPLY_NOT_SENT}`;
 }
 
 // The refusal of a held request by a cap (owner decision O2): a factual error, no name, no title,

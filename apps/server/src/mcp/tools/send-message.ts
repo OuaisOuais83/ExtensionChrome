@@ -105,7 +105,7 @@ const INVITATION_DESCRIPTION_SENTENCE =
 
 // The status « pending » is the held send (SEC-02): not an error, nothing was sent. The fields
 // that only exist for a sent message are optional.
-const SendMessageOutputSchema = z.object({
+export const SendMessageOutputSchema = z.object({
   status: z.enum(["sent", "duplicate", "pending"]),
   messageId: z.string().optional(),
   recipient: z.object({
@@ -158,7 +158,7 @@ const SendMessageInvitationOutputSchema = z.object({
 // Every refusal is an isError result with one text item and no structuredContent: the SDK
 // rewrites a structuredContent that fails the output schema, but lets an error pass untouched
 // (research Pitfall 6). No refusal text carries a contact name or any text of the brief.
-function refusal(
+export function refusal(
   text: string,
   outcome: ToolStep["outcome"] = "refused",
 ): ToolStep {
@@ -285,7 +285,9 @@ function renderSendResult(result: SendResult, ctx: RelayToolContext): ToolStep {
 
 // A display name is third-party text: it is a structured field only when it passes the filter
 // (UI-SPEC D29); otherwise the field is absent.
-function nameField(name: string | null | undefined): { name?: string } {
+export function nameField(name: string | null | undefined): {
+  name?: string;
+} {
   const safe = safeDisplayName(name);
   return safe === null ? {} : { name: safe };
 }
