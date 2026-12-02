@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8787",
-    "test": "vitest run && node --test scripts/push-scripts.test.ts scripts/copier-script.test.ts",
+    "test": "vitest run && node --test scripts/push-scripts.test.ts scripts/copier-script.test.ts scripts/skill-zip.test.ts",
     "typecheck": "tsc --noEmit",
     "types": "wrangler types --strict-vars=false",
     "smoke": "node scripts/smoke.ts"
