@@ -117,7 +117,7 @@ const COPY = {
   download: "Télécharger le fichier .md",
   verifyHeading: "Vérifier l'empreinte",
   verifyLead:
-    "L'empreinte SHA-256 est une signature du texte : si une seule lettre change, elle change aussi.",
+    "L'empreinte SHA-256 est calculée à partir du texte : si une seule lettre change, elle change aussi.",
   receiptHash: "Empreinte du reçu d'envoi",
   recomputedHash: "Empreinte recalculée à l'affichage",
   hashHint:
