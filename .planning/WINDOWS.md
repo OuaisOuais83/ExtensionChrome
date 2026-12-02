@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 51
+open_count: 52
 waived_count: 1
 fixed_count: 7
-total_count: 59
-last_updated: 2026-12-02T15:11:06.131Z
+total_count: 60
+last_updated: 2026-12-02T15:47:19.752Z
 ---
 
 # Broken Windows Ledger
@@ -74,6 +74,7 @@ last_updated: 2026-12-02T15:11:06.131Z
 | 57 | 7 | todo | apps/server/src/pages/confirmer.tsx |  | 07 review pass 2 (2026-12-02), seen on the re-render: addresses inside running sentences still break at their hyphen on narrow lines (/installer « Connecté en tant que smoke-/bd038… », the /confirmer decision line « … à smoke-/cf9cb… » even at 1440, « Vous êtes connecté(e) avec … »). EmailAddress now covers the heading-size address of /confirmer and the decision page only; extending it to sentence text needs the copy helpers to return markup | open |  | 2026-12-02T03:23:38.679Z |  |
 | 58 | 8 | todo | apps/server/src/pages/confirmer.tsx |  | 08-04: the decided variants of /confirmer/:id (already confirmed, cancelled, expired) still use the brief wording (« Cet envoi a déjà été confirmé ») for a held reply; UI-SPEC D125 gives reply wording only for the open page, the cap refusal and « ne peut plus partir ». Left as is, owner may ask for reply wording later | open |  | 2026-12-02T15:11:06.060Z |  |
 | 59 | 8 | unrun-verify | apps/server/public/assets/relay.css |  | 08-04: thread list (.thread, .thread-item, .thread-current) and the Réponse tag pair on /messages, /envois, /envois-en-attente not seen in a real browser at 320 and 768 px in both themes (UI-SPEC post-build review gate, owner-pending); design-invariants test and the page tests pass | open |  | 2026-12-02T15:11:06.131Z |  |
+| 60 | 8 | unrun-verify | apps/server/src/ui/copier-script.ts |  | 08-06: the copy button is proven in a node:vm browser double only; not tried on a real Chrome, Firefox, Safari (iOS) or Android browser, nor with a screen reader (clipboard write after a tap, 2 s label swap, failure selection, polite announcement); owner-pending, no page carries a copy button until 08-07 | open |  | 2026-12-02T15:47:19.752Z |  |
 
 ````json
 [
@@ -841,6 +842,19 @@ last_updated: 2026-12-02T15:11:06.131Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T15:11:06.131Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 60,
+    "kind": "unrun-verify",
+    "phase": "8",
+    "file": "apps/server/src/ui/copier-script.ts",
+    "line": null,
+    "description": "08-06: the copy button is proven in a node:vm browser double only; not tried on a real Chrome, Firefox, Safari (iOS) or Android browser, nor with a screen reader (clipboard write after a tap, 2 s label swap, failure selection, polite announcement); owner-pending, no page carries a copy button until 08-07",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T15:47:19.752Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }
