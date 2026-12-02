@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 09
 current_phase_name: Partage de skills, tranche A
 status: executing
-stopped_at: Phase 9 planned (10 plans)
-last_updated: "2026-12-02T17:33:26.291Z"
+stopped_at: Completed 09-01-PLAN.md
+last_updated: "2026-12-02T17:48:43.264Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: 6026a18db7edc04e246cf619e557c34c79bf8338
+state_head: 7d8d3a2e55bdd1b7861846435a7f2af899888c41
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 18
-  completed_plans: 8
+  completed_plans: 9
   percent: 0
 ---
 
@@ -30,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 09 (Partage de skills, tranche A) — EXECUTING
-Plan: 1 of 10
-Status: Executing Phase 09
+Plan: 2 of 10
+Status: Ready to execute
 Last activity: 2026-12-02 — Phase 09 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -66,6 +66,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 8 P06 | 22min | 2 tasks | 11 files |
 | Phase 8 P07 | 14 min | 2 tasks | 21 files |
 | Phase 8 P08 | 18 min | 2 tasks | 2 files |
+| Phase 9 P01 | 14 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -95,6 +96,9 @@ Recent decisions affecting current work:
 - [Phase 8]: Phase 8 déployée (commit 78157be, version cd2e32d7) : migration distante 0015 appliquée, reply_to_message en production avec retenue systématique (correctif M1), boutons Copier avec CSP_COPY incluant worker-src 'none' ; SMOKE PUBLIC OK, hopbrief.com 200. — Vérification human_needed sans écart ; revue de sécurité indépendante : aucun CRITICAL/HIGH, M1 corrigé avant déploiement.
 - [Phase 9]: Phase 9 planning 2026-12-02 (orchestrator E1-E12 + delegate S1-S24, see phases/09-*/09-CONTEXT.md): new egress tool share_skill (holdPolicy always, commit fails closed) + web deposit /skills/envoyer, both ending on /confirmer/:id with exact raw text, flags and SHA-256; skill = third content kind (canon_v 3, canonical = normalised SKILL.md, sealed {v:3,text}); strict frontmatter subset parser in packages/shared (power fields and non-standard fields refused with named rule, 100 000 bytes, reserved names, load-time commands); install = web decision only (generic /accepter closed to canon_v 3) writing skill_install with a Vault-sealed copy kept until marked removed/replaced (rewrap covered); .zip written by a dependency-free stored writer (no npm library, so no legitimacy check needed); hold rule = readTaint second source (cause skill: any active install), lifted only by « marquer comme retirée » (checkbox) or replacement, never by sender withdrawal; versions diffed with a shared Myers line diff (reused by BRIEF-01); withdrawal = skill-only recall + skill_withdrawn e-mail (notification table rebuilt in 0016); no new nav item.
 - [Phase 9]: Phase 9 process: no Agent tool in this session; research addendum, UI-SPEC (D133-D150, P71-P84), UI check, 10 plans and plan check done inline by the planning delegate; plan-structure checker green on all 10 plans after one R1 fix; command-path and failure-direction checks ok; anchor re-set to a1e19a9 after the concurrent phase-8 copy fix ae354ae (/confirmer why body per variant, integrated in D143/D144).
+- [Phase 9]: 09-01: canonical skill text is a fixed point (one leading U+FEFF removed, one final LF added only when missing; a second leading mark is refused as encodage)
+- [Phase 9]: 09-01: skill header read by a strict line-based subset parser; refusals are { rule, line?, field? } with field from the fixed power-field list, never submitted text
+- [Phase 9]: 09-01: log skillRule enum is built from the validator's SKILL_RULES plus the web-only pas_skill_md
 
 ### Pending Todos
 
@@ -126,8 +130,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T16:19:47.167Z
-Stopped at: Completed 08-08-PLAN.md
+Last session: 2026-12-02T17:48:43.213Z
+Stopped at: Completed 09-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
