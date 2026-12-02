@@ -11,6 +11,7 @@ import {
   briefDigest,
   CANON_VERSION,
   canonicalBriefMarkdown,
+  type MessageContent,
 } from "@relay/shared";
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
@@ -41,6 +42,7 @@ import {
 import { dispatchArrivalPush } from "../core/push.ts";
 import { prepareSend } from "../core/send-message.ts";
 import { type LogEvent, logEvent } from "../log.ts";
+import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
   Alert,
   Button,
@@ -440,19 +442,18 @@ function PendingPage(props: {
   refusal?: CapRefusal;
 }) {
   const { productName, view, viewerEmail, action, refusal } = props;
-  const { brief } = view;
+  const content: MessageContent =
+    view.kind === "invitation"
+      ? { kind: "brief", brief: view.brief }
+      : view.content;
   // The invitation variant keeps the structure and the buttons of the phase-4 page; only the
   // identity card, the warning, the consequence and the decision line differ.
   const invitation = view.kind === "invitation" ? view : null;
   const contact = view.kind === "pending" ? view : null;
-  const parts = [
-    { label: COPY.partLabels.title, text: brief.title },
-    { label: COPY.partLabels.objective, text: brief.objective },
-    { label: COPY.partLabels.context, text: brief.context },
-    { label: COPY.partLabels.decisions, text: brief.decisions },
-    { label: COPY.partLabels.constraints, text: brief.constraints },
-    { label: COPY.partLabels.openQuestions, text: brief.openQuestions },
-  ];
+  const parts = contentParts(content, {
+    brief: COPY.partLabels,
+    reply: REPLY_PART_LABEL,
+  });
   const invisible = parts.reduce(
     (total, part) => total + countInvisible(part.text),
     0,
@@ -773,9 +774,15 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
     return confirmInvitation(c, { id, view, userId, email, ring, target });
   }
   const deps = { db: c.env.DB, ring, senderId: userId };
+  // A held reply is prepared by prepareReply (task 2 of plan 08-02); until it is wired a reply
+  // never leaves from here.
+  if (view.content.kind !== "brief") {
+    await markRecipientInvalid(c.env.DB, id, userId, Date.now());
+    return logged("recipient_invalid", await cannotLeave(c));
+  }
   const prepared = await prepareSend(deps, {
     to: view.recipientContactId,
-    brief: view.brief,
+    brief: view.content.brief,
     idempotencyKey: view.idemKey ?? undefined,
   });
   if (!prepared.ok) {

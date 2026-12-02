@@ -177,7 +177,16 @@ export async function openMessageStep(
   // web page keep the sender's original.
   const slice = slicePage(bodyOf(opened.canonical), pages, part);
   const cleanBody = sanitizeForModel(slice);
-  const cleanTitle = part === 1 ? sanitizeForModel(opened.brief.title) : null;
+  // A reply has no title: until plan 08-04 gives it its own envelope, the first line of its
+  // canonical text (« Réponse au message <id> ») stands in.
+  const cleanTitle =
+    part === 1
+      ? sanitizeForModel(
+          opened.content.kind === "brief"
+            ? opened.content.brief.title
+            : (opened.canonical.split("\n", 1)[0] ?? "").replace(/^# /, ""),
+        )
+      : null;
   const common = {
     productName: deps.productName,
     senderEmail: meta.senderEmail,

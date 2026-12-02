@@ -14,8 +14,10 @@ import {
   type BriefDigest,
   type BriefRefusal,
   briefDigest,
-  CANON_VERSION,
-  canonicalBriefMarkdown,
+  canonicalContent,
+  canonVersionOf,
+  type MessageContent,
+  sealedPayloadOf,
   validateBrief,
 } from "@relay/shared";
 import { type Keyring, seal } from "../vault/vault.ts";
@@ -73,6 +75,9 @@ export type SendResult =
   | PrepareRefusal
   // A held send (phase 4) whose pending request is no longer open: nothing was written.
   | { ok: false; reason: "held_send_closed" }
+  // A reply whose parent is no longer an open message from the recipient to the replier (plan
+  // 08-02): recalled, refused, expired, purged, or the pair ended. Nothing was written.
+  | { ok: false; reason: "reply_unavailable" }
   // Too many messages of this sender already wait for this recipient to accept them (04-08):
   // the insert was refused inside the batch, nothing was written, a held request stays open.
   | { ok: false; reason: "waiting_cap" };
@@ -85,18 +90,26 @@ export type PrepareRefusal =
   | { ok: false; reason: "invalid"; refusal: BriefRefusal };
 
 // Everything a send decides before it writes (phase 4 split): the resolved recipient, the
-// validated brief, its canonical text and digest, the deterministic id and the effective key.
+// validated content (a brief, or since phase 8 a reply), its canonical text and digest, the
+// deterministic id and the effective key. `replyTo` is the parent link of a reply (its id and the
+// id of the root of the thread), null for a brief.
 // `existing` is the stored receipt when this very send was already made: nothing is left to
 // write, and a replay consumes nothing.
 export interface PreparedSend {
   senderId: string;
   recipient: ContactCandidate;
-  brief: Brief;
+  content: MessageContent;
+  replyTo: ReplyLink | null;
   canonical: string;
   digest: BriefDigest;
   messageId: string;
   idemKey: string;
   existing: Receipt | null;
+}
+
+export interface ReplyLink {
+  parentId: string;
+  threadId: string;
 }
 
 // A send asked while the user is tainted is held (core/policy/egress.ts) and leaves only when
@@ -303,7 +316,27 @@ export async function prepareSend(
     return { ok: false, reason: "ambiguous", candidates: found.candidates };
   }
 
-  const canonical = canonicalBriefMarkdown(brief);
+  return prepareResolved(
+    deps,
+    recipient,
+    { kind: "brief", brief },
+    input.idempotencyKey,
+    null,
+  );
+}
+
+// Everything after the recipient is known (phase 8 factoring of prepareSend, no change for a
+// brief): canonical form and digest of the content, the deterministic id and the effective key.
+// Validation of the content and the choice of the recipient stay with the callers. A reply derives
+// its id from its own digest, which embeds the parent id: two parents never share an id.
+export async function prepareResolved(
+  deps: SendDeps,
+  recipient: ContactCandidate,
+  content: MessageContent,
+  idempotencyKey: string | undefined,
+  replyTo: ReplyLink | null,
+): Promise<{ ok: true; prepared: PreparedSend } | typeof CONFLICT> {
+  const canonical = canonicalContent(content);
   const digest = await briefDigest(canonical);
   const now = deps.now?.() ?? Date.now();
 
@@ -327,12 +360,13 @@ export async function prepareSend(
   const dayKey = `auto:${hex(await sha256(`${recipient.userId}|${digest.sha256}`))}:${day}`;
   const autoKey = generation === 0 ? dayKey : `${dayKey}:g${generation}`;
   const messageId = `msg_${base64Url(await sha256(`relay/msg/v1|${deps.senderId}|${autoKey}`)).slice(0, 22)}`;
-  const idemKey = input.idempotencyKey ?? autoKey;
+  const idemKey = idempotencyKey ?? autoKey;
 
   const prepared: PreparedSend = {
     senderId: deps.senderId,
     recipient,
-    brief,
+    content,
+    replyTo,
     canonical,
     digest,
     messageId,
@@ -347,8 +381,8 @@ export async function prepareSend(
   // closed message and the new one is stored under the generation's auto key. Without a caller
   // key the effective key is derived from the content, so the stored row under the deterministic
   // id is what makes a repeat idempotent.
-  if (input.idempotencyKey !== undefined) {
-    const prior = await findByKey(deps.db, deps.senderId, input.idempotencyKey);
+  if (idempotencyKey !== undefined) {
+    const prior = await findByKey(deps.db, deps.senderId, idempotencyKey);
     if (prior) {
       if (!sameSend(prior, target)) {
         return CONFLICT;
@@ -407,6 +441,26 @@ async function bothActive(
   return row?.n === 2;
 }
 
+// The condition of a reply's INSERT, asked again after a refused insert to tell it apart from the
+// cap: the parent is an accepted or read message from the recipient to the replier, valid, with
+// its ciphertext.
+async function parentStillOpen(
+  db: D1Database,
+  link: ReplyLink,
+  prepared: PreparedSend,
+  now: number,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS open FROM message
+        WHERE id = ?1 AND recipient_id = ?2 AND sender_id = ?3
+          AND state IN ('accepted', 'read') AND expires_at > ?4 AND ciphertext IS NOT NULL`,
+    )
+    .bind(link.parentId, prepared.senderId, prepared.recipient.userId, now)
+    .first<{ open: number }>();
+  return row !== null;
+}
+
 export async function commitSend(
   deps: SendDeps,
   prepared: PreparedSend,
@@ -426,7 +480,7 @@ export async function commitSend(
   const sealed = await seal(
     deps.ring,
     messageId,
-    JSON.stringify({ v: CANON_VERSION, ...prepared.brief }),
+    sealedPayloadOf(prepared.content),
   );
   const wrap = sealed.wraps[0];
   if (!wrap) {
@@ -437,7 +491,19 @@ export async function commitSend(
   // The message row. A held send inserts it only while its pending request is open, for the same
   // user, recipient and text: the confirmation and the insert cannot disagree (T-04-06, T-04-07).
   const messageColumns = `id, sender_id, recipient_id, idem_key, state, content_sha256, size_chars,
-            size_bytes, canon_v, ciphertext, created_at, expires_at`;
+            size_bytes, canon_v, ciphertext, created_at, expires_at, reply_to_id, thread_id`;
+  const canonV = canonVersionOf(prepared.content);
+  const replyTo = prepared.replyTo;
+  // A reply is inserted only while its parent is still an open message from the recipient to the
+  // replier, inside the same statement: a recall that committed first leaves no reply (T-08-07).
+  // ?P is the placeholder that carries the parent id (the reply_to_id column value itself).
+  const parentOpen = (placeholder: string): string =>
+    replyTo === null
+      ? ""
+      : `AND EXISTS (SELECT 1 FROM message
+                      WHERE id = ${placeholder} AND recipient_id = ?2 AND sender_id = ?3
+                        AND state IN ('accepted', 'read') AND expires_at > ?10
+                        AND ciphertext IS NOT NULL)`;
   // Decision P6: both directed rows are active at the commit, in the same transaction as the
   // insert. A contact that ended between the resolution and here (a delete, a block, either side)
   // leaves no message: the batch writes nothing and the refusal below is the unknown-name one.
@@ -449,13 +515,14 @@ export async function commitSend(
     ? deps.db
         .prepare(
           `INSERT OR IGNORE INTO message (${messageColumns})
-           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11
+           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?14, ?15
             WHERE EXISTS (SELECT 1 FROM pending_send
                            WHERE id = ?12 AND user_id = ?2 AND recipient_id = ?3
                              AND content_sha256 = ?5 AND status = 'pending'
                              AND expires_at > ?10)
               AND ${activePair}
-              AND ${waitingBelowCap("?13")}`,
+              AND ${waitingBelowCap("?13")}
+              ${parentOpen("?14")}`,
         )
         .bind(
           messageId,
@@ -465,19 +532,22 @@ export async function commitSend(
           digest.sha256,
           digest.sizeChars,
           digest.sizeBytes,
-          CANON_VERSION,
+          canonV,
           ciphertext,
           now,
           now + MESSAGE_TTL_MS,
           heldSend.pendingId,
           LIMITS.waitingPerRecipient,
+          replyTo?.parentId ?? null,
+          replyTo?.threadId ?? null,
         )
     : deps.db
         .prepare(
           `INSERT OR IGNORE INTO message (${messageColumns})
-           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11
+           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?13, ?14
             WHERE ${activePair}
-              AND ${waitingBelowCap("?12")}`,
+              AND ${waitingBelowCap("?12")}
+              ${parentOpen("?13")}`,
         )
         .bind(
           messageId,
@@ -487,11 +557,13 @@ export async function commitSend(
           digest.sha256,
           digest.sizeChars,
           digest.sizeBytes,
-          CANON_VERSION,
+          canonV,
           ciphertext,
           now,
           now + MESSAGE_TTL_MS,
           LIMITS.waitingPerRecipient,
+          replyTo?.parentId ?? null,
+          replyTo?.threadId ?? null,
         );
 
   // One transaction: the message, the wrap of its key and its ledger row land together or not at
@@ -597,9 +669,16 @@ export async function commitSend(
   if (byKey) {
     return sameSend(byKey, target) ? receiptOf(byKey) : CONFLICT;
   }
-  // Nothing stored and nobody holds the key: the insert was refused. First explanation: the
-  // contact ended before the commit (decision P6); the answer is the unknown-name one, never the
+  // Nothing stored and nobody holds the key: the insert was refused. A reply first: its parent is
+  // no longer an open message from the recipient to the replier (plan 08-02); the answer says
+  // nothing about why. Then the contact ended before the commit (decision P6); the answer is the unknown-name one, never the
   // cap's, so that a refusal reveals nothing about the relation.
+  if (
+    replyTo !== null &&
+    !(await parentStillOpen(deps.db, replyTo, prepared, now))
+  ) {
+    return { ok: false, reason: "reply_unavailable" };
+  }
   if (!(await bothActive(deps.db, senderId, recipient.userId))) {
     return { ok: false, reason: "unknown_recipient" };
   }

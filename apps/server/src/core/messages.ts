@@ -3,14 +3,15 @@
 // so the pages built on it are no oracle (D12). The decision is one conditional UPDATE. The
 // encrypted payload is opened only by readAccepted, and only for the page that proves its hash.
 import {
-  type Brief,
   briefDigest,
   CANON_VERSION,
-  canonicalBriefMarkdown,
+  canonicalContent,
+  type MessageContent,
+  REPLY_CANON_VERSION,
 } from "@relay/shared";
 import { z } from "zod";
 import { type Keyring, type KeyWrap, open } from "../vault/vault.ts";
-import { effectiveState } from "./message-state.ts";
+import { effectiveState, MESSAGE_ID_PATTERN } from "./message-state.ts";
 
 export const INBOX_PAGE_SIZE = 50;
 
@@ -40,6 +41,9 @@ export interface MessageMeta {
   sizeChars: number;
   sizeBytes: number;
   contentSha256: string;
+  // The message this one answers and the root of its thread (plan 08-02); null for a brief.
+  replyToId: string | null;
+  threadId: string | null;
 }
 
 // `unavailable` is now only the open message that lost its bytes with no closed state (should not
@@ -70,6 +74,8 @@ interface ViewRow {
   sender_name: string;
   contact_since: number | null;
   contact_status: string | null;
+  reply_to_id: string | null;
+  thread_id: string | null;
 }
 
 // The recipient is part of the WHERE. The payload column is only tested for presence here.
@@ -84,7 +90,8 @@ export async function getRecipientView(
       `SELECT m."id", m.state, (m.ciphertext IS NOT NULL) AS has_content, m.content_sha256,
               m.size_chars, m.size_bytes, m.created_at, m.expires_at, m.accepted_at,
               m.refused_at, m.read_at, m.recalled_at, u."email" AS sender_email,
-              u."name" AS sender_name, c.created_at AS contact_since, c.status AS contact_status
+              u."name" AS sender_name, c.created_at AS contact_since, c.status AS contact_status,
+              m.reply_to_id, m.thread_id
          FROM message m
          JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN contact c ON c.owner_id = m.recipient_id AND c.contact_user_id = m.sender_id
@@ -134,6 +141,8 @@ export async function getRecipientView(
       sizeChars: row.size_chars,
       sizeBytes: row.size_bytes,
       contentSha256: row.content_sha256,
+      replyToId: row.reply_to_id,
+      threadId: row.thread_id,
     },
   };
 }
@@ -222,17 +231,26 @@ function toBytes(value: unknown): Uint8Array {
   return new Uint8Array(value as ArrayBuffer | number[]);
 }
 
+// The sealed payload of a reply: the same object the send core seals.
+const SealedReplySchema = z.strictObject({
+  v: z.literal(REPLY_CANON_VERSION),
+  replyTo: z.string().regex(MESSAGE_ID_PATTERN),
+  text: z.string(),
+});
+
 export type OpenedMessage =
   | {
       ok: true;
-      brief: Brief;
+      content: MessageContent;
       canonical: string;
       recomputedSha256: string;
       sizeBytes: number;
     }
   | { ok: false };
 
-// Opens the sealed brief and recomputes its SHA-256. The caller compares the digest with the
+// Opens the sealed content (a brief, or a reply) and recomputes its SHA-256. A brief is read only
+// from a row without a reply link; a reply only when its sealed replyTo is the stored reply_to_id
+// (fail closed otherwise). The caller compares the digest with the
 // stored receipt hash before rendering anything. Any failure is { ok: false }: the callers show
 // a page that carries nothing from the message.
 export async function readAccepted(
@@ -243,11 +261,22 @@ export async function readAccepted(
   try {
     const stored = await db
       .prepare(
-        "SELECT ciphertext FROM message WHERE id = ?1 AND ciphertext IS NOT NULL",
+        "SELECT ciphertext, reply_to_id, canon_v FROM message WHERE id = ?1 AND ciphertext IS NOT NULL",
       )
       .bind(id)
-      .first<{ ciphertext: unknown }>();
+      .first<{
+        ciphertext: unknown;
+        reply_to_id: string | null;
+        canon_v: number;
+      }>();
     if (!stored) {
+      return { ok: false };
+    }
+    // The stored version and the link must agree before anything is opened.
+    if (
+      stored.canon_v !==
+      (stored.reply_to_id === null ? CANON_VERSION : REPLY_CANON_VERSION)
+    ) {
       return { ok: false };
     }
     const keys = await db
@@ -262,14 +291,26 @@ export async function readAccepted(
       wrapped: toBytes(key.wrapped),
     }));
     const clear = await open(ring, id, toBytes(stored.ciphertext), wraps);
-    const { v: _version, ...brief } = SealedBriefSchema.parse(
-      JSON.parse(clear),
-    );
-    const canonical = canonicalBriefMarkdown(brief);
+    const parsed: unknown = JSON.parse(clear);
+    let content: MessageContent;
+    if (stored.reply_to_id === null) {
+      const { v: _version, ...brief } = SealedBriefSchema.parse(parsed);
+      content = { kind: "brief", brief };
+    } else {
+      const sealedReply = SealedReplySchema.parse(parsed);
+      if (sealedReply.replyTo !== stored.reply_to_id) {
+        return { ok: false };
+      }
+      content = {
+        kind: "reply",
+        reply: { replyTo: sealedReply.replyTo, text: sealedReply.text },
+      };
+    }
+    const canonical = canonicalContent(content);
     const digest = await briefDigest(canonical);
     return {
       ok: true,
-      brief,
+      content,
       canonical,
       recomputedSha256: digest.sha256,
       sizeBytes: digest.sizeBytes,

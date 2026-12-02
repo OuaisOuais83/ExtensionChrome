@@ -10,12 +10,16 @@ import {
   type BriefDigest,
   briefDigest,
   CANON_VERSION,
-  canonicalBriefMarkdown,
+  canonicalContent,
+  type MessageContent,
+  REPLY_CANON_VERSION,
+  sealedPayloadOf,
 } from "@relay/shared";
 import { z } from "zod";
 import { logEvent } from "../../log.ts";
 import { type Keyring, type KeyWrap, open, seal } from "../../vault/vault.ts";
 import { maintainInvitations } from "../invite/retention.ts";
+import { MESSAGE_ID_PATTERN } from "../message-state.ts";
 import {
   type NotificationRef,
   notificationId,
@@ -326,13 +330,13 @@ export async function holdSend(
     const sealed = await seal(
       ring,
       pendingSubject(pendingId),
-      invitation
+      isInvitationHold(prepared)
         ? JSON.stringify({
             v: INVITATION_ENVELOPE_V,
-            address: invitation.address,
-            brief: invitation.brief,
+            address: prepared.address,
+            brief: prepared.brief,
           })
-        : JSON.stringify({ v: CANON_VERSION, ...prepared.brief }),
+        : sealedPayloadOf(prepared.content),
     );
     const wrap = sealed.wraps[0];
     if (!wrap) {
@@ -352,8 +356,8 @@ export async function holdSend(
         `INSERT OR IGNORE INTO pending_send
            (id, user_id, recipient_id, recipient_contact_id, content_sha256, size_chars, idem_key,
             ciphertext, wrap_ref, wrap, created_at, expires_at, status, source_sender_id,
-            invitee_hmac)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?15
+            invitee_hmac, reply_to_id)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?15, ?16
           WHERE (SELECT COUNT(*) FROM pending_send
                   WHERE user_id = ?2 AND status = 'pending' AND expires_at > ?11) < ?14`,
       )
@@ -373,6 +377,9 @@ export async function holdSend(
         sourceSenderId,
         LIMITS.openPendings,
         invitation ? invitation.inviteeHmac : null,
+        isInvitationHold(prepared)
+          ? null
+          : (prepared.replyTo?.parentId ?? null),
       );
     const [inserted] = await db.batch([
       insert,
@@ -444,6 +451,8 @@ export interface PendingRow {
   decidedAt: number | null;
   messageId: string | null;
   sourceSenderId: string | null;
+  // The id of the message a held reply answers; null for a brief.
+  replyToId: string | null;
 }
 
 interface PendingDbRow {
@@ -465,6 +474,7 @@ interface PendingDbRow {
   decided_at: number | null;
   message_id: string | null;
   source_sender_id: string | null;
+  reply_to_id: string | null;
 }
 
 // The owner is part of the WHERE: an unknown id, a malformed id and another user's id all give
@@ -482,7 +492,7 @@ export async function getPendingForOwner(
       `SELECT p.id, p.user_id, p.recipient_id, p.recipient_contact_id, u."email" AS recipient_email,
               p.invitee_hmac, p.content_sha256, p.size_chars, p.idem_key, p.ciphertext, p.wrap_ref,
               p.wrap, p.created_at, p.expires_at, p.status, p.decided_at, p.message_id,
-              p.source_sender_id
+              p.source_sender_id, p.reply_to_id
          FROM pending_send p LEFT JOIN "user" u ON u."id" = p.recipient_id
         WHERE p.id = ?1 AND p.user_id = ?2`,
     )
@@ -510,6 +520,7 @@ export async function getPendingForOwner(
     decidedAt: row.decided_at,
     messageId: row.message_id,
     sourceSenderId: row.source_sender_id,
+    replyToId: row.reply_to_id,
   };
 }
 
@@ -541,7 +552,7 @@ export async function cancelPending(
 // the exact typed address: its sealed envelope is opened here, and only its address is kept.
 export interface OpenPending {
   id: string;
-  kind: "contact" | "invitation";
+  kind: "contact" | "invitation" | "reply";
   // The verified e-mail of a contact request; the typed address of a held invitation, or null when
   // its envelope cannot be opened (the row stays listed so that the person can still close it).
   recipientEmail: string | null;
@@ -563,7 +574,7 @@ export async function listOpenPendings(
     .prepare(
       `SELECT p.id AS id, u."email" AS recipient_email, p.size_chars AS size_chars,
               p.created_at AS created_at, p.expires_at AS expires_at,
-              p.invitee_hmac AS invitee_hmac,
+              p.invitee_hmac AS invitee_hmac, p.reply_to_id AS reply_to_id,
               CASE WHEN p.invitee_hmac IS NULL THEN NULL ELSE p.ciphertext END AS ciphertext,
               CASE WHEN p.invitee_hmac IS NULL THEN NULL ELSE p.wrap_ref END AS wrap_ref,
               CASE WHEN p.invitee_hmac IS NULL THEN NULL ELSE p.wrap END AS wrap
@@ -579,6 +590,7 @@ export async function listOpenPendings(
       created_at: number;
       expires_at: number;
       invitee_hmac: string | null;
+      reply_to_id: string | null;
       ciphertext: unknown;
       wrap_ref: string | null;
       wrap: unknown;
@@ -601,7 +613,12 @@ export async function listOpenPendings(
     }
     rows.push({
       id: row.id,
-      kind: row.invitee_hmac === null ? "contact" : "invitation",
+      kind:
+        row.invitee_hmac !== null
+          ? "invitation"
+          : row.reply_to_id !== null
+            ? "reply"
+            : "contact",
       recipientEmail,
       sizeChars: row.size_chars,
       createdAt: row.created_at,
@@ -638,6 +655,13 @@ const SealedPendingSchema = z.strictObject({
   openQuestions: z.string(),
 });
 
+// The payload of a held reply (plan 08-02): the same shape the message seals.
+const SealedReplySchema = z.strictObject({
+  v: z.literal(REPLY_CANON_VERSION),
+  replyTo: z.string().regex(MESSAGE_ID_PATTERN),
+  text: z.string(),
+});
+
 // The envelope of a held invitation (plan 06-09): the typed address and the six brief fields.
 const SealedInvitationSchema = z.strictObject({
   v: z.literal(INVITATION_ENVELOPE_V),
@@ -652,7 +676,7 @@ function toBytes(value: unknown): Uint8Array {
 export type OpenedPending =
   | {
       ok: true;
-      brief: Brief;
+      content: MessageContent;
       canonical: string;
       sha256: string;
       // The typed address of a held invitation (never set for a contact request).
@@ -667,6 +691,9 @@ export async function openPending(
   ring: Keyring,
   row: Pick<PendingRow, "id" | "ciphertext" | "wrapRef" | "wrap"> & {
     inviteeHmac?: string | null;
+    // The stored reply_to_id column: a sealed reply is opened only when its replyTo is this id, and
+    // a sealed brief only when there is none.
+    replyToId?: string | null;
   },
 ): Promise<OpenedPending> {
   try {
@@ -683,21 +710,31 @@ export async function openPending(
       wraps,
     );
     const parsed: unknown = JSON.parse(clear);
-    let brief: Brief;
+    let content: MessageContent;
     let address: string | undefined;
+    const replyToId = row.replyToId ?? null;
     if (row.inviteeHmac) {
       const envelope = SealedInvitationSchema.parse(parsed);
-      brief = envelope.brief;
+      content = { kind: "brief", brief: envelope.brief };
       address = envelope.address;
+    } else if (replyToId !== null) {
+      const sealedReply = SealedReplySchema.parse(parsed);
+      if (sealedReply.replyTo !== replyToId) {
+        return { ok: false };
+      }
+      content = {
+        kind: "reply",
+        reply: { replyTo: sealedReply.replyTo, text: sealedReply.text },
+      };
     } else {
       const { v: _version, ...fields } = SealedPendingSchema.parse(parsed);
-      brief = fields;
+      content = { kind: "brief", brief: fields };
     }
-    const canonical = canonicalBriefMarkdown(brief);
+    const canonical = canonicalContent(content);
     const digest = await briefDigest(canonical);
     return {
       ok: true,
-      brief,
+      content,
       canonical,
       sha256: digest.sha256,
       ...(address === undefined ? {} : { address }),
@@ -747,7 +784,14 @@ export type PendingView =
       expiresAt: number;
       sizeChars: number;
       sha256: string;
-      brief: Brief;
+      content: MessageContent;
+      // Set for a held reply: the message it answers, as the replier received it (null fields when
+      // that message can no longer be read).
+      reply: {
+        parentId: string;
+        parentSenderEmail: string | null;
+        parentReceivedAt: number | null;
+      } | null;
     }
   // An open held invitation (plan 06-09): the exact typed address, opened from the sealed envelope,
   // unverified. The sealed text is proven against its hash like a contact request's.
@@ -785,6 +829,9 @@ interface PendingViewRow {
   contact_since: number | null;
   source_email: string | null;
   sent_at: number | null;
+  reply_to_id: string | null;
+  parent_sender_email: string | null;
+  parent_received_at: number | null;
 }
 
 // One prepared statement, the owner in the WHERE. An open request past its validity is reported
@@ -808,12 +855,15 @@ export async function getPendingView(
               p.expires_at, p.status, p.decided_at, p.source_sender_id,
               r."email" AS recipient_email, r."name" AS recipient_name,
               ct.created_at AS contact_since, s."email" AS source_email,
-              m.created_at AS sent_at
+              m.created_at AS sent_at, p.reply_to_id AS reply_to_id,
+              ps."email" AS parent_sender_email, pm.created_at AS parent_received_at
          FROM pending_send p
          LEFT JOIN "user" r ON r."id" = p.recipient_id
          LEFT JOIN contact ct ON ct.id = p.recipient_contact_id AND ct.owner_id = p.user_id
          LEFT JOIN "user" s ON s."id" = p.source_sender_id
          LEFT JOIN message m ON m.id = p.message_id
+         LEFT JOIN message pm ON pm.id = p.reply_to_id AND pm.recipient_id = p.user_id
+         LEFT JOIN "user" ps ON ps."id" = pm.sender_id
         WHERE p.id = ?1 AND p.user_id = ?2`,
     )
     .bind(id, userId)
@@ -861,12 +911,13 @@ export async function getPendingView(
     wrapRef: row.wrap_ref,
     wrap: row.wrap,
     inviteeHmac: row.invitee_hmac,
+    replyToId: row.reply_to_id,
   });
   if (!opened.ok || opened.sha256 !== row.content_sha256) {
     return { kind: "unreadable" };
   }
   if (row.invitee_hmac !== null) {
-    if (opened.address === undefined) {
+    if (opened.address === undefined || opened.content.kind !== "brief") {
       return { kind: "unreadable" };
     }
     return {
@@ -879,7 +930,7 @@ export async function getPendingView(
       expiresAt: row.expires_at,
       sizeChars: row.size_chars,
       sha256: row.content_sha256,
-      brief: opened.brief,
+      brief: opened.content.brief,
     };
   }
   if (
@@ -907,7 +958,15 @@ export async function getPendingView(
     expiresAt: row.expires_at,
     sizeChars: row.size_chars,
     sha256: row.content_sha256,
-    brief: opened.brief,
+    content: opened.content,
+    reply:
+      row.reply_to_id === null
+        ? null
+        : {
+            parentId: row.reply_to_id,
+            parentSenderEmail: row.parent_sender_email,
+            parentReceivedAt: row.parent_received_at,
+          },
   };
 }
 

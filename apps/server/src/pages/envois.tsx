@@ -26,6 +26,7 @@ import {
   type SentRow,
 } from "../core/sent.ts";
 import { logEvent } from "../log.ts";
+import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
   Alert,
   Button,
@@ -660,15 +661,10 @@ function TextSection(props: {
       </section>
     );
   }
-  const { brief } = opened;
-  const parts = [
-    { label: copy.partLabels.title, text: brief.title },
-    { label: copy.partLabels.objective, text: brief.objective },
-    { label: copy.partLabels.context, text: brief.context },
-    { label: copy.partLabels.decisions, text: brief.decisions },
-    { label: copy.partLabels.constraints, text: brief.constraints },
-    { label: copy.partLabels.openQuestions, text: brief.openQuestions },
-  ];
+  const parts = contentParts(opened.content, {
+    brief: copy.partLabels,
+    reply: REPLY_PART_LABEL,
+  });
   const invisible = parts.reduce(
     (total, part) => total + countInvisible(part.text),
     0,

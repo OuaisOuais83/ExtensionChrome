@@ -18,6 +18,7 @@ import {
 } from "../core/messages.ts";
 import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
 import { logEvent } from "../log.ts";
+import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
   Alert,
   Button,
@@ -283,15 +284,10 @@ function ReadingPage(props: {
   flash: FlashKey | undefined;
 }) {
   const { productName, meta, opened } = props;
-  const { brief } = opened;
-  const parts = [
-    { label: COPY.partLabels.title, text: brief.title },
-    { label: COPY.partLabels.objective, text: brief.objective },
-    { label: COPY.partLabels.context, text: brief.context },
-    { label: COPY.partLabels.decisions, text: brief.decisions },
-    { label: COPY.partLabels.constraints, text: brief.constraints },
-    { label: COPY.partLabels.openQuestions, text: brief.openQuestions },
-  ];
+  const parts = contentParts(opened.content, {
+    brief: COPY.partLabels,
+    reply: REPLY_PART_LABEL,
+  });
   const invisible = parts.reduce(
     (total, part) => total + countInvisible(part.text),
     0,
