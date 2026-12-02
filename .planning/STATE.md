@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 07
 current_phase_name: Identité visuelle et page d'accueil
 status: executing
-stopped_at: Completed 07-03-PLAN.md
-last_updated: "2026-12-02T00:30:55.981Z"
+stopped_at: Completed 07-04-PLAN.md
+last_updated: "2026-12-02T00:45:55.785Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 07 execution started
-state_head: ebcf884b72f4f028c692d7c9c61bfef2e00548a1
+state_head: 7e01dc8679b86056e6186873caa206b5212da900
 progress:
   total_phases: 8
   completed_phases: 0
   total_plans: 75
-  completed_plans: 68
+  completed_plans: 69
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 07 (Identité visuelle et page d'accueil) — EXECUTING
-Plan: 4 of 10
+Plan: 5 of 10
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 07 execution started
 
@@ -124,6 +124,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 7 P01 | 15 min | 2 tasks | 18 files |
 | Phase 7 P02 | 12min | 2 tasks | 13 files |
 | Phase 7 P03 | 15 min | 2 tasks | 12 files |
+| Phase 7 P04 | 12min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -290,6 +291,7 @@ Recent decisions affecting current work:
 - [Phase 7]: 07-01: a SITE_HOSTS entry or SITE_BASE_URL equal to the connector host is never a site host; scripts/check-site-config.ts refuses an apex or www route while a LEGAL_* publisher value is unresolved
 - [Phase 7]: 07-02: RETOUR_PATTERN kept verbatim (allows a slash plus 200 characters); the apex serves no push script; apex status pages send the theme form back to / so a 404 never echoes the path
 - [Phase 7]: 07-03: status pages send the theme form back to / (no path echo); the pressed theme option has a 1px border because raised equals surface in light; footer form scoped out of page-content contract tests (before </main>)
+- [Phase 7]: 07-04: nav pill hover moves its border to --color-muted (fill would not show in light); legal link strips trailing slashes of SITE_BASE_URL
 
 ### Pending Todos
 
@@ -313,6 +315,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T00:30:55.825Z
-Stopped at: Completed 07-03-PLAN.md
+Last session: 2026-12-02T00:45:55.639Z
+Stopped at: Completed 07-04-PLAN.md
 Resume file: None

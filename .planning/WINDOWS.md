@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 23
+open_count: 24
 waived_count: 1
 fixed_count: 6
-total_count: 30
-last_updated: 2026-12-02T00:30:10.390Z
+total_count: 31
+last_updated: 2026-12-02T00:45:19.625Z
 ---
 
 # Broken Windows Ledger
@@ -45,6 +45,7 @@ last_updated: 2026-12-02T00:30:10.390Z
 | 28 | 6 | unrun-verify | .planning/phases/06-invitation-par-lien-magique/06-12-PLAN.md |  | 06-12 OWNER CHECK PENDING (after deploy 01-07 and legal review, before INVITATIONS_ENABLED goes true in production): fill LEGAL_RESPONSABLE and LEGAL_CONTACT_RGPD, have the link-page notice and /securite#invitations reviewed, then flip the flag; link sent by WhatsApp and opened in its in-app browser, code read from the Mail app on the same phone; WhatsApp and iMessage preview cards (generic title, no image); wording of the Free-slot-taken and non-owner-organisation member cases on real accounts; both e-mail variants on a phone; install from /premiers-pas on a phone and a computer; apply remote migrations 0013 and 0014 before the code | open |  | 2026-12-01T23:23:46.384Z |  |
 | 29 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-01-PLAN.md |  | 07-01 OWNER CHECK PENDING (real Claude account): the install guide now says to choose « Toujours autoriser » for « Lister les messages reçus » and « Ouvrir un message reçu » only and never for « Envoyer un brief »; confirm on a real account that Claude's connector settings use the label « Toujours autoriser » and these tool titles, and that Claude Code accepts the two allow rules mcp__hopbrief__list_inbox and mcp__hopbrief__open_message | open |  | 2026-12-02T00:02:15.629Z |  |
 | 30 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-03-PLAN.md |  | 07-03 OWNER CHECK PENDING (visual approval): dark-by-default palette, light and device themes and the footer theme form (Sombre / Clair / Comme l'appareil) were checked by computed contrast and by a scratch screenshot at 320 and 1024 px only; the owner confirms the look of the app pages in both themes on a real browser and device (the 320 px footer group wraps on two rows, restyled by 07-05) | open |  | 2026-12-02T00:30:10.390Z |  |
+| 31 | 7 | unrun-verify | .planning/phases/07-identite-visuelle-et-page-d-accueil/07-04-PLAN.md |  | 07-04 OWNER CHECK PENDING (visual approval): the hop-h mark beside the wordmark, the new favicon in a real browser tab, the quiet nav with the Se connecter pill, the sign-out separator and the footer links row were checked by scratch screenshots at 320 and 1024 px in both themes only; the owner confirms the look on a real browser and device, and the Mentions legales link once the four LEGAL_* values are filled | open |  | 2026-12-02T00:45:19.625Z |  |
 
 ````json
 [
@@ -435,6 +436,19 @@ last_updated: 2026-12-02T00:30:10.390Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T00:30:10.390Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 31,
+    "kind": "unrun-verify",
+    "phase": "7",
+    "file": ".planning/phases/07-identite-visuelle-et-page-d-accueil/07-04-PLAN.md",
+    "line": null,
+    "description": "07-04 OWNER CHECK PENDING (visual approval): the hop-h mark beside the wordmark, the new favicon in a real browser tab, the quiet nav with the Se connecter pill, the sign-out separator and the footer links row were checked by scratch screenshots at 320 and 1024 px in both themes only; the owner confirms the look on a real browser and device, and the Mentions legales link once the four LEGAL_* values are filled",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-02T00:45:19.625Z",
     "resolved_at": null,
     "milestone": null
   }
