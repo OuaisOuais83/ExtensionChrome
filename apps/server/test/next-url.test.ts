@@ -337,3 +337,26 @@ describe("safeNext and the skill deposit", () => {
     expect(safeNext(value)).toBe(FALLBACK);
   });
 });
+
+// Phase 9 (plan 09-06): one installed skill is a destination too (sk_ and 22 characters). Neither a
+// sub-page (the archive, the mark-removed route) nor a query nor another length rides along.
+describe("safeNext and an installed skill", () => {
+  const ID = "sk_AbCdEfGhIjKlMnOpQrStUv";
+
+  it("accepts /skills/<install id> exactly", () => {
+    expect(safeNext(`/skills/${ID}`)).toBe(`/skills/${ID}`);
+  });
+
+  it.each([
+    `/skills/${ID}/telecharger`,
+    `/skills/${ID}/retiree`,
+    `/skills/${ID}?msg=installee`,
+    `/skills/${ID}/`,
+    "/skills/sk_short",
+    `/skills/${ID}x`,
+    `/skills/msg_AbCdEfGhIjKlMnOpQrStUv`,
+    `/skills/${ID}/../x`,
+  ])("falls back for %s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});

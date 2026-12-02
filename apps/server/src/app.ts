@@ -78,6 +78,7 @@ import {
 import {
   messageAcceptPost,
   messageGet,
+  messageInstallPost,
   messageOriginalGet,
   messageRefusePost,
 } from "./pages/message.tsx";
@@ -294,6 +295,7 @@ app.get("/messages/:id/original.md", messageOriginalGet);
 app.get("/messages/:id", messageGet);
 app.post("/messages/:id/accepter", messageAcceptPost);
 app.post("/messages/:id/refuser", messageRefusePost);
+app.post("/messages/:id/installer", messageInstallPost);
 // Outbound confirmation of a held send (plan 04-01, UI-SPEC D25). GET never changes state; the
 // two POSTs check the same origin first and take the user from the session only.
 app.get("/confirmer/:id", confirmerGet);

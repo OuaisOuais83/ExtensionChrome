@@ -5,6 +5,7 @@
 // page shows the canonical Markdown, but only once its SHA-256, recomputed here, equals the one
 // of the sender's receipt.
 
+import { scanSkill, validateSkill } from "@relay/shared";
 import type { Context } from "hono";
 import { isSameOriginPost, readSession } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
@@ -17,6 +18,7 @@ import {
   readAccepted,
 } from "../core/messages.ts";
 import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
+import { getInstallByMessage, installSkill } from "../core/skill-install.ts";
 import { type ThreadItem, threadFor } from "../core/thread.ts";
 import { logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
@@ -33,6 +35,9 @@ import {
   Icon,
   JumpLinks,
   MetaTail,
+  SkillFlags,
+  SkillManifest,
+  SkillSource,
   UntrustedBlock,
   UntrustedInline,
 } from "../ui/components.tsx";
@@ -197,6 +202,43 @@ const COPY = {
   },
 } as const;
 
+// The skill variants (plan 09-06, UI-SPEC D138, P74, P84). Third-party text (the name, the
+// description, the lines of the file) only ever appears in an untrusted frame; every sentence here is
+// written by the service.
+const SKILL_COPY = {
+  heading: "Examiner cette skill avant de l'installer",
+  sentBy: "Skill envoyée par",
+  nameLabel: "Nom",
+  receivedOn: "Reçue le",
+  warn: {
+    lead: "Une skill donne des consignes que votre Claude suivra dans toutes vos conversations, sans vous redemander.",
+    body: (email: string, product: string) =>
+      `Installez-la seulement si vous faites confiance à ${email} et si vous avez lu tout ce qu'elle contient. Elle peut aussi demander à votre Claude d'agir avec vos autres connecteurs (e-mail, documents) : ${product} ne contrôle que ses propres envois.`,
+  },
+  hold: (product: string) =>
+    `Tant qu'une skill reçue est installée, chaque envoi ${product} depuis votre Claude vous sera demandé en confirmation sur le web.`,
+  announcedHeading: "Ce que la skill annonce",
+  descriptionLabel: "Description",
+  textHeading: "Texte de la skill",
+  sourceLabel: (email: string) =>
+    `Texte brut de SKILL.md, écrit par ${email}, non vérifié`,
+  decision: (size: string, email: string) =>
+    `Vous décidez pour cette skill (${size}) de ${email}.`,
+  helper:
+    "L'installation se termine dans Claude : la page suivante donne le fichier et les étapes.",
+  refuse: "Refuser cette skill",
+  install: "Installer cette skill",
+  refused: {
+    heading: "Skill refusée",
+    body: "Vous avez refusé cette skill. Elle reste fermée : elle ne peut plus être installée.",
+  },
+  installed: {
+    heading: "Skill installée",
+    body: "Cette skill a été installée depuis cette page. Le fichier et les étapes d'import se trouvent sur la page de la skill installée.",
+    link: "Voir la skill installée",
+  },
+} as const;
+
 type FlashKey = keyof typeof COPY.flash;
 
 function flashOf(c: Ctx): FlashKey | undefined {
@@ -305,6 +347,131 @@ function DecisionPage(props: {
           </form>
         </div>
         <OpenInClaude productName={productName} />
+      </div>
+    </Page>
+  );
+}
+
+function octets(count: number): string {
+  return `${fmtInt(count)} ${plural(count, "octet", "octets")}`;
+}
+
+// The decision view of a delivered skill (UI-SPEC D138): everything the person needs before deciding
+// sits on this page, the whole raw text included (M3). The page is read-only: the name, the
+// description and the lines are escaped text in untrusted frames, never Markdown or HTML.
+function SkillPreviewPage(props: {
+  productName: string;
+  meta: MessageMeta;
+  action: string;
+  skill: { name: string; description: string; text: string };
+}) {
+  const { productName, meta, action, skill } = props;
+  const flags = scanSkill(skill.text);
+  return (
+    <Page title={PAGE_TITLE} productName={productName} shell="focus">
+      <div class="flow-page">
+        <h1>{SKILL_COPY.heading}</h1>
+        <Card>
+          <p class="caption">{SKILL_COPY.sentBy}</p>
+          <p class="account-name">
+            <EmailAddress value={meta.senderEmail} />
+          </p>
+          <p class="caption">{fr(COPY.verifiedBy(productName))}</p>
+          <DefinitionList
+            items={[
+              meta.senderActive && meta.contactSince !== null
+                ? {
+                    term: COPY.contactSince,
+                    detail: <Moment at={meta.contactSince} />,
+                  }
+                : { term: COPY.contactLabel, detail: COPY.contactEnded },
+              {
+                term: SKILL_COPY.nameLabel,
+                detail: <UntrustedInline text={skill.name} />,
+              },
+              {
+                term: SKILL_COPY.receivedOn,
+                detail: <Moment at={meta.createdAt} withTime />,
+              },
+            ]}
+          />
+        </Card>
+        <Alert kind="warn" lead={fr(SKILL_COPY.warn.lead)}>
+          {fr(SKILL_COPY.warn.body(meta.senderEmail, productName))}
+        </Alert>
+        <Alert kind="info">{fr(SKILL_COPY.hold(productName))}</Alert>
+        <section class="flow-section">
+          <h2>{SKILL_COPY.announcedHeading}</h2>
+          <UntrustedBlock
+            who={meta.senderEmail}
+            parts={[
+              {
+                label: SKILL_COPY.descriptionLabel,
+                text: skill.description,
+              },
+            ]}
+          />
+        </section>
+        <SkillFlags flags={flags} />
+        <section class="flow-section">
+          <h2>{SKILL_COPY.textHeading}</h2>
+          <SkillManifest
+            sizeBytes={meta.sizeBytes}
+            sha256={meta.contentSha256}
+            productName={productName}
+            copyId="empreinte-skill"
+          />
+          <SkillSource
+            text={skill.text}
+            label={SKILL_COPY.sourceLabel(meta.senderEmail)}
+            flags={flags}
+          />
+        </section>
+        <p class="verify">
+          {fr(SKILL_COPY.decision(octets(meta.sizeBytes), meta.senderEmail))}
+        </p>
+        <div class="actions actions--pair">
+          <form method="post" action={`${action}/refuser`}>
+            <Button variant="secondary">{SKILL_COPY.refuse}</Button>
+          </form>
+          <form method="post" action={`${action}/installer`}>
+            <Button variant="primary">{SKILL_COPY.install}</Button>
+          </form>
+        </div>
+        <p>{fr(SKILL_COPY.helper)}</p>
+      </div>
+    </Page>
+  );
+}
+
+// An installed skill on the message page (UI-SPEC P84): one short page that points to the install.
+// The source is never shown here: the skill page keeps the copy, and the message is not a second way
+// to read it.
+function SkillInstalledPage(props: {
+  productName: string;
+  installId: string;
+  flash: FlashKey | undefined;
+}) {
+  return (
+    <Page
+      title={PAGE_TITLE}
+      productName={props.productName}
+      shell="app"
+      nav={SIGNED_IN}
+      activeNav="messages"
+    >
+      <div class="form-page">
+        <h1>{SKILL_COPY.installed.heading}</h1>
+        <Flash flash={props.flash} only="deja-traite" />
+        <p>{fr(SKILL_COPY.installed.body)}</p>
+        <div class="actions">
+          <Button variant="primary" href={`/skills/${props.installId}`}>
+            {SKILL_COPY.installed.link}
+          </Button>
+        </div>
+        <Button variant="link" href="/messages">
+          {COPY.back}
+        </Button>
       </div>
     </Page>
   );
@@ -502,9 +669,11 @@ function RefusedPage(props: {
       activeNav="messages"
     >
       <div class="form-page">
-        <h1>{COPY.refusedHeading}</h1>
+        <h1>
+          {meta.isSkill ? SKILL_COPY.refused.heading : COPY.refusedHeading}
+        </h1>
         <Flash flash={props.flash} only="deja-traite" />
-        <p>{fr(COPY.refusedBody)}</p>
+        <p>{fr(meta.isSkill ? SKILL_COPY.refused.body : COPY.refusedBody)}</p>
         <DefinitionList
           items={[
             { term: COPY.from, detail: meta.senderEmail },
@@ -652,6 +821,9 @@ export async function messageGet(c: Ctx): Promise<Response> {
   const productName = c.env.PRODUCT_NAME;
   const { meta } = view;
   if (view.kind === "delivered") {
+    if (meta.isSkill) {
+      return skillPreview(c, id, meta);
+    }
     return renderPage(
       <DecisionPage productName={productName} meta={meta} action={path} />,
     );
@@ -665,6 +837,20 @@ export async function messageGet(c: Ctx): Promise<Response> {
     return renderPage(
       <ClosedPage productName={productName} meta={meta} variant={view.kind} />,
       { status: 404 },
+    );
+  }
+  if (meta.isSkill) {
+    // An accepted skill is an installed skill (S10): the short page points to the install.
+    const install = await getInstallByMessage(c.env.DB, id, user.id);
+    if (install === null) {
+      return unavailable(c);
+    }
+    return renderPage(
+      <SkillInstalledPage
+        productName={productName}
+        installId={install.id}
+        flash={flashOf(c)}
+      />,
     );
   }
   const ring = await keyringFromEnv(c.env).catch(() => null);
@@ -684,6 +870,43 @@ export async function messageGet(c: Ctx): Promise<Response> {
       opened={opened}
       flash={flashOf(c)}
       thread={thread}
+    />,
+  );
+}
+
+// The preview of a delivered skill: opened, proven intact against the receipt hash and validated
+// again before anything is drawn. A text that fails any of them shows the corrupted page.
+async function skillPreview(
+  c: Ctx,
+  id: string,
+  meta: MessageMeta,
+): Promise<Response> {
+  const ring = await keyringFromEnv(c.env).catch(() => null);
+  if (ring === null) {
+    return corrupted(c);
+  }
+  const opened = await readAccepted(c.env.DB, ring, id);
+  if (
+    !opened.ok ||
+    opened.content.kind !== "skill" ||
+    opened.recomputedSha256 !== meta.contentSha256
+  ) {
+    return corrupted(c);
+  }
+  const checked = validateSkill(opened.content.skill.text);
+  if (!checked.ok || checked.skill.text !== opened.canonical) {
+    return corrupted(c);
+  }
+  return renderPage(
+    <SkillPreviewPage
+      productName={c.env.PRODUCT_NAME}
+      meta={meta}
+      action={`/messages/${id}`}
+      skill={{
+        name: checked.skill.name,
+        description: checked.skill.description,
+        text: checked.skill.text,
+      }}
     />,
   );
 }
@@ -734,6 +957,57 @@ export function messageRefusePost(c: Ctx): Promise<Response> {
   return decide(c, "refused");
 }
 
+type InstallOutcome = NonNullable<
+  Parameters<typeof logEvent>[0]["skillInstallOutcome"]
+>;
+
+function logInstall(outcome: InstallOutcome): void {
+  logEvent({ event: "skill_install", skillInstallOutcome: outcome });
+}
+
+// The install of a skill (UI-SPEC P75, decision S10): the only acceptance of a skill, a same-origin
+// POST behind the session, never a tool. The core accepts the message and writes the install row in
+// one batch; this route only maps the answer to a redirect. A stranger, the sender, a closed message
+// and a message that is not a skill all come back to the message page, which answers for them.
+export async function messageInstallPost(c: Ctx): Promise<Response> {
+  if (!isSameOriginPost(c.req.raw, c.env)) {
+    return renderStatus(403, c.env.PRODUCT_NAME);
+  }
+  const id = c.req.param("id") ?? "";
+  const path = `/messages/${id}`;
+  const user = await requireUser(c, path);
+  if (user instanceof Response) {
+    return MESSAGE_ID.test(id) ? user : notFound(c, id, null);
+  }
+  if (!MESSAGE_ID.test(id)) {
+    return notFound(c, id, user.email);
+  }
+  const ring = await keyringFromEnv(c.env).catch(() => null);
+  if (ring === null) {
+    logInstall("failed");
+    return corrupted(c);
+  }
+  const result = await installSkill(c.env.DB, ring, {
+    messageId: id,
+    recipientId: user.id,
+    now: Date.now(),
+  });
+  if (result.kind === "installed") {
+    logInstall("installed");
+    return redirect(`/skills/${result.installId}?msg=installee`, 303);
+  }
+  if (result.kind === "already_decided") {
+    logInstall("already_decided");
+    return redirect(`${path}?msg=deja-traite`, 303);
+  }
+  if (result.kind === "not_found") {
+    logInstall("not_found");
+    return redirect(path, 303);
+  }
+  logInstall("failed");
+  return corrupted(c);
+}
+
 async function sessionUser(c: Ctx) {
   try {
     return await readSession(c.env, c.req.raw);
@@ -764,7 +1038,9 @@ export async function messageOriginalGet(c: Ctx): Promise<Response> {
   ) {
     return unavailable(c);
   }
-  if (view.kind !== "accepted") {
+  // The file of the generic reading is never a way to read a skill: the installed copy and its
+  // archive are on the skill page (S10).
+  if (view.kind !== "accepted" || view.meta.isSkill) {
     return notFound(c, id, user.email);
   }
   const ring = await keyringFromEnv(c.env).catch(() => null);

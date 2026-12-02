@@ -48,6 +48,9 @@ export interface MessageMeta {
   // The creation time of the message this one answers, only when the recipient sent it to this
   // sender (both people in the join); null for a brief and for an original that is gone.
   parentCreatedAt: number | null;
+  // The message is a skill (canon_v 3, plan 09-06): its pages are the skill pages, and only an
+  // install on the web accepts it. false for a brief and a reply.
+  isSkill: boolean;
 }
 
 // `unavailable` is now only the open message that lost its bytes with no closed state (should not
@@ -81,6 +84,7 @@ interface ViewRow {
   reply_to_id: string | null;
   thread_id: string | null;
   parent_created_at: number | null;
+  canon_v: number;
 }
 
 // The recipient is part of the WHERE. The payload column is only tested for presence here.
@@ -96,7 +100,7 @@ export async function getRecipientView(
               m.size_chars, m.size_bytes, m.created_at, m.expires_at, m.accepted_at,
               m.refused_at, m.read_at, m.recalled_at, u."email" AS sender_email,
               u."name" AS sender_name, c.created_at AS contact_since, c.status AS contact_status,
-              m.reply_to_id, m.thread_id, p.created_at AS parent_created_at
+              m.reply_to_id, m.thread_id, p.created_at AS parent_created_at, m.canon_v
          FROM message m
          JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN contact c ON c.owner_id = m.recipient_id AND c.contact_user_id = m.sender_id
@@ -151,6 +155,7 @@ export async function getRecipientView(
       replyToId: row.reply_to_id,
       threadId: row.thread_id,
       parentCreatedAt: row.parent_created_at,
+      isSkill: row.canon_v === SKILL_CANON_VERSION,
     },
   };
 }
@@ -212,6 +217,10 @@ export async function decideMessage(
 // wins (the recall needs read_at IS NULL in its own WHERE). true when one row matched: the first
 // reading sets read_at, a re-reading keeps it. The acceptance columns are never written. The
 // caller returns content only on true.
+//
+// A skill (canon_v 3, plan 09-06, decision B3) is handed over only while the caller holds an ACTIVE
+// install of exactly this message (not marked removed, not replaced): an accepted skill without an
+// install, or whose install was closed, is never transmitted, whatever its state says.
 export async function markTransmitted(
   db: D1Database,
   id: string,
@@ -222,7 +231,11 @@ export async function markTransmitted(
     .prepare(
       `UPDATE message SET state = 'read', read_at = COALESCE(read_at, ?1)
         WHERE id = ?2 AND recipient_id = ?3 AND state IN ('accepted', 'read')
-          AND expires_at > ?1 AND ciphertext IS NOT NULL`,
+          AND expires_at > ?1 AND ciphertext IS NOT NULL
+          AND (canon_v <> 3 OR EXISTS (
+                SELECT 1 FROM skill_install i
+                 WHERE i.message_id = message."id" AND i.user_id = ?3
+                   AND i.removed_at IS NULL AND i.replaced_at IS NULL))`,
     )
     .bind(now, id, recipientId)
     .run();

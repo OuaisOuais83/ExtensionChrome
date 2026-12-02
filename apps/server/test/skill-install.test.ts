@@ -428,7 +428,8 @@ describe("install", () => {
         headers: { Origin: BASE, "CF-Connecting-IP": freshIp() },
       },
     );
-    expect(visitor.status).toBe(303);
+    // The sign-in redirect of every protected page (requireUser).
+    expect(visitor.status).toBe(302);
     expect(String(visitor.headers.get("Location"))).toContain("/connexion");
     expect((await messageRow(delivered.messageId)).state).toBe("delivered");
     expect(await installOf(delivered.messageId)).toBeNull();
