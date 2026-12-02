@@ -65,12 +65,14 @@ const COPY = {
   validUntil: "Lien valable jusqu'au",
   state: "État",
   linkLabel: "Lien à transmettre",
-  linkHint: "Touchez le lien ou cliquez dessus pour le sélectionner, puis copiez-le.",
+  linkHint:
+    "Touchez le lien ou cliquez dessus pour le sélectionner, puis copiez-le.",
   shareHeading: "L'envoyer directement",
   shareWhatsapp: "Envoyer par WhatsApp",
   shareMail: "Envoyer par e-mail",
   copyLabel: "Texte à coller dans une autre application",
-  copyHint: "Touchez le texte ou cliquez dessus pour le sélectionner, puis copiez-le.",
+  copyHint:
+    "Touchez le texte ou cliquez dessus pour le sélectionner, puis copiez-le.",
   backupHeading: "Si le lien ne s'ouvre pas",
   backupSentence: (base: string) =>
     `La personne peut saisir ce code sur ${base}/invitation.`,
