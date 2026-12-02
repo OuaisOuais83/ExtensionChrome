@@ -6,10 +6,10 @@ current_phase: 09
 current_phase_name: Partage de skills, tranche A
 status: verifying
 stopped_at: Completed 09-10-PLAN.md
-last_updated: "2026-12-02T23:07:28.446Z"
+last_updated: "2026-12-02T23:14:43.314Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: a5a6b0e8aa258d082260b2a2bd8304f67972a662
+state_head: ada83308e772ae1ad355f4963bcef500e2247319
 progress:
   total_phases: 11
   completed_phases: 0
@@ -127,6 +127,7 @@ Recent decisions affecting current work:
 - [Phase 9]: Quick 2026-12-02-skill-bang-fence passe 3 (sécurité d'abord, tranche A) : une skill partagée par HopBrief n'utilise aucune substitution de Claude Code. Nouvelle règle fermée substitution (SKILL_RULES, phrases web et modèle, enum de journal skillRule) : toute occurrence de $ARGUMENTS (avec ou sans [n]), de $ suivi d'un chiffre ou de ${, n'importe où (en-tête ou corps, brut et NFKC), est refusée avec le numéro de ligne, après commande_au_chargement (dont les contrôles de la passe 2 restent). scanSkill signale ces lignes execution ; installSkill refuse une skill semée qui en contient. Ferme le risque résiduel de la passe 2 (ouvreur fourni par l'appelant).
 - [Phase 9]: Passe 4 (quick 2026-12-02-skill-bang-fence, HIGH du relecteur) : règle fermée mention — validateSkill refuse partout (en-tête compris, brut et NFKC, avec la ligne) tout @ en début de ligne ou après un blanc et suivi d'un non-blanc (/(^|\s)@\S/u), car Claude Code 2.1.42 transforme @fichier, @"…", @serveur:uri et @agent-… du texte d'une skill invoquée en lecture Read, ls Bash, lecture de ressource MCP ou mention d'agent sans accord ; e-mails acceptés ; scanSkill signale execution ; aucune autre construction déclenchant un outil trouvée dans getPromptForCommand → iQ4 → MG1/oQY
 - [Phase 9]: Passe 5 (quick 2026-12-02-skill-bang-fence) : Claude Code 2.1.42 ferme l'en-tête au premier « --- », même en milieu de ligne (bj). Correction structurelle : aucune ligne d'en-tête d'une skill partagée ne contient « --- » (brut ou NFKC, entete_non_supporte avec la ligne) ; les règles commande_au_chargement, substitution et mention s'appliquent aussi à la vue de Claude Code (copie linéaire de bj + ligne Base directory, échec fermé) ; la mention couvre « ---@ » ; scanSkill signale ces lignes.
+- [Phase 9]: Phase 9 déployée (commit ada8330, version ec8a8125) : migration distante 0016 appliquée (base sans message réel ; bookmark time-travel 00000089-00000000-00005135-2576927bb3f9c3b443279fafce623b3e pris avant), partage de skills en production avec règles commande_au_chargement, substitution, mention et alignement de la coupure d'en-tête ; SMOKE PUBLIC OK. — Revue de sécurité indépendante : 1 HIGH initial puis 3 contournements successifs, tous corrigés (passes 1 à 5), contre-vérification finale sans contournement sur 300 000 textes ; vérification human_needed 5/5.
 
 ### Pending Todos
 
