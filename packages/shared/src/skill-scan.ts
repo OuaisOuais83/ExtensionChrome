@@ -10,6 +10,7 @@
 // a (line, code) pair is reported once so the work stops at the first match of a pattern.
 import { splitLines } from "./line-diff.ts";
 import {
+  claudeCodeViewFlaggedLines,
   hasLoadTimeCommand,
   hasMention,
   hasSubstitutionToken,
@@ -152,6 +153,9 @@ function hasSending(folded: string): boolean {
 export function scanSkill(text: string): SkillFlag[] {
   const flags: SkillFlag[] = [];
   const lines = splitLines(text);
+  // Pass 5: the lines on which Claude Code's own view of the text (its header cut at the first
+  // « --- », even mid-line) starts a load-time command, a token or a mention.
+  const viewFlagged = claudeCodeViewFlaggedLines(text);
   let inComment = false;
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] as string;
@@ -196,7 +200,8 @@ export function scanSkill(text: string): SkillFlag[] {
     if (
       hasLoadTimeCommand(line) ||
       hasSubstitutionToken(line) ||
-      hasMention(line)
+      hasMention(line) ||
+      viewFlagged.has(index + 1)
     ) {
       found.add("execution");
     }

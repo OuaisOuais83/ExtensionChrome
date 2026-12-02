@@ -467,8 +467,9 @@ export function hasSubstitutionToken(line: string): boolean {
 // space, on the line and on its NFKC form (« ＠ », « ﹫ »). An e-mail address (no white space before
 // its @) stays accepted. Wider than Claude Code's patterns, which also need a word boundary after
 // the path: every text this accepts yields no extraction. Linear: one regex without repetition.
-// Shared with scanSkill (flag execution).
-const MENTION = /(?:^|\s)@\S/u;
+// Shared with scanSkill (flag execution). Pass 5: « ---@ » counts too, anywhere, since Claude Code
+// closes the header at the first « --- » and what follows it starts the text it reads.
+const MENTION = /(?:^|\s|---)@\S/u;
 
 export function hasMention(line: string): boolean {
   if (MENTION.test(line)) {
@@ -478,13 +479,141 @@ export function hasMention(line: string): boolean {
   return folded !== line && MENTION.test(folded);
 }
 
+// Pass 5 (orchestrator decision of 2026-12-02, bypass found by the independent review): Claude Code
+// (CLI 2.1.42, bj) splits the header with /^---\s*\n([\s\S]*?)---\s*\n?/: the header closes at the
+// first « --- » anywhere after the opening line, even in the middle of a line, and every white space
+// after it (newlines and the indentation of the next line included) is dropped. It then prefixes the
+// rest with « Base directory for this skill: <dir> » and a blank line and hands it to the attachment
+// step (MG1, oQY). This is a linear equivalent of that regex: the opening ends after the last LF of
+// the white-space run that follows the first « --- » (the greedy \s* backtracks to it), the header
+// ends at the first « --- » from there (the lazy group), and the content starts after the white
+// space that follows. Trying an earlier LF of the run cannot help: the text between them is white
+// space and holds no « - ». \s is the class of JavaScript, as in Claude Code.
+const JS_WHITE_SPACE = /\s/;
+
+function isJsWhiteSpace(character: string | undefined): boolean {
+  return character !== undefined && JS_WHITE_SPACE.test(character);
+}
+
+// Offset of the content Claude Code keeps after its header cut, or null when bj does not match (the
+// whole text is then the content).
+function claudeCodeContentStart(text: string): number | null {
+  if (!text.startsWith("---")) {
+    return null;
+  }
+  let index = 3;
+  let opening = -1;
+  while (isJsWhiteSpace(text[index])) {
+    if (text[index] === "\n") {
+      opening = index + 1;
+    }
+    index += 1;
+  }
+  if (opening === -1) {
+    return null;
+  }
+  const close = text.indexOf("---", opening);
+  if (close === -1) {
+    return null;
+  }
+  let end = close + 3;
+  while (isJsWhiteSpace(text[end])) {
+    end += 1;
+  }
+  return end;
+}
+
+export interface ClaudeCodeView {
+  // The text Claude Code's attachment step reads for an invoked skill (no argument).
+  text: string;
+  // 1-based line of the input on which the content after the cut starts.
+  contentLine: number;
+}
+
+// The base directory is any directory: the prefix ends with a blank line, so the content always
+// starts on a line of its own and no check of the content depends on it.
+export function claudeCodeView(
+  text: string,
+  baseDirectory: string,
+): ClaudeCodeView {
+  const start = claudeCodeContentStart(text) ?? 0;
+  let contentLine = 1;
+  for (let index = text.indexOf("\n"); index !== -1 && index < start; ) {
+    contentLine += 1;
+    index = text.indexOf("\n", index + 1);
+  }
+  return {
+    text: `Base directory for this skill: ${baseDirectory}\n\n${text.slice(start)}`,
+    contentLine,
+  };
+}
+
+// The directory validateSkill puts in the view: Claude Code's own is <skills>/<name>, and a valid
+// name holds only a-z, 0-9 and hyphens, so its prefix line triggers none of the checks.
+const VIEW_DIRECTORY = "/skills/skill";
+
+// The load-time command, substitution and mention checks on every line of Claude Code's view of a
+// canonical text, in that order (each rule over the whole view before the next). A line of the view
+// is reported with the line of the canonical text it starts on (the two prefix lines with the first
+// content line). With the header rule (no « --- » on a header line) the view is the body with its
+// leading white space dropped, so this finds nothing the canonical checks do not: it is a net that
+// makes a future cut or offset trick fail closed.
+export function claudeCodeViewRefusal(canonical: string): SkillRefusal | null {
+  const view = claudeCodeView(canonical, VIEW_DIRECTORY);
+  const lines = view.text.split("\n");
+  const lineOf = (index: number): number =>
+    view.contentLine + Math.max(0, index - 2);
+  const checks: [SkillRule, (line: string) => boolean][] = [
+    ["commande_au_chargement", hasLoadTimeCommand],
+    ["substitution", hasSubstitutionToken],
+    ["mention", hasMention],
+  ];
+  for (const [rule, check] of checks) {
+    for (let index = 0; index < lines.length; index += 1) {
+      if (check(lines[index] as string)) {
+        return { rule, line: lineOf(index) };
+      }
+    }
+  }
+  return null;
+}
+
+// Lines of a text (1-based, as numbered by the LF split) on which Claude Code's view holds a
+// load-time command, a substitution token or a mention. Shared with scanSkill (flag execution).
+export function claudeCodeViewFlaggedLines(text: string): Set<number> {
+  const view = claudeCodeView(text, VIEW_DIRECTORY);
+  const lines = view.text.split("\n");
+  const flagged = new Set<number>();
+  for (let index = 2; index < lines.length; index += 1) {
+    const line = lines[index] as string;
+    if (
+      hasLoadTimeCommand(line) ||
+      hasSubstitutionToken(line) ||
+      hasMention(line)
+    ) {
+      flagged.add(view.contentLine + index - 2);
+    }
+  }
+  return flagged;
+}
+
+// Pass 5: a header line may not hold « --- » (raw or NFKC), so that Claude Code's cut is HopBrief's.
+const HEADER_CUT = "---";
+
+function holdsHeaderCut(line: string): boolean {
+  return (
+    line.includes(HEADER_CUT) || line.normalize("NFKC").includes(HEADER_CUT)
+  );
+}
+
 // The first failing rule wins, in this order: encodage, trop_gros, controle, vide, entete_absent,
 // then each header line in file order (champ_de_pouvoir, champ_non_standard, champ_double,
 // entete_non_supporte), then nom_invalide, nom_reserve, description_invalide, licence_invalide,
 // compatibilite_invalide, metadata_invalide, then commande_au_chargement over the whole file, then
 // substitution over the whole file (a line with a token and a backtick, a tilde or a bang is a
-// load-time command first: the pass-2 rule, now redundant, stays), and last mention over the whole
-// file.
+// load-time command first: the pass-2 rule, now redundant, stays), then mention over the whole
+// file, and last the same three rules over Claude Code's view of the text (claudeCodeViewRefusal).
+// A header line that holds « --- » (raw or NFKC) is entete_non_supporte, on that line.
 export function validateSkill(input: string): SkillValidation {
   const text = canonicalSkillMarkdown(input);
 
@@ -555,7 +684,8 @@ export function validateSkill(input: string): SkillValidation {
     const line = lines[index] as string;
     const number = index + 1;
     // A tab used as indentation, or a comment line, anywhere in the header (block content too).
-    if (/^ *\t/.test(line) || /^ *#/.test(line)) {
+    // Pass 5: « --- » anywhere on the line, raw or NFKC (Claude Code would close the header there).
+    if (/^ *\t/.test(line) || /^ *#/.test(line) || holdsHeaderCut(line)) {
       return refuse("entete_non_supporte", number);
     }
     if (/^ *$/.test(line)) {
@@ -742,6 +872,12 @@ export function validateSkill(input: string): SkillValidation {
     if (hasMention(line)) {
       return refuse("mention", index + 1);
     }
+  }
+  // 11. The same three checks on the text Claude Code reads: its own header cut (bj) and its base
+  // directory line (pass 5, fail closed).
+  const viewRefusal = claudeCodeViewRefusal(text);
+  if (viewRefusal !== null) {
+    return { ok: false, refusal: viewRefusal };
   }
 
   const skill: ParsedSkill = {

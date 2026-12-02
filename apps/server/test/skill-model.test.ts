@@ -1671,10 +1671,13 @@ describe("the header cut of Claude Code (pass 5)", () => {
       }
       const { content } = claudeBj(text);
       const contentLine =
-        1 + (text.slice(0, text.length - content.length).match(/\n/g) ?? []).length;
+        1 +
+        (text.slice(0, text.length - content.length).match(/\n/g) ?? []).length;
       for (const directory of directories) {
         const view = claudeCodeView(text, directory);
-        expect(view.text, JSON.stringify(text)).toBe(claudeView(text, directory));
+        expect(view.text, JSON.stringify(text)).toBe(
+          claudeView(text, directory),
+        );
         expect(view.contentLine, JSON.stringify(text)).toBe(contentLine);
       }
     }
@@ -1704,7 +1707,10 @@ describe("the header cut of Claude Code (pass 5)", () => {
       [[`name: ${NAME}`, "description: 'a---b'"], 3],
       [[`name: ${NAME}`, 'description: "a---b"'], 3],
       [[`name: ${NAME}`, "description: ----"], 3],
-      [[`name: ${NAME}`, "description: >", "  Relit", "  le projet---suite"], 5],
+      [
+        [`name: ${NAME}`, "description: >", "  Relit", "  le projet---suite"],
+        5,
+      ],
       [[`name: ${NAME}`, "description: |-", "  ---"], 4],
       [[`name: ${NAME}`, `description: ${DESCRIPTION}`, "license: MIT---x"], 4],
       [

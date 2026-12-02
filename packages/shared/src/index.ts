@@ -31,6 +31,7 @@ export {
   validateReply,
 } from "./reply.ts";
 export type {
+  ClaudeCodeView,
   ParsedSkill,
   PowerField,
   SkillRefusal,
@@ -39,6 +40,8 @@ export type {
 } from "./skill.ts";
 export {
   canonicalSkillMarkdown,
+  claudeCodeView,
+  claudeCodeViewRefusal,
   POWER_FIELDS,
   RESERVED_SKILL_NAMES,
   RESERVED_SKILL_PREFIXES,
