@@ -9,12 +9,15 @@ import {
   BASE,
   CLAUDE_CALLBACK,
   connectAndGetToken,
+  pkcePair,
   type RegisteredClient,
   signInTestUser,
+  startAuthorize,
+  submitConsent,
   type TokenResult,
 } from "./oauth-flow.ts";
 import type { ClaudeAccount } from "./phase3.ts";
-import { freshEmail } from "./signin.ts";
+import { freshEmail, post } from "./signin.ts";
 
 export const CHATGPT_CALLBACK =
   "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -283,4 +286,92 @@ export async function accountWithAssistant(
     redirectUri: redirectUriOf(kind),
   });
   return { id, email, name, cookie, token: accessToken };
+}
+
+// The access token of one more grant for an account that already exists: a second connector
+// connection of the same person, through the callback of the kind (public DCR client). The
+// account keeps its first token; this one is the other grant (11-06, taint per account).
+export async function addGrantFor(
+  account: ClaudeAccount,
+  kind: AssistantKind,
+): Promise<string> {
+  const { accessToken } = await connectAndGetToken({
+    email: account.email,
+    redirectUri: redirectUriOf(kind),
+  });
+  return accessToken;
+}
+
+// An account whose connector grant is the confidential DCR client of Le Chat (HTTP Basic client
+// authentication at the token endpoint), through the real authorization code + PKCE flow. The
+// grant carries the kind of its callback host, like the public clients above.
+export async function accountWithConfidentialLeChat(
+  prefix: string,
+  name = "Personne Test",
+): Promise<ClaudeAccount> {
+  const email = freshEmail(prefix);
+  const cookie = await signInTestUser(email, name);
+  const id = await userIdOf(email);
+  const confidential = await registerConfidentialClient([LECHAT_CALLBACK]);
+  if (confidential.status !== 201) {
+    throw new Error(`confidential registration failed: ${confidential.status}`);
+  }
+  const { verifier, challenge } = await pkcePair();
+  const start = await startAuthorize(
+    {
+      clientId: confidential.clientId,
+      redirectUri: LECHAT_CALLBACK,
+      challenge,
+      state: `state-p11-${crypto.randomUUID().slice(0, 12)}`,
+    },
+    { session: cookie },
+  );
+  if (start.status !== 200 || !start.handle) {
+    throw new Error(`authorize failed: ${start.status}`);
+  }
+  const consent = await submitConsent({
+    url: start.url,
+    cookie: start.cookie,
+    handle: start.handle,
+    decision: "approve",
+    accountProof: start.accountProof,
+  });
+  const code = new URL(
+    consent.location ?? "http://invalid.test",
+  ).searchParams.get("code");
+  if (consent.status !== 302 || !code) {
+    throw new Error(`consent failed: ${consent.status}`);
+  }
+  const tokens = await tokenWithBasic(
+    {
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: LECHAT_CALLBACK,
+      code_verifier: verifier,
+      resource: `${BASE}/mcp`,
+    },
+    confidential.clientId,
+    confidential.clientSecret,
+  );
+  const accessToken = tokens.json.access_token;
+  if (tokens.status !== 200 || typeof accessToken !== "string") {
+    throw new Error(`token exchange failed: ${tokens.status}`);
+  }
+  return { id, email, name, cookie, token: accessToken };
+}
+
+// The recipient's decision on the web: the cookie session posts the acceptance of a received
+// message, same-origin like the button of the page. The only way in; no tool does it.
+export async function acceptOnWeb(
+  account: { cookie: string },
+  messageId: string,
+): Promise<void> {
+  const accepted = await post(
+    `/messages/${messageId}/accepter`,
+    {},
+    { cookie: account.cookie },
+  );
+  if (accepted.status !== 303) {
+    throw new Error(`acceptance answered ${accepted.status}`);
+  }
 }
