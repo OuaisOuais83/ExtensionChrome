@@ -32,6 +32,7 @@ import {
 } from "../core/sent.ts";
 import { withdrawSkill } from "../core/skill-withdraw.ts";
 import { type ThreadItem, threadFor } from "../core/thread.ts";
+import { versionEligibility } from "../core/version.ts";
 import { logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
@@ -79,6 +80,10 @@ const COPY = {
   title: "Messages envoyés",
   // The entry to the web deposit of a skill (plan 09-05, UI-SPEC D148): always shown.
   sendSkill: "Envoyer une skill",
+  // The entries to the web composer (plan 10-11, UI-SPEC D164): a brief written on the site, and a new
+  // version of a brief that was sent.
+  writeBrief: "Écrire un brief",
+  newVersion: "Envoyer une nouvelle version",
   // The validity comes from the constant through fmtDuration, never from a literal.
   lead: (ttl: string) =>
     `Les briefs envoyés depuis votre Claude, avec leur état. Vous pouvez rappeler un message tant que votre contact ne l'a pas transmis à son Claude. Chaque message reste lisible ${ttl}, puis il est effacé.`,
@@ -625,6 +630,9 @@ function ListPage(props: {
         <h1>{COPY.title}</h1>
         <p>{fr(COPY.lead(ttl))}</p>
         <div class="actions">
+          <Button variant="link" href="/briefs/nouveau">
+            {COPY.writeBrief}
+          </Button>
           <Button variant="link" href="/skills/envoyer">
             {COPY.sendSkill}
           </Button>
@@ -1118,6 +1126,9 @@ function DetailPage(props: {
   thread: readonly ThreadItem[];
   // The progress on the actions, null unless the recipient shares it (plan 10-10).
   progress: SenderProgress | null;
+  // The brief can receive a new version (plan 10-11): the sender's own, open, latest of its chain, not
+  // read once, with its text shown and proven.
+  canVersion: boolean;
 }) {
   const { row, productName, opened } = props;
   const copy = COPY.detail;
@@ -1178,6 +1189,14 @@ function DetailPage(props: {
         ) : null}
         {skillShown || row.readOnce ? null : <HashSection row={row} />}
         <div class="actions">
+          {props.canVersion ? (
+            <Button
+              variant="secondary"
+              href={`/briefs/nouveau?version_de=${row.id}`}
+            >
+              {COPY.newVersion}
+            </Button>
+          ) : null}
           <Button variant="link" href="/envois">
             {copy.back}
           </Button>
@@ -1351,6 +1370,13 @@ export async function envoiGet(c: Ctx): Promise<Response> {
     row.actionCount > 0 && row.acceptedAt !== null
       ? await progressForSender(c.env.DB, id, user.id)
       : null;
+  // A new version is offered only where the composer would accept it (versionEligibility, the same
+  // read) and the text it prefills is shown and proven on this page.
+  const canVersion =
+    opened !== null &&
+    !row.isSkill &&
+    (await versionEligibility(c.env.DB, id, user.id, Date.now()))
+      ?.open_latest === 1;
   return renderPage(
     <DetailPage
       productName={productName}
@@ -1359,6 +1385,7 @@ export async function envoiGet(c: Ctx): Promise<Response> {
       opened={opened}
       thread={thread}
       progress={progress}
+      canVersion={canVersion}
     />,
   );
 }

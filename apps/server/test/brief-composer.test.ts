@@ -1017,9 +1017,12 @@ describe("the entry links of the sender pages", () => {
   });
 
   it("shows the recipient no such button on the message page", async () => {
-    const sent = await committedBrief(lea, paul, { brief: plainBrief("l7") });
-    await accept(paul, sent.messageId);
-    const view = await page(`/messages/${sent.messageId}`, paul.cookie);
+    const duo = await accountWithClaude("p10-lnk-ma", "Léa Fondatrice");
+    const other = await accountWithClaude("p10-lnk-mb", "Paul Destinataire");
+    await insertContactPair(duo.id, other.id);
+    const sent = await committedBrief(duo, other, { brief: plainBrief("l7") });
+    await accept(other, sent.messageId);
+    const view = await page(`/messages/${sent.messageId}`, other.cookie);
     expect(view.html).not.toContain("version_de");
     expect(view.html).not.toContain("Envoyer une nouvelle version");
   });
