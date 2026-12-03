@@ -149,12 +149,12 @@ describe("list_sent", () => {
         row(4, b.email, {
           ...read,
           ...common,
-          state: `transmis au Claude du destinataire le ${decided(read)}, lisible jusqu'au ${readableUntil(read)}`,
+          state: `transmis à l'assistant du destinataire le ${decided(read)}, lisible jusqu'au ${readableUntil(read)}`,
         }),
         row(5, b.email, {
           ...accepted,
           ...common,
-          state: `accepté par le destinataire le ${decided(accepted)}, pas encore transmis à son Claude, lisible jusqu'au ${readableUntil(accepted)}`,
+          state: `accepté par le destinataire le ${decided(accepted)}, pas encore transmis à son assistant, lisible jusqu'au ${readableUntil(accepted)}`,
         }),
         row(6, b.email, {
           ...delivered,

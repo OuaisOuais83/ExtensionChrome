@@ -11,7 +11,10 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { mcpApiHandler } from "../src/mcp/handler.ts";
 import { type AssistantKind, assistantWords } from "../src/oauth/assistant.ts";
-import { assertServerAuthoredAnswer } from "./helpers/compromised-model.ts";
+import {
+  assertServerAuthoredAnswer,
+  assertServerAuthoredText,
+} from "./helpers/compromised-model.ts";
 import {
   type ListedTool,
   normalise as normaliseTools,
@@ -307,13 +310,37 @@ describe("the words of G7 follow the kind of the grant (through /mcp)", () => {
           }
         }
         if (isNeutral(kind)) {
-          for (const name of ["inbox1", "inbox2", "inbox3"]) {
+          for (const name of ["inbox1", "inbox2", "inbox3", "sent"]) {
             expect(s.answers[name]?.text, `${kind} ${name}`).not.toContain(
               "Claude",
             );
           }
         }
       });
+    });
+  }
+});
+
+// Plan 11-03 Task 2 (G7, recipient side): list_sent speaks of the assistant of the RECIPIENT, who may
+// use ChatGPT or Le Chat, so its two state sentences are neutral for every caller, Claude included
+// (a deliberate change of Claude-facing bytes, recorded in the UI-SPEC).
+describe("list_sent names the recipient's assistant neutrally, for every caller", () => {
+  for (const kind of KINDS) {
+    it(`${kind}: accepted, not yet read, and read, in the neutral words`, () => {
+      const s = scenarioOf(kind);
+      const text = s.answers.sent?.text ?? "";
+      expect(text).toMatch(
+        /accepté par le destinataire le \d{4}-\d\d-\d\dT[0-9:.]+Z, pas encore transmis à son assistant, lisible jusqu'au /,
+      );
+      expect(text).toMatch(
+        /transmis à l'assistant du destinataire le \d{4}-\d\d-\d\dT[0-9:.]+Z, lisible jusqu'au /,
+      );
+      expect(text).not.toContain("son Claude");
+      expect(text).not.toContain("Claude du destinataire");
+      expect(text).not.toContain("Claude");
+      for (const line of text.split("\n")) {
+        assertServerAuthoredText(line, { base: BASE });
+      }
     });
   }
 });
