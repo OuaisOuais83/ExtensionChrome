@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 10
 current_phase_name: Confort des briefs
 status: executing
-stopped_at: Completed 10-08-PLAN.md
-last_updated: "2026-12-03T02:33:51.410Z"
+stopped_at: Completed 10-09-PLAN.md
+last_updated: "2026-12-03T02:57:38.987Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: 03baa8eeda420485a86be5013ff2b64a162a48c7
+state_head: 230f359a61b2daa5d5024c88485bef73d7f5f3ac
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 30
-  completed_plans: 26
+  completed_plans: 27
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 10 (Confort des briefs) — EXECUTING
-Plan: 9 of 12
+Plan: 10 of 12
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 10 execution started
 
@@ -84,6 +84,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 10 P06 | 21min | 2 tasks | 23 files |
 | Phase 10 P07 | 21 min | 2 tasks | 14 files |
 | Phase 10 P08 | 14 min | 2 tasks | 9 files |
+| Phase 10 P09 | 23min | 2 tasks | 28 files |
 
 ## Accumulated Context
 
@@ -150,6 +151,7 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-07: latestOpenClause lives in core/version-clause.ts (import-free) and is re-exported by version.ts, because AWAITING_DECISION is built from it at module load
 - [Phase 10]: 10-07: acceptance of a version is one batch (accept then erasure of earlier versions, conditioned on accepted_at = now); recall of an erased earlier version is refused
 - [Phase 10]: 10-08: saving the members of a send list replaces the set with the ticked boxes (an ended member is shown under Ne recevront rien and dropped on save); eligibility is both directed contact rows active, computed at each use
+- [Phase 10]: 10-09: the refusal of send_to_list cites {base}/listes (B4 allow-list form); migration 0017 (local) gains sent_count / not_sent_count on pending_send for the reloaded list result (W4); the held answer of send_to_list carries one fixed reason line per cause
 
 ### Pending Todos
 
@@ -182,8 +184,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T02:33:51.118Z
-Stopped at: Completed 10-08-PLAN.md
+Last session: 2026-12-03T02:57:38.694Z
+Stopped at: Completed 10-09-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

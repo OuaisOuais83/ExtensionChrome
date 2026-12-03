@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 82
+open_count: 85
 waived_count: 1
 fixed_count: 11
-total_count: 94
-last_updated: 2026-12-03T02:33:07.945Z
+total_count: 97
+last_updated: 2026-12-03T02:51:25.886Z
 ---
 
 # Broken Windows Ledger
@@ -109,6 +109,9 @@ last_updated: 2026-12-03T02:33:07.945Z
 | 92 | 10 | deviation | apps/server/src/core/messages.ts |  | 10-07: an earlier version is tagged « Remplacée » in the recipient's inbox as soon as a newer one is open (not only once erased), so that it is never listed as awaiting a decision; the recipient's decision page of a version shows the diff (a few lines of the new text) before the decision, as D155 asks, which is the one place a text appears before acceptance; recall of an earlier version whose text an acceptance erased is refused (nothing left to take back). Behaviour to confirm by the owner. | open |  | 2026-12-03T02:18:53.482Z |  |
 | 93 | 10 | unrun-verify | apps/server/src/pages/listes.tsx |  | OWNER CHECK PENDING (10-08): the owner looks at /listes, /listes/<id> and /listes/<id>/supprimer in a real browser at 320 px and on desktop, dark and light (empty state, rows with the counts, member checkboxes with the chosen-name helper, the 'Ne recevront rien' list, error summaries, the delete confirmation with 'Garder la liste' before 'Supprimer'), and the 'Listes d'envoi' link on /contacts. Not run: visual approval is owner-only. | open |  | 2026-12-03T02:33:07.871Z |  |
 | 94 | 10 | deviation | apps/server/src/pages/listes.tsx |  | 10-08: product copy added beyond the UI-SPEC and to confirm by the owner: the four flashes (Liste créée. / Membres enregistrés. / Liste renommée. / Liste supprimée.), the 404 page of a list (Cette liste n'existe plus), the links Revoir le nom / Revoir les membres / Revenir aux listes, the label Nom de la liste of the rename form, the page title Liste d'envoi (no list name in any title). Saving the members replaces the set with the ticked boxes: a member whose contact ended (listed under Ne recevront rien) is dropped when the owner saves, and a person with no confirmed contact sees the empty state instead of the form. | open |  | 2026-12-03T02:33:07.945Z |  |
+| 95 | 10 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (10-09): the owner looks at /confirmer/<id> of a held list send (heading, the list of verified addresses, the count in the button, the 'La liste a changé' warning, the capacity refusal, the result page with envoyé / déjà envoyé / non envoyé) and at the reloaded result, at 320 px and on desktop, dark and light. Not run: visual approval is owner-only. | open |  | 2026-12-03T02:51:25.707Z |  |
+| 96 | 10 | deviation | apps/server/src/pages/confirmer.tsx |  | 10-09: product copy added beyond the UI-SPEC, to confirm by the owner: 'Qui le recevra' (h2 above the addresses), 'Aucun membre de cette liste ne peut recevoir ce brief pour le moment : vous pouvez annuler cet envoi.' (page with nobody eligible: only Annuler l'envoi), the cannot-leave page 'Cet envoi ne peut plus partir' of a list (link Voir mes listes), the fifth result label 'non envoyé (erreur de notre côté)', the reload sentences ('{k} membres de cette liste n'ont rien reçu de cet envoi.', 'Après rechargement de cette page, seuls les membres qui ont reçu le message sont listés…', 'Le détail des membres qui n'ont rien reçu n'a pas été conservé.'), the model-facing reason line 'Raison : chaque envoi à une liste est confirmé par l'utilisateur sur une page web avant de partir.' in the held answer of send_to_list, the sender-detail fact 'Envoyé via une liste : Oui'. The members-changed 409 and the capacity refusal are logged as pending_decision refused_cap (no new log value). | open |  | 2026-12-03T02:51:25.806Z |  |
+| 97 | 10 | deviation | apps/server/migrations/0017_brief_comfort.sql |  | 10-09 (orchestrator W4): migration 0017 (local only, never applied remotely) amended before it ships: pending_send gains sent_count and not_sent_count (nullable, >= 0) so that the reloaded result of a list send states how many members received nothing, without keeping any member. If 0017 was already applied somewhere, a 0018 with two ALTER TABLE ADD COLUMN is needed instead. | open |  | 2026-12-03T02:51:25.886Z |  |
 
 ````json
 [
@@ -1331,6 +1334,45 @@ last_updated: 2026-12-03T02:33:07.945Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T02:33:07.945Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 95,
+    "kind": "unrun-verify",
+    "phase": "10",
+    "file": "apps/server/src/pages/confirmer.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (10-09): the owner looks at /confirmer/<id> of a held list send (heading, the list of verified addresses, the count in the button, the 'La liste a changé' warning, the capacity refusal, the result page with envoyé / déjà envoyé / non envoyé) and at the reloaded result, at 320 px and on desktop, dark and light. Not run: visual approval is owner-only.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T02:51:25.707Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 96,
+    "kind": "deviation",
+    "phase": "10",
+    "file": "apps/server/src/pages/confirmer.tsx",
+    "line": null,
+    "description": "10-09: product copy added beyond the UI-SPEC, to confirm by the owner: 'Qui le recevra' (h2 above the addresses), 'Aucun membre de cette liste ne peut recevoir ce brief pour le moment : vous pouvez annuler cet envoi.' (page with nobody eligible: only Annuler l'envoi), the cannot-leave page 'Cet envoi ne peut plus partir' of a list (link Voir mes listes), the fifth result label 'non envoyé (erreur de notre côté)', the reload sentences ('{k} membres de cette liste n'ont rien reçu de cet envoi.', 'Après rechargement de cette page, seuls les membres qui ont reçu le message sont listés…', 'Le détail des membres qui n'ont rien reçu n'a pas été conservé.'), the model-facing reason line 'Raison : chaque envoi à une liste est confirmé par l'utilisateur sur une page web avant de partir.' in the held answer of send_to_list, the sender-detail fact 'Envoyé via une liste : Oui'. The members-changed 409 and the capacity refusal are logged as pending_decision refused_cap (no new log value).",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T02:51:25.806Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 97,
+    "kind": "deviation",
+    "phase": "10",
+    "file": "apps/server/migrations/0017_brief_comfort.sql",
+    "line": null,
+    "description": "10-09 (orchestrator W4): migration 0017 (local only, never applied remotely) amended before it ships: pending_send gains sent_count and not_sent_count (nullable, >= 0) so that the reloaded result of a list send states how many members received nothing, without keeping any member. If 0017 was already applied somewhere, a 0018 with two ALTER TABLE ADD COLUMN is needed instead.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T02:51:25.886Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

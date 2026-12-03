@@ -116,7 +116,7 @@ Détail complet : `milestones/v1.0-ROADMAP.md` ; exigences : `milestones/v1.0-RE
   4. Un brief « lecture unique » est annoncé comme tel avant l'envoi et avant la lecture, puis son contenu est effacé et illisible partout (web et Claude) après la première lecture.
   5. Léa choisit un modèle (passation de dossier, brief freelance, intégration) sur le web ou dans Claude, et le brief envoyé suit sa structure.
 **Owner-dependent**: aucun compte externe ; le porteur valide le texte des trois modèles.
-**Plans:** 8/12 plans executed (strictly sequential waves 1-12)
+**Plans:** 9/12 plans executed (strictly sequential waves 1-12)
 - [x] 10-01-PLAN.md — Wave 0 : interfaces prouvées, modèle partagé (actions et forme canonique v4, modèles, noms de liste), journal
 - [x] 10-02-PLAN.md — Migration 0017 (listes, colonnes de message, reconstruction de pending_send) et nouveaux plafonds
 - [x] 10-03-PLAN.md — Options d'un brief dans le cœur d'envoi (préparer, écrire, retenir, ouvrir, confirmer)
@@ -125,7 +125,7 @@ Détail complet : `milestones/v1.0-ROADMAP.md` ; exigences : `milestones/v1.0-RE
 - [x] 10-06-PLAN.md — Versions côté expéditeur : `prepareVersion`, outil `send_brief_version`, `/confirmer` avec différences
 - [x] 10-07-PLAN.md — Versions côté destinataire : différences avant décision, acceptation qui efface les anciennes, seule la dernière version lue par Claude
 - [x] 10-08-PLAN.md — Listes d'envoi sur le web (`/listes`, membres, renommer, supprimer)
-- [ ] 10-09-PLAN.md — Envoi à une liste : outil `send_to_list` toujours retenu, confirmation avec les membres, un message par membre sous les plafonds
+- [x] 10-09-PLAN.md — Envoi à une liste : outil `send_to_list` toujours retenu, confirmation avec les membres, un message par membre sous les plafonds
 - [ ] 10-10-PLAN.md — Suivi des actions et accord du destinataire (web seulement), vue de l'expéditeur sous accord
 - [ ] 10-11-PLAN.md — Rédaction web `/briefs/nouveau` (contact ou liste, modèle, lecture unique, actions, nouvelle version)
 - [ ] 10-12-PLAN.md — Clôture : corpus rejoué, canari, `/securite`, consignes d'installation, smoke local, contrôles porteur
@@ -272,7 +272,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14 → 
 |-------|-----------|----------------|--------|-----------|
 | 8. Réponse en retour et boutons Copier | v2.0 | 8/8 | In Progress | - |
 | 9. Partage de skills, tranche A | v2.0 | 10/10 | In Progress | - |
-| 10. Confort des briefs | v2.0 | 8/12 | In Progress | - |
+| 10. Confort des briefs | v2.0 | 9/12 | In Progress | - |
 | 11. Autres IA | v2.0 | 0/TBD | Not started | - |
 | 12. Espace équipe | v2.0 | 0/TBD | Not started | - |
 | 13. Fichiers | v2.0 | 0/TBD | Not started | - |
