@@ -28,7 +28,11 @@ import {
 } from "./auth/internal.ts";
 import { safeNext } from "./auth/next-url.ts";
 import { logEvent } from "./log.ts";
-import { assistantOf } from "./oauth/assistant.ts";
+import {
+  type AssistantKind,
+  assistantName,
+  assistantOf,
+} from "./oauth/assistant.ts";
 import { Alert, Button, Card, DefinitionList } from "./ui/components.tsx";
 import { fr, Page, renderPage, renderStatus } from "./ui/page.tsx";
 
@@ -37,9 +41,19 @@ type AuthorizeContext = Context<{ Bindings: AuthorizeBindings }>;
 
 const GRANTABLE_SCOPES: readonly string[] = ["mcp:tools", "offline_access"];
 
+// The heading names what is being linked, from the kind the verified redirect host gives
+// (UI-SPEC D170). Claude and a local application keep the bytes of before phase 11.
+const CLAUDE_HEADING = "Relier un Claude à votre compte";
+const HEADINGS: Record<AssistantKind, string> = {
+  claude: CLAUDE_HEADING,
+  local: CLAUDE_HEADING,
+  chatgpt: "Relier ChatGPT à votre compte",
+  lechat: "Relier Le Chat à votre compte",
+  other: "Relier un assistant à votre compte",
+};
+
 const COPY = {
   title: "Autoriser l'accès",
-  heading: "Relier un Claude à votre compte",
   accountLabel: "Cet accès sera relié au compte",
   changeAccount: "Ce n'est pas vous ? Changer de compte",
   application: "Application",
@@ -50,7 +64,7 @@ const COPY = {
     "Cet accès part vers une application de votre ordinateur (Claude Code par exemple). Continuez seulement si vous venez de lancer la connexion.",
   consequences: "Ce que cette application pourra faire",
   removal:
-    "Vous pourrez retirer cet accès à tout moment depuis « Claudes connectés ».",
+    "Vous pourrez retirer cet accès à tout moment depuis « Assistants connectés ».",
   verify: "Vérifiez que le compte ci-dessus est le vôtre avant d'autoriser.",
   approve: "Autoriser l'accès",
   deny: "Refuser l'accès",
@@ -58,21 +72,27 @@ const COPY = {
     "Votre compte a changé depuis l'affichage de cette page. Vérifiez le compte ci-dessus, puis autorisez à nouveau.",
   invalidRequest: {
     heading: "Cette demande de connexion n'est pas valide",
-    body: "Retournez dans Claude et relancez l'ajout du connecteur.",
+    body: "Retournez dans votre assistant (Claude, ChatGPT ou Le Chat) et relancez l'ajout du connecteur.",
   },
   expired: {
     heading: "Cette demande a expiré",
-    body: "Retournez dans Claude et relancez l'ajout du connecteur.",
+    body: "Retournez dans votre assistant (Claude, ChatGPT ou Le Chat) et relancez l'ajout du connecteur.",
   },
   unverifiable: {
     heading: "Cette application n'a pas pu être vérifiée",
-    body: "Retournez dans Claude et réessayez. Si cela continue, prévenez la personne qui vous a invité(e).",
+    body: "Retournez dans votre assistant (Claude, ChatGPT ou Le Chat) et réessayez. Si cela continue, prévenez la personne qui vous a invité(e).",
   },
 } as const;
 
-function scopeLine(scope: string, productName: string): string {
+// « Claude » for Claude and a local application (Claude Code), the product name for ChatGPT and
+// Le Chat, « cet assistant » when the host names none.
+function scopeLine(
+  scope: string,
+  productName: string,
+  kind: AssistantKind,
+): string {
   return scope === "mcp:tools"
-    ? `Utiliser ${productName} en votre nom, depuis vos conversations avec Claude.`
+    ? `Utiliser ${productName} en votre nom, depuis vos conversations avec ${assistantName(kind) ?? "cet assistant"}.`
     : "Rester connectée sans vous redemander votre accord, jusqu'à ce que vous retiriez l'accès.";
 }
 
@@ -117,11 +137,12 @@ export interface ConsentPageProps {
 export function ConsentPage(props: ConsentPageProps) {
   const { details, user, productName } = props;
   const scopes = requestedScopes(details);
+  const assistant = assistantOf(details);
   const hasName = user.name.trim() !== "";
   return (
     <Page title={fr(COPY.title)} productName={productName} shell="focus">
       <div class="form-page consent">
-        <h1>{fr(COPY.heading)}</h1>
+        <h1>{fr(HEADINGS[assistant])}</h1>
         {props.error === "account-changed" ? (
           <Alert kind="error" id="resume-erreurs">
             {fr(COPY.accountChanged)}
@@ -161,7 +182,7 @@ export function ConsentPage(props: ConsentPageProps) {
             <h2>{fr(COPY.consequences)}</h2>
             <ul class="scope-list">
               {scopes.map((scope) => (
-                <li>{fr(scopeLine(scope, productName))}</li>
+                <li>{fr(scopeLine(scope, productName, assistant))}</li>
               ))}
             </ul>
             <p>{fr(COPY.removal)}</p>
