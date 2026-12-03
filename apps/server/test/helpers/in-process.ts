@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { expect } from "vitest";
 import { buildMcpServer } from "../../src/mcp/server.ts";
+import type { AssistantKind } from "../../src/oauth/assistant.ts";
 
 export interface InProcessCall {
   isError: boolean;
@@ -35,10 +36,15 @@ async function rpcInProcess(
   userId: string,
   method: string,
   params: Record<string, unknown>,
+  assistant?: AssistantKind,
 ): Promise<{ result: Record<string, unknown> }> {
   const handler = createMcpHandler((rc) => {
     const relay = rc.authInfo?.extra?.relay as {
-      props: { userId: string; authorizedAt: string };
+      props: {
+        userId: string;
+        authorizedAt: string;
+        assistant?: AssistantKind;
+      };
       env: Env;
       meta: { era: "legacy" | "modern" | undefined; clientCaps: undefined };
       grantId: string;
@@ -69,7 +75,12 @@ async function rpcInProcess(
         scopes: ["mcp:tools"],
         extra: {
           relay: {
-            props: { userId, authorizedAt: new Date().toISOString() },
+            // No kind unless the test names one: a grant written before phase 11 (11-CONTEXT G6).
+            props: {
+              userId,
+              authorizedAt: new Date().toISOString(),
+              ...(assistant === undefined ? {} : { assistant }),
+            },
             env: envCopy,
             meta: { era: undefined, clientCaps: undefined },
             grantId: `AbCdEfGhIjKl${Math.random().toString(36).slice(2, 6)}`,
@@ -98,12 +109,19 @@ export async function callInProcess(
   userId: string,
   tool: string,
   args: Record<string, unknown> = {},
+  assistant?: AssistantKind,
 ): Promise<InProcessCall> {
   const result = (
-    await rpcInProcess(envCopy, userId, "tools/call", {
-      name: tool,
-      arguments: args,
-    })
+    await rpcInProcess(
+      envCopy,
+      userId,
+      "tools/call",
+      {
+        name: tool,
+        arguments: args,
+      },
+      assistant,
+    )
   ).result as {
     isError?: boolean;
     content: { text: string }[];
@@ -119,8 +137,10 @@ export async function callInProcess(
 export async function listToolsInProcess(
   envCopy: Env,
   userId: string,
+  assistant?: AssistantKind,
 ): Promise<unknown[]> {
-  const result = (await rpcInProcess(envCopy, userId, "tools/list", {}))
-    .result as { tools: unknown[] };
+  const result = (
+    await rpcInProcess(envCopy, userId, "tools/list", {}, assistant)
+  ).result as { tools: unknown[] };
   return result.tools;
 }

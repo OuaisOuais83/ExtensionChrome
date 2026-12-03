@@ -33,6 +33,7 @@ import {
   ownAddressText,
 } from "../src/read/invite-text.ts";
 import {
+  alreadySignalledSentence,
   buildEnvelope,
   callRefusedText,
   capText,
@@ -60,10 +61,15 @@ import {
   pendingResultText,
   READ_ONCE_HEADER_LINE,
   RECEIPT_READ_ONCE_LINE,
+  REMINDERS_OFF_LINE,
+  REMINDERS_OFF_TEXT,
   REPLY_UNAVAILABLE_TEXT,
   readOnceTooLargeText,
   receiptActionsLine,
   receiptTemplateLine,
+  remindersOffLine,
+  remindersOffText,
+  remindersOnText,
   remindersRefusedReadText,
   remindersRefusedSkillText,
   replyDuplicateText,
@@ -87,12 +93,14 @@ import {
   SKILL_SHARE_REASON_LINE,
   skillDuplicateText,
   skillHeldLines,
+  skillInboxSentence,
   skillInvalidText,
   skillNotExaminedText,
   supersededText,
   TAINT_FAILED_TEXT,
   templateAnswerText,
   UNKNOWN_ACCOUNT_TEXT,
+  unknownAccountText,
   VERSION_CONFLICT_TEXT,
   VERSION_FAILED_TEXT,
   VERSION_IDENTICAL_TEXT,
@@ -103,6 +111,7 @@ import {
   versionHeldLines,
   versionInboxSentence,
   versionSentText,
+  whoamiText,
 } from "../src/read/model-text.ts";
 import {
   assertServerAuthoredAnswer,
@@ -1688,5 +1697,129 @@ describe("the progress sentence of list_sent (plan 10-10)", () => {
         base: BASE,
       }),
     ).toBe(plain);
+  });
+});
+
+// Plan 11-03 (11-CONTEXT G7, UI-SPEC « Model-facing text »): the sentences that name the caller's own
+// assistant take its words. The Claude constants keep their exact bytes (the preference phrase of
+// /installer#etre-prevenu keys on them, T-11-13); a neutral reader gets the neutral words; every
+// sentence stays server-authored.
+describe("model-facing words by assistant (plan 11-03)", () => {
+  const NEUTRAL_KINDS = ["chatgpt", "lechat", "other"] as const;
+  const CLAUDE_KINDS = ["claude", "local", "legacy"] as const;
+
+  it("keeps the Claude constants byte for byte (pinned)", () => {
+    expect(UNKNOWN_ACCOUNT_TEXT).toBe(
+      "Compte inconnu : reconnectez ce Claude.",
+    );
+    expect(REMINDERS_OFF_LINE).toBe("Rappels dans Claude : désactivés.");
+    expect(REMINDERS_OFF_TEXT).toBe(
+      "Rappels dans Claude : désactivés. Les e-mails et les notifications du navigateur ne changent pas. Le réglage figure aussi sur la page Notifications du site.",
+    );
+    expect(SKILL_INBOX_SENTENCE).toBe(
+      "Ce message est une skill : elle s'examine et s'installe sur une page web, jamais depuis Claude.",
+    );
+  });
+
+  it("gives the Claude bytes to claude, local and legacy, and to the default", () => {
+    for (const kind of CLAUDE_KINDS) {
+      expect(unknownAccountText(kind)).toBe(UNKNOWN_ACCOUNT_TEXT);
+      expect(remindersOffLine(kind)).toBe(REMINDERS_OFF_LINE);
+      expect(remindersOffText(kind)).toBe(REMINDERS_OFF_TEXT);
+      expect(skillInboxSentence(kind)).toBe(SKILL_INBOX_SENTENCE);
+      expect(alreadySignalledSentence(0, kind)).toBe(
+        "Déjà signalé à Claude le 1970-01-01T00:00:00Z.",
+      );
+      expect(remindersOnText("24 heures", kind)).toBe(
+        "Rappels dans Claude : activés. Un message en attente de décision est signalé au plus une fois toutes les 24 heures.",
+      );
+      expect(remindersRefusedSkillText(BASE, kind)).toBe(
+        remindersRefusedSkillText(BASE),
+      );
+      expect(whoamiText(kind, PRODUCT, "Alice", "a@x.example")).toBe(
+        `Ce Claude est relié au compte de Alice (a@x.example) sur ${PRODUCT}.`,
+      );
+      expect(whoamiText(kind, PRODUCT, "", "a@x.example")).toBe(
+        `Ce Claude est relié au compte a@x.example sur ${PRODUCT}.`,
+      );
+    }
+    expect(alreadySignalledSentence(0)).toBe(
+      alreadySignalledSentence(0, "claude"),
+    );
+    expect(optionRefusalText({ rule: "read_once_size" }, null)).toBe(
+      optionRefusalText({ rule: "read_once_size" }, null, "claude"),
+    );
+  });
+
+  it("gives the neutral words to chatgpt, lechat and other, and every sentence passes the rules", () => {
+    for (const kind of NEUTRAL_KINDS) {
+      const texts = [
+        unknownAccountText(kind),
+        remindersOffLine(kind),
+        remindersOffText(kind),
+        remindersOnText("24 heures", kind),
+        remindersRefusedSkillText(BASE, kind),
+        skillInboxSentence(kind),
+        alreadySignalledSentence(0, kind),
+        whoamiText(kind, PRODUCT, "Alice", "a@x.example"),
+        whoamiText(kind, PRODUCT, "", "a@x.example"),
+        optionRefusalText({ rule: "read_once_size" }, null, kind),
+      ];
+      for (const text of texts) {
+        passes(text);
+        expect(text).not.toContain("Claude");
+      }
+      expect(unknownAccountText(kind)).toBe(
+        "Compte inconnu : reconnectez cet assistant.",
+      );
+      expect(remindersOffLine(kind)).toBe(
+        "Rappels dans votre assistant : désactivés.",
+      );
+      expect(remindersOffText(kind)).toBe(
+        "Rappels dans votre assistant : désactivés. Les e-mails et les notifications du navigateur ne changent pas. Le réglage figure aussi sur la page Notifications du site.",
+      );
+      expect(remindersOnText("24 heures", kind)).toBe(
+        "Rappels dans votre assistant : activés. Un message en attente de décision est signalé au plus une fois toutes les 24 heures.",
+      );
+      expect(remindersRefusedSkillText(BASE, kind)).toBe(
+        `Les rappels ne se désactivent pas depuis votre assistant tant qu'une skill reçue est installée sur ce compte. Ce réglage se fait sur ${BASE}/notifications.`,
+      );
+      expect(skillInboxSentence(kind)).toBe(
+        "Ce message est une skill : elle s'examine et s'installe sur une page web, jamais depuis votre assistant.",
+      );
+      expect(alreadySignalledSentence(0, kind)).toBe(
+        "Déjà signalé à votre assistant le 1970-01-01T00:00:00Z.",
+      );
+      expect(whoamiText(kind, PRODUCT, "Alice", "a@x.example")).toBe(
+        `Cet assistant est relié au compte de Alice (a@x.example) sur ${PRODUCT}.`,
+      );
+      expect(optionRefusalText({ rule: "read_once_size" }, null, kind)).toBe(
+        "Brief refusé : un brief à lecture unique doit tenir dans une seule page de lecture pour votre assistant, et celui-ci est trop volumineux. Rien n'a été envoyé.",
+      );
+    }
+  });
+
+  it("names the assistant in a list_inbox listing only through the kind it is given", () => {
+    const rows: ListedMessage[] = [
+      { ...(ROWS[0] as ListedMessage), isSkill: true, remindedAt: 0 },
+    ];
+    const claude = listInboxText({ total: 1, rows, base: BASE });
+    expect(
+      listInboxText({ total: 1, rows, base: BASE, assistant: "claude" }),
+    ).toBe(claude);
+    const neutral = listInboxText({
+      total: 1,
+      rows,
+      base: BASE,
+      assistant: "chatgpt",
+    });
+    passes(neutral);
+    expect(neutral).toContain("jamais depuis votre assistant.");
+    expect(neutral).toContain("Déjà signalé à votre assistant le ");
+    expect(
+      neutral
+        .replaceAll("depuis votre assistant", "depuis Claude")
+        .replaceAll("à votre assistant", "à Claude"),
+    ).toBe(claude);
   });
 });
