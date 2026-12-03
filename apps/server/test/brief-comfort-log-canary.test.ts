@@ -338,6 +338,10 @@ describe("the comfort features over their whole journey", {
       true,
     );
     expect(await keyCount(onceId)).toBe(1);
+    expect(
+      (await page(`/envois/${onceId}`, lea.cookie)).html,
+      "the sender's page shows no text before the read",
+    ).not.toContain(CANARY_ONCE);
     const readOnce = await post(
       `/messages/${onceId}/lire`,
       {},

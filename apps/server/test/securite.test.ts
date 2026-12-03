@@ -152,12 +152,12 @@ const SKILLS = [
 const BRIEF_COMFORT_TITLE = "Versions, listes, actions et lecture unique";
 const BRIEF_COMFORT_LEAD_LIMITS = "Ce que la lecture unique ne couvre pas :";
 const BRIEF_COMFORT = [
-  "Un expéditeur peut remplacer un brief par une nouvelle version, l'envoyer à une liste de ses contacts, y joindre des actions à suivre ou le marquer à lecture unique. Rien de cela n'est automatique : chaque option s'affiche sur la page de décision avant que vous acceptiez le message.",
-  `Quand vous acceptez une nouvelle version d'un brief, le texte des versions précédentes est effacé de ${env.PRODUCT_NAME}, avec ses clés, et votre Claude ne lit plus que la dernière version. Un expéditeur qui envoie une version n'efface rien : seule votre acceptation efface. Un texte déjà affiché, copié, téléchargé ou lu par votre Claude reste là où il se trouve.`,
+  "Un expéditeur peut remplacer un brief par une nouvelle version, l'envoyer à une liste de ses contacts, y joindre des actions à suivre ou le marquer à lecture unique. La nouvelle version, les actions et la lecture unique s'affichent sur la page de décision avant que vous acceptiez le message.",
+  `Quand vous acceptez une nouvelle version d'un brief, le texte des versions précédentes est effacé de ${env.PRODUCT_NAME}, avec leurs clés, et votre Claude ne lit plus que la dernière version. Un expéditeur qui envoie une version n'efface rien : seule votre acceptation efface. Un texte déjà affiché, copié, téléchargé ou lu par votre Claude reste là où il se trouve.`,
   "Une liste d'envoi regroupe des contacts confirmés de l'expéditeur et se gère sur le web. Un brief envoyé à une liste part en un message séparé par membre : aucun membre ne voit les autres membres ni le nom de la liste. Chaque envoi à une liste est confirmé par l'expéditeur sur une page web qui montre l'adresse vérifiée de chaque destinataire, même sans lecture préalable ; aucun outil du service ne peut donner cette confirmation.",
   "Aucun outil du service ne renvoie à votre Claude le nom d'une liste ni la liste de ses membres : il désigne la liste par le nom que vous lui avez donné, et le service lui répond par un nombre de membres et un lien de confirmation. Une fois envoyés, les messages figurent dans le suivi de vos envois comme les autres, avec la mention « Envoyé via une liste ».",
-  `Un brief peut contenir jusqu'à ${ACTION_LIMITS.items.max} actions à suivre. Le destinataire les coche sur le web ; votre Claude ne peut ni les cocher ni partager l'avancement. L'expéditeur ne voit l'avancement que si le destinataire a choisi de le partager, et ce choix se retire à tout moment : l'expéditeur ne voit alors plus rien de l'avancement, pas même un nombre. Même sans partage, les cases cochées sont enregistrées dans le compte du destinataire, sans le texte des actions.`,
-  `Un brief à lecture unique est effacé de ${env.PRODUCT_NAME} dès sa première lecture, sur le web ou par votre Claude : ni le destinataire ni l'expéditeur ne peuvent le rouvrir, et l'expéditeur ne voit jamais son texte, ni avant ni après. Tant qu'il n'est pas lu, l'expéditeur peut le rappeler et il expire comme un autre message.`,
+  `Un brief peut contenir jusqu'à ${ACTION_LIMITS.items.max} actions à suivre. Le destinataire les coche sur le web ; votre Claude ne peut ni les cocher ni partager l'avancement. L'expéditeur ne voit l'avancement que si le destinataire a choisi de le partager, et ce choix se retire sur la page du message tant que le brief reste ouvert : l'expéditeur ne voit alors plus rien de l'avancement, pas même un nombre. Même sans partage, les cases cochées sont enregistrées dans le compte du destinataire, sans le texte des actions.`,
+  `Un brief à lecture unique est effacé de ${env.PRODUCT_NAME} dès sa première lecture, sur le web ou par votre Claude : ni le destinataire ni l'expéditeur ne peuvent le rouvrir. Une fois le brief envoyé, la page de suivi de l'expéditeur n'affiche jamais son texte, ni avant ni après sa lecture. Tant qu'il n'est pas lu, l'expéditeur peut le rappeler et il expire comme un autre message.`,
   BRIEF_COMFORT_LEAD_LIMITS,
   `Ce qui a été lu reste là où il a été affiché : une capture d'écran, un texte copié ou la conversation de votre Claude gardent ce qui a été lu. ${env.PRODUCT_NAME} n'efface que sa propre copie.`,
   "Une réponse perdue ne peut pas être relue : si la page se ferme, si la connexion coupe ou si la conversation de votre Claude s'interrompt après la lecture, le texte est déjà effacé et personne ne peut le relire. Choisissez le moment de la lecture.",
@@ -893,7 +893,7 @@ describe.each(["/securite", "/security"])(
         "votre Claude ne peut ni les cocher ni partager l'avancement",
       );
       expect(flat).toContain(
-        "L'expéditeur ne voit l'avancement que si le destinataire a choisi de le partager, et ce choix se retire à tout moment",
+        "L'expéditeur ne voit l'avancement que si le destinataire a choisi de le partager, et ce choix se retire sur la page du message tant que le brief reste ouvert",
       );
       expect(flat).toContain("pas même un nombre");
     });
@@ -909,7 +909,7 @@ describe.each(["/securite", "/security"])(
       );
       expect(limits[1]).toContain("Une réponse perdue ne peut pas être relue");
       expect(flat).toContain(
-        "l'expéditeur ne voit jamais son texte, ni avant ni après",
+        "la page de suivi de l'expéditeur n'affiche jamais son texte, ni avant ni après sa lecture",
       );
     });
 
