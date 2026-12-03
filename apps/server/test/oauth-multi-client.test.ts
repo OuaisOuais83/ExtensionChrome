@@ -554,6 +554,14 @@ describe("the consent page names the assistant being linked (D170)", () => {
       h1: "Relier un Claude à votre compte",
       with: "depuis vos conversations avec Claude.",
     },
+    // Phase-11 review F1: a custom GPT Action callback is on chatgpt.com but anyone can register
+    // one through open DCR; only the two ChatGPT connector callbacks name ChatGPT.
+    {
+      label: "a custom GPT Action callback on chatgpt.com",
+      uri: "https://chatgpt.com/aip/g-0123456789abcdef/oauth/callback",
+      h1: "Relier un assistant à votre compte",
+      with: "depuis vos conversations avec cet assistant.",
+    },
   ] as const;
 
   for (const row of ROWS) {

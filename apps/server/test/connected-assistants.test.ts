@@ -4,7 +4,7 @@
 // cuts a ChatGPT or Le Chat access exactly like a Claude one.
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listConnectedClaudes } from "../src/oauth/grants.ts";
 import { AppareilsPage } from "../src/pages/appareils.tsx";
 import { NAV_ITEMS } from "../src/ui/page.tsx";
@@ -15,16 +15,21 @@ import {
   captureConsole,
   exchangeCode,
   mcpRpc,
+  pkcePair,
   registerClient,
   signInTestUser,
   TEST_NAME,
 } from "./helpers/oauth-flow.ts";
 import {
+  approveAsBrowser,
   CHATGPT_CALLBACK,
+  CHATGPT_CIMD_ID,
+  chatgptCimdSpy,
   LECHAT_CALLBACK,
   LOCAL_CALLBACK,
   OTHER_CALLBACK,
   redirectUriOf,
+  startAuthorizeRaw,
   userIdOf,
 } from "./helpers/phase11.ts";
 import { decode, freshEmail, page, post } from "./helpers/signin.ts";
@@ -37,6 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   capture.restore();
+  vi.restoreAllMocks();
 });
 
 // biome-ignore lint/suspicious/noExplicitAny: OAUTH_PROVIDER is attached to env by the provider at runtime
@@ -157,12 +163,55 @@ describe("one row per assistant kind (D172)", () => {
     expect(row).toContain("Nom déclaré par l'application, non vérifié");
   });
 
-  it("shows the unverified mention on no row of a known kind", async () => {
-    const { cookie } = await newAccount();
+  // Phase-11 review F1: the name of a client registered through DCR is declared by that client,
+  // whatever kind its redirect URI gives; only a CIMD client is named by a document its domain
+  // serves. Every DCR row carries the mention, the CIMD row does not.
+  it("shows the declared-name mention on every DCR row whatever its kind, and not on a CIMD row", async () => {
+    const { cookie, email } = await newAccount();
     await connect(cookie, "App chatgpt", CHATGPT_CALLBACK);
     await connect(cookie, "App claude", redirectUriOf("claude"));
-    const { text } = await page("/appareils", cookie);
-    expect(text).not.toContain("non vérifié");
+    await connect(cookie, "App lechat", LECHAT_CALLBACK);
+    await connect(cookie, "App local", LOCAL_CALLBACK);
+
+    chatgptCimdSpy(vi);
+    const { verifier, challenge } = await pkcePair();
+    const start = await startAuthorizeRaw(
+      {
+        clientId: CHATGPT_CIMD_ID,
+        redirectUri: CHATGPT_CALLBACK,
+        challenge,
+        state: `s${Date.now().toString(36)}`,
+        scope: "mcp:tools offline_access",
+      },
+      cookie,
+    );
+    const approved = await approveAsBrowser(start);
+    const code = new URL(approved.location ?? "").searchParams.get("code");
+    const tokens = await exchangeCode({
+      clientId: CHATGPT_CIMD_ID,
+      code: String(code),
+      verifier,
+      redirectUri: CHATGPT_CALLBACK,
+    });
+    expect(tokens.status).toBe(200);
+    expect(email).not.toBe("");
+
+    const { html } = await page("/appareils", cookie);
+    const rows = rowsOf(html);
+    expect(rows).toHaveLength(5);
+    const MENTION = "Nom déclaré par l'application, non vérifié";
+    for (const name of [
+      "App chatgpt",
+      "App claude",
+      "App lechat",
+      "App local",
+    ]) {
+      expect(rowNamed(rows, name), name).toContain(MENTION);
+    }
+    const cimd = rows.find((row) => !row.includes("App "));
+    expect(cimd).toBeDefined();
+    expect(cimd).toContain("ChatGPT, sur le web");
+    expect(cimd).not.toContain(MENTION);
   });
 
   it("escapes a declared name written as markup (T-11-16)", async () => {

@@ -16,66 +16,100 @@ import {
   assistantWords,
 } from "../src/oauth/assistant.ts";
 
+// The kind is decided from the FULL redirect URI (quick fix 2026-12-03, phase-11 review F1): a
+// host alone would give the trusted « Relier ChatGPT » heading to any https://chatgpt.com/... URI,
+// a custom GPT Action callback registered through open DCR included. Exact strings for Claude and
+// the fixed ChatGPT callback, one anchored pattern for the ChatGPT callback-id family; anything
+// else on those hosts (query, fragment, trailing slash, other case, other path) is « other ».
 const CASES: ReadonlyArray<readonly [string, boolean, AssistantKind]> = [
-  ["claude.ai", false, "claude"],
-  // W4: Anthropic may move the hosted callback to claude.com; only the exact host counts.
-  ["claude.com", false, "claude"],
-  ["chatgpt.com", false, "chatgpt"],
-  ["chat.mistral.ai", false, "lechat"],
-  ["callback.mistral.ai", false, "lechat"],
-  ["mistral.ai", false, "lechat"],
-  ["localhost", true, "local"],
-  ["127.0.0.1", true, "local"],
-  ["::1", true, "local"],
-  // Loopback decides first, whatever the host says.
-  ["claude.ai", true, "local"],
-  ["claude.ai.evil.example", false, "other"],
-  ["claude.com.evil.example", false, "other"],
-  ["www.claude.com", false, "other"],
-  ["api.claude.ai", false, "other"],
-  ["notclaude.ai", false, "other"],
-  ["notclaude.com", false, "other"],
-  ["evilchatgpt.com", false, "other"],
-  ["www.chatgpt.com", false, "other"],
-  ["chatgpt.com.evil.example", false, "other"],
-  ["mistral.ai.example", false, "other"],
-  ["evil-mistral.ai", false, "other"],
-  ["evilmistral.ai", false, "other"],
+  ["https://claude.ai/api/mcp/auth_callback", false, "claude"],
+  // W4: Anthropic may move the hosted callback to claude.com; only the exact URI counts.
+  ["https://claude.com/api/mcp/auth_callback", false, "claude"],
+  ["https://chatgpt.com/connector_platform_oauth_redirect", false, "chatgpt"],
+  ["https://chatgpt.com/connector/oauth/test-callback-id", false, "chatgpt"],
+  ["https://chatgpt.com/connector/oauth/AbC_09-z", false, "chatgpt"],
+  ["https://chat.mistral.ai/oauth/callback", false, "lechat"],
+  ["http://localhost:6274/callback", true, "local"],
+  ["http://127.0.0.1:4567/callback", true, "local"],
+  ["http://[::1]:4567/callback", true, "local"],
+  // Loopback decides first, whatever the URI says.
+  ["https://claude.ai/api/mcp/auth_callback", true, "local"],
+  // A custom GPT Action callback: on chatgpt.com, but anyone can register one (F1).
+  ["https://chatgpt.com/aip/g-0123456789abcdef/oauth/callback", false, "other"],
+  ["https://chatgpt.com/aip/g-abc/oauth/callback?x=1", false, "other"],
+  ["https://chatgpt.com/", false, "other"],
+  ["https://chatgpt.com", false, "other"],
+  ["https://chatgpt.com/connector/oauth/", false, "other"],
+  ["https://chatgpt.com/connector/oauth/abc/", false, "other"],
+  ["https://chatgpt.com/connector/oauth/abc/def", false, "other"],
+  ["https://chatgpt.com/connector/oauth/a.b", false, "other"],
+  ["https://chatgpt.com/connector/oauth/a%2Fb", false, "other"],
+  ["https://chatgpt.com/connector/oauth/abc?x=1", false, "other"],
+  ["https://chatgpt.com/connector/oauth/abc#x", false, "other"],
+  ["https://chatgpt.com/Connector/oauth/abc", false, "other"],
+  ["https://chatgpt.com/connector_platform_oauth_redirect/", false, "other"],
+  ["https://chatgpt.com/connector_platform_oauth_redirect?x=1", false, "other"],
+  ["https://chatgpt.com/connector_platform_oauth_redirect#x", false, "other"],
+  ["https://ChatGPT.com/connector_platform_oauth_redirect", false, "other"],
+  ["https://chatgpt.com/CONNECTOR_PLATFORM_OAUTH_REDIRECT", false, "other"],
+  ["http://chatgpt.com/connector_platform_oauth_redirect", false, "other"],
+  ["https://chatgpt.com:443/connector_platform_oauth_redirect", false, "other"],
+  ["https://claude.ai/api/mcp/auth_callback/", false, "other"],
+  ["https://claude.ai/api/mcp/auth_callback?x=1", false, "other"],
+  ["https://claude.ai/api/mcp/auth_callback#x", false, "other"],
+  ["https://CLAUDE.AI/api/mcp/auth_callback", false, "other"],
+  ["https://claude.ai/API/mcp/auth_callback", false, "other"],
+  ["http://claude.ai/api/mcp/auth_callback", false, "other"],
+  ["https://claude.ai:443/api/mcp/auth_callback", false, "other"],
+  ["https://claude.ai/other/callback", false, "other"],
+  ["https://claude.ai/", false, "other"],
+  ["https://claude.ai.evil.example/api/mcp/auth_callback", false, "other"],
+  ["https://claude.com.evil.example/api/mcp/auth_callback", false, "other"],
+  ["https://www.claude.com/api/mcp/auth_callback", false, "other"],
+  ["https://api.claude.ai/api/mcp/auth_callback", false, "other"],
+  ["https://notclaude.ai/api/mcp/auth_callback", false, "other"],
+  ["https://evilchatgpt.com/connector_platform_oauth_redirect", false, "other"],
+  ["https://www.chatgpt.com/connector_platform_oauth_redirect", false, "other"],
+  [
+    "https://chatgpt.com.evil.example/connector_platform_oauth_redirect",
+    false,
+    "other",
+  ],
+  ["https://user@claude.ai/api/mcp/auth_callback", false, "other"],
+  ["https://mistral.ai.example/oauth/callback", false, "other"],
+  ["https://evil-mistral.ai/oauth/callback", false, "other"],
+  ["https://evilmistral.ai/oauth/callback", false, "other"],
+  ["com.example.app:/callback", false, "other"],
+  ["claude.ai", false, "other"],
   ["", false, "other"],
-  ["teams.microsoft.com", false, "other"],
-  ["gemini.google.com", false, "other"],
+  ["https://teams.microsoft.com/callback", false, "other"],
+  ["https://gemini.google.com/callback", false, "other"],
 ];
 
 describe("assistantOf", () => {
-  for (const [redirectHost, redirectIsLoopback, expected] of CASES) {
-    it(`${JSON.stringify(redirectHost)} (loopback ${redirectIsLoopback}) is ${expected}`, () => {
-      expect(assistantOf({ redirectHost, redirectIsLoopback })).toBe(expected);
+  for (const [redirectUri, redirectIsLoopback, expected] of CASES) {
+    it(`${JSON.stringify(redirectUri)} (loopback ${redirectIsLoopback}) is ${expected}`, () => {
+      expect(assistantOf({ redirectUri, redirectIsLoopback })).toBe(expected);
     });
   }
 
-  it("reads the host a URL parser gives, upper case included", () => {
-    for (const [uri, expected] of [
-      ["https://CLAUDE.AI/api/mcp/auth_callback", "claude"],
-      ["https://ChatGPT.com/connector_platform_oauth_redirect", "chatgpt"],
-      ["https://Chat.Mistral.AI/oauth/callback", "lechat"],
-      ["https://claude.ai.evil.example/api/mcp/auth_callback", "other"],
-    ] as const) {
-      const url = new URL(uri);
-      expect(
-        assistantOf({ redirectHost: url.hostname, redirectIsLoopback: false }),
-      ).toBe(expected);
-    }
-  });
-
-  it("ignores everything but the two facts: the declared name never reaches the rule", () => {
-    // The signature takes the host and the loopback flag only; a name would not type-check.
+  it("ignores everything but the two facts: the declared name and the host field never reach the rule", () => {
+    // The signature takes the redirect URI and the loopback flag only; a name would not type-check.
     const decided = assistantOf({
-      redirectHost: "evil.example",
+      redirectUri: "https://evil.example/callback",
       redirectIsLoopback: false,
       // @ts-expect-error a client name is not an input of the rule
       clientName: "ChatGPT",
     });
     expect(decided).toBe("other");
+    // A host that says chatgpt.com does not decide either: only the full URI does.
+    const byHost = assistantOf({
+      redirectUri: "https://chatgpt.com/aip/g-abc/oauth/callback",
+      redirectIsLoopback: false,
+      // @ts-expect-error the host alone is not an input of the rule
+      redirectHost: "chatgpt.com",
+    });
+    expect(byHost).toBe("other");
   });
 
   it("lists exactly the five kinds of the decision", () => {
