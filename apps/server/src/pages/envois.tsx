@@ -99,6 +99,17 @@ const COPY = {
     "Brief à lecture unique : son texte n'est pas affiché, ni avant ni après sa lecture.",
   readOnceReadOn: "Lu le",
   readOnceErased: "texte effacé",
+  // A version of a brief (plan 10-07, UI-SPEC D152, D165): a plain tag after the state tag, the facts
+  // of its page and the sentence of an earlier version whose text an accepted newer one erased.
+  versionTag: (no: number) => `Version ${no}`,
+  replacedTag: "Remplacée",
+  versionTerm: "Version",
+  versionPrevious: "Version précédente",
+  versionErased: (day: string, no: number | null) =>
+    no === null
+      ? `Texte effacé le ${day} : votre contact a accepté une version plus récente.`
+      : `Texte effacé le ${day} : votre contact a accepté la version ${no}.`,
+  threadOfVersion: "Fil de ce brief",
   replyTo: "En réponse au message reçu le",
   replyGone: "En réponse à un message qui n'est plus disponible",
   // The thread section (UI-SPEC D122): a reply sees the thread, a message sees its replies.
@@ -555,6 +566,21 @@ function notFound(c: Ctx, id: string, email: string | null): Promise<Response> {
   });
 }
 
+// The one kind tag of a row after its state tag (D152): a replaced earlier version says so, a version
+// says its number, then the kinds of the earlier phases.
+function kindTag(row: SentRow): string {
+  if (row.supersededAt !== null) {
+    return COPY.replacedTag;
+  }
+  if (row.versionNo !== null) {
+    return COPY.versionTag(row.versionNo);
+  }
+  if (row.isSkill) {
+    return COPY.skill.tag;
+  }
+  return row.readOnce ? COPY.readOnceTag : COPY.replyTag;
+}
+
 function ListPage(props: {
   productName: string;
   entries: SentEntry[];
@@ -624,7 +650,9 @@ function ListPage(props: {
                     tag={
                       row.replyToId === null &&
                       !row.isSkill &&
-                      !row.readOnce ? (
+                      !row.readOnce &&
+                      row.versionNo === null &&
+                      row.supersededAt === null ? (
                         <StateTag state={row.state} />
                       ) : (
                         <div>
@@ -633,13 +661,7 @@ function ListPage(props: {
                             skill={row.isSkill}
                             readOnce={row.readOnce}
                           />{" "}
-                          <Tag>
-                            {row.isSkill
-                              ? COPY.skill.tag
-                              : row.readOnce
-                                ? COPY.readOnceTag
-                                : COPY.replyTag}
-                          </Tag>
+                          <Tag>{kindTag(row)}</Tag>
                         </div>
                       )
                     }
@@ -800,6 +822,26 @@ function IdentityFacts(props: { row: SentRow }) {
     },
     // The size of a skill is in its manifest, in bytes.
     ...(skill ? [] : [{ term: copy.size, detail: characters(row.sizeChars) }]),
+    // D165: the number of a version and the way back to the one it replaced.
+    ...(row.versionNo === null
+      ? []
+      : [
+          {
+            term: COPY.versionTerm,
+            detail: (
+              <>
+                {`${row.versionNo}`}
+                {row.versionPreviousId === null ? null : (
+                  <MetaTail>
+                    <a href={`/envois/${row.versionPreviousId}`}>
+                      {COPY.versionPrevious}
+                    </a>
+                  </MetaTail>
+                )}
+              </>
+            ),
+          },
+        ]),
     {
       term: copy.state,
       detail: (
@@ -879,6 +921,24 @@ function TextSection(props: {
 }) {
   const { row, productName, opened } = props;
   const copy = COPY.detail;
+  if (
+    opened === null &&
+    row.supersededAt !== null &&
+    (row.state === "delivered" ||
+      row.state === "accepted" ||
+      row.state === "read")
+  ) {
+    // An earlier version whose text an accepted newer one erased (D165): the day and the version,
+    // nothing of the text.
+    return (
+      <section class="flow-section">
+        <h2 id="texte">{copy.textHeading}</h2>
+        <p>
+          {fr(COPY.versionErased(fmtDay(row.supersededAt), row.supersededByNo))}
+        </p>
+      </section>
+    );
+  }
   if (opened === null) {
     const sentence = row.isSkill
       ? row.state === "refused"
@@ -1006,7 +1066,11 @@ function DetailPage(props: {
         <IdentityCard row={row} productName={productName} />
         <ThreadList
           heading={
-            row.replyToId === null ? COPY.threadOfMessage : COPY.threadOfReply
+            row.replyToId !== null
+              ? COPY.threadOfReply
+              : row.versionNo !== null
+                ? COPY.threadOfVersion
+                : COPY.threadOfMessage
           }
           items={props.thread}
         />

@@ -70,6 +70,8 @@ export interface MessageMeta {
   // the recipient could have decided about).
   versionNo: number | null;
   previousCreatedAt: number | null;
+  // The number of that earlier version (1 for a root brief), null when none is known.
+  previousVersionNo: number | null;
   // When the text of this message was erased because a newer version was accepted; null otherwise.
   supersededAt: number | null;
   // The version that replaces this one: the open newer version while this one still has its text,
@@ -129,6 +131,7 @@ interface ViewRow {
   newer_id: string | null;
   newer_no: number | null;
   prev_created_at: number | null;
+  prev_no: number | null;
 }
 
 // The recipient is part of the WHERE. The payload column is only tested for presence here.
@@ -146,7 +149,8 @@ export async function getRecipientView(
               u."name" AS sender_name, c.created_at AS contact_since, c.status AS contact_status,
               m.reply_to_id, m.thread_id, p.created_at AS parent_created_at, m.canon_v,
               m.read_once, m.template, m.action_count, m.version_no, m.superseded_at,
-              nv."id" AS newer_id, nv.version_no AS newer_no, pv.created_at AS prev_created_at
+              nv."id" AS newer_id, nv.version_no AS newer_no, pv.created_at AS prev_created_at,
+              CASE WHEN pv."id" IS NULL THEN NULL ELSE coalesce(pv.version_no, 1) END AS prev_no
          FROM message m
          JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN contact c ON c.owner_id = m.recipient_id AND c.contact_user_id = m.sender_id
@@ -224,6 +228,7 @@ export async function getRecipientView(
       actionCount: row.action_count,
       versionNo: row.version_no,
       previousCreatedAt: row.prev_created_at,
+      previousVersionNo: row.prev_no,
       supersededAt: row.superseded_at,
       newerVersionId: row.newer_id,
       newerVersionNo: row.newer_no,

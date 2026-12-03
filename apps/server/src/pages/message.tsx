@@ -5,7 +5,12 @@
 // page shows the canonical Markdown, but only once its SHA-256, recomputed here, equals the one
 // of the sender's receipt.
 
-import { diffLines, scanSkill, validateSkill } from "@relay/shared";
+import {
+  type DiffResult,
+  diffLines,
+  scanSkill,
+  validateSkill,
+} from "@relay/shared";
 import type { Context } from "hono";
 import { isSameOriginPost, readSession } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
@@ -25,6 +30,7 @@ import {
   installSkill,
 } from "../core/skill-install.ts";
 import { type ThreadItem, threadFor } from "../core/thread.ts";
+import { previousCanonicalForRecipient } from "../core/version.ts";
 import { logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
@@ -241,6 +247,32 @@ const VERSION_COPY = {
     `Le texte de cette version a été effacé de ${product}${day === null ? "" : ` le ${day}`}${no === null ? "" : `, quand vous avez accepté la version ${no}`}.`,
   seeVersion: (no: number | null) =>
     no === null ? "Voir la version plus récente" : `Voir la version ${no}`,
+  // A new version waiting for the decision (D155).
+  heading: "Nouvelle version d'un brief",
+  lead: (email: string, no: number, day: string | null) =>
+    day === null
+      ? `${email} a envoyé la version ${no} d'un brief.`
+      : `${email} a envoyé la version ${no} d'un brief que vous avez reçu le ${day}.`,
+  changeHeading: "Ce qui change",
+  diffLabel: (email: string, previousNo: number | null, no: number) =>
+    previousNo === null
+      ? `Ce qui change dans la version ${no}, écrit par ${email}, non vérifié`
+      : `Ce qui change entre la version ${previousNo} et la version ${no}, écrit par ${email}, non vérifié`,
+  previousGone:
+    "La version précédente n'est plus disponible : vous lirez le texte complet après acceptation.",
+  acceptInfo: (product: string) =>
+    `Si vous acceptez cette version, le texte des versions précédentes est effacé de ${product} et votre Claude ne lira plus que celle-ci.`,
+  refuse: "Refuser cette version",
+  accept: "Accepter cette version",
+  // An earlier version that a newer open one replaces (D156).
+  newerExists: "Une version plus récente de ce brief existe.",
+  // The reading page of an accepted version (D157).
+  versionTerm: "Version",
+  versionFact: (no: number, day: string | null) =>
+    day === null ? `${no}` : `${no} (remplace la version du ${day})`,
+  previousErased: (product: string) =>
+    `La version précédente a été effacée de ${product} quand vous avez accepté celle-ci.`,
+  threadOfVersion: "Fil de ce brief",
 } as const;
 
 // The skill variants (plan 09-06, UI-SPEC D138, P74, P84). Third-party text (the name, the
@@ -321,16 +353,42 @@ function Flash(props: { flash: FlashKey | undefined; only?: FlashKey }) {
   return <Alert kind={copy.kind}>{fr(copy.text)}</Alert>;
 }
 
+// An earlier version that a newer open one replaces (D156): one info Alert and the way to the newer
+// version. Nothing of either text.
+function NewerVersionNotice(props: { meta: MessageMeta }) {
+  const { meta } = props;
+  return (
+    <>
+      <Alert kind="info">{fr(VERSION_COPY.newerExists)}</Alert>
+      {meta.newerVersionId === null ? null : (
+        <div class="actions">
+          <Button variant="secondary" href={`/messages/${meta.newerVersionId}`}>
+            {VERSION_COPY.seeVersion(meta.newerVersionNo)}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function DecisionPage(props: {
   productName: string;
   meta: MessageMeta;
   action: string;
+  // A new version waiting for the decision (plan 10-07, D155): the line diff against the previous
+  // text, or null when that text is gone. Absent for every other brief.
+  version?: { diff: DiffResult | null };
 }) {
   const { productName, meta, action } = props;
+  const version = props.version;
+  // An earlier version that a newer open one replaces (D156): it can only be refused.
+  const newer = meta.newerVersionId !== null;
   return (
     <Page title={PAGE_TITLE} productName={productName} shell="focus">
       <div class="form-page">
-        <h1>{COPY.decisionHeading}</h1>
+        <h1>
+          {version === undefined ? COPY.decisionHeading : VERSION_COPY.heading}
+        </h1>
         <Card>
           <p class="caption">{COPY.sentBy}</p>
           <p class="account-name">
@@ -396,7 +454,42 @@ function DecisionPage(props: {
             senderEmail={meta.senderEmail}
           />
         ) : null}
-        <p>{fr(COPY.noPreview)}</p>
+        {version === undefined ? (
+          <p>{fr(COPY.noPreview)}</p>
+        ) : (
+          <>
+            <p>
+              {fr(
+                VERSION_COPY.lead(
+                  meta.senderEmail,
+                  meta.versionNo ?? 2,
+                  meta.previousCreatedAt === null
+                    ? null
+                    : fmtDay(meta.previousCreatedAt),
+                ),
+              )}
+            </p>
+            <section class="flow-section">
+              <h2>{VERSION_COPY.changeHeading}</h2>
+              {version.diff === null ? (
+                <p>{fr(VERSION_COPY.previousGone)}</p>
+              ) : (
+                <SkillDiff
+                  result={version.diff}
+                  label={VERSION_COPY.diffLabel(
+                    meta.senderEmail,
+                    meta.previousVersionNo,
+                    meta.versionNo ?? 2,
+                  )}
+                />
+              )}
+            </section>
+            <Alert kind="info">
+              {fr(VERSION_COPY.acceptInfo(productName))}
+            </Alert>
+          </>
+        )}
+        {newer ? <NewerVersionNotice meta={meta} /> : null}
         <section class="consequences">
           <h2>{COPY.consequences}</h2>
           <ul class="scope-list">
@@ -406,14 +499,31 @@ function DecisionPage(props: {
           </ul>
         </section>
         <p class="verify">{fr(COPY.verify)}</p>
-        <div class="actions actions--pair">
-          <form method="post" action={`${action}/accepter`}>
-            <Button variant="primary">{COPY.accept}</Button>
-          </form>
-          <form method="post" action={`${action}/refuser`}>
-            <Button variant="secondary">{COPY.refuse}</Button>
-          </form>
-        </div>
+        {version !== undefined ? (
+          <div class="actions actions--pair">
+            <form method="post" action={`${action}/refuser`}>
+              <Button variant="secondary">{VERSION_COPY.refuse}</Button>
+            </form>
+            <form method="post" action={`${action}/accepter`}>
+              <Button variant="primary">{VERSION_COPY.accept}</Button>
+            </form>
+          </div>
+        ) : newer ? (
+          <div class="actions">
+            <form method="post" action={`${action}/refuser`}>
+              <Button variant="secondary">{COPY.refuse}</Button>
+            </form>
+          </div>
+        ) : (
+          <div class="actions actions--pair">
+            <form method="post" action={`${action}/accepter`}>
+              <Button variant="primary">{COPY.accept}</Button>
+            </form>
+            <form method="post" action={`${action}/refuser`}>
+              <Button variant="secondary">{COPY.refuse}</Button>
+            </form>
+          </div>
+        )}
         <OpenInClaude productName={productName} />
       </div>
     </Page>
@@ -599,6 +709,9 @@ function ReadingPage(props: {
       <div class="flow-page">
         <h1>{COPY.readingHeading}</h1>
         <Flash flash={props.flash} />
+        {meta.newerVersionId === null ? null : (
+          <NewerVersionNotice meta={meta} />
+        )}
         {once ? (
           <Alert kind="info">
             {fr(READ_ONCE_COPY.readNowInfo(productName))}
@@ -635,7 +748,21 @@ function ReadingPage(props: {
                     detail: <Moment at={meta.readAt} withTime />,
                   },
                 ]),
-            // D157: the template of the brief; the actions are a part of the block below.
+            // D157: the version fact, then the template of the brief; the actions are a part of the
+            // block below.
+            ...(meta.versionNo === null
+              ? []
+              : [
+                  {
+                    term: VERSION_COPY.versionTerm,
+                    detail: VERSION_COPY.versionFact(
+                      meta.versionNo,
+                      meta.previousCreatedAt === null
+                        ? null
+                        : fmtDay(meta.previousCreatedAt),
+                    ),
+                  },
+                ]),
             ...optionFactItems(
               { template: meta.template, actionCount: 0 },
               "count",
@@ -646,6 +773,9 @@ function ReadingPage(props: {
             },
           ]}
         />
+        {meta.versionNo === null ? null : (
+          <p>{fr(VERSION_COPY.previousErased(productName))}</p>
+        )}
         <JumpLinks links={once ? READ_ONCE_COPY.jumpLinks : COPY.jumpLinks} />
         {invisible === 0 ? null : (
           <Alert
@@ -749,7 +879,11 @@ function ReadingPage(props: {
         </section>
         <ThreadList
           heading={
-            meta.replyToId === null ? COPY.threadOfMessage : COPY.threadOfReply
+            meta.replyToId !== null
+              ? COPY.threadOfReply
+              : meta.versionNo !== null
+                ? VERSION_COPY.threadOfVersion
+                : COPY.threadOfMessage
           }
           items={props.thread}
         />
@@ -1126,6 +1260,38 @@ export async function messageGet(c: Ctx): Promise<Response> {
   if (view.kind === "delivered") {
     if (meta.isSkill) {
       return skillPreview(c, id, meta, user.id);
+    }
+    // A new version of a brief (plan 10-07, D155): the line diff of the previous text against this
+    // one, both proven against their receipts, or nothing to compare. An earlier version that a
+    // newer open one replaces is shown with its notice and no accept form (D156).
+    if (meta.versionNo !== null && meta.newerVersionId === null) {
+      const ring = await keyringFromEnv(c.env).catch(() => null);
+      if (ring === null) {
+        return corrupted(c);
+      }
+      const now = Date.now();
+      const opened = await readAccepted(c.env.DB, ring, id);
+      if (!opened.ok || opened.recomputedSha256 !== meta.contentSha256) {
+        return corrupted(c);
+      }
+      const previous = await previousCanonicalForRecipient(
+        c.env.DB,
+        ring,
+        id,
+        user.id,
+        now,
+      );
+      return renderPage(
+        <DecisionPage
+          productName={productName}
+          meta={meta}
+          action={path}
+          version={{
+            diff:
+              previous === null ? null : diffLines(previous, opened.canonical),
+          }}
+        />,
+      );
     }
     return renderPage(
       <DecisionPage productName={productName} meta={meta} action={path} />,

@@ -32,7 +32,7 @@ import {
   type SendDeps,
   type VersionLink,
 } from "./send-message.ts";
-import { latestOpenClause } from "./version-clause.ts";
+import { latestOpenClause, previousVersionSelect } from "./version-clause.ts";
 
 // The rule itself lives in version-clause.ts, a module with no import, so that messages.ts (whose
 // AWAITING_DECISION is built from it when the module loads) never depends on a cycle through here.
@@ -271,4 +271,42 @@ export function eraseEarlierVersionsStatements(
       )
       .bind(messageId, now, recipientId),
   ];
+}
+
+// The canonical text of the version that `versionId` replaces, for the recipient's decision page
+// (plan 10-07, D155, T-10-33): the line diff « Ce qui change » compares it with the new text.
+// Read only when the earlier version is a message from the SAME sender to the SAME recipient (both
+// in the WHERE, the chain being read from the version the recipient is looking at), an open one
+// (delivered, accepted or read, within its validity) that still has its text and proves its
+// receipt hash. Anything else gives null and the page says there is nothing to compare: an erased,
+// refused, recalled or lapsed earlier version, a chain tampered with, a text that does not prove.
+export async function previousCanonicalForRecipient(
+  db: D1Database,
+  ring: Keyring,
+  versionId: string,
+  recipientId: string,
+  now: number,
+): Promise<string | null> {
+  if (!MESSAGE_ID_PATTERN.test(versionId)) {
+    return null;
+  }
+  const previous = await db
+    .prepare(
+      `SELECT p."id" AS id, p.content_sha256 AS content_sha256
+         FROM message m
+         JOIN message p ON p."id" = ${previousVersionSelect("m", true)}
+        WHERE m."id" = ?1 AND m.recipient_id = ?2
+          AND p.sender_id = m.sender_id AND p.recipient_id = m.recipient_id
+          AND p.ciphertext IS NOT NULL AND p.expires_at > ?3
+          AND p.canon_v IN (1, 4) AND p.reply_to_id IS NULL AND p.read_once = 0`,
+    )
+    .bind(versionId, recipientId, now)
+    .first<{ id: string; content_sha256: string }>();
+  if (!previous) {
+    return null;
+  }
+  const opened = await readAccepted(db, ring, previous.id);
+  return opened.ok && opened.recomputedSha256 === previous.content_sha256
+    ? opened.canonical
+    : null;
 }
