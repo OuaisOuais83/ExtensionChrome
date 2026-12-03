@@ -15,6 +15,7 @@ import {
   MESSAGE_ID_PATTERN,
   type SentState,
 } from "./message-state.ts";
+import { previousVersionSelect } from "./version-clause.ts";
 
 // The 50 most recent messages are listed; one more is read to know whether there are others.
 export const SENT_PAGE_SIZE = 50;
@@ -59,6 +60,15 @@ export interface SentRow {
   // The sender may withdraw this skill (plan 09-09, decision S15): open and not erased, or kept open by
   // an install that still holds it (even past the validity). The twin of the WHERE of withdrawSkill.
   withdrawable: boolean;
+  // A version of a brief (plan 10-07): its number (2 and up; null for a root brief and everything
+  // else) and the id of the earlier version it replaced (null when none is left).
+  versionNo: number | null;
+  versionPreviousId: string | null;
+  // The text of this message was erased because the recipient accepted a newer version (the time),
+  // and the number of that version; both null otherwise. The state still says what the recipient
+  // did with this one; the text is gone (textErased).
+  supersededAt: number | null;
+  supersededByNo: number | null;
 }
 
 interface SentDbRow {
@@ -81,6 +91,10 @@ interface SentDbRow {
   purged_at: number | null;
   install_active: number;
   read_once: number;
+  version_no: number | null;
+  version_previous_id: string | null;
+  superseded_at: number | null;
+  superseded_by_no: number | null;
 }
 
 // The contact row of the sender for the recipient, active only: an ended contact keeps its
@@ -89,7 +103,14 @@ const SENT_QUERY = `SELECT m."id" AS id, u."email" AS recipient_email, u."name" 
           (c.contact_user_id IS NOT NULL) AS recipient_active, m.state, m.created_at,
           m.size_chars, m.accepted_at, m.refused_at, m.read_at, m.recalled_at, m.expires_at,
           m.content_sha256, m.reply_to_id, p.created_at AS parent_created_at, m.canon_v,
-          m.purged_at, m.read_once,
+          m.purged_at, m.read_once, m.version_no, m.superseded_at,
+          ${previousVersionSelect("m", false)} AS version_previous_id,
+          (SELECT s.version_no FROM message s
+            WHERE m.superseded_at IS NOT NULL AND s.sender_id = m.sender_id
+              AND s.recipient_id = m.recipient_id
+              AND s.version_of = coalesce(m.version_of, m."id")
+              AND s.accepted_at = m.superseded_at
+            ORDER BY s.version_no DESC LIMIT 1) AS superseded_by_no,
           (m.canon_v = 3 AND EXISTS (SELECT 1 FROM skill_install i
                                       WHERE i.message_id = m."id"
                                         AND i.removed_at IS NULL AND i.replaced_at IS NULL))
@@ -107,7 +128,9 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
   const state = effectiveState(row, now);
   const installActive = isSkill && row.install_active === 1;
   const readOnce = row.read_once === 1;
-  const textErased = (isSkill || readOnce) && row.purged_at !== null;
+  const superseded = row.superseded_at !== null;
+  const textErased =
+    (isSkill || readOnce || superseded) && row.purged_at !== null;
   return {
     id: row.id,
     recipientEmail: row.recipient_email,
@@ -123,7 +146,7 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
     expiresAt: row.expires_at,
     contentSha256: row.content_sha256,
     // A skill is never recalled by the generic recall (S15, T-09-36): its withdrawal is its own act.
-    recallable: !isSkill && isRecallable(row, now),
+    recallable: !isSkill && !superseded && isRecallable(row, now),
     replyToId: row.reply_to_id,
     replyParentCreatedAt: row.parent_created_at,
     isSkill,
@@ -138,6 +161,10 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
       (installActive ||
         ((state === "delivered" || state === "accepted" || state === "read") &&
           !textErased)),
+    versionNo: row.version_no,
+    versionPreviousId: row.version_previous_id,
+    supersededAt: row.superseded_at,
+    supersededByNo: row.superseded_by_no,
   };
 }
 
@@ -337,6 +364,9 @@ export interface RecallResult {
 // two others act only when that statement recalled this very row at this very instant, so a wrap
 // or a notification of a message that was not recalled is never touched.
 //
+// An earlier version whose text an acceptance erased (superseded_at, plan 10-07) is never recalled
+// either: there is nothing left to take back, and its state must keep telling what the recipient did.
+//
 // A skill (canon_v 3) is never recalled here (decision S15, threat T-09-36, plan 09-07): its erasure
 // goes with the bookkeeping of its install and the notice to its recipient, which only the skill
 // withdrawal does. For a skill this statement matches no row and the answer is « already closed ».
@@ -359,7 +389,8 @@ export async function recallMessage(
             SET state = 'recalled', recalled_at = ?3, ciphertext = NULL, purged_at = ?3
           WHERE id = ?1 AND sender_id = ?2 AND state IN ('delivered', 'accepted')
             AND read_at IS NULL AND expires_at > ?3
-            AND canon_v <> 3`,
+            AND canon_v <> 3
+            AND superseded_at IS NULL`,
       )
       .bind(id, senderId, now),
     db

@@ -52,6 +52,9 @@ const COPY = {
   readOnceTag: "Lecture unique",
   readOnceRead: "Lu, texte effacé",
   readOnceReadAction: "Voir le message",
+  // A version of a brief (plan 10-07, D152): a plain tag after the state tag; it wins over the other
+  // kinds (a version is never read once).
+  versionTag: (no: number) => `Version ${no}`,
   skillsLink: "Vos skills reçues",
   skillAction: { decide: "Examiner la skill", other: "Voir la skill" },
   limit: "Les 50 messages les plus récents sont affichés.",
@@ -115,6 +118,14 @@ const TAGS: Record<
     action: "Voir le message",
     closedOn: "Expiré le",
   },
+  // An earlier version of a brief (plan 10-07, D152): a newer one is open, or its text was erased when
+  // the person accepted a newer one. Neutral: nothing is asked of the person.
+  superseded: {
+    variant: "neutral",
+    icon: "undo-2",
+    label: "Remplacée",
+    action: "Voir le message",
+  },
   // An open message that lost its bytes with no closed state: should not happen.
   unavailable: {
     variant: "neutral",
@@ -145,11 +156,13 @@ function MessageRow(props: { row: InboxRow }) {
   const kind =
     row.replyToId !== null
       ? COPY.replyTag
-      : isSkill
-        ? COPY.skillTag
-        : isReadOnce
-          ? COPY.readOnceTag
-          : null;
+      : row.versionNo !== undefined
+        ? COPY.versionTag(row.versionNo)
+        : isSkill
+          ? COPY.skillTag
+          : isReadOnce
+            ? COPY.readOnceTag
+            : null;
   const action = isSkill
     ? row.tag === "decide"
       ? COPY.skillAction.decide

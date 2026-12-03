@@ -15,6 +15,10 @@ import { resolveAccount } from "../../auth/account.ts";
 import { markTainted } from "../../core/policy/egress.ts";
 import { getReminderPref } from "../../core/reminders.ts";
 import {
+  latestOpenClause,
+  previousVersionSelect,
+} from "../../core/version-clause.ts";
+import {
   EMPTY_INBOX_TEXT,
   LIST_FAILED_TEXT,
   LIST_MAX_MESSAGES,
@@ -69,6 +73,9 @@ const RowSchema = z.strictObject({
   template: z.string().nullable(),
   read_once: z.number().int().min(0).max(1),
   action_count: z.number().int().nonnegative(),
+  // A version of a brief (plan 10-07): its number and the day of the earlier version it replaces.
+  version_no: z.number().int().positive().nullable(),
+  prev_created_at: z.number().int().positive().nullable(),
   total: z.number().int().nonnegative(),
 });
 
@@ -110,14 +117,17 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
     .prepare(
       `SELECT m."id" AS id, u."email" AS sender_email, u."name" AS sender_name,
               m.created_at, m.size_chars, m.state, m.reminded_at, m.reply_to_id,
-              p.created_at AS parent_created_at, m.canon_v, m.template, m.read_once, m.action_count, COUNT(*) OVER () AS total
+              p.created_at AS parent_created_at, m.canon_v, m.template, m.read_once, m.action_count,
+              m.version_no, pv.created_at AS prev_created_at, COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN message p ON p."id" = m.reply_to_id
                             AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
+         LEFT JOIN message pv ON pv."id" = ${previousVersionSelect("m", true)}
         WHERE m.recipient_id = ?1
           AND m.state IN ('delivered', 'accepted', 'read')
           AND m.expires_at > ?2
           AND m.ciphertext IS NOT NULL
+          AND ${latestOpenClause("m", "?2")}
         ORDER BY m.created_at DESC, m."id" DESC
         LIMIT ?3`,
     )
@@ -151,6 +161,14 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
       template: isTemplateId(row.template) ? row.template : null,
       actionCount: row.action_count,
       ...(row.read_once === 1 ? { readOnce: true } : {}),
+      ...(row.version_no === null
+        ? {}
+        : {
+            version: {
+              no: row.version_no,
+              previousCreatedAt: row.prev_created_at,
+            },
+          }),
     });
   }
   // The user's own switch: the listing says so on its first line. A preference that cannot be read

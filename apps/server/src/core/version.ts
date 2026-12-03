@@ -32,26 +32,11 @@ import {
   type SendDeps,
   type VersionLink,
 } from "./send-message.ts";
+import { latestOpenClause } from "./version-clause.ts";
 
-// The condition « no newer version of the chain of the message `alias` is open at `now` »: another
-// message of the same sender and recipient, whose chain root is the root of `alias` and whose number
-// is higher, delivered, accepted or read and within its validity, makes `alias` an earlier version.
-// A newer version that was refused, recalled or expired does not count: the earlier one is the
-// latest open version again (it still has its text, since only an acceptance erases it).
-//
-// `alias` is the alias of an outer message row (not `n`), `nowPlaceholder` a bound placeholder such
-// as ?10. Served by message_version_idx (version_of) WHERE version_of IS NOT NULL.
-export function latestOpenClause(
-  alias: string,
-  nowPlaceholder: string,
-): string {
-  return `NOT EXISTS (SELECT 1 FROM message n
-               WHERE n.recipient_id = ${alias}.recipient_id AND n.sender_id = ${alias}.sender_id
-                 AND n.version_of = coalesce(${alias}.version_of, ${alias}."id")
-                 AND n.version_no > coalesce(${alias}.version_no, 1)
-                 AND n.state IN ('delivered', 'accepted', 'read')
-                 AND n.expires_at > ${nowPlaceholder})`;
-}
+// The rule itself lives in version-clause.ts, a module with no import, so that messages.ts (whose
+// AWAITING_DECISION is built from it when the module loads) never depends on a cycle through here.
+export { latestOpenClause };
 
 // The root of the chain a message belongs to: its own id for a root brief, version_of for a version.
 export function versionRootOf(row: {
@@ -238,4 +223,52 @@ export async function previousCanonicalOf(
   return opened.ok && opened.recomputedSha256 === own.content_sha256
     ? opened.canonical
     : null;
+}
+
+// The erasure that goes with the acceptance of a version (plan 10-07, decision G12, F3): the two
+// statements that follow the conditional accept UPDATE in the same db.batch. Both act only when
+// the message `messageId` was accepted by THAT batch (state accepted, accepted_at = `now`, its
+// recipient), so a refusal, a double submit or a stranger erases nothing:
+//
+//   1. every earlier version of the chain of that message (lower number, same recipient) still
+//      holding a ciphertext loses it, and is dated: ciphertext NULL, purged_at and superseded_at
+//      = now;
+//   2. the key wraps of the messages that statement erased are deleted.
+//
+// The recipient is in every WHERE: a version of a chain is only ever erased for the person who
+// decided (T-10-32: a sender who sends a version erases nothing; only the recipient's own
+// acceptance does). A message that is no part of a chain matches no earlier version, so these two
+// statements are no-ops for a plain brief.
+export function eraseEarlierVersionsStatements(
+  db: D1Database,
+  messageId: string,
+  recipientId: string,
+  now: number,
+): D1PreparedStatement[] {
+  const acceptedHere = `EXISTS (SELECT 1 FROM message a
+                         WHERE a."id" = ?1 AND a.recipient_id = ?3
+                           AND a.state = 'accepted' AND a.accepted_at = ?2)`;
+  const sameChain = `(SELECT coalesce(a.version_of, a."id") FROM message a
+                       WHERE a."id" = ?1 AND a.recipient_id = ?3)`;
+  const earlier = `(m."id" = ${sameChain} OR m.version_of = ${sameChain})
+                   AND m.recipient_id = ?3
+                   AND coalesce(m.version_no, 1) < (SELECT coalesce(a.version_no, 1) FROM message a
+                                                     WHERE a."id" = ?1 AND a.recipient_id = ?3)`;
+  return [
+    db
+      .prepare(
+        `UPDATE message AS m
+            SET ciphertext = NULL, purged_at = ?2, superseded_at = ?2
+          WHERE ${earlier} AND m.ciphertext IS NOT NULL AND ${acceptedHere}`,
+      )
+      .bind(messageId, now, recipientId),
+    db
+      .prepare(
+        `DELETE FROM message_key
+          WHERE message_id IN (SELECT m."id" FROM message m
+                                WHERE ${earlier} AND m.superseded_at = ?2 AND m.ciphertext IS NULL)
+            AND ${acceptedHere}`,
+      )
+      .bind(messageId, now, recipientId),
+  ];
 }

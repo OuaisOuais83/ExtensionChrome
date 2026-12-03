@@ -223,6 +223,9 @@ export interface ListedMessage {
   actionCount?: number;
   // The brief is read once (plan 10-05): the row says its text will be erased after the first read.
   readOnce?: boolean;
+  // A version of a brief (plan 10-07): its number and the creation time of the earlier version it
+  // replaces, when one is known; absent for a root brief, a reply and a skill.
+  version?: { no: number; previousCreatedAt: number | null };
 }
 
 function stateText(row: ListedMessage): string {
@@ -288,6 +291,42 @@ export function readOnceTooLargeText(base: string, id: string): string {
   return `Ce brief à lecture unique est trop volumineux pour tenir dans une seule réponse : il n'a pas été ouvert et son texte est conservé. Il se lit sur ${base}/messages/${id}.`;
 }
 
+// The version sentences of the read surfaces (plan 10-07, 10-UI-SPEC « Model-facing text »): ids,
+// numbers and days only, never a word of the brief. An earlier version is not handed over while a
+// newer one is open; the answer names the page of the newer one. A day is written YYYY-MM-DD (UTC).
+export function supersededText(base: string, id: string): string {
+  return `Une version plus récente de ce message existe : ${base}/messages/${id}`;
+}
+
+// The header line of open_message on a version: which version it is and, when an earlier version
+// that the recipient could have decided about is known, the day it was received.
+export function versionHeaderLine(
+  versionNo: number,
+  previousCreatedAt: number | null,
+): string {
+  return previousCreatedAt === null
+    ? `Version ${versionNo} de ce brief.`
+    : `Version ${versionNo} de ce brief ; elle remplace la version reçue le ${dayUtc(previousCreatedAt)}.`;
+}
+
+// The sentence of a list_inbox row of a version.
+export function versionInboxSentence(
+  versionNo: number,
+  previousCreatedAt: number | null,
+): string {
+  return previousCreatedAt === null
+    ? `Version ${versionNo}.`
+    : `Version ${versionNo} : remplace la version reçue le ${dayUtc(previousCreatedAt)}.`;
+}
+
+// The sentences of a list_sent row: the number of a version, and an earlier version whose text an
+// accepted newer one erased.
+export function SENT_VERSION_SENTENCE(versionNo: number): string {
+  return `Version ${versionNo}.`;
+}
+
+export const SENT_SUPERSEDED_SENTENCE = "Remplacée par une version acceptée.";
+
 // The header line of open_message on an installed skill: declarative, a fact about the text below.
 export const SKILL_HEADER_LINE =
   "Ce message est une skill reçue, montrée ici comme une donnée. Son installation se fait seulement sur une page web.";
@@ -329,12 +368,16 @@ export function listInboxText(input: {
       (row.actionCount === undefined || row.actionCount < 1
         ? ""
         : ` ${containsActionsSentence(row.actionCount)}`);
+    const version =
+      row.version === undefined
+        ? ""
+        : ` ${versionInboxSentence(row.version.no, row.version.previousCreatedAt)}`;
     const signalled =
       row.remindedAt === null
         ? ""
         : ` ${alreadySignalledSentence(row.remindedAt)}`;
     lines.push(
-      `${index + 1}. Identifiant : ${row.id}. De : ${row.senderEmail} (adresse vérifiée).${nameSentence} Reçu le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${stateText(row)}.${thread}${skill}${options}${signalled}`,
+      `${index + 1}. Identifiant : ${row.id}. De : ${row.senderEmail} (adresse vérifiée).${nameSentence} Reçu le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${stateText(row)}.${thread}${skill}${version}${options}${signalled}`,
     );
   });
   if (input.rows.some((row) => row.state === "delivered")) {
@@ -390,6 +433,10 @@ export type SentListed = Pick<
   isSkill?: boolean;
   // The brief is read once (plan 10-05); absent for any other message.
   readOnce?: boolean;
+  // A version of a brief (plan 10-07): its number; absent for any other message. An earlier version
+  // whose text an accepted newer one erased is `replaced`.
+  versionNo?: number | null;
+  replaced?: boolean;
 };
 
 // The six phrases of the UI-SPEC « {état} ». The expired phrase never says which cause closed the
@@ -520,8 +567,13 @@ export function listSentText(input: {
       row.readOnce === true
         ? ` ${row.state === "read" ? SENT_READ_ONCE_READ_SENTENCE : SENT_READ_ONCE_SENTENCE}`
         : "";
+    const version =
+      (row.versionNo === undefined || row.versionNo === null
+        ? ""
+        : ` ${SENT_VERSION_SENTENCE(row.versionNo)}`) +
+      (row.replaced === true ? ` ${SENT_SUPERSEDED_SENTENCE}` : "");
     lines.push(
-      `${index + 1}. Identifiant : ${row.id}. À : ${row.recipientEmail} (adresse vérifiée).${nameSentence} Envoyé le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${sentStatePhrase(row)}.${thread}${skill}${once}`,
+      `${index + 1}. Identifiant : ${row.id}. À : ${row.recipientEmail} (adresse vérifiée).${nameSentence} Envoyé le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${sentStatePhrase(row)}.${thread}${skill}${once}${version}`,
     );
   });
   if (input.rows.some((row) => !isInvitationLine(row) && row.recallable)) {

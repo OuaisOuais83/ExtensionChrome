@@ -30,8 +30,10 @@ import {
   replyHeaderLine,
   SKILL_HEADER_LINE,
   skillNotExaminedText,
+  supersededText,
   TAINT_FAILED_TEXT,
   UNKNOWN_ACCOUNT_TEXT,
+  versionHeaderLine,
 } from "../../read/model-text.ts";
 import {
   bodyOf,
@@ -149,6 +151,18 @@ export async function openMessageStep(
     view.kind === "expired"
   ) {
     return failure(NOT_FOUND_TEXT, "not_found");
+  }
+  // An earlier version (plan 10-07, G10, T-10-30): while a newer version of its chain is open, or
+  // once an acceptance erased its text, nothing of it is handed over and nothing is recorded: the
+  // answer names the page of the version that replaced it. This is after the ownership check (the
+  // view is the caller's own) and before the taint, like the page-range answer: it reads nothing.
+  if (view.kind === "superseded" || view.meta.newerVersionId !== null) {
+    return view.meta.newerVersionId === null
+      ? failure(NOT_FOUND_TEXT, "not_found")
+      : plain(
+          supersededText(deps.base, view.meta.newerVersionId),
+          "superseded",
+        );
   }
   if (view.kind === "delivered") {
     // A skill not decided yet says where it is examined and nothing else: no read, no taint, no
@@ -298,7 +312,12 @@ function buildAnswer(
     replyLine,
     // The fixed skill header and the file label are authored here; nothing of the skill's name or
     // description reaches them (plan 09-07, T-09-33). The read-once header line is fixed too.
-    headerLine: isSkill ? SKILL_HEADER_LINE : facts.headerLine,
+    headerLine: isSkill
+      ? SKILL_HEADER_LINE
+      : (facts.headerLine ??
+        (meta.versionNo === null
+          ? undefined
+          : versionHeaderLine(meta.versionNo, meta.previousCreatedAt))),
     fileLabel: isSkill ? "SKILL.md" : undefined,
     report: cleanTitle
       ? sumReports(cleanTitle.report, cleanBody.report)

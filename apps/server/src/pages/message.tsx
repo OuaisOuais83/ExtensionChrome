@@ -232,6 +232,17 @@ const READ_ONCE_COPY = {
   ],
 } as const;
 
+// The versions of a brief (plan 10-07, UI-SPEC D155 to D157). Every sentence is written by the
+// service; the text of an earlier version is never shown once it was erased.
+const VERSION_COPY = {
+  // The earlier version whose text an acceptance erased (D156).
+  replacedHeading: "Version remplacée",
+  replacedBody: (product: string, day: string | null, no: number | null) =>
+    `Le texte de cette version a été effacé de ${product}${day === null ? "" : ` le ${day}`}${no === null ? "" : `, quand vous avez accepté la version ${no}`}.`,
+  seeVersion: (no: number | null) =>
+    no === null ? "Voir la version plus récente" : `Voir la version ${no}`,
+} as const;
+
 // The skill variants (plan 09-06, UI-SPEC D138, P74, P84). Third-party text (the name, the
 // description, the lines of the file) only ever appears in an untrusted frame; every sentence here is
 // written by the service.
@@ -860,6 +871,56 @@ function ConsumedPage(props: { productName: string; meta: MessageMeta }) {
   );
 }
 
+// An earlier version whose text was erased when a newer one was accepted (D156): the day, the number
+// of the version that replaced it and a link to it. Nothing of the text, which no longer exists.
+function SupersededPage(props: { productName: string; meta: MessageMeta }) {
+  const { productName, meta } = props;
+  return (
+    <Page
+      title={VERSION_COPY.replacedHeading}
+      productName={productName}
+      shell="app"
+      nav={SIGNED_IN}
+      activeNav="messages"
+    >
+      <div class="form-page">
+        <h1>{VERSION_COPY.replacedHeading}</h1>
+        <p>
+          {fr(
+            VERSION_COPY.replacedBody(
+              productName,
+              meta.supersededAt === null ? null : fmtDay(meta.supersededAt),
+              meta.newerVersionNo,
+            ),
+          )}
+        </p>
+        <DefinitionList
+          items={[
+            { term: COPY.from, detail: meta.senderEmail },
+            {
+              term: COPY.receivedOn,
+              detail: <Moment at={meta.createdAt} withTime />,
+            },
+          ]}
+        />
+        {meta.newerVersionId === null ? null : (
+          <div class="actions">
+            <Button
+              variant="secondary"
+              href={`/messages/${meta.newerVersionId}`}
+            >
+              {VERSION_COPY.seeVersion(meta.newerVersionNo)}
+            </Button>
+          </div>
+        )}
+        <Button variant="link" href="/messages">
+          {COPY.back}
+        </Button>
+      </div>
+    </Page>
+  );
+}
+
 function RefusedPage(props: {
   productName: string;
   meta: MessageMeta;
@@ -1058,6 +1119,9 @@ export async function messageGet(c: Ctx): Promise<Response> {
   const { meta } = view;
   if (view.kind === "consumed") {
     return renderPage(<ConsumedPage productName={productName} meta={meta} />);
+  }
+  if (view.kind === "superseded") {
+    return renderPage(<SupersededPage productName={productName} meta={meta} />);
   }
   if (view.kind === "delivered") {
     if (meta.isSkill) {

@@ -68,6 +68,10 @@ const RowSchema = z
     isSkill: z.boolean(),
     // A brief read once (plan 10-05): the row says so, and whether the read happened.
     readOnce: z.boolean(),
+    // A version of a brief (plan 10-07): its number, and whether an accepted newer version erased
+    // this earlier one's text. Only these two reach the text, as fixed sentences.
+    versionNo: z.number().int().positive().nullable(),
+    replaced: z.boolean(),
   })
   .refine((row) => {
     switch (row.state) {
@@ -133,9 +137,12 @@ function pick(row: SentRow): unknown {
     textErased: _erased,
     installActive: _installActive,
     withdrawable: _withdrawable,
+    versionPreviousId: _previous,
+    supersededAt,
+    supersededByNo: _supersededBy,
     ...shown
   } = row;
-  return shown;
+  return { ...shown, replaced: supersededAt !== null };
 }
 
 // One entry of the list as the line the model reads, or nothing when it does not look like what

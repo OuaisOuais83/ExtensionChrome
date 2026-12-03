@@ -16,6 +16,12 @@ import {
 import { z } from "zod";
 import { type Keyring, type KeyWrap, open } from "../vault/vault.ts";
 import { effectiveState, MESSAGE_ID_PATTERN } from "./message-state.ts";
+import { eraseEarlierVersionsStatements } from "./version.ts";
+import {
+  latestOpenClause,
+  newerVersionSelect,
+  previousVersionSelect,
+} from "./version-clause.ts";
 
 export const INBOX_PAGE_SIZE = 50;
 
@@ -59,11 +65,24 @@ export interface MessageMeta {
   readOnce: boolean;
   template: TemplateId | null;
   actionCount: number;
+  // A version of a brief (plan 10-07): its number (2 and up, null for a root brief and everything
+  // else), and the creation time of the earlier version it replaces (null when none is left that
+  // the recipient could have decided about).
+  versionNo: number | null;
+  previousCreatedAt: number | null;
+  // When the text of this message was erased because a newer version was accepted; null otherwise.
+  supersededAt: number | null;
+  // The version that replaces this one: the open newer version while this one still has its text,
+  // the accepted one once it was erased; both null for a message nothing replaces.
+  newerVersionId: string | null;
+  newerVersionNo: number | null;
 }
 
 // `unavailable` is now only the open message that lost its bytes with no closed state (should not
 // happen); a refused message is `refused` whatever its ciphertext (P15-C), a recalled one
 // `recalled`, a closed or past-validity one `expired` (UI-SPEC D49).
+// `superseded` (plan 10-07): an earlier version whose text was erased when a newer one was accepted;
+// the page says so and links to the version that replaced it.
 // `consumed` (plan 10-05): a read-once brief whose single read happened. Its text is gone by design,
 // it is still the recipient's message (the page says when it was read, a reply to it is allowed).
 export type RecipientView =
@@ -76,7 +95,8 @@ export type RecipientView =
         | "refused"
         | "recalled"
         | "expired"
-        | "consumed";
+        | "consumed"
+        | "superseded";
       meta: MessageMeta;
     };
 
@@ -104,6 +124,11 @@ interface ViewRow {
   read_once: number;
   template: string | null;
   action_count: number;
+  version_no: number | null;
+  superseded_at: number | null;
+  newer_id: string | null;
+  newer_no: number | null;
+  prev_created_at: number | null;
 }
 
 // The recipient is part of the WHERE. The payload column is only tested for presence here.
@@ -120,15 +145,18 @@ export async function getRecipientView(
               m.refused_at, m.read_at, m.recalled_at, u."email" AS sender_email,
               u."name" AS sender_name, c.created_at AS contact_since, c.status AS contact_status,
               m.reply_to_id, m.thread_id, p.created_at AS parent_created_at, m.canon_v,
-              m.read_once, m.template, m.action_count
+              m.read_once, m.template, m.action_count, m.version_no, m.superseded_at,
+              nv."id" AS newer_id, nv.version_no AS newer_no, pv.created_at AS prev_created_at
          FROM message m
          JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN contact c ON c.owner_id = m.recipient_id AND c.contact_user_id = m.sender_id
          LEFT JOIN message p ON p."id" = m.reply_to_id
                             AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
+         LEFT JOIN message nv ON nv."id" = ${newerVersionSelect("m", "?3")}
+         LEFT JOIN message pv ON pv."id" = ${previousVersionSelect("m", true)}
         WHERE m."id" = ?1 AND m.recipient_id = ?2`,
     )
-    .bind(id, recipientId)
+    .bind(id, recipientId, now)
     .first<ViewRow>();
   if (!row) {
     return { kind: "not_found" };
@@ -141,9 +169,18 @@ export async function getRecipientView(
     row.has_content === 0 &&
     row.read_at !== null &&
     (effective === "accepted" || effective === "read");
+  // An earlier version whose text an acceptance erased (plan 10-07, D156): its own view, never
+  // « unavailable ».
+  const superseded =
+    row.superseded_at !== null &&
+    row.has_content === 0 &&
+    (effective === "delivered" ||
+      effective === "accepted" ||
+      effective === "read");
   if (
     row.has_content === 0 &&
     !consumed &&
+    !superseded &&
     (effective === "delivered" ||
       effective === "accepted" ||
       effective === "read")
@@ -160,7 +197,7 @@ export async function getRecipientView(
           | "recalled"
           | "expired");
   return {
-    kind: consumed ? "consumed" : state,
+    kind: consumed ? "consumed" : superseded ? "superseded" : state,
     meta: {
       id: row.id,
       state,
@@ -185,6 +222,11 @@ export async function getRecipientView(
       readOnce: row.read_once === 1,
       template: isTemplateId(row.template) ? row.template : null,
       actionCount: row.action_count,
+      versionNo: row.version_no,
+      previousCreatedAt: row.prev_created_at,
+      supersededAt: row.superseded_at,
+      newerVersionId: row.newer_id,
+      newerVersionNo: row.newer_no,
     },
   };
 }
@@ -205,24 +247,41 @@ export async function decideMessage(
   decision: "accepted" | "refused",
   now: number,
 ): Promise<DecisionResult> {
-  const statement =
-    decision === "accepted"
-      ? db.prepare(
-          // canon_v <> 3 (decision S10, T-09-14): a skill is never accepted by this generic
-          // statement. Only the install of the web (a later plan) accepts a skill, in the same
-          // batch that records the install, so no path makes a skill readable without the
-          // bookkeeping that drives the hold of E10.
+  let changes: number;
+  if (decision === "accepted") {
+    // canon_v <> 3 (decision S10, T-09-14): a skill is never accepted by this generic statement.
+    // Only the install of the web (a later plan) accepts a skill, in the same batch that records the
+    // install, so no path makes a skill readable without the bookkeeping that drives the hold of E10.
+    //
+    // The latest open version rule (plan 10-07, G10): an earlier version of a chain cannot be
+    // accepted while a newer one is open. The two statements after it erase the text of every
+    // earlier version, and only when THIS statement accepted the row (G12, F3): one batch, so no
+    // reader ever sees an accepted version next to the readable text it replaces. For a message that
+    // is no part of a chain they match nothing.
+    const batch = await db.batch([
+      db
+        .prepare(
           `UPDATE message SET state = 'accepted', accepted_at = ?1, accepted_via = 'web'
             WHERE id = ?2 AND recipient_id = ?3 AND state = 'delivered' AND expires_at > ?1
-              AND ciphertext IS NOT NULL AND canon_v <> 3`,
+              AND ciphertext IS NOT NULL AND canon_v <> 3
+              AND ${latestOpenClause("message", "?1")}`,
         )
-      : db.prepare(
-          `UPDATE message SET state = 'refused', refused_at = ?1
-            WHERE id = ?2 AND recipient_id = ?3 AND state = 'delivered' AND expires_at > ?1
-              AND ciphertext IS NOT NULL`,
-        );
-  const result = await statement.bind(now, id, recipientId).run();
-  if ((result.meta.changes ?? 0) > 0) {
+        .bind(now, id, recipientId),
+      ...eraseEarlierVersionsStatements(db, id, recipientId, now),
+    ]);
+    changes = batch[0]?.meta.changes ?? 0;
+  } else {
+    const result = await db
+      .prepare(
+        `UPDATE message SET state = 'refused', refused_at = ?1
+          WHERE id = ?2 AND recipient_id = ?3 AND state = 'delivered' AND expires_at > ?1
+            AND ciphertext IS NOT NULL`,
+      )
+      .bind(now, id, recipientId)
+      .run();
+    changes = result.meta.changes ?? 0;
+  }
+  if (changes > 0) {
     return { changed: true, alreadyDecided: false };
   }
   const row = await db
@@ -247,6 +306,9 @@ export async function decideMessage(
 // reading sets read_at, a re-reading keeps it. The acceptance columns are never written. The
 // caller returns content only on true.
 //
+// An earlier version of a chain is never handed over while a newer one is open (plan 10-07, G10,
+// T-10-30): latestOpenClause is in the WHERE of the gate itself, so no reader can forget it.
+//
 // A read-once brief (plan 10-05, T-10-23) is never handed over here: read_once = 0 is in the WHERE,
 // so the only path to its text is consumeReadOnce, which erases it in the same batch.
 //
@@ -264,6 +326,7 @@ export async function markTransmitted(
       `UPDATE message SET state = 'read', read_at = COALESCE(read_at, ?1)
         WHERE id = ?2 AND recipient_id = ?3 AND state IN ('accepted', 'read')
           AND expires_at > ?1 AND ciphertext IS NOT NULL AND read_once = 0
+          AND ${latestOpenClause("message", "?1")}
           AND (canon_v <> 3 OR EXISTS (
                 SELECT 1 FROM skill_install i
                  WHERE i.message_id = message."id" AND i.user_id = ?3
@@ -424,6 +487,9 @@ export type InboxTag =
   | "refused"
   | "recalled"
   | "expired"
+  // An earlier version of a brief (plan 10-07, D152): a newer one is open, or its text was erased by
+  // the acceptance of a newer one.
+  | "superseded"
   | "unavailable";
 
 export interface InboxRow {
@@ -444,6 +510,8 @@ export interface InboxRow {
   isSkill?: boolean;
   // The brief is read once (plan 10-05): optional like isSkill, a plain row is the row of phase 9.
   readOnce?: boolean;
+  // The version number of a version of a brief (2 and up), plan 10-07: optional too.
+  versionNo?: number;
 }
 
 export interface Inbox {
@@ -465,6 +533,7 @@ interface InboxDbRow {
   parent_created_at: number | null;
   canon_v: number;
   read_once: number;
+  version_no: number | null;
   total: number;
 }
 
@@ -478,7 +547,12 @@ interface InboxDbRow {
 // Exported once (plan 04.1-01) because the reminder in Claude counts exactly this set: « en attente
 // de décision » is the « À décider » section of /messages, never a second definition. Placeholders:
 // ?1 recipient, ?2 now (epoch ms), table alias m.
-export const AWAITING_DECISION = `m.state = 'delivered' AND m.expires_at > ?2 AND m.ciphertext IS NOT NULL`;
+//
+// A delivered earlier version is no longer awaiting a decision while a newer version of its chain is
+// open (plan 10-07, G10): the count and the section carry latestOpenClause, so only the latest
+// version is asked for.
+export const AWAITING_DECISION = `m.state = 'delivered' AND m.expires_at > ?2 AND m.ciphertext IS NOT NULL
+  AND ${latestOpenClause("m", "?2")}`;
 
 async function inboxSection(
   db: D1Database,
@@ -492,6 +566,8 @@ async function inboxSection(
               CASE WHEN m.state = 'refused' THEN 'refused'
                    WHEN m.state = 'recalled' THEN 'recalled'
                    WHEN m.state = 'expired' OR m.expires_at <= ?2 THEN 'expired'
+                   WHEN m.superseded_at IS NOT NULL THEN 'superseded'
+                   WHEN NOT (${latestOpenClause("m", "?2")}) THEN 'superseded'
                    WHEN m.ciphertext IS NULL
                         AND NOT (m.read_once = 1 AND m.read_at IS NOT NULL) THEN 'unavailable'
                    WHEN m.state = 'delivered' THEN 'decide'
@@ -502,7 +578,7 @@ async function inboxSection(
                    WHEN m.state = 'expired' OR m.expires_at <= ?2 THEN m.expires_at
                    ELSE NULL END AS closed_at,
               m.reply_to_id, p.created_at AS parent_created_at, m.canon_v, m.read_once,
-              COUNT(*) OVER () AS total
+              m.version_no, COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN message p ON p."id" = m.reply_to_id
                             AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
@@ -523,6 +599,7 @@ async function inboxSection(
     parentCreatedAt: row.parent_created_at,
     isSkill: row.canon_v === SKILL_CANON_VERSION,
     ...(row.read_once === 1 ? { readOnce: true } : {}),
+    ...(row.version_no === null ? {} : { versionNo: row.version_no }),
   }));
   return { rows, total: result.results[0]?.total ?? 0 };
 }
