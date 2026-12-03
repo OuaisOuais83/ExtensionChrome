@@ -29,6 +29,7 @@ import {
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { canonicalBriefMarkdown } from "../../../packages/shared/src/brief.ts";
+import { BRIEF_TEMPLATES } from "../../../packages/shared/src/brief-templates.ts";
 import { CONFIDENTIALITY_STATEMENT_FR } from "../../../packages/shared/src/confidentiality.ts";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -1733,6 +1734,286 @@ async function main(): Promise<void> {
       const id = asString(reply.structured?.messageId, "messageId");
       if (id === recalled) {
         fail("the second send reused the recalled message");
+      }
+    });
+  });
+
+  // 7s2. Phase 10, the comfort of the briefs over real HTTP (local mode only, like every step below
+  // the public return): A's Claude reads the template, sends a templated brief with actions, a new
+  // version of it and a brief to a list (held, then confirmed on the web), and a read-once brief that
+  // B reads once on the web. Step names only: no text, id, address or link is printed.
+  const SMOKE_ACTIONS = ["Relire le brief", "Appeler le client"];
+  const template = BRIEF_TEMPLATES.freelance;
+  const templatedFields = (tag: string): Record<string, string> => {
+    const filled = (headings: readonly string[]): string =>
+      headings.map((heading) => `${heading} réponse ${tag}.`).join("\n");
+    return {
+      title: `Brief freelance smoke ${tag}`,
+      objective: filled(template.fields.objective.headings),
+      context: filled(template.fields.context.headings),
+      decisions: filled(template.fields.decisions.headings),
+      constraints: filled(template.fields.constraints.headings),
+      open_questions: filled(template.fields.openQuestions.headings),
+    };
+  };
+  const inputValue = (html: string, name: string): string => {
+    const tag = new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(html)?.[0];
+    return (
+      /value="([^"]*)"/.exec(tag ?? "")?.[1] ??
+      fail(`the page carries no field ${name}`)
+    );
+  };
+  const readOnceTitle = "Lecture unique smoke";
+
+  await step("template", async () => {
+    await withClaude(base, accessToken, async (claude) => {
+      const answer = await callText(claude, "get_brief_template", {
+        template: "freelance",
+      });
+      if (answer.isError || !answer.text.startsWith("Modèle Brief freelance")) {
+        fail("get_brief_template did not answer with the template");
+      }
+      for (const field of Object.values(template.fields)) {
+        for (const heading of field.headings) {
+          if (!answer.text.includes(heading)) {
+            fail("the template answer lacks a required heading");
+          }
+        }
+      }
+    });
+  });
+
+  const optionsMessage = await step("brief-options", async () => {
+    const id = await withClaude(base, accessToken, async (claude) => {
+      const reply = await callText(claude, "send_message", {
+        to: recipient.address,
+        ...templatedFields("v1"),
+        template: "freelance",
+        actions: SMOKE_ACTIONS,
+      });
+      if (reply.isError || reply.structured?.status !== "sent") {
+        fail("the templated brief with actions was not sent");
+      }
+      return asString(reply.structured?.messageId, "messageId");
+    });
+    const decision = await pageAs(base, `/messages/${id}`, recipient.cookie);
+    if (decision.status !== 200) {
+      fail(`the decision page answered ${decision.status}`);
+    }
+    if (
+      !decision.html.includes("Brief freelance") ||
+      !decision.html.includes("2 actions")
+    ) {
+      fail("the decision page does not show the template and the actions");
+    }
+    const accepted = await formPost(
+      base,
+      `/messages/${id}/accepter`,
+      {},
+      recipient.cookie,
+    );
+    if (accepted.status >= 400) {
+      fail(`accepting the templated brief answered ${accepted.status}`);
+    }
+    const reading = await pageAs(base, `/messages/${id}`, recipient.cookie);
+    if (
+      reading.status !== 200 ||
+      !reading.html.includes(SMOKE_ACTIONS[0] ?? "")
+    ) {
+      fail("the reading page does not show the actions");
+    }
+    const ticked = await formPost(
+      base,
+      `/messages/${id}/actions`,
+      { "action-1": "1" },
+      recipient.cookie,
+    );
+    if (ticked.status !== 303) {
+      fail(`ticking an action answered ${ticked.status}`);
+    }
+    return id;
+  });
+
+  await step("version", async () => {
+    const version = await withClaude(base, accessToken, async (claude) => {
+      const reply = await callText(claude, "send_brief_version", {
+        message_id: optionsMessage,
+        ...templatedFields("v2"),
+        template: "freelance",
+        actions: SMOKE_ACTIONS,
+      });
+      if (reply.isError || reply.structured?.status !== "sent") {
+        fail("the new version was not sent");
+      }
+      if (reply.structured?.versionNo !== 2) {
+        fail("the new version does not carry the number 2");
+      }
+      return asString(reply.structured?.messageId, "messageId");
+    });
+    const preview = await pageAs(
+      base,
+      `/messages/${version}`,
+      recipient.cookie,
+    );
+    if (preview.status !== 200 || !preview.html.includes("Nouvelle version")) {
+      fail("the decision page of the version shows no change");
+    }
+    const accepted = await formPost(
+      base,
+      `/messages/${version}/accepter`,
+      {},
+      recipient.cookie,
+    );
+    if (accepted.status >= 400) {
+      fail(`accepting the version answered ${accepted.status}`);
+    }
+    await withClaude(base, tokenB, async (claude) => {
+      const earlier = await callText(claude, "open_message", {
+        id: optionsMessage,
+      });
+      if (!earlier.text.startsWith("Une version plus récente")) {
+        fail("the earlier version is still readable by the recipient's Claude");
+      }
+      const latest = await callText(claude, "open_message", { id: version });
+      if (latest.isError || !latest.text.includes("Version 2 de ce brief")) {
+        fail("the latest version is not readable by the recipient's Claude");
+      }
+    });
+  });
+
+  await step("list", async () => {
+    const created = await formPost(
+      base,
+      "/listes",
+      { nom: "Équipe smoke" },
+      sessionCookie,
+    );
+    const listPath = created.headers.get("location") ?? "";
+    const listId = /^\/listes\/(ls_[A-Za-z0-9_-]{22})/.exec(listPath)?.[1];
+    if (created.status !== 303 || !listId) {
+      fail(`creating the list answered ${created.status}`);
+    }
+    const form = await pageAs(base, `/listes/${listId}`, sessionCookie);
+    if (form.status !== 200) {
+      fail(`the list page answered ${form.status}`);
+    }
+    const members = await formPost(
+      base,
+      `/listes/${listId}/membres`,
+      { "membre-0": inputValue(form.html, "membre-0") },
+      sessionCookie,
+    );
+    if (members.status !== 303) {
+      fail(`setting the members answered ${members.status}`);
+    }
+    const confirmation = await withClaude(base, accessToken, async (claude) => {
+      const reply = await callText(claude, "send_to_list", {
+        list: "Équipe smoke",
+        ...templatedFields("liste"),
+        template: "freelance",
+      });
+      if (
+        reply.structured?.status !== "pending" ||
+        !reply.text.startsWith("Envoi à une liste de 1 membre en attente")
+      ) {
+        fail("the list send was not held");
+      }
+      if (reply.text.includes("Équipe smoke")) {
+        fail("the list answer names the list");
+      }
+      if (reply.text.includes(recipient.address)) {
+        fail("the list answer names a member");
+      }
+      return new URL(String(reply.structured?.confirmationUrl ?? "")).pathname;
+    });
+    if (!/^\/confirmer\/[0-9a-f]{32}$/.test(confirmation)) {
+      fail("the held list send carries no confirmation link");
+    }
+    const page = await pageAs(base, confirmation, sessionCookie);
+    if (page.status !== 200 || !page.html.includes(recipient.address)) {
+      fail("the list confirmation does not show the member");
+    }
+    const sentToList = await formPost(
+      base,
+      `${confirmation}/envoyer`,
+      { members: inputValue(page.html, "members") },
+      sessionCookie,
+    );
+    if (sentToList.status !== 200) {
+      fail(`confirming the list send answered ${sentToList.status}`);
+    }
+    await withClaude(base, accessToken, async (claude) => {
+      const listed = await callText(claude, "list_sent", {});
+      if (!listed.text.includes("Envoyé via une liste.")) {
+        fail("list_sent does not mark the message sent through the list");
+      }
+    });
+  });
+
+  await step("read-once", async () => {
+    const id = await withClaude(base, accessToken, async (claude) => {
+      const reply = await callText(claude, "send_message", {
+        to: recipient.address,
+        title: readOnceTitle,
+        objective: "Remettre un texte qui ne se lit qu'une fois",
+        context: "Ce texte s'efface après sa première lecture.",
+        decisions: "Aucune décision à signaler",
+        constraints: "Aucune contrainte à signaler",
+        open_questions: "Aucune question ouverte",
+        read_once: true,
+      });
+      if (reply.isError || reply.structured?.status !== "sent") {
+        fail("the read-once brief was not sent");
+      }
+      return asString(reply.structured?.messageId, "messageId");
+    });
+    const accepted = await formPost(
+      base,
+      `/messages/${id}/accepter`,
+      {},
+      recipient.cookie,
+    );
+    if (accepted.status >= 400) {
+      fail(`accepting the read-once brief answered ${accepted.status}`);
+    }
+    const gate = await pageAs(base, `/messages/${id}`, recipient.cookie);
+    if (
+      gate.status !== 200 ||
+      !gate.html.includes("Lire maintenant") ||
+      gate.html.includes(readOnceTitle)
+    ) {
+      fail(
+        "the read-once page shows its text before the read or lacks the form",
+      );
+    }
+    const read = await fetch(`${base}/messages/${id}/lire`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Origin: new URL(base).origin,
+        Cookie: recipient.cookie,
+      },
+      body: "",
+    });
+    const readHtml = await read.text();
+    if (read.status !== 200 || !readHtml.includes(readOnceTitle)) {
+      fail(`the read-once read answered ${read.status} without the text`);
+    }
+    if (!(read.headers.get("cache-control") ?? "").includes("no-store")) {
+      fail("the read-once answer is not marked no-store");
+    }
+    const after = await pageAs(base, `/messages/${id}`, recipient.cookie);
+    if (after.html.includes(readOnceTitle)) {
+      fail("the read-once text is still shown after the read");
+    }
+    await withClaude(base, tokenB, async (claude) => {
+      const again = await callText(claude, "open_message", { id });
+      if (
+        !again.text.startsWith("Aucun message accessible") ||
+        again.text.includes(readOnceTitle)
+      ) {
+        fail("a read-once brief can be read again by the recipient's Claude");
       }
     });
   });

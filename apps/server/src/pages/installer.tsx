@@ -176,6 +176,13 @@ const NOTIFY = {
   // the tool (share_skill).
   approvalSkill:
     "Même consigne pour l'outil « Partager une skill avec un contact » : ne choisissez jamais « Toujours autoriser », pour qu'aucune skill ne parte en votre nom sans votre confirmation.",
+  // Phase 10 (plan 10-12, G33): the version tool and the list tool also send in the person's name;
+  // their titles are those of the tools (send_brief_version, send_to_list). The read-only template
+  // tool (get_brief_template) is in no refusal.
+  approvalVersion:
+    "Même consigne pour l'outil « Envoyer une nouvelle version d'un brief » : ne choisissez jamais « Toujours autoriser », pour que chaque nouvelle version envoyée en votre nom reste validée par vous.",
+  approvalList:
+    "Même consigne pour l'outil « Envoyer un brief à une liste » : ne choisissez jamais « Toujours autoriser », pour qu'aucun brief ne parte à plusieurs personnes en votre nom sans votre confirmation.",
   approvalAccess:
     "Si Claude ne vérifie pas vos messages au début d'une conversation, réglez aussi l'accès aux outils de {PRODUCT_NAME} sur « Toujours disponible ».",
   codeSummary: "Dans Claude Code",
@@ -191,6 +198,10 @@ const NOTIFY = {
     "N'ajoutez pas non plus l'outil de réponse « {REPLY_RULE} » : Claude Code doit aussi vous demander avant chaque réponse envoyée.",
   codeRuleSkill:
     "N'ajoutez pas non plus l'outil de partage de skill « {SKILL_RULE} » : Claude Code doit aussi vous demander avant chaque partage.",
+  codeRuleVersion:
+    "N'ajoutez pas non plus l'outil de nouvelle version « {VERSION_RULE} » : Claude Code doit aussi vous demander avant chaque nouvelle version.",
+  codeRuleList:
+    "N'ajoutez pas non plus l'outil d'envoi à une liste « {LIST_RULE} » : Claude Code doit aussi vous demander avant chaque envoi à une liste.",
   codeStop: "Pour arrêter, retirez la phrase de ~/.claude/CLAUDE.md.",
   computerHeading: "Sur votre ordinateur",
   computerBody:
@@ -208,6 +219,8 @@ export function ApprovalDetails(props: { env: Pick<Env, "PRODUCT_NAME"> }) {
       <p>{fr(NOTIFY.approvalSend)}</p>
       <p>{fr(NOTIFY.approvalReply)}</p>
       <p>{fr(NOTIFY.approvalSkill)}</p>
+      <p>{fr(NOTIFY.approvalVersion)}</p>
+      <p>{fr(NOTIFY.approvalList)}</p>
       <p>{fr(fill(NOTIFY.approvalAccess, values))}</p>
     </Details>
   );
@@ -444,6 +457,22 @@ export function InstallerPage(props: InstallerPageProps) {
                 NOTIFY.codeRuleSkill.replace(
                   "{SKILL_RULE}",
                   `mcp__${connectorSlug(env)}__share_skill`,
+                ),
+              )}
+            </p>
+            <p>
+              {fr(
+                NOTIFY.codeRuleVersion.replace(
+                  "{VERSION_RULE}",
+                  `mcp__${connectorSlug(env)}__send_brief_version`,
+                ),
+              )}
+            </p>
+            <p>
+              {fr(
+                NOTIFY.codeRuleList.replace(
+                  "{LIST_RULE}",
+                  `mcp__${connectorSlug(env)}__send_to_list`,
                 ),
               )}
             </p>

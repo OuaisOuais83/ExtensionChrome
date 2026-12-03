@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 89
+open_count: 93
 waived_count: 1
 fixed_count: 11
-total_count: 101
-last_updated: 2026-12-03T03:28:29.171Z
+total_count: 105
+last_updated: 2026-12-03T03:45:54.075Z
 ---
 
 # Broken Windows Ledger
@@ -116,6 +116,10 @@ last_updated: 2026-12-03T03:28:29.171Z
 | 99 | 10 | deviation | apps/server/src/core/action-progress.ts |  | 10-10: markProgress and setConsent keep the same WHERE (accepted or read, valid, canon_v 4): once a brief is recalled or expired the recipient can no longer withdraw an earlier consent, but the closed page shows nothing to the sender beyond the numbers already shared and the data goes with the account; decision recorded, owner may prefer a withdrawal allowed in any state. | open |  | 2026-12-03T03:10:47.742Z |  |
 | 100 | 10 | deviation | apps/server/src/pages/brief-composer.tsx |  | 10-11: OWNER CHECK PENDING: visual and wording approval, at 320 px and on desktop, of the web composer /briefs/nouveau (template links, destination radio with contacts then lists, six fields at 8 rows, actions, read once, error summary) and of the version mode (destination fact, prefill); sentences added beyond the UI-SPEC: 413 « Le formulaire dépasse la taille acceptée : raccourcissez le brief ou ses actions. », duplicate « Ce brief a déjà été envoyé à ce contact aujourd'hui. » + « Voir cet envoi », failure « L'envoi est indisponible pour le moment : rien n'a été envoyé. », summary links « Revoir le champ … » / « Revoir les actions à suivre » / « Revoir la lecture unique » / « Choisir un destinataire »; « Sans modèle » is never marked current. | open |  | 2026-12-03T03:28:29.101Z |  |
 | 101 | 10 | deviation | apps/server/src/pages/brief-composer.tsx |  | 10-11: version mode shows no template links (the template of the previous brief is kept in a hidden field and shown as a fact); a version whose previous brief closed between display and post re-renders as a plain composer with the typed text and the UI-SPEC sentence « ce brief ne peut plus recevoir de nouvelle version … »; the web composer logs message_send with surface web and list_send held; decision recorded, owner may prefer template links in version mode. | open |  | 2026-12-03T03:28:29.171Z |  |
+| 102 | 10 | unrun-verify | packages/shared/src/brief-templates.ts |  | 10-12 OWNER CHECK PENDING (phase close): validate the wording of the three brief templates (Passation de dossier, Brief freelance, Intégration: labels, guidance sentences, headings) on /briefs/nouveau?modele=... and in the answer of get_brief_template; an edit of a heading changes only what the server asks of a brief written afterwards | open |  | 2026-12-03T03:45:53.874Z |  |
+| 103 | 10 | unrun-verify | .planning/phases/10-confort-des-briefs/10-VALIDATION.md |  | 10-12 OWNER CHECK PENDING (needs a real Claude): real claude.ai flows on web and mobile for the phase: ask Claude to read a template and send a templated brief with actions, to send a new version of a brief, to send a brief to a list (held, then confirmed on /confirmer), to read a read-once brief (the connector read and the web read), and the recipient consent for the progress; compare the empreinte on /confirmer with the recipient pages. Never choose Toujours autoriser for send_brief_version or send_to_list | open |  | 2026-12-03T03:45:53.940Z |  |
+| 104 | 10 | unrun-verify | apps/server/src/pages/listes.tsx |  | 10-12 OWNER CHECK PENDING (assistive technology): VoiceOver / TalkBack pass, keyboard only, 320 px, 200 % zoom, forced colours and both themes on /listes, /listes/:id, /briefs/nouveau, /confirmer (list and version variants), /messages/:id (version, read-once, actions and consent), /envois/:id (progress); record the findings here | open |  | 2026-12-03T03:45:54.010Z |  |
+| 105 | 10 | unrun-verify | apps/server/migrations/0017_brief_comfort.sql |  | 10-12 DEPLOY-TIME STEP (owner-run, never run by an agent): production is at migration 0016; apply 0017 remotely at the next deploy, after a D1 time-travel bookmark (wrangler d1 time-travel info, keep the bookmark), then wrangler d1 migrations apply relay-db --remote, then the public smoke (bash apps/server/scripts/smoke-local.sh against a local mirror first, node apps/server/scripts/smoke.ts --public on the host). 0017 rebuilds pending_send: do it with no held request open (the rebuild copies rows, a held request lives 30 minutes). A local wrangler D1 migrated with an earlier draft of 0017 must be reset (delete .wrangler/state/v3/d1) before smoke-local.sh | open |  | 2026-12-03T03:45:54.075Z |  |
 
 ````json
 [
@@ -1429,6 +1433,58 @@ last_updated: 2026-12-03T03:28:29.171Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T03:28:29.171Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 102,
+    "kind": "unrun-verify",
+    "phase": "10",
+    "file": "packages/shared/src/brief-templates.ts",
+    "line": null,
+    "description": "10-12 OWNER CHECK PENDING (phase close): validate the wording of the three brief templates (Passation de dossier, Brief freelance, Intégration: labels, guidance sentences, headings) on /briefs/nouveau?modele=... and in the answer of get_brief_template; an edit of a heading changes only what the server asks of a brief written afterwards",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T03:45:53.874Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 103,
+    "kind": "unrun-verify",
+    "phase": "10",
+    "file": ".planning/phases/10-confort-des-briefs/10-VALIDATION.md",
+    "line": null,
+    "description": "10-12 OWNER CHECK PENDING (needs a real Claude): real claude.ai flows on web and mobile for the phase: ask Claude to read a template and send a templated brief with actions, to send a new version of a brief, to send a brief to a list (held, then confirmed on /confirmer), to read a read-once brief (the connector read and the web read), and the recipient consent for the progress; compare the empreinte on /confirmer with the recipient pages. Never choose Toujours autoriser for send_brief_version or send_to_list",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T03:45:53.940Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 104,
+    "kind": "unrun-verify",
+    "phase": "10",
+    "file": "apps/server/src/pages/listes.tsx",
+    "line": null,
+    "description": "10-12 OWNER CHECK PENDING (assistive technology): VoiceOver / TalkBack pass, keyboard only, 320 px, 200 % zoom, forced colours and both themes on /listes, /listes/:id, /briefs/nouveau, /confirmer (list and version variants), /messages/:id (version, read-once, actions and consent), /envois/:id (progress); record the findings here",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T03:45:54.010Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 105,
+    "kind": "unrun-verify",
+    "phase": "10",
+    "file": "apps/server/migrations/0017_brief_comfort.sql",
+    "line": null,
+    "description": "10-12 DEPLOY-TIME STEP (owner-run, never run by an agent): production is at migration 0016; apply 0017 remotely at the next deploy, after a D1 time-travel bookmark (wrangler d1 time-travel info, keep the bookmark), then wrangler d1 migrations apply relay-db --remote, then the public smoke (bash apps/server/scripts/smoke-local.sh against a local mirror first, node apps/server/scripts/smoke.ts --public on the host). 0017 rebuilds pending_send: do it with no held request open (the rebuild copies rows, a held request lives 30 minutes). A local wrangler D1 migrated with an earlier draft of 0017 must be reset (delete .wrangler/state/v3/d1) before smoke-local.sh",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T03:45:54.075Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

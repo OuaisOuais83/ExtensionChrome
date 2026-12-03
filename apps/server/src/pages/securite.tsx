@@ -22,8 +22,13 @@
 // its recipient, held while installed, kept as a sealed copy until the person marks it removed, and
 // withdrawable by its sender): the section « Skills reçues » (id skills) is therefore in the present
 // tense, always rendered, and says in its last paragraphs what none of this covers.
+// Phase 10 delivers the comfort of the briefs (a new version that erases the earlier texts at the
+// recipient's acceptance, send lists no tool returns to Claude, actions whose progress is shown only
+// under a consent that can be withdrawn, and read-once): the section « Versions, listes, actions et
+// lecture unique » (id versions-listes-actions) is therefore in the present tense, always rendered,
+// and says in its last paragraphs what read-once does not cover.
 // No sentence of this page may promise that an attack is impossible (UI-SPEC D31, D35).
-import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
+import { ACTION_LIMITS, CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import {
   INVITE_LIMITS,
   invitationsOpen,
@@ -110,6 +115,30 @@ function skillsSection(env: SecuriteEnv): Section {
   };
 }
 
+// The comfort of the briefs (plan 10-12, decision G32, UI-SPEC D151). Every sentence is a mechanism
+// the code delivers, proved by the suites of plans 10-05 to 10-11, or a limit it cannot remove: a
+// read-once text that was displayed stays where it was displayed, and an answer that never arrived
+// cannot be read again. The vocabulary is the one of the UI-SPEC; « effacé de {produit} » says what
+// the server does and nothing more. No sentence promises, none says end to end.
+function briefComfortSection(env: SecuriteEnv): Section {
+  const product = env.PRODUCT_NAME;
+  return {
+    title: "Versions, listes, actions et lecture unique",
+    id: "versions-listes-actions",
+    paragraphs: [
+      "Un expéditeur peut remplacer un brief par une nouvelle version, l'envoyer à une liste de ses contacts, y joindre des actions à suivre ou le marquer à lecture unique. Rien de cela n'est automatique : chaque option s'affiche sur la page de décision avant que vous acceptiez le message.",
+      `Quand vous acceptez une nouvelle version d'un brief, le texte des versions précédentes est effacé de ${product}, avec ses clés, et votre Claude ne lit plus que la dernière version. Un expéditeur qui envoie une version n'efface rien : seule votre acceptation efface. Un texte déjà affiché, copié, téléchargé ou lu par votre Claude reste là où il se trouve.`,
+      "Une liste d'envoi regroupe des contacts confirmés de l'expéditeur et se gère sur le web. Un brief envoyé à une liste part en un message séparé par membre : aucun membre ne voit les autres membres ni le nom de la liste. Chaque envoi à une liste est confirmé par l'expéditeur sur une page web qui montre l'adresse vérifiée de chaque destinataire, même sans lecture préalable ; aucun outil du service ne peut donner cette confirmation.",
+      "Aucun outil du service ne renvoie à votre Claude le nom d'une liste ni la liste de ses membres : il désigne la liste par le nom que vous lui avez donné, et le service lui répond par un nombre de membres et un lien de confirmation. Une fois envoyés, les messages figurent dans le suivi de vos envois comme les autres, avec la mention « Envoyé via une liste ».",
+      `Un brief peut contenir jusqu'à ${ACTION_LIMITS.items.max} actions à suivre. Le destinataire les coche sur le web ; votre Claude ne peut ni les cocher ni partager l'avancement. L'expéditeur ne voit l'avancement que si le destinataire a choisi de le partager, et ce choix se retire à tout moment : l'expéditeur ne voit alors plus rien de l'avancement, pas même un nombre. Même sans partage, les cases cochées sont enregistrées dans le compte du destinataire, sans le texte des actions.`,
+      `Un brief à lecture unique est effacé de ${product} dès sa première lecture, sur le web ou par votre Claude : ni le destinataire ni l'expéditeur ne peuvent le rouvrir, et l'expéditeur ne voit jamais son texte, ni avant ni après. Tant qu'il n'est pas lu, l'expéditeur peut le rappeler et il expire comme un autre message.`,
+      "Ce que la lecture unique ne couvre pas :",
+      `Ce qui a été lu reste là où il a été affiché : une capture d'écran, un texte copié ou la conversation de votre Claude gardent ce qui a été lu. ${product} n'efface que sa propre copie.`,
+      "Une réponse perdue ne peut pas être relue : si la page se ferme, si la connexion coupe ou si la conversation de votre Claude s'interrompt après la lecture, le texte est déjà effacé et personne ne peut le relire. Choisissez le moment de la lecture.",
+    ].map(fr),
+  };
+}
+
 function sections(env: SecuriteEnv): Section[] {
   const productName = env.PRODUCT_NAME;
   // The window is the runtime constant, never a literal duration.
@@ -187,6 +216,8 @@ function sections(env: SecuriteEnv): Section[] {
     ...(invitationsOpen(env) ? [invitationsSection(env)] : []),
     // Phase 9: after the invitations, before the places the data lives; always rendered.
     skillsSection(env),
+    // Phase 10: right after the skills, before the places the data lives; always rendered.
+    briefComfortSection(env),
     {
       title: "Où sont vos données",
       paragraphs: [
