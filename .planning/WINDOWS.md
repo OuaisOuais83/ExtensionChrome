@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 73
+open_count: 74
 waived_count: 1
 fixed_count: 11
-total_count: 85
-last_updated: 2026-12-02T21:47:35.303Z
+total_count: 86
+last_updated: 2026-12-03T01:09:30.264Z
 ---
 
 # Broken Windows Ledger
@@ -100,6 +100,7 @@ last_updated: 2026-12-02T21:47:35.303Z
 | 83 | 9 | unrun-verify | apps/server/src/pages/skill.tsx |  | OWNER CHECK PENDING (5): the preview (/messages/<skill id>), the installed page (/skills/<id>) and the sender confirmation (/confirmer/<id>) with VoiceOver or TalkBack, keyboard only, at 320 px width, at 200 % zoom, in forced-colors mode and in both themes (light and dark). Not run: no screen reader and no real device in this session. | open |  | 2026-12-02T21:47:35.153Z |  |
 | 84 | 9 | unrun-verify | apps/server/src/email/notifications.ts |  | OWNER CHECK PENDING (6): the withdrawal e-mail (« Une skill reçue de <adresse> a été retirée ») in real inboxes (Gmail and Outlook): subject, rendering, and the link to /skills/<id> opening the installed page after sign-in. Not run: the transport of this session is the test transport and nothing is sent by Resend. | open |  | 2026-12-02T21:47:35.228Z |  |
 | 85 | 9 | unrun-verify | apps/server/src/pages/skill.tsx |  | OWNER CHECK PENDING (7): a phone (iOS and Android) opening /skills/<id> sees the note « Sur un téléphone : ouvrez cette page sur un ordinateur pour importer la skill. » and the download link still works. Not run: no real phone in this session. | open |  | 2026-12-02T21:47:35.303Z |  |
+| 86 | 10 | unrun-verify | packages/shared/src/brief-templates.ts |  | OWNER CHECK PENDING (10-04): the owner reads the three templates as Claude now receives them through get_brief_template (labels, guidance sentences, headings: product wording written by the planner) and approves or edits them; list_inbox, the confirmation page and the recipient pages also name the template label. Not run: owner-only wording check. | open |  | 2026-12-03T01:09:30.264Z |  |
 
 ````json
 [
@@ -1205,6 +1206,19 @@ last_updated: 2026-12-02T21:47:35.303Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-02T21:47:35.303Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 86,
+    "kind": "unrun-verify",
+    "phase": "10",
+    "file": "packages/shared/src/brief-templates.ts",
+    "line": null,
+    "description": "OWNER CHECK PENDING (10-04): the owner reads the three templates as Claude now receives them through get_brief_template (labels, guidance sentences, headings: product wording written by the planner) and approves or edits them; list_inbox, the confirmation page and the recipient pages also name the template label. Not run: owner-only wording check.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T01:09:30.264Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

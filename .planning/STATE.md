@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 10
 current_phase_name: Confort des briefs
 status: executing
-stopped_at: Completed 10-03-PLAN.md
-last_updated: "2026-12-03T00:42:48.745Z"
+stopped_at: Completed 10-04-PLAN.md
+last_updated: "2026-12-03T01:10:17.214Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: 010a55d70e2c2339531ad679d2eaf2212b1149e7
+state_head: 2a96ea46bbae0e0d542514b57d67912f54353efd
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 30
-  completed_plans: 21
+  completed_plans: 22
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 10 (Confort des briefs) — EXECUTING
-Plan: 4 of 12
+Plan: 5 of 12
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 10 execution started
 
@@ -79,6 +79,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 10 P01 | 10 min | 2 tasks | 10 files |
 | Phase 10 P02 | 20min | 2 tasks | 9 files |
 | Phase 10 P03 | 15min | 2 tasks | 12 files |
+| Phase 10 P04 | 26 min | 2 tasks | 21 files |
 
 ## Accumulated Context
 
@@ -137,6 +138,7 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-01: canonical v4 appends « ## Actions à suivre » and numbered lines to the v1 text (v1 byte-identical without actions); template headings are line-anchored (leading spaces, one « - », any case after NFC, space/U+00A0/U+202F/none before the colon, typographic apostrophe tolerated); list names stored trimmed and keyed by NFC lower-case collapsed form; log seam closed for versions, lists, read-once and progress
 - [Phase 10]: 10-02: pending_send.list_id and supersedes_id carry no foreign key; send_list_member.contact_id cascades with the contact row and is indexed
 - [Phase 10]: 10-03: an open held request with other read_once/template options is refused (options_differ), never merged; hold refusals are logged through logHoldRefusal
+- [Phase 10]: 10-04: option refusal on the invitation path sits in addressStep before the taint gate; goldens regenerated through UPDATE_GOLDEN console dump; open_message idempotentHint left to 10-05
 
 ### Pending Todos
 
@@ -169,8 +171,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T00:42:48.448Z
-Stopped at: Completed 10-03-PLAN.md
+Last session: 2026-12-03T01:10:16.924Z
+Stopped at: Completed 10-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
