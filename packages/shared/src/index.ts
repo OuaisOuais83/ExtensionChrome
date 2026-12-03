@@ -10,6 +10,27 @@ export {
   normaliseNewlines,
   validateBrief,
 } from "./brief.ts";
+export type { ActionRefusal, ActionRule } from "./brief-actions.ts";
+export {
+  ACTION_LIMITS,
+  ACTIONS_HEADING,
+  validateActions,
+} from "./brief-actions.ts";
+export type {
+  BriefTemplate,
+  TemplateField,
+  TemplateFieldSpec,
+  TemplateId,
+  TemplateRefusal,
+} from "./brief-templates.ts";
+export {
+  BRIEF_TEMPLATES,
+  checkTemplate,
+  isTemplateId,
+  TEMPLATE_FIELDS,
+  TEMPLATE_IDS,
+  templateSkeleton,
+} from "./brief-templates.ts";
 export { CONFIDENTIALITY_STATEMENT_FR } from "./confidentiality.ts";
 export type { DiffOp, DiffResult } from "./line-diff.ts";
 export { DEFAULT_MAX_EDITS, diffLines, splitLines } from "./line-diff.ts";
@@ -22,6 +43,7 @@ export type {
   SkillContent,
 } from "./reply.ts";
 export {
+  BRIEF_ACTIONS_CANON_VERSION,
   canonicalContent,
   canonicalReplyMarkdown,
   canonVersionOf,
@@ -30,6 +52,12 @@ export {
   sealedPayloadOf,
   validateReply,
 } from "./reply.ts";
+export type { ListNameRefusal } from "./send-list.ts";
+export {
+  LIST_NAME_LIMITS,
+  listNameKey,
+  validateListName,
+} from "./send-list.ts";
 export type {
   ClaudeCodeView,
   ParsedSkill,

@@ -39,6 +39,14 @@ import { emitAllowed } from "./console-guard.ts";
 // a surface (tool | web) and four route templates (/skills, /skills/envoyer, /skills/:id,
 // /skills/:id/:action). Never a skill name, description, text, size, hash, install id or sender: a
 // rule code says which rule refused, never which text.
+//
+// Phase 10 (plan 10-01) adds the seam of the brief comfort work (versions, send lists, actions,
+// read once, templates): sendKind gains version, four events (list_change, list_send, read_once,
+// action_progress) with closed outcomes and integer memberCount / sentCount, toolOutcome gains
+// superseded, sendOutcome gains refused_version_unavailable, refused_version_identical and
+// refused_option, and four route templates (/listes, /listes/:id, /listes/:id/:action,
+// /briefs/nouveau). Never a list name, a template id, an action text, a brief text, a member
+// address or an id: a count says how many, never which, and the list id folds into its template.
 export const ROUTE_TEMPLATES = [
   "/",
   "/authorize",
@@ -97,6 +105,10 @@ export const ROUTE_TEMPLATES = [
   "/skills/envoyer",
   "/skills/:id",
   "/skills/:id/:action",
+  "/listes",
+  "/listes/:id",
+  "/listes/:id/:action",
+  "/briefs/nouveau",
   "other",
 ] as const;
 
@@ -139,6 +151,10 @@ export const LogEventSchema = z.strictObject({
     "skill_zip",
     "skill_withdraw",
     "skill_removed",
+    "list_change",
+    "list_send",
+    "read_once",
+    "action_progress",
   ]),
   method: z
     .enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
@@ -224,12 +240,15 @@ export const LogEventSchema = z.strictObject({
       "refused_account",
       "refused_reply_unavailable",
       "refused_reply_not_accepted",
+      "refused_version_unavailable",
+      "refused_version_identical",
+      "refused_option",
       "failed",
     ])
     .optional(),
   // Phase 8 (plan 08-01): which kind of message a message_send event is about. Closed enum: never
   // an id, a size or any text.
-  sendKind: z.enum(["brief", "reply", "skill"]).optional(),
+  sendKind: z.enum(["brief", "reply", "skill", "version"]).optional(),
   messageDecision: z
     .enum(["accepted", "refused", "already_decided"])
     .optional(),
@@ -270,6 +289,7 @@ export const LogEventSchema = z.strictObject({
       "held_existing",
       "replayed",
       "limited",
+      "superseded",
     ])
     .optional(),
   limitCode: z
@@ -420,6 +440,34 @@ export const LogEventSchema = z.strictObject({
     .enum(["withdrawn", "already_closed", "not_found"])
     .optional(),
   surface: z.enum(["tool", "web"]).optional(),
+  // Phase 10 (closed enums and integer counts only; never a list name, a template id, an action
+  // text, a member address or an id).
+  listOutcome: z
+    .enum([
+      "created",
+      "renamed",
+      "members_set",
+      "deleted",
+      "refused_cap",
+      "refused_name",
+      "refused_member",
+    ])
+    .optional(),
+  listSendOutcome: z
+    .enum([
+      "held",
+      "confirmed",
+      "partial",
+      "refused_changed",
+      "refused_capacity",
+      "refused_empty",
+      "refused_unknown",
+    ])
+    .optional(),
+  memberCount: z.number().int().nonnegative().optional(),
+  sentCount: z.number().int().nonnegative().optional(),
+  readOnceOutcome: z.enum(["consumed", "already_read"]).optional(),
+  progressOutcome: z.enum(["marked", "shared", "unshared"]).optional(),
   consoleLevel: z
     .enum(["log", "info", "warn", "error", "debug", "trace", "dir", "table"])
     .optional(),
@@ -469,6 +517,8 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/robots.txt",
   "/skills",
   "/skills/envoyer",
+  "/listes",
+  "/briefs/nouveau",
 ]);
 
 const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
@@ -517,6 +567,9 @@ const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =
     // template and never matches the id form, and the action form comes first.
     [/^\/skills\/sk_[A-Za-z0-9_-]{22}\/[^/]+$/, "/skills/:id/:action"],
     [/^\/skills\/sk_[A-Za-z0-9_-]{22}$/, "/skills/:id"],
+    // Phase 10: a send list is ls_ and 22 base64url characters; the action form comes first.
+    [/^\/listes\/ls_[A-Za-z0-9_-]{22}\/[^/]+$/, "/listes/:id/:action"],
+    [/^\/listes\/ls_[A-Za-z0-9_-]{22}$/, "/listes/:id"],
   ];
 
 // Receives the pathname only (never a query string) and returns a member of ROUTE_TEMPLATES.
