@@ -56,8 +56,10 @@ import {
   pageOutOfRangeText,
   pendingResultLines,
   pendingResultText,
+  READ_ONCE_HEADER_LINE,
   RECEIPT_READ_ONCE_LINE,
   REPLY_UNAVAILABLE_TEXT,
+  readOnceTooLargeText,
   receiptActionsLine,
   receiptTemplateLine,
   remindersRefusedReadText,
@@ -67,6 +69,8 @@ import {
   replyInvalidText,
   replyNotAcceptedText,
   replySentText,
+  SENT_READ_ONCE_READ_SENTENCE,
+  SENT_READ_ONCE_SENTENCE,
   type SentListed,
   SKILL_FAILED_TEXT,
   SKILL_HEADER_LINE,
@@ -1336,5 +1340,95 @@ describe("brief option texts", () => {
       passes(text);
       expect(text).not.toContain("\u00a0");
     }
+  });
+});
+
+describe("read-once sentences (plan 10-05)", () => {
+  it("are the UI-SPEC sentences and pass the model-facing contract", () => {
+    expect(READ_ONCE_HEADER_LINE).toBe(
+      "Brief à lecture unique : son texte vient d'être effacé du service ; il ne pourra plus être rouvert, ni ici ni sur le site.",
+    );
+    expect(SENT_READ_ONCE_SENTENCE).toBe("Lecture unique.");
+    expect(SENT_READ_ONCE_READ_SENTENCE).toBe(
+      "Lecture unique, lu : texte effacé.",
+    );
+    const id = "msg_AAAAAAAAAAAAAAAAAAAAAA";
+    const tooLarge = readOnceTooLargeText(BASE, id);
+    expect(tooLarge).toContain(`${BASE}/messages/${id}`);
+    expect(tooLarge).toContain("son texte est conservé");
+    for (const text of [
+      READ_ONCE_HEADER_LINE,
+      SENT_READ_ONCE_SENTENCE,
+      SENT_READ_ONCE_READ_SENTENCE,
+      tooLarge,
+      optionRefusalText({ rule: "read_once_size" }, null),
+    ]) {
+      passes(text);
+      expect(text).not.toContain("\u00a0");
+    }
+    expect(optionRefusalText({ rule: "read_once_size" }, null)).toBe(
+      "Brief refusé : un brief à lecture unique doit tenir dans une seule page de lecture pour Claude, et celui-ci est trop volumineux. Rien n'a été envoyé.",
+    );
+  });
+
+  it("listInboxText adds the read-once sentence to a read-once row only", () => {
+    const row = ROWS[2] as ListedMessage;
+    const plain = listInboxText({ total: 1, rows: [row], base: BASE });
+    const once = listInboxText({
+      total: 1,
+      rows: [{ ...row, readOnce: true }],
+      base: BASE,
+    });
+    passes(once);
+    expect(once).toContain(` ${RECEIPT_READ_ONCE_LINE}`);
+    expect(plain).not.toContain("Lecture unique");
+    // An explicit false is the plain row, byte for byte.
+    expect(
+      listInboxText({
+        total: 1,
+        rows: [{ ...row, readOnce: false }],
+        base: BASE,
+      }),
+    ).toBe(plain);
+  });
+
+  it("listSentText says read once, then read and erased, and does not say the Claude of the recipient read it", () => {
+    const base = {
+      recipientEmail: HOSTILE_EMAILS[0] as string,
+      recipientName: null,
+      recipientActive: true,
+      createdAt: NOW - 10_000,
+      sizeChars: 120,
+      acceptedAt: NOW - 5000,
+      refusedAt: null,
+      recalledAt: null,
+      expiresAt: NOW + 86_400_000,
+      recallable: false,
+      readOnce: true,
+    };
+    const unread: SentListed = {
+      ...base,
+      id: "msg_AAAAAAAAAAAAAAAAAAAAAA",
+      state: "accepted",
+      readAt: null,
+    };
+    const read: SentListed = {
+      ...base,
+      id: "msg_BBBBBBBBBBBBBBBBBBBBBB",
+      state: "read",
+      readAt: NOW - 2000,
+    };
+    const text = listSentText({
+      total: 2,
+      rows: [unread, read],
+      more: false,
+      base: BASE,
+    });
+    passes(text);
+    const lines = text.split("\n");
+    expect(lines[1]?.endsWith(` ${SENT_READ_ONCE_SENTENCE}`)).toBe(true);
+    expect(lines[2]?.endsWith(` ${SENT_READ_ONCE_READ_SENTENCE}`)).toBe(true);
+    expect(lines[2]).toContain("lu par le destinataire le");
+    expect(lines[2]).not.toContain("transmis au Claude");
   });
 });

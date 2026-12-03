@@ -112,7 +112,7 @@
   {
     "annotations": {
       "destructiveHint": false,
-      "idempotentHint": true,
+      "idempotentHint": false,
       "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Ouvrir un message reçu"

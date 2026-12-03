@@ -39,6 +39,7 @@ import {
   readNotification,
 } from "./notify.ts";
 import { LIMITS } from "./policy/limits.ts";
+import { readOnceFitsOnePage } from "./read-once.ts";
 import { type ContactCandidate, resolveContacts } from "./resolve-contact.ts";
 
 // A1: a message is readable for 30 days from the send. Read-side enforcement is in the pages;
@@ -73,7 +74,10 @@ export const DEFAULT_BRIEF_OPTIONS: BriefOptions = {
 export type OptionRefusal =
   | { rule: "template"; field: TemplateField | "template"; heading: string }
   | { rule: "actions"; actionRule: ActionRule; item?: number }
-  | { rule: "read_once_actions" };
+  | { rule: "read_once_actions" }
+  // A read-once brief must reach Claude in ONE answer (plan 10-05, B6): its sanitised text, with the
+  // frame around it, is above the caps of an answer.
+  | { rule: "read_once_size" };
 
 export interface SendInput {
   to: string;
@@ -396,6 +400,13 @@ export async function prepareSend(
       refusal: { rule: "read_once_actions" },
     };
   }
+  if (options.readOnce && !readOnceFitsOnePage(brief)) {
+    return {
+      ok: false,
+      reason: "invalid_option",
+      refusal: { rule: "read_once_size" },
+    };
+  }
   if (options.template !== null) {
     // checkTemplate refuses an identifier outside the three (a value from outside the types).
     const followed = checkTemplate(options.template, brief);
@@ -567,7 +578,8 @@ async function bothActive(
 
 // The condition of a reply's INSERT, asked again after a refused insert to tell it apart from the
 // cap: the parent is an accepted or read message from the recipient to the replier, valid, with
-// its ciphertext.
+// its ciphertext, or a read-once brief whose text was consumed (plan 10-05, W3: a reply needs only
+// the parent's identity, and a consumed read-once brief is read, never recalled or expired).
 async function parentStillOpen(
   db: D1Database,
   link: ReplyLink,
@@ -578,7 +590,8 @@ async function parentStillOpen(
     .prepare(
       `SELECT 1 AS open FROM message
         WHERE id = ?1 AND recipient_id = ?2 AND sender_id = ?3
-          AND state IN ('accepted', 'read') AND expires_at > ?4 AND ciphertext IS NOT NULL`,
+          AND state IN ('accepted', 'read') AND expires_at > ?4
+          AND (ciphertext IS NOT NULL OR (read_once = 1 AND read_at IS NOT NULL))`,
     )
     .bind(link.parentId, prepared.senderId, prepared.recipient.userId, now)
     .first<{ open: number }>();
@@ -637,7 +650,8 @@ export async function commitSend(
       : `AND EXISTS (SELECT 1 FROM message
                       WHERE id = ${placeholder} AND recipient_id = ?2 AND sender_id = ?3
                         AND state IN ('accepted', 'read') AND expires_at > ?10
-                        AND ciphertext IS NOT NULL)`;
+                        AND (ciphertext IS NOT NULL
+                             OR (read_once = 1 AND read_at IS NOT NULL)))`;
   // Decision P6: both directed rows are active at the commit, in the same transaction as the
   // insert. A contact that ended between the resolution and here (a delete, a block, either side)
   // leaves no message: the batch writes nothing and the refusal below is the unknown-name one.

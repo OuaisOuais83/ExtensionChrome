@@ -67,6 +67,7 @@ const RowSchema = z.strictObject({
   // The options of a brief (plan 10-04): the template identifier (mapped to its label, a value
   // outside the three is ignored) and the number of actions; never the actions themselves.
   template: z.string().nullable(),
+  read_once: z.number().int().min(0).max(1),
   action_count: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
 });
@@ -109,7 +110,7 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
     .prepare(
       `SELECT m."id" AS id, u."email" AS sender_email, u."name" AS sender_name,
               m.created_at, m.size_chars, m.state, m.reminded_at, m.reply_to_id,
-              p.created_at AS parent_created_at, m.canon_v, m.template, m.action_count, COUNT(*) OVER () AS total
+              p.created_at AS parent_created_at, m.canon_v, m.template, m.read_once, m.action_count, COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN message p ON p."id" = m.reply_to_id
                             AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
@@ -149,6 +150,7 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
       isSkill: row.canon_v === SKILL_CANON_VERSION,
       template: isTemplateId(row.template) ? row.template : null,
       actionCount: row.action_count,
+      ...(row.read_once === 1 ? { readOnce: true } : {}),
     });
   }
   // The user's own switch: the listing says so on its first line. A preference that cannot be read

@@ -60,10 +60,11 @@ export async function prepareReply(
   const now = deps.now?.() ?? Date.now();
 
   // The caller is the recipient of the parent: any other id, including one the caller sent, finds
-  // no row.
+  // no row. A read-once parent whose text was consumed still has an identity to answer (plan 10-05,
+  // W3): has_content is true for it, the state and the validity are checked below like any parent.
   const parent = await deps.db
     .prepare(
-      `SELECT id, sender_id, thread_id, state, expires_at, (ciphertext IS NOT NULL) AS has_content
+      `SELECT id, sender_id, thread_id, state, expires_at, (ciphertext IS NOT NULL OR (read_once = 1 AND read_at IS NOT NULL)) AS has_content
          FROM message
         WHERE id = ?1 AND recipient_id = ?2`,
     )

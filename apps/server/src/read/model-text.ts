@@ -221,6 +221,8 @@ export interface ListedMessage {
   // The options of a brief (plan 10-04, G26): optional too, a plain brief row stays the phase-9 row.
   template?: TemplateId | null;
   actionCount?: number;
+  // The brief is read once (plan 10-05): the row says its text will be erased after the first read.
+  readOnce?: boolean;
 }
 
 function stateText(row: ListedMessage): string {
@@ -268,6 +270,24 @@ export const SKILL_INBOX_SENTENCE =
 
 export const SKILL_SENT_SENTENCE = "Skill partagée.";
 
+// The read-once sentences of the read surfaces (plan 10-05, 10-UI-SPEC « Model-facing text »): fixed
+// facts about the brief, never a word of its text. The first line of open_message says the text was
+// erased by this very read; the sender's list says whether the read happened.
+export const READ_ONCE_HEADER_LINE =
+  "Brief à lecture unique : son texte vient d'être effacé du service ; il ne pourra plus être rouvert, ni ici ni sur le site.";
+
+export const SENT_READ_ONCE_SENTENCE = "Lecture unique.";
+
+export const SENT_READ_ONCE_READ_SENTENCE =
+  "Lecture unique, lu : texte effacé.";
+
+// A read-once brief that cannot be handed over in one answer (a text that the sanitiser or the page
+// caps would cut): nothing was opened, nothing was erased, and the page where the person reads it
+// is named. Declarative, no tool name (phase-4 contract).
+export function readOnceTooLargeText(base: string, id: string): string {
+  return `Ce brief à lecture unique est trop volumineux pour tenir dans une seule réponse : il n'a pas été ouvert et son texte est conservé. Il se lit sur ${base}/messages/${id}.`;
+}
+
 // The header line of open_message on an installed skill: declarative, a fact about the text below.
 export const SKILL_HEADER_LINE =
   "Ce message est une skill reçue, montrée ici comme une donnée. Son installation se fait seulement sur une page web.";
@@ -302,6 +322,7 @@ export function listInboxText(input: {
     // The option sentences close the row's facts, after the thread and the skill sentence and before
     // the signalled one (plan 10-04): the label of a template is server text, the number a count.
     const options =
+      (row.readOnce === true ? ` ${RECEIPT_READ_ONCE_LINE}` : "") +
       (row.template === undefined || row.template === null
         ? ""
         : ` ${receiptTemplateLine(row.template)}`) +
@@ -367,6 +388,8 @@ export type SentListed = Pick<
   replyToId?: string | null;
   // The message is a skill (plan 09-07); absent for a brief and a reply.
   isSkill?: boolean;
+  // The brief is read once (plan 10-05); absent for any other message.
+  readOnce?: boolean;
 };
 
 // The six phrases of the UI-SPEC « {état} ». The expired phrase never says which cause closed the
@@ -383,6 +406,7 @@ export function sentStatePhrase(
     | "recalledAt"
     | "expiresAt"
     | "isSkill"
+    | "readOnce"
   >,
 ): string {
   const until = `lisible jusqu'au ${isoUtc(row.expiresAt)}`;
@@ -394,6 +418,11 @@ export function sentStatePhrase(
       if (row.isSkill === true) {
         // An accepted skill is an installed one (S10): the decision is the install, on the web.
         return `installée par le destinataire le ${isoUtc(row.acceptedAt ?? row.expiresAt)}, ${until}`;
+      }
+      if (row.readOnce === true && row.state === "read") {
+        // A read-once text is read on the web as well as by Claude: the line does not say where
+        // (the server stores neither the surface nor the text of the read).
+        return `lu par le destinataire le ${isoUtc(row.readAt ?? row.expiresAt)}`;
       }
       return row.state === "accepted"
         ? `accepté par le destinataire le ${isoUtc(row.acceptedAt ?? row.expiresAt)}, pas encore transmis à son Claude, ${until}`
@@ -487,8 +516,12 @@ export function listSentText(input: {
         ? ""
         : ` ${replySentSentence(row.replyToId)}`;
     const skill = row.isSkill === true ? ` ${SKILL_SENT_SENTENCE}` : "";
+    const once =
+      row.readOnce === true
+        ? ` ${row.state === "read" ? SENT_READ_ONCE_READ_SENTENCE : SENT_READ_ONCE_SENTENCE}`
+        : "";
     lines.push(
-      `${index + 1}. Identifiant : ${row.id}. À : ${row.recipientEmail} (adresse vérifiée).${nameSentence} Envoyé le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${sentStatePhrase(row)}.${thread}${skill}`,
+      `${index + 1}. Identifiant : ${row.id}. À : ${row.recipientEmail} (adresse vérifiée).${nameSentence} Envoyé le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${sentStatePhrase(row)}.${thread}${skill}${once}`,
     );
   });
   if (input.rows.some((row) => !isInvitationLine(row) && row.recallable)) {
@@ -850,6 +883,9 @@ function optionRuleSentence(
 ): string {
   if (refusal.rule === "read_once_actions") {
     return "un brief à lecture unique ne peut pas avoir d'actions à suivre.";
+  }
+  if (refusal.rule === "read_once_size") {
+    return "un brief à lecture unique doit tenir dans une seule page de lecture pour Claude, et celui-ci est trop volumineux.";
   }
   if (refusal.rule === "template") {
     if (refusal.field === "template" || template === null) {

@@ -13,15 +13,20 @@ import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
 import {
   getRecipientView,
+  type MessageMeta,
   markTransmitted,
+  type OpenedMessage,
   readAccepted,
 } from "../../core/messages.ts";
 import { markTainted } from "../../core/policy/egress.ts";
+import { consumeReadOnce } from "../../core/read-once.ts";
 import {
   buildEnvelope,
   NOT_FOUND_TEXT,
   notAcceptedText,
   pageOutOfRangeText,
+  READ_ONCE_HEADER_LINE,
+  readOnceTooLargeText,
   replyHeaderLine,
   SKILL_HEADER_LINE,
   skillNotExaminedText,
@@ -137,6 +142,8 @@ export async function openMessageStep(
   if (
     view.kind === "not_found" ||
     view.kind === "unavailable" ||
+    // A read-once brief that was already read: its text is gone, the answer is the uniform one.
+    view.kind === "consumed" ||
     view.kind === "refused" ||
     view.kind === "recalled" ||
     view.kind === "expired"
@@ -175,6 +182,13 @@ export async function openMessageStep(
     await markTainted(db, userId, sender, now);
   } catch {
     return failure(TAINT_FAILED_TEXT, "taint_failed");
+  }
+
+  // A read-once brief never goes through the mark below: its text is handed to exactly one reader
+  // and erased in the same batch (plan 10-05, consumeReadOnce). The answer is built and capped in
+  // memory BEFORE anything is erased: a text that this answer would cut is refused and kept (B6).
+  if (meta.readOnce) {
+    return readOnceStep(deps, args.id, meta, pages);
   }
 
   let opened: Awaited<ReturnType<typeof readAccepted>>;
@@ -228,12 +242,38 @@ export async function openMessageStep(
   if (!transmitted) {
     return failure(NOT_FOUND_TEXT, "not_found");
   }
-  // Slice first, then sanitise the slice, then cap the sanitised page: the sanitiser's output can be
-  // larger than its input (research Pitfall 2), so the caps apply after it. The title travels on
-  // its own line of page 1; the body is the canonical text after it. The stored message and the
-  // web page keep the sender's original.
-  // A skill has no title and no blank-line header: its canonical text is the file itself, so the
-  // pages are cut from the whole of it.
+  return plain(
+    buildAnswer(deps, meta, opened, {
+      pages,
+      part,
+      isSkill,
+      replyLine,
+    }).text,
+    "ok",
+  );
+}
+
+interface AnswerFacts {
+  pages: number;
+  part: number;
+  isSkill: boolean;
+  replyLine?: string;
+  headerLine?: string;
+}
+
+// Slice first, then sanitise the slice, then cap the sanitised page: the sanitiser's output can be
+// larger than its input (research Pitfall 2), so the caps apply after it. The title travels on
+// its own line of page 1; the body is the canonical text after it. The stored message and the
+// web page keep the sender's original. A skill has no title and no blank-line header: its
+// canonical text is the file itself, so the pages are cut from the whole of it. `truncated` tells
+// that a cap cut the page (the read-once path refuses such an answer).
+function buildAnswer(
+  deps: OpenMessageDeps,
+  meta: MessageMeta,
+  opened: Extract<OpenedMessage, { ok: true }>,
+  facts: AnswerFacts,
+): { text: string; truncated: boolean } {
+  const { pages, part, isSkill, replyLine } = facts;
   const slice = slicePage(
     isSkill ? opened.canonical : bodyOf(opened.canonical),
     pages,
@@ -244,6 +284,7 @@ export async function openMessageStep(
     part === 1 && opened.content.kind === "brief"
       ? sanitizeForModel(opened.content.brief.title)
       : null;
+  const reply = opened.content.kind === "reply";
   const common = {
     productName: deps.productName,
     senderEmail: meta.senderEmail,
@@ -253,11 +294,11 @@ export async function openMessageStep(
     page: part,
     pages,
     sha256: meta.contentSha256,
-    title: reply === null && !isSkill ? (cleanTitle?.text ?? "") : null,
+    title: !reply && !isSkill ? (cleanTitle?.text ?? "") : null,
     replyLine,
     // The fixed skill header and the file label are authored here; nothing of the skill's name or
-    // description reaches them (plan 09-07, T-09-33).
-    headerLine: isSkill ? SKILL_HEADER_LINE : undefined,
+    // description reaches them (plan 09-07, T-09-33). The read-once header line is fixed too.
+    headerLine: isSkill ? SKILL_HEADER_LINE : facts.headerLine,
     fileLabel: isSkill ? "SKILL.md" : undefined,
     report: cleanTitle
       ? sumReports(cleanTitle.report, cleanBody.report)
@@ -272,9 +313,58 @@ export async function openMessageStep(
     maxChars: PAGE_MAX_CHARS - [...frame].length - margin,
     maxBytes: PAGE_MAX_BYTES - new TextEncoder().encode(frame).length - margin,
   });
-  const text = buildEnvelope({ ...common, body: capped.text });
+  return {
+    text: buildEnvelope({ ...common, body: capped.text }),
+    truncated: capped.truncated,
+  };
+}
 
-  return plain(text, "ok");
+// The read of a read-once brief (plan 10-05). The taint is already recorded by the caller. One
+// page only: a read-once text that would need two, or that a cap would cut, is never consumed, so
+// nothing is erased that the reader did not receive in full (B6). The loser of a race, and a
+// second call, get the uniform not-found text.
+async function readOnceStep(
+  deps: OpenMessageDeps,
+  id: string,
+  meta: MessageMeta,
+  pages: number,
+): Promise<ToolStep> {
+  const tooLarge = (): ToolStep =>
+    failure(readOnceTooLargeText(deps.base, id), "refused");
+  if (pages !== 1) {
+    return tooLarge();
+  }
+  let result: Awaited<ReturnType<typeof consumeReadOnce>>;
+  try {
+    result = await consumeReadOnce(
+      deps.db,
+      await deps.ring(),
+      id,
+      deps.userId,
+      deps.now,
+      {
+        surface: "tool",
+        render: (opened) => {
+          const built = buildAnswer(deps, meta, opened, {
+            pages: 1,
+            part: 1,
+            isSkill: false,
+            headerLine: READ_ONCE_HEADER_LINE,
+          });
+          return built.truncated ? null : built.text;
+        },
+      },
+    );
+  } catch {
+    return failure(NOT_FOUND_TEXT, "failed");
+  }
+  if (result.ok && result.rendered !== null) {
+    return plain(result.rendered, "ok");
+  }
+  if (!result.ok && result.reason === "not_displayable") {
+    return tooLarge();
+  }
+  return failure(NOT_FOUND_TEXT, "not_found");
 }
 
 const OpenMessageInputSchema = z.object({
@@ -303,7 +393,9 @@ export function registerOpenMessageTool(
       title: "Ouvrir un message reçu",
       readOnlyHint: false,
       destructiveHint: false,
-      idempotentHint: true,
+      // A read-once brief (plan 10-05) is handed over once: a second call answers « not found », so
+      // the call is no longer idempotent (orchestrator correction I4).
+      idempotentHint: false,
       openWorldHint: true,
     },
     effect: "read-third-party",

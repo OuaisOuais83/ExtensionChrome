@@ -47,8 +47,12 @@ export interface SentRow {
   isSkill: boolean;
   // The text of a skill was erased from HopBrief while its message is still « accepted » or « read »
   // (plan 09-08, B3): the person marked it removed from their Claude, or installed a newer version.
-  // Always false for a brief or a reply: their text goes with the state.
+  // The text of a read-once brief is erased by its single read (plan 10-05), while the state is
+  // still « read ». False for every other brief or reply: their text goes with the state.
   textErased: boolean;
+  // The brief is read once (plan 10-05): its text is never shown to its sender, before or after the
+  // read. false for a reply and a skill.
+  readOnce: boolean;
   // An install of this skill still holds it for its recipient (neither marked removed nor replaced),
   // withdrawn or not (plan 09-09): the recipient keeps the copy that identifies it. false for a brief.
   installActive: boolean;
@@ -76,6 +80,7 @@ interface SentDbRow {
   canon_v: number;
   purged_at: number | null;
   install_active: number;
+  read_once: number;
 }
 
 // The contact row of the sender for the recipient, active only: an ended contact keeps its
@@ -84,7 +89,7 @@ const SENT_QUERY = `SELECT m."id" AS id, u."email" AS recipient_email, u."name" 
           (c.contact_user_id IS NOT NULL) AS recipient_active, m.state, m.created_at,
           m.size_chars, m.accepted_at, m.refused_at, m.read_at, m.recalled_at, m.expires_at,
           m.content_sha256, m.reply_to_id, p.created_at AS parent_created_at, m.canon_v,
-          m.purged_at,
+          m.purged_at, m.read_once,
           (m.canon_v = 3 AND EXISTS (SELECT 1 FROM skill_install i
                                       WHERE i.message_id = m."id"
                                         AND i.removed_at IS NULL AND i.replaced_at IS NULL))
@@ -101,7 +106,8 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
   const isSkill = row.canon_v === SKILL_CANON_VERSION;
   const state = effectiveState(row, now);
   const installActive = isSkill && row.install_active === 1;
-  const textErased = isSkill && row.purged_at !== null;
+  const readOnce = row.read_once === 1;
+  const textErased = (isSkill || readOnce) && row.purged_at !== null;
   return {
     id: row.id,
     recipientEmail: row.recipient_email,
@@ -122,6 +128,7 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
     replyParentCreatedAt: row.parent_created_at,
     isSkill,
     textErased,
+    readOnce,
     installActive,
     // A refused or retired skill is closed whatever an install says.
     withdrawable:

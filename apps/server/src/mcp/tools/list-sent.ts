@@ -66,6 +66,8 @@ const RowSchema = z
     replyParentCreatedAt: Timestamp.nullable(),
     // A skill (plan 09-07): the row says « Skill partagée. » and an accepted one is « installée ».
     isSkill: z.boolean(),
+    // A brief read once (plan 10-05): the row says so, and whether the read happened.
+    readOnce: z.boolean(),
   })
   .refine((row) => {
     switch (row.state) {

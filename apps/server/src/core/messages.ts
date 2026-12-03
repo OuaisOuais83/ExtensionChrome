@@ -64,11 +64,19 @@ export interface MessageMeta {
 // `unavailable` is now only the open message that lost its bytes with no closed state (should not
 // happen); a refused message is `refused` whatever its ciphertext (P15-C), a recalled one
 // `recalled`, a closed or past-validity one `expired` (UI-SPEC D49).
+// `consumed` (plan 10-05): a read-once brief whose single read happened. Its text is gone by design,
+// it is still the recipient's message (the page says when it was read, a reply to it is allowed).
 export type RecipientView =
   | { kind: "not_found" }
   | { kind: "unavailable" }
   | {
-      kind: "delivered" | "accepted" | "refused" | "recalled" | "expired";
+      kind:
+        | "delivered"
+        | "accepted"
+        | "refused"
+        | "recalled"
+        | "expired"
+        | "consumed";
       meta: MessageMeta;
     };
 
@@ -128,8 +136,14 @@ export async function getRecipientView(
   // One read-time rule (UI-SPEC « Read-time expiry rule »): a refused or recalled message keeps its
   // own word, an open one whose validity is over is expired, whatever the stored state says.
   const effective = effectiveState(row, now);
+  const consumed =
+    row.read_once === 1 &&
+    row.has_content === 0 &&
+    row.read_at !== null &&
+    (effective === "accepted" || effective === "read");
   if (
     row.has_content === 0 &&
+    !consumed &&
     (effective === "delivered" ||
       effective === "accepted" ||
       effective === "read")
@@ -146,7 +160,7 @@ export async function getRecipientView(
           | "recalled"
           | "expired");
   return {
-    kind: state,
+    kind: consumed ? "consumed" : state,
     meta: {
       id: row.id,
       state,
@@ -233,6 +247,9 @@ export async function decideMessage(
 // reading sets read_at, a re-reading keeps it. The acceptance columns are never written. The
 // caller returns content only on true.
 //
+// A read-once brief (plan 10-05, T-10-23) is never handed over here: read_once = 0 is in the WHERE,
+// so the only path to its text is consumeReadOnce, which erases it in the same batch.
+//
 // A skill (canon_v 3, plan 09-06, decision B3) is handed over only while the caller holds an ACTIVE
 // install of exactly this message (not marked removed, not replaced): an accepted skill without an
 // install, or whose install was closed, is never transmitted, whatever its state says.
@@ -246,7 +263,7 @@ export async function markTransmitted(
     .prepare(
       `UPDATE message SET state = 'read', read_at = COALESCE(read_at, ?1)
         WHERE id = ?2 AND recipient_id = ?3 AND state IN ('accepted', 'read')
-          AND expires_at > ?1 AND ciphertext IS NOT NULL
+          AND expires_at > ?1 AND ciphertext IS NOT NULL AND read_once = 0
           AND (canon_v <> 3 OR EXISTS (
                 SELECT 1 FROM skill_install i
                  WHERE i.message_id = message."id" AND i.user_id = ?3
@@ -425,6 +442,8 @@ export interface InboxRow {
   // The message is a skill (plan 09-07, UI-SPEC D134): optional like the reply fields, a brief row is
   // the row of phase 8.
   isSkill?: boolean;
+  // The brief is read once (plan 10-05): optional like isSkill, a plain row is the row of phase 9.
+  readOnce?: boolean;
 }
 
 export interface Inbox {
@@ -445,6 +464,7 @@ interface InboxDbRow {
   reply_to_id: string | null;
   parent_created_at: number | null;
   canon_v: number;
+  read_once: number;
   total: number;
 }
 
@@ -472,7 +492,8 @@ async function inboxSection(
               CASE WHEN m.state = 'refused' THEN 'refused'
                    WHEN m.state = 'recalled' THEN 'recalled'
                    WHEN m.state = 'expired' OR m.expires_at <= ?2 THEN 'expired'
-                   WHEN m.ciphertext IS NULL THEN 'unavailable'
+                   WHEN m.ciphertext IS NULL
+                        AND NOT (m.read_once = 1 AND m.read_at IS NOT NULL) THEN 'unavailable'
                    WHEN m.state = 'delivered' THEN 'decide'
                    WHEN m.state = 'accepted' THEN 'accepted'
                    ELSE 'read' END AS tag,
@@ -480,7 +501,7 @@ async function inboxSection(
                    WHEN m.state = 'refused' THEN NULL
                    WHEN m.state = 'expired' OR m.expires_at <= ?2 THEN m.expires_at
                    ELSE NULL END AS closed_at,
-              m.reply_to_id, p.created_at AS parent_created_at, m.canon_v,
+              m.reply_to_id, p.created_at AS parent_created_at, m.canon_v, m.read_once,
               COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN message p ON p."id" = m.reply_to_id
@@ -501,6 +522,7 @@ async function inboxSection(
     replyToId: row.reply_to_id,
     parentCreatedAt: row.parent_created_at,
     isSkill: row.canon_v === SKILL_CANON_VERSION,
+    ...(row.read_once === 1 ? { readOnce: true } : {}),
   }));
   return { rows, total: result.results[0]?.total ?? 0 };
 }

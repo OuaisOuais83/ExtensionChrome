@@ -216,6 +216,16 @@ describe("read once: Claude", () => {
     expect((await readOnceFlags(id)).read_at).toBeNull();
     expect((await messageRow(id))?.ciphertext).not.toBeNull();
   });
+});
+
+// The hourly send cap is per sender: the next suites use their own pairs.
+describe("read once: recall, replies and sizes", () => {
+  let a: ClaudeAccount;
+  let b: ClaudeAccount;
+
+  beforeAll(async () => {
+    ({ a, b } = await briefPair("ro-sizes"));
+  });
 
   it("recall: allowed while unread, refused after the read (phase-5 rule)", async () => {
     const unread = await acceptedReadOnce(a, b, "CANARY-RO-RECALL");
@@ -283,7 +293,7 @@ describe("read once: Claude", () => {
       read_once: true,
     });
     expect(refused.isError).toBe(true);
-    expect(refused.text).toBe(
+    expect(refused.blocks[0]).toBe(
       optionRefusalText({ rule: "read_once_size" }, null),
     );
     expect(await countRows("message")).toBe(messagesBefore);
