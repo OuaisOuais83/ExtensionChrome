@@ -87,6 +87,13 @@ import {
   type ToolStep,
 } from "../register.ts";
 
+// The descriptions of the two inputs that send_message and send_brief_version share (plan 10-06):
+// one text each, so that the two tools cannot drift apart.
+export const TEMPLATE_INPUT_DESCRIPTION =
+  "Identifiant d'un modèle de brief : passation, freelance ou integration. Les rubriques du modèle doivent ouvrir une ligne de chaque champ.";
+export const ACTIONS_INPUT_DESCRIPTION =
+  "Actions à suivre, une par élément, 10 au plus, 300 caractères chacune. Le destinataire peut les cocher sur le site et choisit seul s'il partage l'avancement.";
+
 // The exact rule of a brief is validateBrief (code points, control characters, single-line
 // title). The bounds below are coarse guards only: twice the code-point bound in UTF-16 units,
 // so that a valid emoji-heavy brief is never cut here and every finer refusal is a readable
@@ -109,9 +116,7 @@ const SendMessageInputSchema = z.object({
   // of 300 code points is at most 600 UTF-16 units.
   template: z
     .enum(TEMPLATE_IDS)
-    .describe(
-      "Identifiant d'un modèle de brief : passation, freelance ou integration. Les rubriques du modèle doivent ouvrir une ligne de chaque champ.",
-    )
+    .describe(TEMPLATE_INPUT_DESCRIPTION)
     .optional(),
   read_once: z
     .boolean()
@@ -123,9 +128,7 @@ const SendMessageInputSchema = z.object({
     .array(z.string().max(600))
     .min(1)
     .max(10)
-    .describe(
-      "Actions à suivre, une par élément, 10 au plus, 300 caractères chacune. Le destinataire peut les cocher sur le site et choisit seul s'il partage l'avancement.",
-    )
+    .describe(ACTIONS_INPUT_DESCRIPTION)
     .optional(),
 });
 
@@ -215,7 +218,7 @@ function fmt(value: number): string {
 }
 
 // One fixed sentence per refusal: it names the field and the rule, never a submitted value.
-function briefRefusalText(refusal: BriefRefusal): string {
+export function briefRefusalText(refusal: BriefRefusal): string {
   if (refusal.field === "total") {
     return `Brief refusé : l'ensemble dépasse ${fmt(BRIEF_LIMITS.bodyTotal)} caractères. Rien n'a été envoyé.`;
   }
@@ -234,13 +237,13 @@ function briefRefusalText(refusal: BriefRefusal): string {
 
 // What the receipt says about the options of the brief (plan 10-04): the stored options of the
 // prepared send, which a repeat of the same call shares (the options are part of the derived id).
-interface ShownOptions {
+export interface ShownOptions {
   readOnce: boolean;
   template: TemplateId | null;
   actionCount: number;
 }
 
-function shownOptions(prepared: PreparedSend): ShownOptions {
+export function shownOptions(prepared: PreparedSend): ShownOptions {
   const { content } = prepared;
   return {
     readOnce: prepared.options.readOnce,
@@ -251,7 +254,7 @@ function shownOptions(prepared: PreparedSend): ShownOptions {
 }
 
 // The receipt lines of the options, in the order of the UI-SPEC: nothing for a plain brief.
-function optionLines(shown: ShownOptions | undefined): string {
+export function optionLines(shown: ShownOptions | undefined): string {
   if (shown === undefined) {
     return "";
   }

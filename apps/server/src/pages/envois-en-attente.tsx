@@ -21,6 +21,8 @@ const COPY = {
   replyTag: "Réponse",
   // A held skill (plan 09-04, UI-SPEC D134): the same plain tag.
   skillTag: "Skill",
+  // A held new version of a brief (plan 10-06, UI-SPEC D166): the same plain tag, with its number.
+  versionTag: (n: number) => `Version ${n}`,
   preparedOn: "Préparé le",
   validUntil: "Valable jusqu'au",
   action: "Examiner l'envoi",
@@ -54,6 +56,23 @@ type FlashKey = keyof typeof COPY.flash;
 // value itself is never echoed.
 function isFlashKey(value: string | undefined): value is FlashKey {
   return value !== undefined && Object.hasOwn(COPY.flash, value);
+}
+
+// The plain tag after the status tag: the kind of a held request that is not a plain brief.
+function kindTag(row: {
+  kind: "contact" | "invitation" | "reply" | "skill" | "version";
+  versionNo?: number;
+}): string | null {
+  if (row.kind === "skill") {
+    return COPY.skillTag;
+  }
+  if (row.kind === "reply") {
+    return COPY.replyTag;
+  }
+  if (row.kind === "version") {
+    return COPY.versionTag(row.versionNo ?? 2);
+  }
+  return null;
 }
 
 function characters(count: number): string {
@@ -102,14 +121,12 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
                   headingLevel={2}
                   title={row.recipientEmail ?? COPY.invitationUnreadable}
                   tag={
-                    row.kind === "reply" || row.kind === "skill" ? (
+                    kindTag(row) !== null ? (
                       <div>
                         <Tag variant="attention" icon="mail">
                           {COPY.tag}
                         </Tag>{" "}
-                        <Tag>
-                          {row.kind === "skill" ? COPY.skillTag : COPY.replyTag}
-                        </Tag>
+                        <Tag>{kindTag(row)}</Tag>
                       </div>
                     ) : (
                       <Tag variant="attention" icon="mail">

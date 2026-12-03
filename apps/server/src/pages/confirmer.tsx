@@ -11,6 +11,8 @@ import {
   briefDigest,
   CANON_VERSION,
   canonicalBriefMarkdown,
+  canonicalContent,
+  diffLines,
   type MessageContent,
   scanSkill,
   validateSkill,
@@ -49,6 +51,7 @@ import {
   activeInstallNotice,
   type InstallNotice,
 } from "../core/skill-install.ts";
+import { prepareVersion, previousCanonicalOf } from "../core/version.ts";
 import { type LogEvent, logEvent } from "../log.ts";
 import { contentParts, REPLY_PART_LABEL } from "../read/content-parts.ts";
 import {
@@ -60,6 +63,7 @@ import {
   DefinitionList,
   Details,
   EmailAddress,
+  SkillDiff,
   SkillFlags,
   SkillManifest,
   SkillSource,
@@ -324,6 +328,27 @@ const COPY = {
       action: "Voir mes contacts",
     },
   },
+  // The version variant (plan 10-06, UI-SPEC D162): a held new version of a brief already sent.
+  // Everything not listed here is the copy above.
+  version: {
+    heading: "Confirmer cette nouvelle version ?",
+    lead: (previousNo: number, email: string, at: number | null) =>
+      at === null
+        ? `Elle remplacera la version ${previousNo} de ce brief, envoyée à ${email}.`
+        : `Elle remplacera la version ${previousNo} envoyée le ${fmtDay(at)} à ${email}.`,
+    changeHeading: "Ce qui change",
+    diffLabel: "Ce qui change, texte que vous envoyez",
+    previousGone:
+      "Le texte de la version précédente n'est plus disponible : aucune comparaison n'est possible.",
+    ifConfirm: (no: number, email: string, product: string) =>
+      `Si vous confirmez : la version ${no} part vers ${email}. Quand votre contact l'accepte, le texte des versions précédentes est effacé de ${product}.`,
+    confirm: "Envoyer la nouvelle version",
+    cannotLeave: {
+      heading: "Ce brief ne peut plus partir",
+      body: "Le brief que cette version remplace n'est plus disponible pour une nouvelle version (rappelé, refusé, expiré, ou remplacé par une version plus récente), ou ce destinataire n'est plus l'un de vos contacts. Rien n'est parti.",
+      action: "Voir mes envois",
+    },
+  },
   cannotLeave: {
     heading: "Cet envoi ne peut plus partir",
     body: "Ce destinataire n'est plus l'un de vos contacts. Rien n'est parti.",
@@ -514,10 +539,12 @@ function unreadable(c: Ctx): Promise<Response> {
 function cannotLeave(
   c: Ctx,
   kind: MessageContent["kind"] = "brief",
+  version = false,
 ): Promise<Response> {
   const reply = kind === "reply";
-  const copy =
-    kind === "reply"
+  const copy = version
+    ? COPY.version.cannotLeave
+    : kind === "reply"
       ? COPY.reply.cannotLeave
       : kind === "skill"
         ? COPY.skill.cannotLeave
@@ -529,7 +556,7 @@ function cannotLeave(
       heading={copy.heading}
       action={{
         label: copy.action,
-        href: reply ? "/messages" : "/contacts",
+        href: version ? "/envois" : reply ? "/messages" : "/contacts",
       }}
     >
       <p>{fr(copy.body)}</p>
@@ -561,6 +588,29 @@ async function noticeOf(
   }
 }
 
+// The text a held new version replaces, for the diff of its page: undefined for every request that
+// is not a version, null when the previous text can no longer be read (never throws).
+async function previousOf(
+  c: Ctx,
+  view: OpenView | InvitationView,
+  userId: string,
+): Promise<string | null | undefined> {
+  if (view.kind !== "pending" || view.version === null) {
+    return undefined;
+  }
+  try {
+    const ring = await keyringFromEnv(c.env);
+    return await previousCanonicalOf(
+      c.env.DB,
+      ring,
+      view.version.previousId,
+      userId,
+    );
+  } catch {
+    return null;
+  }
+}
+
 function PendingPage(props: {
   productName: string;
   view: OpenView | InvitationView;
@@ -570,6 +620,9 @@ function PendingPage(props: {
   // Set only while the owner has an active install of a received skill (plan 09-08, D144); absent
   // otherwise, and the page is then the one of phase 8, byte for byte.
   notice?: InstallNotice;
+  // The canonical text of the version a held new version replaces (plan 10-06), null when it can no
+  // longer be read; read only for a version, by previousCanonicalOf.
+  previousCanonical?: string | null;
 }) {
   const { productName, view, viewerEmail, action, refusal, notice } = props;
   const content: MessageContent =
@@ -580,6 +633,7 @@ function PendingPage(props: {
   // identity card, the warning, the consequence and the decision line differ.
   const invitation = view.kind === "invitation" ? view : null;
   const contact = view.kind === "pending" ? view : null;
+  const version = contact?.version ?? null;
   const isReply = content.kind === "reply";
   // A held skill (plan 09-04): the exact text, its flags and its manifest instead of the brief parts.
   const skillText = content.kind === "skill" ? content.skill.text : null;
@@ -655,7 +709,9 @@ function PendingPage(props: {
               ? COPY.skill.heading
               : isReply
                 ? COPY.reply.heading
-                : COPY.heading,
+                : version
+                  ? COPY.version.heading
+                  : COPY.heading,
           )}
         </h1>
         <p>
@@ -664,9 +720,15 @@ function PendingPage(props: {
               ? COPY.skill.lead
               : isReply
                 ? COPY.reply.lead(productName)
-                : noRead
-                  ? COPY.installed.lead(productName)
-                  : COPY.lead(productName),
+                : version
+                  ? COPY.version.lead(
+                      version.versionNo - 1,
+                      contact?.recipient.email ?? "",
+                      version.previousCreatedAt,
+                    )
+                  : noRead
+                    ? COPY.installed.lead(productName)
+                    : COPY.lead(productName),
           )}
         </p>
         {notice === undefined ? null : (
@@ -808,6 +870,23 @@ function PendingPage(props: {
           </>
         ) : (
           <>
+            {version ? (
+              <section class="flow-section">
+                <h2>{COPY.version.changeHeading}</h2>
+                {props.previousCanonical === undefined ||
+                props.previousCanonical === null ? (
+                  <p>{fr(COPY.version.previousGone)}</p>
+                ) : (
+                  <SkillDiff
+                    result={diffLines(
+                      props.previousCanonical,
+                      canonicalContent(content),
+                    )}
+                    label={COPY.version.diffLabel}
+                  />
+                )}
+              </section>
+            ) : null}
             <section class="flow-section">
               <h2>{isReply ? COPY.reply.textHeading : COPY.textHeading}</h2>
               <p>{fr(noRead ? COPY.installed.textLine : COPY.textLine)}</p>
@@ -835,7 +914,13 @@ function PendingPage(props: {
                     ? COPY.skill.ifConfirm(contact?.recipient.email ?? "")
                     : isReply
                       ? COPY.reply.ifConfirm(contact?.recipient.email ?? "")
-                      : COPY.ifConfirm(contact?.recipient.email ?? ""),
+                      : version
+                        ? COPY.version.ifConfirm(
+                            version.versionNo,
+                            contact?.recipient.email ?? "",
+                            productName,
+                          )
+                        : COPY.ifConfirm(contact?.recipient.email ?? ""),
               )}
             </li>
             <li>{fr(COPY.ifCancel)}</li>
@@ -869,7 +954,9 @@ function PendingPage(props: {
                 ? COPY.skill.confirm
                 : isReply
                   ? COPY.reply.confirm
-                  : COPY.confirm}
+                  : version
+                    ? COPY.version.confirm
+                    : COPY.confirm}
             </Button>
           </form>
         </div>
@@ -937,6 +1024,7 @@ export async function confirmerGet(c: Ctx): Promise<Response> {
           viewerEmail={user.email}
           action={path}
           notice={await noticeOf(c, user.id, id)}
+          previousCanonical={await previousOf(c, view, user.id)}
         />,
       );
   }
@@ -1044,6 +1132,7 @@ async function capRefused(
       action={action}
       refusal={refusal}
       notice={await noticeOf(c, userId, view.id)}
+      previousCanonical={await previousOf(c, view, userId)}
     />,
     { status: 409 },
   );
@@ -1095,24 +1184,39 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
             text: content.skill.text,
             idempotencyKey: view.idemKey ?? undefined,
           })
-        : await prepareSend(deps, {
-            to: view.recipientContactId,
-            brief: content.brief,
-            // The options come back from the held row and the actions from the sealed payload
-            // (plan 10-03, T-10-10): every rule of prepareSend runs again, the hash proof below
-            // covers the actions.
-            ...(content.actions === undefined
-              ? {}
-              : { actions: content.actions }),
-            options: view.options,
-            idempotencyKey: view.idemKey ?? undefined,
-          });
+        : view.version !== null
+          ? // A held new version (plan 10-06): every rule of prepareVersion runs again, the previous
+            // version included. The recipient is the one of that version, never the stored contact.
+            await prepareVersion(deps, {
+              previousId: view.version.previousId,
+              brief: content.brief,
+              ...(content.actions === undefined
+                ? {}
+                : { actions: content.actions }),
+              template: view.options.template,
+              idempotencyKey: view.idemKey ?? undefined,
+            })
+          : await prepareSend(deps, {
+              to: view.recipientContactId,
+              brief: content.brief,
+              // The options come back from the held row and the actions from the sealed payload
+              // (plan 10-03, T-10-10): every rule of prepareSend runs again, the hash proof below
+              // covers the actions.
+              ...(content.actions === undefined
+                ? {}
+                : { actions: content.actions }),
+              options: view.options,
+              idempotencyKey: view.idemKey ?? undefined,
+            });
   if (!prepared.ok) {
     // The recipient is no longer one of the user's contacts, the send can no longer be made, or
-    // the message a reply answers is no longer open:
+    // the message a reply answers (or a version replaces) is no longer open:
     // the request is closed and nothing leaves.
     await markRecipientInvalid(c.env.DB, id, userId, Date.now());
-    return logged("recipient_invalid", await cannotLeave(c, view.content.kind));
+    return logged(
+      "recipient_invalid",
+      await cannotLeave(c, view.content.kind, view.version !== null),
+    );
   }
   // The text that is sent is the text that was hashed and shown.
   if (prepared.prepared.digest.sha256 !== view.sha256) {
@@ -1160,10 +1264,13 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   if (result.reason === "held_send_closed") {
     return logged("already_decided", redirect(BACK.handled, 303));
   }
-  // Any other refusal, « reply_unavailable » included (the parent was recalled between the
-  // preparation and the insert): nothing left, the request is closed.
+  // Any other refusal, « reply_unavailable » and « version_unavailable » included (the parent was
+  // recalled between the preparation and the insert): nothing left, the request is closed.
   await markRecipientInvalid(c.env.DB, id, userId, Date.now());
-  return logged("recipient_invalid", await cannotLeave(c, view.content.kind));
+  return logged(
+    "recipient_invalid",
+    await cannotLeave(c, view.content.kind, view.version !== null),
+  );
 }
 
 // The closing sentence of a refusal by the 24-hour cap of invitations: the instant the next

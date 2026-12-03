@@ -90,6 +90,11 @@ All strings of D154-D166 above are the contract. Additional refusal sentences (p
 | too many versions | « ce brief a déjà 20 versions. Envoyez plutôt un nouveau brief. » |
 | list name | « le nom d'une liste tient sur une ligne, entre 1 et 60 caractères. » / « vous avez déjà une liste de ce nom. » |
 | no destination | « choisissez un destinataire ou une liste. » |
+| `/confirmer` version, previous text gone (10-06) | « Le texte de la version précédente n'est plus disponible : aucune comparaison n'est possible. » (in place of the diff) |
+| `/confirmer` version, lead when the previous message cannot be read as the sender's own (10-06) | « Elle remplacera la version {n−1} de ce brief, envoyée à {e-mail}. » |
+| `/confirmer` version closed in between (10-06, 409 page) | h1 « Ce brief ne peut plus partir » · body « Le brief que cette version remplace n'est plus disponible pour une nouvelle version (rappelé, refusé, expiré, ou remplacé par une version plus récente), ou ce destinataire n'est plus l'un de vos contacts. Rien n'est parti. » · link « Voir mes envois » (`/envois`) |
+| `send_brief_version` held answer (10-06) | the phase-4 lines (first, duplicate, reason of the cause, recipient with size) then « Nouvelle version {n} d'un brief envoyé le {AAAA-MM-JJ}. », the confirmation line and the validity line |
+| `send_brief_version` too many versions, log (10-06) | the refusal is logged as `refused_version_unavailable` (no dedicated log value; the sentence tells the cause) |
 
 ### Model-facing text (phase-4 contract: no markdown, no imperative, no tool name in answers, plain URLs, ASCII spaces)
 

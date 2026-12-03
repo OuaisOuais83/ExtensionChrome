@@ -281,6 +281,140 @@
       "idempotentHint": true,
       "openWorldHint": true,
       "readOnlyHint": false,
+      "title": "Envoyer une nouvelle version d'un brief"
+    },
+    "description": "Envoie une nouvelle version d'un brief que l'utilisateur a déjà envoyé, au même destinataire et dans le même fil. Le destinataire voit ce qui change avant de l'accepter ; ensuite son Claude ne lit plus que la dernière version. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "actions": {
+          "description": "Actions à suivre, une par élément, 10 au plus, 300 caractères chacune. Le destinataire peut les cocher sur le site et choisit seul s'il partage l'avancement.",
+          "items": {
+            "maxLength": 600,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "constraints": {
+          "maxLength": 6000,
+          "type": "string"
+        },
+        "context": {
+          "maxLength": 24000,
+          "type": "string"
+        },
+        "decisions": {
+          "maxLength": 8000,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "type": "string"
+        },
+        "message_id": {
+          "description": "Identifiant d'un brief que l'utilisateur a envoyé : le brief dont ceci est une nouvelle version.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "objective": {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        "open_questions": {
+          "maxLength": 6000,
+          "type": "string"
+        },
+        "template": {
+          "description": "Identifiant d'un modèle de brief : passation, freelance ou integration. Les rubriques du modèle doivent ouvrir une ligne de chaque champ.",
+          "enum": ["passation", "freelance", "integration"],
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 240,
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "title",
+        "objective",
+        "context",
+        "decisions",
+        "constraints",
+        "open_questions"
+      ],
+      "type": "object"
+    },
+    "name": "send_brief_version",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirmationUrl": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "recipient": {
+          "additionalProperties": false,
+          "properties": {
+            "contactId": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": ["contactId", "email"],
+          "type": "object"
+        },
+        "replaces": {
+          "type": "string"
+        },
+        "sendsTotal": {
+          "type": "number"
+        },
+        "sentAt": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "sizeChars": {
+          "type": "number"
+        },
+        "status": {
+          "enum": ["sent", "duplicate", "pending"],
+          "type": "string"
+        },
+        "versionNo": {
+          "type": "number"
+        }
+      },
+      "required": ["status", "recipient", "sizeChars", "sizeBytes", "sha256"],
+      "type": "object"
+    },
+    "title": "Envoyer une nouvelle version d'un brief"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
       "title": "Envoyer un brief"
     },
     "description": "Envoie un brief structuré (objectif, contexte, décisions, contraintes, questions ouvertes) à un contact confirmé de l'utilisateur. Le destinataire l'accepte ou le refuse sur une page web avant de pouvoir le lire. Après la lecture d'un message reçu, l'envoi est mis en attente jusqu'à confirmation de l'utilisateur sur une page web. Le destinataire peut aussi être une adresse e-mail qui n'est pas encore un contact : une invitation contenant le brief est alors créée et le service renvoie un lien que l'utilisateur transmet lui-même ; le brief n'est remis qu'après confirmation du contact par l'utilisateur sur le site. Le service n'écrit pas à cette adresse.",

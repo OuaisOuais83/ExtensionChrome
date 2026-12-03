@@ -930,3 +930,64 @@ export function containsActionsSentence(count: number): string {
 export function receiptActionsLine(count: number): string {
   return `Actions à suivre : ${count}.`;
 }
+
+// The answers of send_brief_version (plan 10-06, 10-UI-SPEC « Model-facing text »). Server-authored
+// facts only: never the text of the brief, its title or a name outside the labelled phrase of the
+// held answer. ASCII spaces, no markdown, no imperative, plain URLs. A day is written as
+// YYYY-MM-DD in UTC, like every date a model reads.
+export function dayUtc(ms: number): string {
+  return isoUtc(ms).slice(0, 10);
+}
+
+export interface VersionReceiptInput {
+  email: string;
+  messageId: string;
+  versionNo: number;
+  // The day the replaced version was sent.
+  previousCreatedAt: number;
+  sizeChars: number;
+  sha256: string;
+  sendsTotal: number;
+}
+
+function versionReceiptLine(verb: string, input: VersionReceiptInput): string {
+  return `Version ${input.versionNo} ${verb} ${input.email} — identifiant ${input.messageId}, ${input.sizeChars} caractères, empreinte SHA-256 ${input.sha256}. Elle remplace la version envoyée le ${dayUtc(input.previousCreatedAt)}. Envois effectués : ${input.sendsTotal}.`;
+}
+
+export function versionSentText(input: VersionReceiptInput): string {
+  return versionReceiptLine("envoyée à", input);
+}
+
+export function versionDuplicateText(input: VersionReceiptInput): string {
+  return versionReceiptLine("déjà envoyée à", input);
+}
+
+// The held-version answer: the phase-4 lines (first, duplicate, reason, recipient, link, validity)
+// with the line that says which version this is. Not an error; the first words say that nothing was
+// sent.
+export function versionHeldLines(
+  input: PendingResultInput & { versionNo: number; previousCreatedAt: number },
+): string[] {
+  const lines = pendingResultLines(input);
+  return [
+    lines.first,
+    ...(lines.duplicate === null ? [] : [lines.duplicate]),
+    lines.reason,
+    lines.recipient,
+    `Nouvelle version ${input.versionNo} d'un brief envoyé le ${dayUtc(input.previousCreatedAt)}.`,
+    lines.confirm,
+    lines.validity,
+  ];
+}
+
+export const VERSION_UNAVAILABLE_TEXT = `Version refusée : ce brief ne peut plus recevoir de nouvelle version. ${REPLY_NOT_SENT}`;
+
+export const VERSION_IDENTICAL_TEXT = `Version refusée : le texte est identique à la version précédente. ${REPLY_NOT_SENT}`;
+
+export const VERSION_TOO_MANY_TEXT = `Version refusée : ce brief a déjà ${LIMITS.versionsPerChain} versions. ${REPLY_NOT_SENT}`;
+
+export const VERSION_CONFLICT_TEXT =
+  "Cette clé d'idempotence a déjà servi pour un autre envoi : rien n'a été envoyé.";
+
+export const VERSION_FAILED_TEXT =
+  "L'envoi de la version a échoué de notre côté : rien n'a été envoyé.";

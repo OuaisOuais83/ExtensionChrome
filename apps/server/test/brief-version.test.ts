@@ -718,7 +718,8 @@ describe("from Claude", () => {
       ["received", await versionCall(pair.b.token, secondId, "ref-3")],
     ] as const) {
       expect(call.isError, name).toBe(true);
-      expect(call.text, name).toBe(
+      // The first block: a call of the recipient also carries the count line of the reminder.
+      expect(call.blocks[0], name).toBe(
         "Version refusée : ce brief ne peut plus recevoir de nouvelle version. Rien n'a été envoyé.",
       );
       expect(call.structured, name).toBeUndefined();

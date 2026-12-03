@@ -10,6 +10,7 @@ import { registerMeasureTextTool } from "./tools/measure-text.ts";
 import { registerOpenMessageTool } from "./tools/open-message.ts";
 import { registerPingTool } from "./tools/ping.ts";
 import { registerReplyToMessageTool } from "./tools/reply-to-message.ts";
+import { registerSendBriefVersionTool } from "./tools/send-brief-version.ts";
 import { registerSendMessageTool } from "./tools/send-message.ts";
 import { registerSetRemindersTool } from "./tools/set-reminders.ts";
 import { registerShareSkillTool } from "./tools/share-skill.ts";
@@ -62,6 +63,7 @@ export function buildMcpServer({
   registerFindContactsTool(server, ctx);
   registerGetBriefTemplateTool(server, ctx);
   registerSendMessageTool(server, ctx);
+  registerSendBriefVersionTool(server, ctx);
   registerReplyToMessageTool(server, ctx);
   registerShareSkillTool(server, ctx);
   registerListInboxTool(server, ctx);
