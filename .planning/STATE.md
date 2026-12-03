@@ -4,17 +4,17 @@ milestone: v2.0
 milestone_name: Jalon 2
 current_phase: 10
 current_phase_name: Confort des briefs
-status: executing
-stopped_at: Completed 10-11-PLAN.md
-last_updated: "2026-12-03T03:29:14.303Z"
+status: verifying
+stopped_at: Completed 10-12-PLAN.md
+last_updated: "2026-12-03T03:53:46.284Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: 7a3df808562fa1401e49326e217adede0cf3b5cc
+state_head: 58fa913f3a27159d39800e3a8148ad1d7edfe157
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 30
-  completed_plans: 29
+  completed_plans: 30
   percent: 0
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 Phase: 10 (Confort des briefs) — EXECUTING
 Plan: 12 of 12
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-02 — Phase 10 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -87,6 +87,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 10 P09 | 23min | 2 tasks | 28 files |
 | Phase 10 P10 | 25min | 2 tasks | 9 files |
 | Phase 10 P11 | 15min | 2 tasks | 9 files |
+| Phase 10 P12 | 21min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -156,6 +157,8 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-09: the refusal of send_to_list cites {base}/listes (B4 allow-list form); migration 0017 (local) gains sent_count / not_sent_count on pending_send for the reloaded list result (W4); the held answer of send_to_list carries one fixed reason line per cause
 - [Phase 10]: 10-10: progress and consent are web-only recipient writes; the sender reads progress only through progressForSender (consent in the WHERE)
 - [Phase 10]: 10-11: composer body bound is 12 x the brief limits + 4096 = 281536 bytes (I4), not 200000; version mode shows no template links; forged read_once ignored for a version
+- [Phase 10]: 10-12: rewrapHeldRequests added to rewrap.ts (Rule 2): a request waiting for its web confirmation keeps its wrap on pending_send, which no loop read; G29 said rewrap.ts unchanged but its own truth required the fix
+- [Phase 10]: 10-12: /securite section Versions, listes, actions et lecture unique claims only what the pages do (decision page shows version, actions, read-once; consent withdrawn on the message page while the brief is open; sender tracking page never shows a read-once text); local D1 drift from an earlier 0017 draft is reset by deleting .wrangler/state/v3/d1
 
 ### Pending Todos
 
@@ -188,8 +191,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T03:29:14.000Z
-Stopped at: Completed 10-11-PLAN.md
+Last session: 2026-12-03T03:53:45.965Z
+Stopped at: Completed 10-12-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

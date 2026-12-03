@@ -21,11 +21,11 @@ Jalon 2 : HopBrief devient un échange à double sens utilisable au quotidien pa
 
 ### Confort des briefs
 
-- [ ] **BRIEF-01**: L'expéditeur peut envoyer une nouvelle version d'un brief ; chez le destinataire elle remplace l'ancienne dans le même fil, avec ce qui a changé (différences ligne à ligne), et l'ancienne n'est plus proposée à la lecture par Claude
-- [ ] **BRIEF-02**: L'utilisateur peut créer une liste d'envoi nommée (« équipe marketing ») composée de ses contacts confirmés et envoyer un brief à la liste ; chaque destinataire reçoit son propre message, et les plafonds d'envoi s'appliquent par destinataire
-- [ ] **BRIEF-03**: L'expéditeur peut joindre des actions à suivre à un brief ; le destinataire choisit sur le web s'il partage leur avancement, et l'expéditeur ne voit cet avancement qu'avec cet accord
-- [ ] **BRIEF-04**: L'expéditeur peut marquer un brief « lecture unique » : après la première lecture (web ou Claude), le contenu est effacé et le brief ne peut plus être rouvert, ce que l'expéditeur et le destinataire voient avant l'envoi et avant la lecture
-- [ ] **BRIEF-05**: L'utilisateur choisit un modèle de brief (passation de dossier, brief freelance, intégration) sur le web ou dans Claude, et le brief envoyé suit la structure du modèle
+- [x] **BRIEF-01**: L'expéditeur peut envoyer une nouvelle version d'un brief ; chez le destinataire elle remplace l'ancienne dans le même fil, avec ce qui a changé (différences ligne à ligne), et l'ancienne n'est plus proposée à la lecture par Claude
+- [x] **BRIEF-02**: L'utilisateur peut créer une liste d'envoi nommée (« équipe marketing ») composée de ses contacts confirmés et envoyer un brief à la liste ; chaque destinataire reçoit son propre message, et les plafonds d'envoi s'appliquent par destinataire
+- [x] **BRIEF-03**: L'expéditeur peut joindre des actions à suivre à un brief ; le destinataire choisit sur le web s'il partage leur avancement, et l'expéditeur ne voit cet avancement qu'avec cet accord
+- [x] **BRIEF-04**: L'expéditeur peut marquer un brief « lecture unique » : après la première lecture (web ou Claude), le contenu est effacé et le brief ne peut plus être rouvert, ce que l'expéditeur et le destinataire voient avant l'envoi et avant la lecture
+- [x] **BRIEF-05**: L'utilisateur choisit un modèle de brief (passation de dossier, brief freelance, intégration) sur le web ou dans Claude, et le brief envoyé suit la structure du modèle
 
 ### Autres IA
 
@@ -118,11 +118,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | REPLY-01 | Phase 8 | Complete |
 | COPY-01 | Phase 8 | Complete |
 | SKILL-01 | Phase 9 | Complete |
-| BRIEF-01 | Phase 10 | Pending |
-| BRIEF-02 | Phase 10 | Pending |
-| BRIEF-03 | Phase 10 | Pending |
-| BRIEF-04 | Phase 10 | Pending |
-| BRIEF-05 | Phase 10 | Pending |
+| BRIEF-01 | Phase 10 | Complete |
+| BRIEF-02 | Phase 10 | Complete |
+| BRIEF-03 | Phase 10 | Complete |
+| BRIEF-04 | Phase 10 | Complete |
+| BRIEF-05 | Phase 10 | Complete |
 | MULTI-01 | Phase 11 | Pending |
 | MULTI-02 | Phase 11 | Pending |
 | TEAM-01 | Phase 12 | Pending |
