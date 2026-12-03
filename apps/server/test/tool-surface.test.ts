@@ -22,6 +22,13 @@ import {
   relayToolEffects,
 } from "../src/mcp/register.ts";
 import { buildMcpServer } from "../src/mcp/server.ts";
+import {
+  dumpGolden,
+  type ListedTool,
+  normalise,
+  SPIKE_TOOLS,
+  sortKeys,
+} from "./helpers/golden.ts";
 import { listToolsInProcess } from "./helpers/in-process.ts";
 import { captureConsole, mcpRpc } from "./helpers/oauth-flow.ts";
 import {
@@ -32,68 +39,10 @@ import {
 import golden from "./tool-surface.golden.json";
 import invitationsGolden from "./tool-surface.invitations.golden.json";
 
-// The phase-1 spike tools exist only while SPIKE_TOOLS is « on » (plan 04-04): they are not part
-// of the production surface and the golden does not describe them.
-const SPIKE_TOOLS = ["markdown_image_probe", "measure_text"];
-
 // Phase 9 (plan 09-04, T-09-17): no tool name may suggest that a skill is installed, activated,
 // enabled or applied by Claude; the install is a web decision only.
 const FORBIDDEN_NAME =
   /accept|approve|refus|decline|reject|confirm|consent|allow|grant|unblock|install|activ|enable|apply/i;
-
-interface ListedTool {
-  name: string;
-  title?: string;
-  description?: string;
-  inputSchema?: unknown;
-  outputSchema?: unknown;
-  annotations?: {
-    title?: string;
-    readOnlyHint?: unknown;
-    destructiveHint?: unknown;
-    openWorldHint?: unknown;
-  };
-}
-
-// Keys sorted at every level: the comparison is on the text, not on the order the SDK emits.
-function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortKeys);
-  }
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([key, entry]) => [key, sortKeys(entry)]),
-    );
-  }
-  return value;
-}
-
-// The product name is configuration, not surface: it is replaced by a placeholder on both sides.
-function normalise(tools: ListedTool[]): unknown[] {
-  return tools
-    .filter((tool) => !SPIKE_TOOLS.includes(tool.name))
-    .map((tool) => {
-      const entry: Record<string, unknown> = {
-        name: tool.name,
-        title: tool.title,
-        description: tool.description?.replaceAll(
-          env.PRODUCT_NAME,
-          "{PRODUCT_NAME}",
-        ),
-        annotations: tool.annotations,
-        inputSchema: tool.inputSchema,
-      };
-      if (tool.outputSchema !== undefined) {
-        entry.outputSchema = tool.outputSchema;
-      }
-      return sortKeys(entry);
-    })
-    .sort((a, b) =>
-      (a as { name: string }).name < (b as { name: string }).name ? -1 : 1,
-    );
-}
 
 async function listTools(token: string): Promise<ListedTool[]> {
   const listed = await mcpRpc(
@@ -144,6 +93,9 @@ describe("tool surface", () => {
     )) as ListedTool[];
     production = tools.filter((tool) => !SPIKE_TOOLS.includes(tool.name));
     openTools = await listTools(account.token);
+    // Deliberate regeneration only (UPDATE_GOLDEN=1, see test/helpers/golden.ts).
+    dumpGolden("closed", normalise(tools));
+    dumpGolden("open", normalise(openTools));
   });
 
   // Plan 06-07 (UI-SPEC « Tool description », decision P16): two snapshots. Closed is the phase-5
@@ -211,6 +163,7 @@ describe("tool surface", () => {
     );
     expect(production.map((tool) => tool.name).sort()).toEqual([
       "find_contacts",
+      "get_brief_template",
       "list_inbox",
       "list_sent",
       "open_message",
@@ -324,6 +277,72 @@ describe("tool surface", () => {
     expect(listed?.description).toBe(entry?.description);
   });
 
+  // The 10-UI-SPEC « Model-facing text » rows of get_brief_template and of the three options of
+  // send_message. The golden diff against phase 9 is exactly these entries.
+  it("matches the 10-UI-SPEC title, description, input and annotations of get_brief_template and the three send_message options", () => {
+    const entry = golden.find((tool) => tool.name === "get_brief_template");
+    expect(entry?.title).toBe("Lire la structure d'un modèle de brief");
+    expect(entry?.description).toBe(
+      "Renvoie la structure d'un modèle de brief proposé par le service (passation de dossier, brief freelance, intégration) : pour chaque champ, les rubriques attendues. Un brief envoyé avec ce modèle doit commencer une ligne de chaque champ par ses rubriques.",
+    );
+    expect(entry?.annotations).toEqual({
+      title: "Lire la structure d'un modèle de brief",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    const input = entry?.inputSchema as
+      | {
+          properties: Record<string, unknown>;
+          required: string[];
+          additionalProperties: boolean;
+        }
+      | undefined;
+    expect(Object.keys(input?.properties ?? {})).toEqual(["template"]);
+    expect(input?.required).toEqual(["template"]);
+    expect(input?.additionalProperties).toBe(false);
+    expect(entry && "outputSchema" in entry).toBe(false);
+
+    for (const list of [golden, invitationsGolden]) {
+      const send = list.find((tool) => tool.name === "send_message");
+      const schema = send?.inputSchema as unknown as {
+        properties: Record<string, unknown>;
+        required: string[];
+      };
+      const properties = schema.properties;
+      expect(properties.template).toEqual({
+        type: "string",
+        enum: ["passation", "freelance", "integration"],
+        description:
+          "Identifiant d'un modèle de brief : passation, freelance ou integration. Les rubriques du modèle doivent ouvrir une ligne de chaque champ.",
+      });
+      expect(properties.read_once).toEqual({
+        type: "boolean",
+        description:
+          "Brief à lecture unique : son texte est effacé après la première lecture par le destinataire, sur le site ou par son Claude. L'expéditeur ne peut pas le relire.",
+      });
+      expect(properties.actions).toEqual({
+        type: "array",
+        items: { type: "string", maxLength: 600 },
+        minItems: 1,
+        maxItems: 10,
+        description:
+          "Actions à suivre, une par élément, 10 au plus, 300 caractères chacune. Le destinataire peut les cocher sur le site et choisit seul s'il partage l'avancement.",
+      });
+      // Every option is optional: the required list is the phase-3 one.
+      expect(schema.required).toEqual([
+        "to",
+        "title",
+        "objective",
+        "context",
+        "decisions",
+        "constraints",
+        "open_questions",
+      ]);
+    }
+  });
+
   it("registers every production tool through registerRelayTool, with its declared effect", () => {
     // Built in-process with the spike tools off: what the wrapper knows is the production list.
     const server = buildMcpServer({
@@ -356,7 +375,14 @@ describe("tool surface", () => {
         .filter(([, effect]) => effect === "none")
         .map(([name]) => name)
         .sort(),
-    ).toEqual(["find_contacts", "list_inbox", "list_sent", "ping", "whoami"]);
+    ).toEqual([
+      "find_contacts",
+      "get_brief_template",
+      "list_inbox",
+      "list_sent",
+      "ping",
+      "whoami",
+    ]);
     expect(effects.get("list_sent")).toBe("none");
   });
 

@@ -89,6 +89,9 @@ export default defineConfig({
           LEGAL_ADDRESS: "",
           LEGAL_DIRECTOR: "",
           LEGAL_CONTACT_EMAIL: "",
+          // Deliberate regeneration of the tool-surface goldens (test/helpers/golden.ts): off unless
+          // the developer sets UPDATE_GOLDEN=1 on the Node side.
+          UPDATE_GOLDEN: process.env.UPDATE_GOLDEN === "1" ? "1" : "",
           TEST_MIGRATIONS: migrations,
           TEST_PUBLIC_SHA256: JSON.stringify(PUBLIC_SHA256),
           TEST_WRANGLER_CONFIG: WRANGLER_CONFIG,

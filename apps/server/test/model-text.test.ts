@@ -4,6 +4,7 @@
 // URLs are ours only; cap texts carry no link; no no-break space and no typographic apostrophe;
 // the isError flags of the UI-SPEC tables hold through the real endpoint.
 import { env } from "cloudflare:workers";
+import { BRIEF_TEMPLATES, TEMPLATE_IDS } from "@relay/shared";
 import { describe, expect, it } from "vitest";
 import { INVITE_LIMITS } from "../src/core/invite/config.ts";
 import type { SentState } from "../src/core/message-state.ts";
@@ -47,13 +48,18 @@ import {
   listSentText,
   NOT_FOUND_TEXT,
   notAcceptedText,
+  OPTION_FOR_CONTACT_ONLY_TEXT,
+  optionRefusalText,
   PENDING_DUPLICATE_LINE,
   PENDING_FIRST_LINE,
   PENDING_SAME_SENDER_LINE,
   pageOutOfRangeText,
   pendingResultLines,
   pendingResultText,
+  RECEIPT_READ_ONCE_LINE,
   REPLY_UNAVAILABLE_TEXT,
+  receiptActionsLine,
+  receiptTemplateLine,
   remindersRefusedReadText,
   remindersRefusedSkillText,
   replyDuplicateText,
@@ -74,6 +80,7 @@ import {
   skillInvalidText,
   skillNotExaminedText,
   TAINT_FAILED_TEXT,
+  templateAnswerText,
   UNKNOWN_ACCOUNT_TEXT,
 } from "../src/read/model-text.ts";
 import {
@@ -1220,5 +1227,114 @@ describe("the cause lines of a hold (plan 09-08, S11, P4, P5)", () => {
     expect(remindersRefusedReadText("2 heures")).toBe(
       "Réglage non modifié : un message reçu a été lu dans les dernières 2 heures. Pendant ce délai, la désactivation des rappels se fait sur la page Notifications du site.",
     );
+  });
+});
+
+// Plan 10-04 (UI-SPEC « Model-facing text » of get_brief_template and of the send_message options):
+// every sentence is server-authored, plain, ASCII-spaced, names no tool and echoes nothing a
+// sender wrote.
+describe("brief option texts", () => {
+  it("templateAnswerText: the label line, one line per field with its guidance and every heading, the closing line", () => {
+    for (const id of TEMPLATE_IDS) {
+      const template = BRIEF_TEMPLATES[id];
+      const lines = templateAnswerText(id).split("\n");
+      expect(lines[0]).toBe(
+        `Modèle ${template.label} : rubriques attendues par champ.`,
+      );
+      expect(lines.at(-1)).toBe(
+        "Le service vérifie la présence de ces rubriques au début d'une ligne de chaque champ.",
+      );
+      // One line per body field between the first and the last.
+      expect(lines).toHaveLength(7);
+      for (const field of Object.values(template.fields)) {
+        const line = lines.find((entry) =>
+          entry.includes(field.guidance as string),
+        );
+        expect(line, field.guidance).toBeDefined();
+        for (const heading of field.headings) {
+          expect(line).toContain(`« ${heading} »`);
+        }
+      }
+      passes(templateAnswerText(id));
+      expect(templateAnswerText(id)).not.toContain("\u00a0");
+    }
+  });
+
+  it("optionRefusalText: one fixed sentence per rule, naming the rule and never a submitted value", () => {
+    expect(
+      optionRefusalText(
+        {
+          rule: "template",
+          field: "context",
+          heading: "Où en est le dossier :",
+        },
+        "passation",
+      ),
+    ).toBe(
+      "Brief refusé : le modèle Passation de dossier attend la rubrique « Où en est le dossier : » au début d'une ligne du champ contexte. Rien n'a été envoyé.",
+    );
+    expect(
+      optionRefusalText({ rule: "actions", actionRule: "too_many" }, null),
+    ).toBe("Brief refusé : 10 actions au plus. Rien n'a été envoyé.");
+    const items: [
+      (
+        | "empty"
+        | "too_long"
+        | "multiline"
+        | "control_character"
+        | "malformed_unicode"
+      ),
+      string,
+    ][] = [
+      ["empty", "l'action 3 est vide."],
+      ["too_long", "l'action 3 dépasse 300 caractères."],
+      ["multiline", "l'action 3 doit tenir sur une ligne."],
+      ["control_character", "l'action 3 contient un caractère de contrôle."],
+      [
+        "malformed_unicode",
+        "l'action 3 contient un caractère Unicode invalide.",
+      ],
+    ];
+    for (const [actionRule, sentence] of items) {
+      expect(
+        optionRefusalText({ rule: "actions", actionRule, item: 3 }, null),
+      ).toBe(`Brief refusé : ${sentence} Rien n'a été envoyé.`);
+    }
+    expect(optionRefusalText({ rule: "read_once_actions" }, null)).toBe(
+      "Brief refusé : un brief à lecture unique ne peut pas avoir d'actions à suivre. Rien n'a été envoyé.",
+    );
+    for (const refusal of [
+      { rule: "read_once_actions" as const },
+      { rule: "actions" as const, actionRule: "empty" as const, item: 1 },
+      {
+        rule: "template" as const,
+        field: "objective" as const,
+        heading: "Livrable attendu :",
+      },
+    ]) {
+      passes(optionRefusalText(refusal, "freelance"));
+    }
+  });
+
+  it("the invitation option refusal and the receipt lines are the UI-SPEC sentences", () => {
+    expect(OPTION_FOR_CONTACT_ONLY_TEXT).toBe(
+      "Brief refusé : le modèle, la lecture unique et les actions s'appliquent seulement à un contact confirmé. Rien n'a été envoyé.",
+    );
+    expect(RECEIPT_READ_ONCE_LINE).toBe(
+      "Lecture unique : le texte sera effacé après la première lecture.",
+    );
+    expect(receiptTemplateLine("passation")).toBe(
+      "Modèle : Passation de dossier.",
+    );
+    expect(receiptActionsLine(2)).toBe("Actions à suivre : 2.");
+    for (const text of [
+      OPTION_FOR_CONTACT_ONLY_TEXT,
+      RECEIPT_READ_ONCE_LINE,
+      receiptTemplateLine("integration"),
+      receiptActionsLine(10),
+    ]) {
+      passes(text);
+      expect(text).not.toContain("\u00a0");
+    }
   });
 });
