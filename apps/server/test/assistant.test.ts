@@ -69,10 +69,10 @@ describe("assistantOf", () => {
 
   it("ignores everything but the two facts: the declared name never reaches the rule", () => {
     // The signature takes the host and the loopback flag only; a name would not type-check.
-    // @ts-expect-error a client name is not an input of the rule
     const decided = assistantOf({
       redirectHost: "evil.example",
       redirectIsLoopback: false,
+      // @ts-expect-error a client name is not an input of the rule
       clientName: "ChatGPT",
     });
     expect(decided).toBe("other");

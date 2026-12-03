@@ -47,6 +47,12 @@ import { emitAllowed } from "./console-guard.ts";
 // refused_option, and four route templates (/listes, /listes/:id, /listes/:id/:action,
 // /briefs/nouveau). Never a list name, a template id, an action text, a brief text, a member
 // address or an id: a count says how many, never which, and the list id folds into its template.
+//
+// Phase 11 (plan 11-01) adds the seam of the other assistants: a closed `assistant` field (claude,
+// chatgpt, lechat, local, other, legacy) for the authorize_decision and mcp_request events and
+// three route templates (/assistants, /assistants/chatgpt, /assistants/le-chat). Never a redirect
+// URI, a host, a client name, a client id or a callback id: the kind says which family, never which
+// client, and it is derived from the verified redirect host elsewhere.
 export const ROUTE_TEMPLATES = [
   "/",
   "/authorize",
@@ -109,6 +115,9 @@ export const ROUTE_TEMPLATES = [
   "/listes/:id",
   "/listes/:id/:action",
   "/briefs/nouveau",
+  "/assistants",
+  "/assistants/chatgpt",
+  "/assistants/le-chat",
   "other",
 ] as const;
 
@@ -186,6 +195,11 @@ export const LogEventSchema = z.strictObject({
     .regex(/^[a-z,]{0,128}$/)
     .optional(),
   clientKind: z.enum(["cimd", "dcr"]).optional(),
+  // Phase 11 (plan 11-01): the assistant family of a grant. Closed enum, « legacy » for a grant
+  // written before phase 11; never a host, a URL or a client name.
+  assistant: z
+    .enum(["claude", "chatgpt", "lechat", "local", "other", "legacy"])
+    .optional(),
   grantType: z
     .enum(["authorization_code", "refresh_token", "other"])
     .optional(),
@@ -519,6 +533,9 @@ const STATIC_TEMPLATES: ReadonlySet<string> = new Set<RouteTemplate>([
   "/skills/envoyer",
   "/listes",
   "/briefs/nouveau",
+  "/assistants",
+  "/assistants/chatgpt",
+  "/assistants/le-chat",
 ]);
 
 const PARAMETRISED_TEMPLATES: ReadonlyArray<readonly [RegExp, RouteTemplate]> =

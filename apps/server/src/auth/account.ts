@@ -6,6 +6,7 @@
 // are read from the EU D1 `user` table when a tool runs.
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
+import { ASSISTANT_KINDS } from "../oauth/assistant.ts";
 
 const encoder = new TextEncoder();
 
@@ -22,6 +23,9 @@ const USER_ID = /^[A-Za-z0-9_-]{8,64}$/;
 export const AccountPropsSchema = z.strictObject({
   userId: z.string().regex(USER_ID),
   authorizedAt: z.iso.datetime(),
+  // Phase 11 (G3): the assistant the grant was given to, a label read by pages, model-facing words
+  // and the log enum, never a permission. Absent = written before phase 11, rendered as today.
+  assistant: z.enum(ASSISTANT_KINDS).optional(),
 });
 
 export type AccountProps = z.infer<typeof AccountPropsSchema>;
@@ -32,6 +36,9 @@ export const GrantMetadataSchema = z.strictObject({
   client: z.string().min(1).max(CLIENT_NAME_MAX),
   domain: z.string().min(1).max(253).optional(),
   surface: z.enum(["hosted", "local"]),
+  // Phase 11 (G3): same optional label as the props. Absent = written before phase 11 (the page
+  // falls back to the two surface lines of today).
+  assistant: z.enum(ASSISTANT_KINDS).optional(),
 });
 
 export type GrantMetadata = z.infer<typeof GrantMetadataSchema>;
