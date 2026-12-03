@@ -67,6 +67,20 @@ function confirmationIdOf(structured: Record<string, unknown> | undefined) {
   return url.split("/").pop() as string;
 }
 
+// What a listing says about WHICH messages the account holds: the count line and the ids, in order.
+// The whole text is not compared: listing a message stamps it « déjà signalé » with the time of the
+// call, so two listings a second apart differ in that sentence alone (decision N3 b).
+async function inboxFacts(
+  token: string,
+): Promise<{ count: string; ids: string[] }> {
+  const listed = await callTool(token, "list_inbox", {});
+  expect(listed.isError).toBe(false);
+  return {
+    count: /^Messages reçus : \d+\./.exec(listed.text)?.[0] ?? "",
+    ids: listed.text.match(/msg_[A-Za-z0-9_-]{22}/g) ?? [],
+  };
+}
+
 describe.each(READER_KINDS)("Léa on Claude, Paul on %s", (kind) => {
   const SENT = `CANARY-11-${kind.toUpperCase()}-LEA`;
   const BACK = `CANARY-11-${kind.toUpperCase()}-PAUL`;
@@ -75,7 +89,6 @@ describe.each(READER_KINDS)("Léa on Claude, Paul on %s", (kind) => {
   let paul: ClaudeAccount;
   let leaMessageId = "";
   let leaSha = "";
-  let leaInboxBefore = "";
 
   it("starts from a grant of the kind on Paul's side and a Claude grant on Léa's", async () => {
     lea = await accountWithClaude(`p11-flow-lea-${kind}`, "Léa Expéditrice");
@@ -143,7 +156,7 @@ describe.each(READER_KINDS)("Léa on Claude, Paul on %s", (kind) => {
   });
 
   it("holds Paul's send after the read, and only the web confirmation makes it leave", async () => {
-    leaInboxBefore = (await callTool(lea.token, "list_inbox", {})).text;
+    const leaInboxBefore = await inboxFacts(lea.token);
     const held = await sendFrom(paul.token, lea.email, BACK);
     expect(held.isError).toBe(false);
     expect(held.structured?.status).toBe("pending");
@@ -152,9 +165,7 @@ describe.each(READER_KINDS)("Léa on Claude, Paul on %s", (kind) => {
     const pendingId = confirmationIdOf(held.structured);
     // Nothing left: no message under Paul's name, Léa's inbox is unchanged, one held request.
     expect(await countRows("message", "sender_id = ?1", [paul.id])).toBe(0);
-    expect((await callTool(lea.token, "list_inbox", {})).text).toBe(
-      leaInboxBefore,
-    );
+    expect(await inboxFacts(lea.token)).toEqual(leaInboxBefore);
     const pendings = await pendingRows(paul.id);
     expect(pendings).toHaveLength(1);
     expect(pendings[0]?.status).toBe("pending");
@@ -203,7 +214,7 @@ describe.each(READER_KINDS)("Léa on Claude, Paul on %s", (kind) => {
   });
 
   it("holds Paul's reply to Léa's brief the same way, released only by /confirmer", async () => {
-    const before = await callTool(lea.token, "list_inbox", {});
+    const inboxBefore = await inboxFacts(lea.token);
     const held = await callTool(paul.token, "reply_to_message", {
       message_id: leaMessageId,
       text: `Oui, c'est d'accord. ${REPLIED}`,
@@ -215,9 +226,7 @@ describe.each(READER_KINDS)("Léa on Claude, Paul on %s", (kind) => {
     expect(held.text).not.toContain(REPLIED);
     const pendingId = confirmationIdOf(held.structured);
     expect(await countRows("message", "sender_id = ?1", [paul.id])).toBe(1);
-    expect((await callTool(lea.token, "list_inbox", {})).text).toBe(
-      before.text,
-    );
+    expect(await inboxFacts(lea.token)).toEqual(inboxBefore);
 
     const released = await post(
       `/confirmer/${pendingId}/envoyer`,
