@@ -1,10 +1,12 @@
 // Key rotation job (plan 03-09, SEC-01): wraps every data key under the current master key so an
 // old key can be removed from the keyring. Only wraps are rewritten (message_key rows, and, since
 // plan 06-11, the wrap a held invitation brief keeps on its own row, and, since plan 09-09, the wrap
-// of the sealed copy of an installed skill); a ciphertext is never read or written here. The job is idempotent and resumable: each message is one D1 batch that adds the new
+// of the sealed copy of an installed skill, and, since plan 10-12, the wrap a held request keeps on its
+// own row); a ciphertext is never read or written here. The job is idempotent and resumable: each message is one D1 batch that adds the new
 // wrap and removes the old one only if the new one exists, and each invitation is one conditional
 // UPDATE that replaces the wrap in place, so a message or an invitation always keeps a usable
 // wrap, whatever fails and whenever the job stops.
+import { pendingSubject } from "../core/policy/egress.ts";
 import { installSubject } from "../core/skill-install.ts";
 import { logEvent } from "../log.ts";
 import {
@@ -143,6 +145,88 @@ async function rewrapInvitations(
   const remaining = await countInvitations(db, "wrap_ref <> ?1", [
     ring.current,
   ]);
+  return { rewrapped, orphaned, remaining };
+}
+
+async function countHeld(
+  db: D1Database,
+  where: string,
+  binds: readonly unknown[],
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT count(*) AS n FROM pending_send WHERE status = 'pending' AND wrap IS NOT NULL AND ${where}`,
+    )
+    .bind(...binds)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+interface HeldWrapRow {
+  id: string;
+  wrap_ref: string;
+  wrap: unknown;
+}
+
+// The wrap of every held request (plan 10-12, decision G29): a request waiting for the web
+// confirmation (a brief, a reply, a skill, a version, an invitation brief or a list send) keeps its
+// sealed text and its one wrap on its own row, bound to the request id, until it is confirmed,
+// refused or expired, so the message_key walk never sees it. The request lives at most thirty
+// minutes, but a key removed from the ring in that window would strand it. Same rules as the held
+// invitation briefs above: only pending rows that still hold a wrap under a key the ring still
+// holds are selected, the replacement is one statement that acts only while the row still holds the
+// old wrap, and a wrap under an unknown key is counted as orphaned and never deleted.
+async function rewrapHeldRequests(
+  db: D1Database,
+  ring: Keyring,
+  limit: number,
+): Promise<RewrapResult> {
+  const known = [...ring.keks.keys()];
+  const stale = known.filter((kid) => kid !== ring.current);
+  let rewrapped = 0;
+
+  if (stale.length > 0 && limit > 0) {
+    const marks = stale.map((_, index) => `?${index + 2}`).join(", ");
+    const rows = await db
+      .prepare(
+        `SELECT id, wrap_ref, wrap FROM pending_send
+          WHERE status = 'pending' AND wrap IS NOT NULL AND wrap_ref IN (${marks})
+          ORDER BY id LIMIT ?1`,
+      )
+      .bind(limit, ...stale)
+      .all<HeldWrapRow>();
+    for (const row of rows.results) {
+      let next: KeyWrap;
+      try {
+        next = await rewrapKey(ring, pendingSubject(row.id), {
+          kind: "kms",
+          keyRef: row.wrap_ref,
+          wrapped: new Uint8Array(row.wrap as ArrayBuffer | number[]),
+        });
+      } catch {
+        // A wrap that does not open is left as it is and counted as remaining.
+        continue;
+      }
+      try {
+        const result = await db
+          .prepare(
+            `UPDATE pending_send
+                SET wrap = ?3, wrap_ref = ?4
+              WHERE id = ?1 AND wrap_ref = ?2 AND wrap IS NOT NULL AND status = 'pending'`,
+          )
+          .bind(row.id, row.wrap_ref, blob(next.wrapped), next.keyRef)
+          .run();
+        rewrapped += result.meta.changes ?? 0;
+      } catch {
+        // The store is failing: stop here, the next run resumes (the old wrap is still in place).
+        break;
+      }
+    }
+  }
+
+  const marks = known.map((_, index) => `?${index + 1}`).join(", ");
+  const orphaned = await countHeld(db, `wrap_ref NOT IN (${marks})`, known);
+  const remaining = await countHeld(db, "wrap_ref <> ?1", [ring.current]);
   return { rewrapped, orphaned, remaining };
 }
 
@@ -309,10 +393,19 @@ export async function rewrapPending(
   } catch {
     installs = { rewrapped: 0, orphaned: 0, remaining: 1 };
   }
+  // The requests waiting for the web confirmation, with a budget of their own and the same rule.
+  let requests: RewrapResult;
+  try {
+    requests = await rewrapHeldRequests(db, ring, limit);
+  } catch {
+    requests = { rewrapped: 0, orphaned: 0, remaining: 1 };
+  }
   return {
-    rewrapped: rewrapped + held.rewrapped + installs.rewrapped,
-    orphaned: orphaned + held.orphaned + installs.orphaned,
-    remaining: remaining + held.remaining + installs.remaining,
+    rewrapped:
+      rewrapped + held.rewrapped + installs.rewrapped + requests.rewrapped,
+    orphaned: orphaned + held.orphaned + installs.orphaned + requests.orphaned,
+    remaining:
+      remaining + held.remaining + installs.remaining + requests.remaining,
   };
 }
 
