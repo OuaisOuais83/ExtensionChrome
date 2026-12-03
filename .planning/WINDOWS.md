@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 87
+open_count: 89
 waived_count: 1
 fixed_count: 11
-total_count: 99
-last_updated: 2026-12-03T03:10:47.742Z
+total_count: 101
+last_updated: 2026-12-03T03:28:29.171Z
 ---
 
 # Broken Windows Ledger
@@ -114,6 +114,8 @@ last_updated: 2026-12-03T03:10:47.742Z
 | 97 | 10 | deviation | apps/server/migrations/0017_brief_comfort.sql |  | 10-09 (orchestrator W4): migration 0017 (local only, never applied remotely) amended before it ships: pending_send gains sent_count and not_sent_count (nullable, >= 0) so that the reloaded result of a list send states how many members received nothing, without keeping any member. If 0017 was already applied somewhere, a 0018 with two ALTER TABLE ADD COLUMN is needed instead. | open |  | 2026-12-03T02:51:25.886Z |  |
 | 98 | 10 | deviation | apps/server/src/pages/message.tsx |  | 10-10: OWNER CHECK PENDING: visual and wording approval, at 320 px and on desktop, of the recipient actions section (checklist, consent block in its two states, three flash sentences) and of the sender actions section on /envois/:id (no-consent sentence, count and list); product copy follows the UI-SPEC D158 and D165 sentences; sentences added beyond the UI-SPEC: none except the sender's numbers-only form 'Action {i} : faite\|à faire'. | open |  | 2026-12-03T03:10:47.673Z |  |
 | 99 | 10 | deviation | apps/server/src/core/action-progress.ts |  | 10-10: markProgress and setConsent keep the same WHERE (accepted or read, valid, canon_v 4): once a brief is recalled or expired the recipient can no longer withdraw an earlier consent, but the closed page shows nothing to the sender beyond the numbers already shared and the data goes with the account; decision recorded, owner may prefer a withdrawal allowed in any state. | open |  | 2026-12-03T03:10:47.742Z |  |
+| 100 | 10 | deviation | apps/server/src/pages/brief-composer.tsx |  | 10-11: OWNER CHECK PENDING: visual and wording approval, at 320 px and on desktop, of the web composer /briefs/nouveau (template links, destination radio with contacts then lists, six fields at 8 rows, actions, read once, error summary) and of the version mode (destination fact, prefill); sentences added beyond the UI-SPEC: 413 « Le formulaire dépasse la taille acceptée : raccourcissez le brief ou ses actions. », duplicate « Ce brief a déjà été envoyé à ce contact aujourd'hui. » + « Voir cet envoi », failure « L'envoi est indisponible pour le moment : rien n'a été envoyé. », summary links « Revoir le champ … » / « Revoir les actions à suivre » / « Revoir la lecture unique » / « Choisir un destinataire »; « Sans modèle » is never marked current. | open |  | 2026-12-03T03:28:29.101Z |  |
+| 101 | 10 | deviation | apps/server/src/pages/brief-composer.tsx |  | 10-11: version mode shows no template links (the template of the previous brief is kept in a hidden field and shown as a fact); a version whose previous brief closed between display and post re-renders as a plain composer with the typed text and the UI-SPEC sentence « ce brief ne peut plus recevoir de nouvelle version … »; the web composer logs message_send with surface web and list_send held; decision recorded, owner may prefer template links in version mode. | open |  | 2026-12-03T03:28:29.171Z |  |
 
 ````json
 [
@@ -1401,6 +1403,32 @@ last_updated: 2026-12-03T03:10:47.742Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T03:10:47.742Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 100,
+    "kind": "deviation",
+    "phase": "10",
+    "file": "apps/server/src/pages/brief-composer.tsx",
+    "line": null,
+    "description": "10-11: OWNER CHECK PENDING: visual and wording approval, at 320 px and on desktop, of the web composer /briefs/nouveau (template links, destination radio with contacts then lists, six fields at 8 rows, actions, read once, error summary) and of the version mode (destination fact, prefill); sentences added beyond the UI-SPEC: 413 « Le formulaire dépasse la taille acceptée : raccourcissez le brief ou ses actions. », duplicate « Ce brief a déjà été envoyé à ce contact aujourd'hui. » + « Voir cet envoi », failure « L'envoi est indisponible pour le moment : rien n'a été envoyé. », summary links « Revoir le champ … » / « Revoir les actions à suivre » / « Revoir la lecture unique » / « Choisir un destinataire »; « Sans modèle » is never marked current.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T03:28:29.101Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 101,
+    "kind": "deviation",
+    "phase": "10",
+    "file": "apps/server/src/pages/brief-composer.tsx",
+    "line": null,
+    "description": "10-11: version mode shows no template links (the template of the previous brief is kept in a hidden field and shown as a fact); a version whose previous brief closed between display and post re-renders as a plain composer with the typed text and the UI-SPEC sentence « ce brief ne peut plus recevoir de nouvelle version … »; the web composer logs message_send with surface web and list_send held; decision recorded, owner may prefer template links in version mode.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T03:28:29.171Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }
