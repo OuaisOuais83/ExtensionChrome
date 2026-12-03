@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 11
 current_phase_name: Autres IA
 status: executing
-stopped_at: Completed 11-01-PLAN.md
-last_updated: "2026-12-03T05:12:02.744Z"
+stopped_at: Completed 11-02-PLAN.md
+last_updated: "2026-12-03T05:27:25.424Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 11 execution started
-state_head: ca599a6244fefedd83be88aa406d451ebc6ea966
+state_head: 07478cbf462378500b817c3cca65cda320f4b109
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 37
-  completed_plans: 31
+  completed_plans: 32
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 11 (Autres IA) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 11 execution started
 
@@ -89,6 +89,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 10 P11 | 15min | 2 tasks | 9 files |
 | Phase 10 P12 | 21min | 2 tasks | 11 files |
 | Phase 11 P01 | 12min | 2 tasks | 7 files |
+| Phase 11 P02 | 21min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -169,6 +170,7 @@ Recent decisions affecting current work:
 - [Phase 11]: Planifiée en 7 plans séquentiels : conformité Claude (oauth-conformance.test.ts) et goldens d'outils octet pour octet inchangés ; aucune liste blanche d'URI de redirection à étendre (CIMD/DCR déclarent les leurs), wrangler.jsonc inchangé, aucune migration ; type d'assistant déduit de l'hôte de redirection vérifié (jamais du nom déclaré), simple libellé jamais lu par la politique ; portée par défaut mcp:tools pour une demande sans portée ; « Claudes connectés » devient « Assistants connectés » ; guides /assistants/chatgpt et /assistants/le-chat ; garde de sortie et confirmation web inchangées quel que soit l'assistant.
 - [Phase 11]: [11-01] assistantOf: loopback first, then exact claude.ai or claude.com, exact chatgpt.com, mistral.ai or *.mistral.ai, else other; the stored kind never says legacy
 - [Phase 11]: [11-01] Today a token with an empty scope is served in full at /mcp (observed, pinned): 11-02 must edit that pin and decide on refusing empty-scope tokens
+- [Phase 11]: 11-02: scope-less requests get mcp:tools (listed on the page); /mcp keeps serving old empty-scope tokens; grant props always carry the assistant kind, metadata omits it for claude (tracer pins metadata keys), absent reads as claude
 
 ### Pending Todos
 
@@ -202,8 +204,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T05:12:02.234Z
-Stopped at: Completed 11-01-PLAN.md
+Last session: 2026-12-03T05:27:24.908Z
+Stopped at: Completed 11-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

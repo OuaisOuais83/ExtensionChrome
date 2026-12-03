@@ -145,9 +145,9 @@ Détail complet : `milestones/v1.0-ROADMAP.md` ; exigences : `milestones/v1.0-RE
   4. Le corpus d'injection rejoué contre le parcours de chaque IA retenue ne produit aucune acceptation, aucun envoi silencieux et aucune fuite.
   5. Les pages d'installation, l'accueil et `/securite` nomment honnêtement les assistants pris en charge et leurs limites.
 **Owner-dependent**: comptes ChatGPT, Le Chat, Copilot et Gemini (plans payants si la recherche l'exige) pour les tests sur vraies surfaces. Après la recherche (`11-autres-ia/MULTI-RESEARCH.md`, 2026-12-03) : un espace ChatGPT Business dont le porteur est administrateur et un compte Le Chat (Free ou Pro) ; Copilot et Gemini ne sont pas retenus (pas de chemin en libre-service, ou réservé aux États-Unis et à l'anglais).
-**Plans:** 1/7 plans executed (strictly sequential waves 1-7)
+**Plans:** 2/7 plans executed (strictly sequential waves 1-7)
 - [x] 11-01-PLAN.md — Wave 0 : interfaces prouvées, type d'assistant tiré de faits vérifiés, champs de schéma, journal
-- [ ] 11-02-PLAN.md — OAuth des nouveaux clients : portée par défaut, type stocké au consentement, page de consentement, conformité multi-clients (conformité Claude intacte)
+- [x] 11-02-PLAN.md — OAuth des nouveaux clients : portée par défaut, type stocké au consentement, page de consentement, conformité multi-clients (conformité Claude intacte)
 - [ ] 11-03-PLAN.md — Mots de l'assistant dans le texte destiné au modèle, égalité entre assistants, goldens inchangés
 - [ ] 11-04-PLAN.md — « Assistants connectés » : `/appareils`, libellé de navigation, lien de l'installation
 - [ ] 11-05-PLAN.md — Guides `/assistants`, `/assistants/chatgpt`, `/assistants/le-chat` et liens d'entrée
@@ -280,7 +280,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14 → 
 | 8. Réponse en retour et boutons Copier | v2.0 | 8/8 | In Progress | - |
 | 9. Partage de skills, tranche A | v2.0 | 10/10 | In Progress | - |
 | 10. Confort des briefs | v2.0 | 12/12 | In Progress | - |
-| 11. Autres IA | v2.0 | 1/7 | In Progress | - |
+| 11. Autres IA | v2.0 | 2/7 | In Progress | - |
 | 12. Espace équipe | v2.0 | 0/TBD | Not started | - |
 | 13. Fichiers | v2.0 | 0/TBD | Not started | - |
 | 14. Extension Chrome | v2.0 | 0/TBD | Not started | - |
