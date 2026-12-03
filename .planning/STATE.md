@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 milestone: v2.0
 milestone_name: Jalon 2
-current_phase: 10
-current_phase_name: Confort des briefs
-status: verifying
+current_phase: 11
+current_phase_name: Autres IA
+status: executing
 stopped_at: Completed 10-12-PLAN.md
-last_updated: "2026-12-03T04:32:55.144Z"
+last_updated: "2026-12-03T04:53:20.070Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: c5b4cfa1c9ae86083cd378cd555987509dd802f8
+state_head: 58b2066c9bd71030a838ecaaaf671e9670ba0047
 progress:
   total_phases: 11
   completed_phases: 0
-  total_plans: 30
+  total_plans: 37
   completed_plans: 30
   percent: 0
 ---
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 ## Current Position
 
-Phase: 10 (Confort des briefs) — EXECUTING
-Plan: 12 of 12
-Status: Phase complete — ready for verification
+Phase: 11 (Autres IA) — READY TO EXECUTE (planned 2026-12-03; phase 10 deployed, human checks pending)
+Plan: 0 of 7
+Status: Ready to execute
 Last activity: 2026-12-02 — Phase 10 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -164,6 +164,8 @@ Recent decisions affecting current work:
 - [Phase 10]: Quick 2026-12-03-phase10-review-fixes (F3, LOW) : la lecture unique web construit le fil et le HTML dans le render hook (désormais asynchrone et attendu) de consumeReadOnce, avant le lot qui efface ; un échec de construction n'efface rien.
 - [Phase 10]: Quick 2026-12-03-phase10-review-fixes (F4) : validateBrief refuse dans un champ de corps une ligne exactement égale à « ## Actions à suivre » (raison reserved_heading, erreur de champ) : aucune forme canonique v1 ne peut égaler une v4 ; formes canoniques inchangées, hachages et ids existants intacts.
 - [Phase 10]: Phase 10 déployée (commit c5b4cfa, version 5fbcdab4) : migration distante 0017 appliquée sur une base sans demande retenue ni message (bookmark time-travel 00000095-00000000-00005136-04c0d168a9e61ed376c1abc951237eec pris avant) ; versions, listes, actions, lecture unique, modèles et composeur web en production ; SMOKE PUBLIC OK. — Vérification human_needed 5/5 ; revue de sécurité indépendante : 1 MEDIUM et 2 LOW corrigés avant déploiement, contre-vérification sans nouveau défaut.
+- [Phase 11]: Recherche MULTI-01 faite (`phases/11-autres-ia/MULTI-RESEARCH.md`, sources officielles du 2026-12-03) : surfaces retenues ChatGPT (Business, Enterprise, Edu ; web) et Le Chat (Mistral Vibe Work) ; non retenues Copilot (aucun chemin en libre-service : administrateur de locataire ou créateur Copilot Studio, licences) et Gemini (applications personnalisées réservées aux États-Unis et à l'anglais ; Enterprise = client statique par administrateur). ChatGPT Pro exclu (connecteurs en lecture seule ; open_message est une écriture), Plus non documenté. — Options recommandées retenues (consigne « finis tout »).
+- [Phase 11]: Planifiée en 7 plans séquentiels : conformité Claude (oauth-conformance.test.ts) et goldens d'outils octet pour octet inchangés ; aucune liste blanche d'URI de redirection à étendre (CIMD/DCR déclarent les leurs), wrangler.jsonc inchangé, aucune migration ; type d'assistant déduit de l'hôte de redirection vérifié (jamais du nom déclaré), simple libellé jamais lu par la politique ; portée par défaut mcp:tools pour une demande sans portée ; « Claudes connectés » devient « Assistants connectés » ; guides /assistants/chatgpt et /assistants/le-chat ; garde de sortie et confirmation web inchangées quel que soit l'assistant.
 
 ### Pending Todos
 

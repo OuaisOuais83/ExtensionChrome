@@ -144,8 +144,15 @@ Détail complet : `milestones/v1.0-ROADMAP.md` ; exigences : `milestones/v1.0-RE
   3. Un destinataire sur une IA retenue ajoute le connecteur, accepte un brief sur le web puis le lit dans son assistant dans l'enveloppe non fiable ; il peut envoyer un brief vers un utilisateur de Claude, retenu et confirmé sur le web après une lecture.
   4. Le corpus d'injection rejoué contre le parcours de chaque IA retenue ne produit aucune acceptation, aucun envoi silencieux et aucune fuite.
   5. Les pages d'installation, l'accueil et `/securite` nomment honnêtement les assistants pris en charge et leurs limites.
-**Owner-dependent**: comptes ChatGPT, Le Chat, Copilot et Gemini (plans payants si la recherche l'exige) pour les tests sur vraies surfaces.
-**Plans:** TBD
+**Owner-dependent**: comptes ChatGPT, Le Chat, Copilot et Gemini (plans payants si la recherche l'exige) pour les tests sur vraies surfaces. Après la recherche (`11-autres-ia/MULTI-RESEARCH.md`, 2026-12-03) : un espace ChatGPT Business dont le porteur est administrateur et un compte Le Chat (Free ou Pro) ; Copilot et Gemini ne sont pas retenus (pas de chemin en libre-service, ou réservé aux États-Unis et à l'anglais).
+**Plans:** 7 plans (strictly sequential waves 1-7)
+- [ ] 11-01-PLAN.md — Wave 0 : interfaces prouvées, type d'assistant tiré de faits vérifiés, champs de schéma, journal
+- [ ] 11-02-PLAN.md — OAuth des nouveaux clients : portée par défaut, type stocké au consentement, page de consentement, conformité multi-clients (conformité Claude intacte)
+- [ ] 11-03-PLAN.md — Mots de l'assistant dans le texte destiné au modèle, égalité entre assistants, goldens inchangés
+- [ ] 11-04-PLAN.md — « Assistants connectés » : `/appareils`, libellé de navigation, lien de l'installation
+- [ ] 11-05-PLAN.md — Guides `/assistants`, `/assistants/chatgpt`, `/assistants/le-chat` et liens d'entrée
+- [ ] 11-06-PLAN.md — Traceur entre assistants (MULTI-02), corpus rejoué par assistant, politique aveugle au type, Origin épinglé
+- [ ] 11-07-PLAN.md — Clôture : `/securite`, FAQ de l'accueil, canari, smoke local, contrôles porteur, MULTI-01
 **UI hint**: yes
 **Research flag**: oui, obligatoire et en premier (MULTI-01).
 
