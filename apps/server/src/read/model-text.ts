@@ -547,9 +547,11 @@ export function sentStatePhrase(
         // (the server stores neither the surface nor the text of the read).
         return `lu par le destinataire le ${isoUtc(row.readAt ?? row.expiresAt)}`;
       }
+      // The recipient may use ChatGPT or Le Chat (11-CONTEXT G7): these two sentences speak of the
+      // recipient's assistant neutrally, for every caller (a deliberate change for Claude callers).
       return row.state === "accepted"
-        ? `accepté par le destinataire le ${isoUtc(row.acceptedAt ?? row.expiresAt)}, pas encore transmis à son Claude, ${until}`
-        : `transmis au Claude du destinataire le ${isoUtc(row.readAt ?? row.expiresAt)}, ${until}`;
+        ? `accepté par le destinataire le ${isoUtc(row.acceptedAt ?? row.expiresAt)}, pas encore transmis à son assistant, ${until}`
+        : `transmis à l'assistant du destinataire le ${isoUtc(row.readAt ?? row.expiresAt)}, ${until}`;
     case "refused":
       return `refusé par le destinataire le ${isoUtc(row.refusedAt ?? row.expiresAt)}`;
     case "recalled":
