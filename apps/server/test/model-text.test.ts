@@ -71,6 +71,8 @@ import {
   replySentText,
   SENT_READ_ONCE_READ_SENTENCE,
   SENT_READ_ONCE_SENTENCE,
+  SENT_SUPERSEDED_SENTENCE,
+  SENT_VERSION_SENTENCE,
   type SentListed,
   SKILL_FAILED_TEXT,
   SKILL_HEADER_LINE,
@@ -83,6 +85,7 @@ import {
   skillHeldLines,
   skillInvalidText,
   skillNotExaminedText,
+  supersededText,
   TAINT_FAILED_TEXT,
   templateAnswerText,
   UNKNOWN_ACCOUNT_TEXT,
@@ -92,7 +95,9 @@ import {
   VERSION_TOO_MANY_TEXT,
   VERSION_UNAVAILABLE_TEXT,
   versionDuplicateText,
+  versionHeaderLine,
   versionHeldLines,
+  versionInboxSentence,
   versionSentText,
 } from "../src/read/model-text.ts";
 import {
@@ -1526,5 +1531,47 @@ describe("version texts", () => {
       passes(text);
       expect(text.toLowerCase()).toContain("rien n'a été envoyé");
     }
+  });
+});
+
+describe("version read texts", () => {
+  const ID = "msg_CCCCCCCCCCCCCCCCCCCCCC";
+
+  it("the superseded answer names the newer version's page and nothing else", () => {
+    const text = supersededText(BASE, ID);
+    expect(text).toBe(
+      `Une version plus récente de ce message existe : ${BASE}/messages/${ID}`,
+    );
+    passes(text);
+    expect(text.match(/https?:\/\/\S+/g)).toEqual([`${BASE}/messages/${ID}`]);
+  });
+
+  it("the header line and the inbox sentence carry the number and the day of the replaced version, ids and dates only", () => {
+    expect(versionHeaderLine(3, NOW)).toBe(
+      "Version 3 de ce brief ; elle remplace la version reçue le 2026-12-01.",
+    );
+    expect(versionHeaderLine(3, null)).toBe("Version 3 de ce brief.");
+    expect(versionInboxSentence(3, NOW)).toBe(
+      "Version 3 : remplace la version reçue le 2026-12-01.",
+    );
+    expect(versionInboxSentence(3, null)).toBe("Version 3.");
+    for (const text of [
+      versionHeaderLine(3, NOW),
+      versionHeaderLine(3, null),
+      versionInboxSentence(3, NOW),
+      versionInboxSentence(3, null),
+    ]) {
+      passes(text);
+      expect(text).not.toMatch(/\u00a0/);
+    }
+  });
+
+  it("the sender's sentences: the version number and the replacement by an accepted version", () => {
+    expect(SENT_VERSION_SENTENCE(2)).toBe("Version 2.");
+    expect(SENT_SUPERSEDED_SENTENCE).toBe(
+      "Remplacée par une version acceptée.",
+    );
+    passes(SENT_VERSION_SENTENCE(2));
+    passes(SENT_SUPERSEDED_SENTENCE);
   });
 });
