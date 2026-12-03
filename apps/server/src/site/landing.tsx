@@ -207,6 +207,14 @@ function Questions(props: {
             {" indique comment l'ajouter selon votre situation."}
           </p>
         </FaqItem>
+        <FaqItem question="Mon contact utilise ChatGPT ou Le Chat : ça marche ?">
+          <p>
+            {fr(
+              `Oui, avec ChatGPT Business, Enterprise ou Edu sur le web, et avec Le Chat de Mistral. Les protections sont les mêmes, car elles sont sur le serveur de ${productName}. Copilot et Gemini ne sont pas encore pris en charge.`,
+            )}{" "}
+            <a href={`${props.publicBaseUrl}/assistants`}>Voir les guides</a>
+          </p>
+        </FaqItem>
         <FaqItem question="La personne doit-elle avoir un compte ?">
           <p>
             {fr(

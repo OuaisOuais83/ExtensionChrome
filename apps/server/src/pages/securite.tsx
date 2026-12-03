@@ -27,6 +27,12 @@
 // under a consent that can be withdrawn, and read-once): the section « Versions, listes, actions et
 // lecture unique » (id versions-listes-actions) is therefore in the present tense, always rendered,
 // and says in its last paragraphs what read-once does not cover.
+// Phase 11 delivers the reading by ChatGPT (Business, Enterprise and Edu plans) and by Le Chat of
+// Mistral: the section « Avec ChatGPT ou Le Chat » (id autres-assistants) is therefore in the present
+// tense, always rendered, and says that the rules of this page are applied by the server whatever the
+// assistant, that the assistant's own approval prompt is one more layer the person may weaken, that
+// what the assistant does with a read brief is its editor's matter, and which two assistants are not
+// supported and why.
 // No sentence of this page may promise that an attack is impossible (UI-SPEC D31, D35).
 import { ACTION_LIMITS, CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import {
@@ -49,6 +55,8 @@ interface Section {
   id?: string;
   paragraphs: string[];
   quote?: true;
+  // A last paragraph made of one link, for a section that points to another page.
+  link?: { label: string; href: string };
 }
 
 // What the page reads from the configuration: the product name, and the three values that decide
@@ -139,6 +147,26 @@ function briefComfortSection(env: SecuriteEnv): Section {
   };
 }
 
+// The other assistants (plan 11-07, decisions G14 and F12, UI-SPEC D178). The protections are the
+// server's and do not read the assistant (proved by policy-blind.test.ts); the prompt of the
+// assistant is one more layer, never counted on; what the assistant does with a read brief is not
+// ours. Copilot and Gemini are named as not supported, with one sentence of reason each. No sentence
+// promises, none says end to end.
+function otherAssistantsSection(env: SecuriteEnv): Section {
+  const product = env.PRODUCT_NAME;
+  return {
+    title: "Avec ChatGPT ou Le Chat",
+    id: "autres-assistants",
+    paragraphs: [
+      `${product} marche aussi avec ChatGPT (plans Business, Enterprise et Edu) et avec Le Chat de Mistral. Les règles de cette page sont appliquées par le serveur de ${product} et sont les mêmes quel que soit l'assistant : vous acceptez chaque message ici avant qu'il soit lu, l'assistant le reçoit encadré comme contenu non vérifié, et après une lecture tout envoi attend votre confirmation sur ce site.`,
+      `Chaque assistant demande aussi votre accord avant d'utiliser un outil. C'est une protection de plus, que vous pouvez affaiblir dans ses réglages ; celles de ${product} ne dépendent pas de ces réglages.`,
+      "Ce que l'assistant fait d'un brief après l'avoir lu (mémoire, autres connecteurs, conservation) relève d'OpenAI ou de Mistral AI, comme pour Claude il relève d'Anthropic.",
+      "Microsoft Copilot et Google Gemini ne sont pas pris en charge : le premier n'accepte un connecteur que par l'administrateur d'une organisation Microsoft 365, le second réserve ses applications personnalisées aux États-Unis et à l'anglais.",
+    ].map(fr),
+    link: { label: "Guides des autres assistants", href: "/assistants" },
+  };
+}
+
 function sections(env: SecuriteEnv): Section[] {
   const productName = env.PRODUCT_NAME;
   // The window is the runtime constant, never a literal duration.
@@ -216,8 +244,10 @@ function sections(env: SecuriteEnv): Section[] {
     ...(invitationsOpen(env) ? [invitationsSection(env)] : []),
     // Phase 9: after the invitations, before the places the data lives; always rendered.
     skillsSection(env),
-    // Phase 10: right after the skills, before the places the data lives; always rendered.
+    // Phase 10: right after the skills; always rendered.
     briefComfortSection(env),
+    // Phase 11: right after the comfort section, before the places the data lives; always rendered.
+    otherAssistantsSection(env),
     {
       title: "Où sont vos données",
       paragraphs: [
@@ -273,6 +303,11 @@ function SecuritePage(props: { env: SecuriteEnv; nav?: NavState }) {
             ) : (
               section.paragraphs.map((paragraph) => <p>{paragraph}</p>)
             )}
+            {section.link ? (
+              <p>
+                <a href={section.link.href}>{section.link.label}</a>
+              </p>
+            ) : null}
           </section>
         ))}
       </article>
