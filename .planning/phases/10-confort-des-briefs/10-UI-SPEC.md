@@ -84,6 +84,7 @@ All strings of D154-D166 above are the contract. Additional refusal sentences (p
 | action empty / too long / multiline / control / unicode | « l'action {i} est vide. » / « l'action {i} dépasse 300 caractères. » / « l'action {i} doit tenir sur une ligne. » / « l'action {i} contient un caractère de contrôle. » / « l'action {i} contient un caractère Unicode invalide. » |
 | too many actions | « 10 actions au plus. » |
 | read-once with actions | « un brief à lecture unique ne peut pas avoir d'actions à suivre. » |
+| read-once too large (10-05, B6) | « un brief à lecture unique doit tenir dans une seule page de lecture pour Claude, et celui-ci est trop volumineux. » |
 | version identical | « cette version est identique à la précédente. » |
 | version unavailable | « ce brief ne peut plus recevoir de nouvelle version (rappelé, refusé, expiré, à lecture unique, ou une version plus récente existe). » |
 | too many versions | « ce brief a déjà 20 versions. Envoyez plutôt un nouveau brief. » |
@@ -106,6 +107,7 @@ All strings of D154-D166 above are the contract. Additional refusal sentences (p
 | `send_to_list` refusals | « Aucune liste de ce nom n'est utilisable : rien n'a été envoyé. Les listes se gèrent sur la page {base}/listes. » (unknown and empty share one sentence) |
 | `list_inbox` row sentences | « Lecture unique : le texte sera effacé après la première lecture. » ; « Version {n} : remplace la version reçue le {jour}. » ; « Modèle : {label}. » ; « Contient {n} actions à suivre. » |
 | `open_message` header lines | read-once: « Brief à lecture unique : son texte vient d'être effacé du service ; il ne pourra plus être rouvert, ni ici ni sur le site. » ; version: « Version {n} de ce brief ; elle remplace la version reçue le {jour}. » ; superseded refusal: « Une version plus récente de ce message existe : {base}/messages/{id} » ; already read once: the uniform not-found text |
+| `open_message` read-once too large (10-05, B6) | « Ce brief à lecture unique est trop volumineux pour tenir dans une seule réponse : il n'a pas été ouvert et son texte est conservé. Il se lit sur {base}/messages/{id}. » |
 | `list_sent` row sentences | « Version {n}. » ; « Lecture unique. » / « Lecture unique, lu : texte effacé. » ; « Envoyé via une liste. » ; « Remplacée par une version acceptée. » ; under consent only: « Avancement partagé : {k} sur {n} actions faites. » |
 
 ## Interaction and motion
