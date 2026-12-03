@@ -8,6 +8,7 @@ import {
   type TEMPLATE_FIELDS,
   type TemplateId,
 } from "@relay/shared";
+import { prepareListSend } from "../../src/core/list-send.ts";
 import { holdSend } from "../../src/core/policy/egress.ts";
 import { createList, setMembers } from "../../src/core/send-list.ts";
 import {
@@ -248,4 +249,33 @@ export async function listOf(
     throw new Error(`setMembers refused: ${set.reason}`);
   }
   return { id: created.id, name, contactIds };
+}
+
+// A list send held for the web (plan 10-09): the real prepare of the list core, then holdSend. Returns
+// the request id and the member count the held request announces. Throws on a refusal so that a suite
+// never goes on with a request that was not held.
+export async function heldList(
+  owner: { id: string },
+  listName: string,
+  brief: Brief,
+  spec: { actions?: readonly string[]; options?: Partial<BriefOptions> } = {},
+): Promise<{ pendingId: string; memberCount: number }> {
+  const ring = await ringOf();
+  const prepared = await prepareListSend(
+    { db: env.DB, ring, senderId: owner.id },
+    {
+      listName,
+      brief,
+      ...(spec.actions === undefined ? {} : { actions: spec.actions }),
+      options: { ...DEFAULT_BRIEF_OPTIONS, ...spec.options },
+    },
+  );
+  if (!prepared.ok) {
+    throw new Error(`prepareListSend refused: ${prepared.reason}`);
+  }
+  const held = await holdSend(env.DB, ring, prepared.list, null, Date.now());
+  if (held.kind !== "held") {
+    throw new Error(`list not held: ${held.code}`);
+  }
+  return { pendingId: held.pendingId, memberCount: prepared.memberCount };
 }

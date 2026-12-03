@@ -668,6 +668,12 @@ describe("every tool carries the line", () => {
         }),
         repeatable: true,
       },
+      // Phase 10 (plan 10-09, B1): an unknown list is the fixed refusal, the same twice; the line
+      // follows it like any other answer.
+      send_to_list: {
+        args: () => ({ list: "Aucune liste", ...sampleBrief("every-list") }),
+        repeatable: true,
+      },
       // Phase 9 (plan 09-04, B1): a skill is always held, so the answer is the held request; a repeat
       // carries the duplicate line and is not byte-identical to the first answer.
       share_skill: {

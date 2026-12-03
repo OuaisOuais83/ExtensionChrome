@@ -19,6 +19,7 @@ const PRODUCTION_TOOLS = [
   "ping",
   "reply_to_message",
   "send_brief_version",
+  "send_to_list",
   "send_message",
   "set_reminders",
   "share_skill",

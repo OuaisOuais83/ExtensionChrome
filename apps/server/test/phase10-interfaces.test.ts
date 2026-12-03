@@ -421,7 +421,7 @@ describe("the caps and the hold policy map (limits.ts, register.ts)", () => {
     expect(LIMITS.openPendings).toBe(3);
   });
 
-  it("the built server maps send_message and send_brief_version to after-read (the entry of send_to_list is 10-09)", () => {
+  it("the built server maps send_message and send_brief_version to after-read and send_to_list to always", () => {
     const server = buildMcpServer({
       props: { userId: "u-p10", authorizedAt: new Date().toISOString() },
       env,
@@ -434,6 +434,7 @@ describe("the caps and the hold policy map (limits.ts, register.ts)", () => {
     expect(policies.get("reply_to_message")).toBe("always");
     expect(policies.get("share_skill")).toBe("always");
     expect(policies.get("send_brief_version")).toBe("after-read");
+    expect(policies.get("send_to_list")).toBe("always");
   });
 });
 

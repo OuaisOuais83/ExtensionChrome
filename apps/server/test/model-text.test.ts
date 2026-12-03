@@ -44,8 +44,10 @@ import {
   LIST_NO_TITLES_TEXT,
   LIST_SENT_FAILED_TEXT,
   type ListedMessage,
+  listHeldLines,
   listInboxText,
   listSentText,
+  listUnusableText,
   NOT_FOUND_TEXT,
   notAcceptedText,
   OPTION_FOR_CONTACT_ONLY_TEXT,
@@ -69,6 +71,7 @@ import {
   replyInvalidText,
   replyNotAcceptedText,
   replySentText,
+  SEND_TO_LIST_FAILED_TEXT,
   SENT_READ_ONCE_READ_SENTENCE,
   SENT_READ_ONCE_SENTENCE,
   SENT_SUPERSEDED_SENTENCE,
@@ -1573,5 +1576,61 @@ describe("version read texts", () => {
     );
     passes(SENT_VERSION_SENTENCE(2));
     passes(SENT_SUPERSEDED_SENTENCE);
+  });
+});
+
+describe("send_to_list texts (plan 10-09)", () => {
+  const HELD = {
+    memberCount: 3,
+    base: BASE,
+    pendingId: HEX32,
+    expiresAtHHMM: "09:42",
+    taintWindow: "2 heures",
+  };
+
+  it("listHeldLines: the count, the web link and the time, one reason, no member data", () => {
+    const lines = listHeldLines({ ...HELD, cause: "always" });
+    expect(lines[0]).toBe(
+      "Envoi à une liste de 3 membres en attente de confirmation. Rien n'est parti.",
+    );
+    expect(lines).toContain(
+      `Confirmation sur la page ${BASE}/confirmer/${HEX32} avant 09:42 UTC.`,
+    );
+    for (const line of lines) {
+      passes(line);
+      expect(line).not.toMatch(/\u00a0/);
+    }
+    const one = listHeldLines({ ...HELD, memberCount: 1, cause: "always" });
+    expect(one[0]).toContain("liste de 1 membre en attente");
+  });
+
+  it("listHeldLines: the duplicate line and the reason of each cause", () => {
+    const existing = listHeldLines({ ...HELD, existing: true, cause: "read" });
+    expect(existing).toContain("Une demande identique était déjà ouverte.");
+    expect(
+      existing.some((line) => line.includes("a été lu dans les dernières")),
+    ).toBe(true);
+    const skill = listHeldLines({ ...HELD, cause: "skill" });
+    expect(
+      skill.some((line) => line.startsWith("Raison : une skill reçue")),
+    ).toBe(true);
+    const always = listHeldLines({ ...HELD, cause: "always" });
+    expect(
+      always.some((line) =>
+        line.startsWith("Raison : chaque envoi à une liste est confirmé"),
+      ),
+    ).toBe(true);
+  });
+
+  it("listUnusableText and the failure text pass the rules and name nothing", () => {
+    const unusable = listUnusableText(BASE);
+    expect(unusable).toBe(
+      `Aucune liste de ce nom n'est utilisable : rien n'a été envoyé. Les listes se gèrent sur la page ${BASE}/listes.`,
+    );
+    passes(unusable);
+    passes(SEND_TO_LIST_FAILED_TEXT);
+    expect(SEND_TO_LIST_FAILED_TEXT).toBe(
+      "L'envoi à la liste a échoué de notre côté : rien n'a été envoyé.",
+    );
   });
 });

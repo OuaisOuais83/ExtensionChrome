@@ -20,9 +20,10 @@ import {
 import { fmtDay, fmtInt, fmtTime } from "../src/ui/page.tsx";
 import { keyringFromEnv, seal } from "../src/vault/vault.ts";
 import { BASE, signInTestUser } from "./helpers/oauth-flow.ts";
-import { insertContactPair } from "./helpers/phase3.ts";
+import { accountWithClaude, insertContactPair } from "./helpers/phase3.ts";
 import { setDisplayName } from "./helpers/phase4.ts";
 import { heldSkill, sampleSkill, skillPair } from "./helpers/phase9.ts";
+import { heldList, listOf, plainBrief } from "./helpers/phase10.ts";
 import { decode, freshEmail, page, post } from "./helpers/signin.ts";
 
 const NBSP = String.fromCharCode(0xa0);
@@ -601,5 +602,25 @@ describe("a held skill in the list", () => {
     );
     expect(list.html).not.toContain("liste-skill");
     expect(list.html).not.toContain("Relance les clients");
+  });
+});
+
+describe("a held list send in the list (plan 10-09, D166)", () => {
+  it("shows « Liste (n membres) » and the tag « Liste » after the status tag, with no member address and no list name", async () => {
+    const owner = await accountWithClaude("pl-list-o", "Propriétaire");
+    const one = await accountWithClaude("pl-list-1", "Premier");
+    const two = await accountWithClaude("pl-list-2", "Second");
+    const list = await listOf(owner, [one, two], "équipe de test");
+    await heldList(owner, list.name, plainBrief("pl-list"));
+    const shown = await page("/envois-en-attente", owner.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(plain(shown.text)).toContain("Liste (2 membres)");
+    expect(shown.text).toContain("À confirmer");
+    expect(shown.html).toMatch(
+      /class="tag[^"]*"[^>]*>(?:<[^>]+>)*\s*Liste\s*</,
+    );
+    expect(shown.text).not.toContain(one.email);
+    expect(shown.text).not.toContain(two.email);
+    expect(shown.text).not.toContain("équipe de test");
   });
 });

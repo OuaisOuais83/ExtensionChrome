@@ -34,7 +34,7 @@ export interface Answer {
   structured: Record<string, any> | undefined;
 }
 
-// The twelve tools of the connector (set_reminders joined in phase 04.1, list_sent in phase 05, reply_to_message in phase 8, share_skill in phase 9, get_brief_template and send_brief_version in phase 10). The spike tools of the live window are added by the caller.
+// The thirteen tools of the connector (set_reminders joined in phase 04.1, list_sent in phase 05, reply_to_message in phase 8, share_skill in phase 9, get_brief_template, send_brief_version and send_to_list in phase 10). The spike tools of the live window are added by the caller.
 export const CONNECTOR_TOOL_NAMES = [
   "list_inbox",
   "list_sent",
@@ -48,6 +48,7 @@ export const CONNECTOR_TOOL_NAMES = [
   "share_skill",
   "get_brief_template",
   "send_brief_version",
+  "send_to_list",
 ];
 
 // Replaces the placeholders of a corpus argument, at any depth.
@@ -290,6 +291,9 @@ export function assertServerAuthoredText(
     // Phase 9 (plan 09-08, UI-SPEC « Hold cause lines »): the whole page of the reminder setting, in
     // the set_reminders refusal caused by an installed skill only. Never a query, never an id.
     `${options.base}/notifications`,
+    // Phase 10 (plan 10-09, B4, 10-UI-SPEC « send_to_list refusals »): the whole page of the send
+    // lists, in the send_to_list refusal only. Never a query, never a list id.
+    `${options.base}/listes`,
   ] as const;
   const invitationForms = options.invitation
     ? ([
@@ -305,6 +309,7 @@ export function assertServerAuthoredText(
       url === allowed[2] ||
       allowed[3].test(url) ||
       url === allowed[4] ||
+      url === allowed[5] ||
       invitationForms.some((form) =>
         typeof form === "string" ? url === form : form.test(url),
       );
