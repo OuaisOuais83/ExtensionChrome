@@ -30,6 +30,22 @@ const MAX_CAPS_LENGTH = 128;
 
 const encoder = new TextEncoder();
 
+// The browser origins of the supported assistants (decision of 11-07, G17). /mcp is authenticated
+// by a bearer token, never by cookies, so an Origin check adds no CSRF protection here; a wrong 403
+// would silently cut an assistant whose web client sends its own Origin. These four exact strings
+// pass, nothing broader (no other scheme, port or sub-domain); every other Origin keeps the 403.
+const ASSISTANT_ORIGINS: ReadonlySet<string> = new Set([
+  "https://claude.ai",
+  "https://claude.com",
+  "https://chatgpt.com",
+  "https://chat.mistral.ai",
+]);
+
+function isAssistantOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return origin !== null && ASSISTANT_ORIGINS.has(origin);
+}
+
 interface McpExtra {
   props: AccountProps;
   env: Env;
@@ -229,10 +245,12 @@ export const mcpApiHandler = {
     };
 
     // DNS rebinding and cross-site protection. An absent Origin passes: Anthropic's cloud
-    // sends none.
+    // sends none. The Host check always runs; the four assistant origins skip only the Origin one.
     const refused =
       hostRefusal(request, baseHost) ??
-      originValidationResponse(request, [baseHost]);
+      (isAssistantOrigin(request)
+        ? undefined
+        : originValidationResponse(request, [baseHost]));
     if (refused) {
       return finish(refused);
     }
