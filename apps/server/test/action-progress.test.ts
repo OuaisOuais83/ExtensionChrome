@@ -13,6 +13,9 @@ import {
   progressForSender,
   setConsent,
 } from "../src/core/action-progress.ts";
+import { purgeClosedMessages } from "../src/core/retention.ts";
+import { recallMessage } from "../src/core/sent.ts";
+import { listToolsInProcess } from "./helpers/in-process.ts";
 import { captureConsole } from "./helpers/oauth-flow.ts";
 import { type ClaudeAccount, callTool, sampleBrief } from "./helpers/phase3.ts";
 import { acceptedMessage, readerPair } from "./helpers/phase4.ts";
@@ -326,5 +329,189 @@ describe("recipient", () => {
     ]);
     expect(capture.text()).not.toContain("Envoyer le devis");
     expect(capture.text()).not.toContain(id);
+  });
+});
+
+// A message of a pair whose recipient ticked the given positions, and shared or not.
+async function ticked(
+  prefix: string,
+  positions: readonly number[],
+  share: boolean,
+): Promise<{ a: ClaudeAccount; b: ClaudeAccount; id: string }> {
+  const made = await acceptedWithActions(prefix);
+  const fields: Record<string, string> = {};
+  for (const position of positions) {
+    fields[`action-${position}`] = "1";
+  }
+  const response = await post(`/messages/${made.id}/actions`, fields, {
+    cookie: made.b.cookie,
+  });
+  if (response.status !== 303) {
+    throw new Error(`ticks answered ${response.status}`);
+  }
+  if (share) {
+    const consent = await post(
+      `/messages/${made.id}/avancement`,
+      { partager: "1" },
+      { cookie: made.b.cookie },
+    );
+    if (consent.status !== 303) {
+      throw new Error(`consent answered ${consent.status}`);
+    }
+  }
+  return made;
+}
+
+const NO_CONSENT = (email: string) =>
+  `${email} n'a pas choisi de partager l'avancement.`;
+
+function sentLine(text: string, id: string): string {
+  return text.split("\n").find((line) => line.includes(id)) ?? "";
+}
+
+describe("sender", () => {
+  it("shows one sentence and nothing else before the consent, even after ticks", async () => {
+    const { a, b, id } = await ticked("snd-before", [1, 3], false);
+    const detail = await page(`/envois/${id}`, a.cookie);
+    expect(detail.response.status).toBe(200);
+    expect(detail.text).toContain("Actions à suivre");
+    expect(detail.text).toContain(NO_CONSENT(b.email));
+    expect(detail.text).not.toMatch(/\d+ sur \d+/);
+    expect(detail.text).not.toContain("faites");
+    expect(detail.text).not.toContain("mise à jour");
+    expect(detail.text).not.toContain(": faite");
+    expect(detail.html).not.toContain("<time");
+    const listed = await callTool(a.token, "list_sent", {});
+    expect(sentLine(listed.text, id)).not.toContain("Avancement");
+    expect(listed.text).not.toContain("actions faites");
+    expect(await progressForSender(env.DB, id, a.id)).toBeNull();
+  });
+
+  it("shows the count, the date and each action with the consent, then hides it again when withdrawn", async () => {
+    const { a, b, id } = await ticked("snd-after", [1, 3], true);
+    const detail = await page(`/envois/${id}`, a.cookie);
+    expect(detail.text).toMatch(
+      /2 sur 3 faites \(mise à jour le .+ à \d{2}:\d{2}\)/,
+    );
+    expect(detail.text).not.toContain(NO_CONSENT(b.email));
+    expect(detail.text).toContain("1. Appeler le client : faite");
+    expect(detail.text).toContain("2. Envoyer le devis : à faire");
+    expect(detail.text).toContain("3. Relire <b>le contrat</b> : faite");
+    expect(detail.html).not.toContain("<b>le contrat");
+    const listed = await callTool(a.token, "list_sent", {});
+    expect(sentLine(listed.text, id)).toContain(
+      "Avancement partagé : 2 sur 3 actions faites.",
+    );
+    expect(listed.isError).toBe(false);
+    expect(await progressForSender(env.DB, id, a.id)).toMatchObject({
+      total: 3,
+      done: [1, 3],
+    });
+    // Nobody but the sender of the message reads it.
+    expect(await progressForSender(env.DB, id, b.id)).toBeNull();
+
+    const stopped = await post(
+      `/messages/${id}/avancement`,
+      { partager: "0" },
+      { cookie: b.cookie },
+    );
+    expect(stopped.status).toBe(303);
+    const hidden = await page(`/envois/${id}`, a.cookie);
+    expect(hidden.text).toContain(NO_CONSENT(b.email));
+    expect(hidden.text).not.toMatch(/\d+ sur \d+/);
+    expect(hidden.text).not.toContain("mise à jour");
+    const listedAgain = await callTool(a.token, "list_sent", {});
+    expect(sentLine(listedAgain.text, id)).not.toContain("Avancement");
+  });
+
+  it("says 0 sur n and no date when the recipient shares before ticking anything", async () => {
+    const { a, id } = await ticked("snd-zero", [], true);
+    const detail = await page(`/envois/${id}`, a.cookie);
+    expect(detail.text).toContain("0 sur 3 faites");
+    expect(detail.text).not.toContain("mise à jour");
+    expect(detail.text).toContain("1. Appeler le client : à faire");
+  });
+
+  it("keeps the progress as numbers only once the text is recalled, and under the fake clock expiry", async () => {
+    const recalledPair = await ticked("snd-recall", [2], true);
+    const recalled = await recallMessage(
+      env.DB,
+      recalledPair.id,
+      recalledPair.a.id,
+      Date.now(),
+    );
+    expect(recalled.changed).toBe(true);
+    const afterRecall = await page(
+      `/envois/${recalledPair.id}`,
+      recalledPair.a.cookie,
+    );
+    expect(afterRecall.text).toContain("1 sur 3 faites");
+    expect(afterRecall.text).toContain("Action 1 : à faire");
+    expect(afterRecall.text).toContain("Action 2 : faite");
+    expect(afterRecall.text).not.toContain("Envoyer le devis");
+    expect(afterRecall.text).not.toContain("Appeler le client");
+    // The recipient can no longer change it.
+    expect(
+      await markProgress(
+        env.DB,
+        recalledPair.id,
+        recalledPair.b.id,
+        [1],
+        Date.now(),
+      ),
+    ).toBe(false);
+
+    const expiredPair = await ticked("snd-expiry", [1, 2, 3], true);
+    const later = Date.now() + 31 * 24 * 3600 * 1000;
+    await purgeClosedMessages(env.DB, later);
+    const afterExpiry = await page(
+      `/envois/${expiredPair.id}`,
+      expiredPair.a.cookie,
+    );
+    expect(afterExpiry.text).toContain("3 sur 3 faites");
+    expect(afterExpiry.text).toContain("Action 3 : faite");
+    expect(afterExpiry.text).not.toContain("Relire");
+    const listed = await callTool(expiredPair.a.token, "list_sent", {});
+    expect(sentLine(listed.text, expiredPair.id)).toContain(
+      "Avancement partagé : 3 sur 3 actions faites.",
+    );
+  });
+
+  it("goes with the account of the recipient", async () => {
+    const { b, id } = await ticked("snd-cascade", [1], true);
+    await env.DB.prepare('DELETE FROM "user" WHERE "id" = ?1').bind(b.id).run();
+    const row = await env.DB.prepare("SELECT id FROM message WHERE id = ?1")
+      .bind(id)
+      .first();
+    expect(row).toBeNull();
+  });
+
+  it("adds nothing to a brief without actions", async () => {
+    counter += 1;
+    const { a, b } = await readerPair(`snd-plain-${counter}`);
+    const plain = await acceptedMessage(a, b);
+    const detail = await page(`/envois/${plain.id}`, a.cookie);
+    expect(detail.html).not.toContain('id="actions"');
+    expect(detail.text).not.toContain("avancement");
+    const listed = await callTool(a.token, "list_sent", {});
+    expect(listed.text).not.toContain("Avancement");
+  });
+
+  it("gives no tool a way to tick an action or to give consent", async () => {
+    counter += 1;
+    const { a } = await readerPair(`snd-tools-${counter}`);
+    const tools = (await listToolsInProcess(env, a.id)) as {
+      name: string;
+      inputSchema?: { properties?: Record<string, unknown> };
+    }[];
+    expect(tools.length).toBeGreaterThan(0);
+    const FORBIDDEN =
+      /avancement|progress|consent|cocher|tick|done|fait|partager|share_progress/i;
+    for (const tool of tools) {
+      expect(tool.name, tool.name).not.toMatch(FORBIDDEN);
+      for (const property of Object.keys(tool.inputSchema?.properties ?? {})) {
+        expect(property, `${tool.name}.${property}`).not.toMatch(FORBIDDEN);
+      }
+    }
   });
 });
