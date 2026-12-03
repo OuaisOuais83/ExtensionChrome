@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 94
+open_count: 96
 waived_count: 1
 fixed_count: 11
-total_count: 106
-last_updated: 2026-12-03T05:10:47.018Z
+total_count: 108
+last_updated: 2026-12-03T06:03:12.854Z
 ---
 
 # Broken Windows Ledger
@@ -121,6 +121,8 @@ last_updated: 2026-12-03T05:10:47.018Z
 | 104 | 10 | unrun-verify | apps/server/src/pages/listes.tsx |  | 10-12 OWNER CHECK PENDING (assistive technology): VoiceOver / TalkBack pass, keyboard only, 320 px, 200 % zoom, forced colours and both themes on /listes, /listes/:id, /briefs/nouveau, /confirmer (list and version variants), /messages/:id (version, read-once, actions and consent), /envois/:id (progress); record the findings here | open |  | 2026-12-03T03:45:54.010Z |  |
 | 105 | 10 | unrun-verify | apps/server/migrations/0017_brief_comfort.sql |  | 10-12 DEPLOY-TIME STEP (owner-run, never run by an agent): production is at migration 0016; apply 0017 remotely at the next deploy, after a D1 time-travel bookmark (wrangler d1 time-travel info, keep the bookmark), then wrangler d1 migrations apply relay-db --remote, then the public smoke (bash apps/server/scripts/smoke-local.sh against a local mirror first, node apps/server/scripts/smoke.ts --public on the host). 0017 rebuilds pending_send: do it with no held request open (the rebuild copies rows, a held request lives 30 minutes). A local wrangler D1 migrated with an earlier draft of 0017 must be reset (delete .wrangler/state/v3/d1) before smoke-local.sh | open |  | 2026-12-03T03:45:54.075Z |  |
 | 106 | 11 | unrun-verify | apps/server/src/oauth/assistant.ts |  | 11-01 OWNER CHECK PENDING (real callback host of Claude): assistantOf recognises exactly claude.ai and claude.com as Claude; confirm on a real account which host Anthropic's hosted surfaces use for https://<host>/api/mcp/auth_callback (the consent page shows it in the L'accès sera envoyé à row). If it is neither, the grant reads as other (neutral words, never a permission) and the rule needs the new exact host | open |  | 2026-12-03T05:10:47.018Z |  |
+| 107 | 11 | deviation | apps/server/src/pages/appareils.tsx |  | 11-04: a hosted grant with no stored kind (every Claude grant, since the metadata of a Claude grant never stores the kind) shows « Claude — claude.ai, Desktop ou mobile », the D172 line of kind claude, per the orchestrator carry-over (absent = claude), not byte-for-byte today's « claude.ai, Desktop ou mobile ». A local grant with no kind keeps today's « Claude Code, sur un ordinateur ». Owner to ratify. | open |  | 2026-12-03T06:03:12.748Z |  |
+| 108 | 11 | unrun-verify | apps/server/src/pages/appareils.tsx |  | 11-04 OWNER CHECK PENDING (visual): /appareils rows now carry longer surface lines in the tag (« Claude Code ou une autre application de votre ordinateur ») and, for an unknown application, a line « Nom déclaré par l'application, non vérifié »; confirm the rendering at 320 px and in both themes | open |  | 2026-12-03T06:03:12.854Z |  |
 
 ````json
 [
@@ -1499,6 +1501,32 @@ last_updated: 2026-12-03T05:10:47.018Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T05:10:47.018Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 107,
+    "kind": "deviation",
+    "phase": "11",
+    "file": "apps/server/src/pages/appareils.tsx",
+    "line": null,
+    "description": "11-04: a hosted grant with no stored kind (every Claude grant, since the metadata of a Claude grant never stores the kind) shows « Claude — claude.ai, Desktop ou mobile », the D172 line of kind claude, per the orchestrator carry-over (absent = claude), not byte-for-byte today's « claude.ai, Desktop ou mobile ». A local grant with no kind keeps today's « Claude Code, sur un ordinateur ». Owner to ratify.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T06:03:12.748Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 108,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/pages/appareils.tsx",
+    "line": null,
+    "description": "11-04 OWNER CHECK PENDING (visual): /appareils rows now carry longer surface lines in the tag (« Claude Code ou une autre application de votre ordinateur ») and, for an unknown application, a line « Nom déclaré par l'application, non vérifié »; confirm the rendering at 320 px and in both themes",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T06:03:12.854Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }
