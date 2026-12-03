@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 78
+open_count: 80
 waived_count: 1
 fixed_count: 11
-total_count: 90
-last_updated: 2026-12-03T01:55:23.399Z
+total_count: 92
+last_updated: 2026-12-03T02:18:53.482Z
 ---
 
 # Broken Windows Ledger
@@ -105,6 +105,8 @@ last_updated: 2026-12-03T01:55:23.399Z
 | 88 | 10 | deviation | apps/server/src/read/model-text.ts |  | 10-05: a read-once brief that was read says « lu par le destinataire » (not « transmis au Claude ») in list_sent and « Lu » on the sender's pages, because the single read may have been on the web; an added refusal rule read_once_size (a read-once brief whose sanitised text cannot fit one answer is refused at send time). Wording to confirm by the owner. | open |  | 2026-12-03T01:30:12.948Z |  |
 | 89 | 10 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (10-06): the owner looks at the /confirmer version variant (h1 « Confirmer cette nouvelle version ? », the lead naming the replaced version, the « Ce qui change » line diff with its + and − signs, the notices, the button « Envoyer la nouvelle version »), the « Ce brief ne peut plus partir » page and the « Version n » tag on /envois-en-attente in a real browser at 320 px and on desktop, dark and light; the added sentences (previous text gone, lead without date, cannot-leave body) are product copy. Not run: visual and wording approval are owner-only. | open |  | 2026-12-03T01:55:23.330Z |  |
 | 90 | 10 | deviation | apps/server/src/core/version.ts |  | 10-06: a new version takes the highest number of its chain plus one (a recalled version keeps its number), and the 20-version cap is tested on that number; a repeat of a version already sent is answered from its stored receipt even though its previous version is no longer the latest (replay before eligibility); a refused too-many-versions call is logged as refused_version_unavailable (no dedicated log value). Behaviour to confirm by the owner. | open |  | 2026-12-03T01:55:23.399Z |  |
+| 91 | 10 | unrun-verify | apps/server/src/pages/message.tsx |  | OWNER CHECK PENDING (10-07): the owner looks at the recipient pages of a version in a real browser at 320 px and on desktop, dark and light: the decision page of a version (h1 « Nouvelle version d'un brief », lead, « Ce qui change » line diff with its + and − signs, info Alert, « Refuser cette version » before « Accepter cette version »), an earlier version superseded by an open one (info Alert « Une version plus récente de ce brief existe. », link, no accept form), the « Version remplacée » page, the reading page of an accepted version (fact « Version », erasure sentence), and on the sender side the « Version n » and « Remplacée » tags of /envois and the facts of /envois/<id> (« Version précédente », « Texte effacé le … »). The sentences added beyond the UI-SPEC (diff label with the version numbers, lead without a date, thread heading « Fil de ce brief ») are product copy. Not run: visual and wording approval are owner-only. | open |  | 2026-12-03T02:18:53.412Z |  |
+| 92 | 10 | deviation | apps/server/src/core/messages.ts |  | 10-07: an earlier version is tagged « Remplacée » in the recipient's inbox as soon as a newer one is open (not only once erased), so that it is never listed as awaiting a decision; the recipient's decision page of a version shows the diff (a few lines of the new text) before the decision, as D155 asks, which is the one place a text appears before acceptance; recall of an earlier version whose text an acceptance erased is refused (nothing left to take back). Behaviour to confirm by the owner. | open |  | 2026-12-03T02:18:53.482Z |  |
 
 ````json
 [
@@ -1275,6 +1277,32 @@ last_updated: 2026-12-03T01:55:23.399Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T01:55:23.399Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 91,
+    "kind": "unrun-verify",
+    "phase": "10",
+    "file": "apps/server/src/pages/message.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (10-07): the owner looks at the recipient pages of a version in a real browser at 320 px and on desktop, dark and light: the decision page of a version (h1 « Nouvelle version d'un brief », lead, « Ce qui change » line diff with its + and − signs, info Alert, « Refuser cette version » before « Accepter cette version »), an earlier version superseded by an open one (info Alert « Une version plus récente de ce brief existe. », link, no accept form), the « Version remplacée » page, the reading page of an accepted version (fact « Version », erasure sentence), and on the sender side the « Version n » and « Remplacée » tags of /envois and the facts of /envois/<id> (« Version précédente », « Texte effacé le … »). The sentences added beyond the UI-SPEC (diff label with the version numbers, lead without a date, thread heading « Fil de ce brief ») are product copy. Not run: visual and wording approval are owner-only.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T02:18:53.412Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 92,
+    "kind": "deviation",
+    "phase": "10",
+    "file": "apps/server/src/core/messages.ts",
+    "line": null,
+    "description": "10-07: an earlier version is tagged « Remplacée » in the recipient's inbox as soon as a newer one is open (not only once erased), so that it is never listed as awaiting a decision; the recipient's decision page of a version shows the diff (a few lines of the new text) before the decision, as D155 asks, which is the one place a text appears before acceptance; recall of an earlier version whose text an acceptance erased is refused (nothing left to take back). Behaviour to confirm by the owner.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T02:18:53.482Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

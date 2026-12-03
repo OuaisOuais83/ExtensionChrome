@@ -116,14 +116,14 @@ Détail complet : `milestones/v1.0-ROADMAP.md` ; exigences : `milestones/v1.0-RE
   4. Un brief « lecture unique » est annoncé comme tel avant l'envoi et avant la lecture, puis son contenu est effacé et illisible partout (web et Claude) après la première lecture.
   5. Léa choisit un modèle (passation de dossier, brief freelance, intégration) sur le web ou dans Claude, et le brief envoyé suit sa structure.
 **Owner-dependent**: aucun compte externe ; le porteur valide le texte des trois modèles.
-**Plans:** 6/12 plans executed (strictly sequential waves 1-12)
+**Plans:** 7/12 plans executed (strictly sequential waves 1-12)
 - [x] 10-01-PLAN.md — Wave 0 : interfaces prouvées, modèle partagé (actions et forme canonique v4, modèles, noms de liste), journal
 - [x] 10-02-PLAN.md — Migration 0017 (listes, colonnes de message, reconstruction de pending_send) et nouveaux plafonds
 - [x] 10-03-PLAN.md — Options d'un brief dans le cœur d'envoi (préparer, écrire, retenir, ouvrir, confirmer)
 - [x] 10-04-PLAN.md — Traceur : options de `send_message`, outil `get_brief_template`, golden, mentions sur `/confirmer` et chez le destinataire
 - [x] 10-05-PLAN.md — Lecture unique : lecture par Claude et sur le web, effacement, vues, rappel et expiration
 - [x] 10-06-PLAN.md — Versions côté expéditeur : `prepareVersion`, outil `send_brief_version`, `/confirmer` avec différences
-- [ ] 10-07-PLAN.md — Versions côté destinataire : différences avant décision, acceptation qui efface les anciennes, seule la dernière version lue par Claude
+- [x] 10-07-PLAN.md — Versions côté destinataire : différences avant décision, acceptation qui efface les anciennes, seule la dernière version lue par Claude
 - [ ] 10-08-PLAN.md — Listes d'envoi sur le web (`/listes`, membres, renommer, supprimer)
 - [ ] 10-09-PLAN.md — Envoi à une liste : outil `send_to_list` toujours retenu, confirmation avec les membres, un message par membre sous les plafonds
 - [ ] 10-10-PLAN.md — Suivi des actions et accord du destinataire (web seulement), vue de l'expéditeur sous accord
@@ -272,7 +272,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14 → 
 |-------|-----------|----------------|--------|-----------|
 | 8. Réponse en retour et boutons Copier | v2.0 | 8/8 | In Progress | - |
 | 9. Partage de skills, tranche A | v2.0 | 10/10 | In Progress | - |
-| 10. Confort des briefs | v2.0 | 6/12 | In Progress | - |
+| 10. Confort des briefs | v2.0 | 7/12 | In Progress | - |
 | 11. Autres IA | v2.0 | 0/TBD | Not started | - |
 | 12. Espace équipe | v2.0 | 0/TBD | Not started | - |
 | 13. Fichiers | v2.0 | 0/TBD | Not started | - |
