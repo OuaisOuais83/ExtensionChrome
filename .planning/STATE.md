@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 10
 current_phase_name: Confort des briefs
 status: executing
-stopped_at: Completed 10-01-PLAN.md
-last_updated: "2026-12-03T00:06:18.903Z"
+stopped_at: Completed 10-02-PLAN.md
+last_updated: "2026-12-03T00:26:35.100Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: 08928c95c5504452d275c163651ae89171564e63
+state_head: 95e934087474d694e780b670ee7dcc8bdd258a7e
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 30
-  completed_plans: 19
+  completed_plans: 20
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 10 (Confort des briefs) — EXECUTING
-Plan: 2 of 12
+Plan: 3 of 12
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 10 execution started
 
@@ -77,6 +77,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 9 P09 | 40min | 2 tasks | 22 files |
 | Phase 09 P10 | 27 min | 2 tasks | 6 files |
 | Phase 10 P01 | 10 min | 2 tasks | 10 files |
+| Phase 10 P02 | 20min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -133,6 +134,7 @@ Recent decisions affecting current work:
 - [Phase 10 planning 2026-12-02, orchestrator F1-F14 + delegate G1-G36, see phases/10-*/10-CONTEXT.md]: versions = new messages in the same thread through a new egress tool `send_brief_version` (after-read, fixed recipient, previous re-checked in the INSERT), recipient sees a line diff (SkillDiff reused) before deciding, only the latest open version reaches Claude (one `latestOpenClause` in markTransmitted, accept, list_inbox, open_message, AWAITING_DECISION), earlier texts erased in the batch that accepts a newer version; lists = `send_list` / `send_list_member` (confirmed contacts, 20 lists, 10 members), never shown to Claude or members, new egress tool `send_to_list` holdPolicy always, `/confirmer` list variant shows every member's verified address with a members digest re-checked at POST, capacity pre-check, claim then one `admitAndCommit` per member (`message.list_send_id`); actions = content (canonical v4 « brief avec actions », 10 × 300 code points) + bitmask columns, progress and consent web-only, sender sees progress only under consent; read-once = column, consumed by one conditional UPDATE that erases ciphertext and wraps (`read_at IS NULL`), web read by POST only (no-store), sender never re-reads, recall/expiry/reminders unchanged, forbidden with actions, versions, replies, skills, invitations; templates = three server-defined heading sets checked at the start of lines, `send_message` optional `template` / `read_once` / `actions`, read-only tool `get_brief_template`; web composer `/briefs/nouveau` always ends on `/confirmer`; migration 0017 rebuilds pending_send (canon_v 4, list rows); no nav item, no notification kind, no CSS class, no npm dependency.
 - [Phase 10 planning 2026-12-02, process]: no Agent tool in this session; research (light), UI-SPEC (D151-D168, P85-P98) with inline UI check, 12 plans and plan check done inline by the planning delegate; plan-structure checker green on all 12 plans after two R1 fixes (an exact count, a « = 4 » inside a grep pattern) and one planner-discipline allow marker; command-path and failure-direction checks ok; every plan lists the existing tests it turns red (tools, migrations, schema DDL, hold-policy maps, LIMITS, copy-csp rows, log samples, /securite sequence, goldens) with a grep-before-RED rule (lesson of phases 8 and 9).
 - [Phase 10]: 10-01: canonical v4 appends « ## Actions à suivre » and numbered lines to the v1 text (v1 byte-identical without actions); template headings are line-anchored (leading spaces, one « - », any case after NFC, space/U+00A0/U+202F/none before the colon, typographic apostrophe tolerated); list names stored trimmed and keyed by NFC lower-case collapsed form; log seam closed for versions, lists, read-once and progress
+- [Phase 10]: 10-02: pending_send.list_id and supersedes_id carry no foreign key; send_list_member.contact_id cascades with the contact row and is indexed
 
 ### Pending Todos
 
@@ -165,8 +167,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T00:06:18.569Z
-Stopped at: Completed 10-01-PLAN.md
+Last session: 2026-12-03T00:26:34.827Z
+Stopped at: Completed 10-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
