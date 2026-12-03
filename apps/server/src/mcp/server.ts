@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import type { AccountProps } from "../auth/account.ts";
 import type { RelayToolContext } from "./register.ts";
 import { registerFindContactsTool } from "./tools/find-contacts.ts";
+import { registerGetBriefTemplateTool } from "./tools/get-brief-template.ts";
 import { registerImageProbeTool } from "./tools/image-probe.ts";
 import { registerListInboxTool } from "./tools/list-inbox.ts";
 import { registerListSentTool } from "./tools/list-sent.ts";
@@ -59,6 +60,7 @@ export function buildMcpServer({
   registerPingTool(server, ctx);
   registerWhoamiTool(server, ctx);
   registerFindContactsTool(server, ctx);
+  registerGetBriefTemplateTool(server, ctx);
   registerSendMessageTool(server, ctx);
   registerReplyToMessageTool(server, ctx);
   registerShareSkillTool(server, ctx);

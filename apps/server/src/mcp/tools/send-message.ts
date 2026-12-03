@@ -7,6 +7,8 @@ import {
   briefDigest,
   CANON_VERSION,
   canonicalBriefMarkdown,
+  TEMPLATE_IDS,
+  type TemplateId,
   validateBrief,
 } from "@relay/shared";
 import { z } from "zod";
@@ -43,7 +45,12 @@ import {
 } from "../../core/policy/limits.ts";
 import { dispatchArrivalPush } from "../../core/push.ts";
 import { MAX_CANDIDATES, safeLabel } from "../../core/resolve-contact.ts";
-import { prepareSend, type SendResult } from "../../core/send-message.ts";
+import {
+  type BriefOptions,
+  type PreparedSend,
+  prepareSend,
+  type SendResult,
+} from "../../core/send-message.ts";
 import { logEvent } from "../../log.ts";
 import { safeDisplayName } from "../../read/display-name.ts";
 import {
@@ -63,8 +70,13 @@ import {
   clockUtc,
   contactCandidateLine,
   holdRefusalText,
+  OPTION_FOR_CONTACT_ONLY_TEXT,
+  optionRefusalText,
   pendingResultLines,
   pendingResultText,
+  RECEIPT_READ_ONCE_LINE,
+  receiptActionsLine,
+  receiptTemplateLine,
 } from "../../read/model-text.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
 import {
@@ -90,6 +102,30 @@ const SendMessageInputSchema = z.object({
   idempotency_key: z
     .string()
     .regex(/^[A-Za-z0-9_-]{8,64}$/)
+    .optional(),
+  // Phase 10 (plan 10-04, 10-UI-SPEC « Model-facing text »): three optional properties, additive.
+  // The service checks the rules (the template headings, the action list, read once with actions)
+  // and refuses with a sentence that names the rule; these bounds are coarse guards only: an action
+  // of 300 code points is at most 600 UTF-16 units.
+  template: z
+    .enum(TEMPLATE_IDS)
+    .describe(
+      "Identifiant d'un modèle de brief : passation, freelance ou integration. Les rubriques du modèle doivent ouvrir une ligne de chaque champ.",
+    )
+    .optional(),
+  read_once: z
+    .boolean()
+    .describe(
+      "Brief à lecture unique : son texte est effacé après la première lecture par le destinataire, sur le site ou par son Claude. L'expéditeur ne peut pas le relire.",
+    )
+    .optional(),
+  actions: z
+    .array(z.string().max(600))
+    .min(1)
+    .max(10)
+    .describe(
+      "Actions à suivre, une par élément, 10 au plus, 300 caractères chacune. Le destinataire peut les cocher sur le site et choisit seul s'il partage l'avancement.",
+    )
     .optional(),
 });
 
@@ -196,10 +232,57 @@ function briefRefusalText(refusal: BriefRefusal): string {
   return `Brief refusé : le champ ${label} ${reasons[refusal.reason]}. Rien n'a été envoyé.`;
 }
 
+// What the receipt says about the options of the brief (plan 10-04): the stored options of the
+// prepared send, which a repeat of the same call shares (the options are part of the derived id).
+interface ShownOptions {
+  readOnce: boolean;
+  template: TemplateId | null;
+  actionCount: number;
+}
+
+function shownOptions(prepared: PreparedSend): ShownOptions {
+  const { content } = prepared;
+  return {
+    readOnce: prepared.options.readOnce,
+    template: prepared.options.template,
+    actionCount:
+      content.kind === "brief" && content.actions ? content.actions.length : 0,
+  };
+}
+
+// The receipt lines of the options, in the order of the UI-SPEC: nothing for a plain brief.
+function optionLines(shown: ShownOptions | undefined): string {
+  if (shown === undefined) {
+    return "";
+  }
+  const lines: string[] = [];
+  if (shown.readOnce) {
+    lines.push(RECEIPT_READ_ONCE_LINE);
+  }
+  if (shown.template !== null) {
+    lines.push(receiptTemplateLine(shown.template));
+  }
+  if (shown.actionCount > 0) {
+    lines.push(receiptActionsLine(shown.actionCount));
+  }
+  return lines.map((line) => ` ${line}`).join("");
+}
+
 // The answer to a send use case result, with its log lines. Shared by the refusals of the prepare
-// step and by the commit and replay steps, so a wording or a log line exists once.
-function renderSendResult(result: SendResult, ctx: RelayToolContext): ToolStep {
+// step and by the commit and replay steps, so a wording or a log line exists once. `shown` carries
+// the options the receipt names (a refusal of an option names the template the sender gave).
+function renderSendResult(
+  result: SendResult,
+  ctx: RelayToolContext,
+  shown?: ShownOptions,
+): ToolStep {
   if (!result.ok) {
+    if (result.reason === "invalid_option") {
+      logEvent({ event: "message_send", sendOutcome: "refused_option" });
+      return refusal(
+        optionRefusalText(result.refusal, shown?.template ?? null),
+      );
+    }
     if (result.reason === "invalid") {
       logEvent({ event: "message_send", sendOutcome: "refused_invalid" });
       return refusal(briefRefusalText(result.refusal));
@@ -266,8 +349,8 @@ function renderSendResult(result: SendResult, ctx: RelayToolContext): ToolStep {
   const count = `Envois effectués : ${fmt(receipt.sendsTotal)}.`;
   const sentence =
     result.status === "duplicate"
-      ? `Brief déjà envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}`
-      : `Brief envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}`;
+      ? `Brief déjà envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}${optionLines(shown)}`
+      : `Brief envoyé à ${receipt.recipient.email} — identifiant ${receipt.messageId}, ${receipt.sizeChars} caractères, empreinte SHA-256 ${receipt.sha256}. ${count}${optionLines(shown)}`;
   return {
     outcome: result.status === "duplicate" ? "replayed" : "ok",
     result: {
@@ -312,6 +395,7 @@ async function addressStep(
   account: { userId: string; name: string; email: string },
   typed: string,
   brief: Brief,
+  hasOptions: boolean,
 ): Promise<ToolStep> {
   const { env } = ctx;
   if (!invitationsOpen(env)) {
@@ -319,6 +403,13 @@ async function addressStep(
     return refusal(
       invitationsClosedText(env.PRODUCT_NAME, env.PUBLIC_BASE_URL),
     );
+  }
+  // A template, read once or actions apply to a confirmed contact only (plan 10-04, T-10-14): the
+  // invitation envelope of phase 6 carries none of them. Refused before anything is created, held
+  // or looked up, tainted or not.
+  if (hasOptions) {
+    logEvent({ event: "message_send", sendOutcome: "refused_option" });
+    return refusal(OPTION_FOR_CONTACT_ONLY_TEXT);
   }
   const address = isAcceptableAddress(typed);
   if (address === null) {
@@ -694,11 +785,26 @@ export function registerSendMessageTool(
           ? args.to_email
           : undefined;
       const recipient = typedAddress ?? args.to;
+      // The options of the brief (phase 10): absent means the phase-3 brief, byte for byte.
+      const options: BriefOptions = {
+        readOnce: args.read_once === true,
+        template: args.template ?? null,
+      };
+      const hasOptions =
+        options.readOnce ||
+        options.template !== null ||
+        args.actions !== undefined;
       let prepared: Awaited<ReturnType<typeof prepareSend>>;
       try {
         prepared = await prepareSend(
           { db: env.DB, ring, senderId: account.userId },
-          { to: recipient, brief, idempotencyKey: args.idempotency_key },
+          {
+            to: recipient,
+            brief,
+            ...(args.actions === undefined ? {} : { actions: args.actions }),
+            options,
+            idempotencyKey: args.idempotency_key,
+          },
         );
       } catch {
         // Never echoed: an internal error can carry request data.
@@ -719,6 +825,7 @@ export function registerSendMessageTool(
                 account,
                 typedAddress ?? args.to,
                 checked.brief,
+                hasOptions,
               ),
             };
           } catch {
@@ -727,7 +834,13 @@ export function registerSendMessageTool(
             return { refusal: refusal(SEND_FAILED_TEXT, "failed") };
           }
         }
-        return { refusal: renderSendResult(prepared, ctx) };
+        return {
+          refusal: renderSendResult(prepared, ctx, {
+            readOnce: options.readOnce,
+            template: options.template,
+            actionCount: 0,
+          }),
+        };
       }
       return { ready: { prepared: prepared.prepared, ring } };
     },
@@ -746,6 +859,7 @@ export function registerSendMessageTool(
       return renderSendResult(
         { ok: true, status: "duplicate", receipt: existing, notification },
         ctx,
+        shownOptions(ready.prepared),
       ).result;
     },
 
@@ -808,7 +922,11 @@ export function registerSendMessageTool(
           "limited",
         );
       }
-      return renderSendResult(outcome.result, ctx);
+      return renderSendResult(
+        outcome.result,
+        ctx,
+        shownOptions(ready.prepared),
+      );
     },
   });
 }

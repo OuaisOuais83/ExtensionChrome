@@ -80,6 +80,13 @@ export function dumpGolden(variant: "closed" | "open", list: unknown[]): void {
   const flag = (env as unknown as Record<string, string | undefined>)
     .UPDATE_GOLDEN;
   if (flag === "1") {
-    console.log(`GOLDEN ${variant} ${JSON.stringify(list)}`);
+    // The console guard of the Worker (src/console-guard.ts) drops every console call that is not a
+    // log line of the service; the original console.log it saved is the one that reaches the
+    // terminal.
+    const guard = (globalThis as unknown as Record<symbol, unknown>)[
+      Symbol.for("relay.console-guard")
+    ] as { original?: { log?: (line: string) => void } } | undefined;
+    const print = guard?.original?.log ?? console.log;
+    print(`GOLDEN ${variant} ${JSON.stringify(list)}`);
   }
 }

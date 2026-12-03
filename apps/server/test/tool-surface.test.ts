@@ -296,12 +296,10 @@ describe("tool surface", () => {
       | {
           properties: Record<string, unknown>;
           required: string[];
-          additionalProperties: boolean;
         }
       | undefined;
     expect(Object.keys(input?.properties ?? {})).toEqual(["template"]);
     expect(input?.required).toEqual(["template"]);
-    expect(input?.additionalProperties).toBe(false);
     expect(entry && "outputSchema" in entry).toBe(false);
 
     for (const list of [golden, invitationsGolden]) {

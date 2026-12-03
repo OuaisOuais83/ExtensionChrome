@@ -59,6 +59,30 @@
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,
+      "title": "Lire la structure d'un modèle de brief"
+    },
+    "description": "Renvoie la structure d'un modèle de brief proposé par le service (passation de dossier, brief freelance, intégration) : pour chaque champ, les rubriques attendues. Un brief envoyé avec ce modèle doit commencer une ligne de chaque champ par ses rubriques.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "template": {
+          "description": "Identifiant du modèle : passation, freelance ou integration.",
+          "enum": ["passation", "freelance", "integration"],
+          "type": "string"
+        }
+      },
+      "required": ["template"],
+      "type": "object"
+    },
+    "name": "get_brief_template",
+    "title": "Lire la structure d'un modèle de brief"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
       "title": "Lister les messages reçus"
     },
     "description": "Liste les messages reçus par l'utilisateur : identifiant, expéditeur vérifié, date, taille et état. Ne renvoie ni titre ni texte de message.",
@@ -263,6 +287,16 @@
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "actions": {
+          "description": "Actions à suivre, une par élément, 10 au plus, 300 caractères chacune. Le destinataire peut les cocher sur le site et choisit seul s'il partage l'avancement.",
+          "items": {
+            "maxLength": 600,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
         "constraints": {
           "maxLength": 6000,
           "type": "string"
@@ -285,6 +319,15 @@
         },
         "open_questions": {
           "maxLength": 6000,
+          "type": "string"
+        },
+        "read_once": {
+          "description": "Brief à lecture unique : son texte est effacé après la première lecture par le destinataire, sur le site ou par son Claude. L'expéditeur ne peut pas le relire.",
+          "type": "boolean"
+        },
+        "template": {
+          "description": "Identifiant d'un modèle de brief : passation, freelance ou integration. Les rubriques du modèle doivent ouvrir une ligne de chaque champ.",
+          "enum": ["passation", "freelance", "integration"],
           "type": "string"
         },
         "title": {

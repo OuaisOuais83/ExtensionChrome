@@ -7,13 +7,19 @@
 // tool name, at most one URL and it is always ours.
 
 import {
+  ACTION_LIMITS,
+  BRIEF_FIELD_LABELS,
+  BRIEF_TEMPLATES,
   REPLY_LIMITS,
   type ReplyRefusal,
   type SkillRefusal,
+  TEMPLATE_FIELDS,
+  type TemplateId,
 } from "@relay/shared";
 import type { InvitationState } from "../core/invite/state.ts";
 import type { HoldRefused } from "../core/policy/egress.ts";
 import { CAP_NUMBER, type CapCode, LIMITS } from "../core/policy/limits.ts";
+import type { OptionRefusal } from "../core/send-message.ts";
 import type { SentRow } from "../core/sent.ts";
 import { safeDisplayName } from "./display-name.ts";
 import { pageCount } from "./paginate.ts";
@@ -787,4 +793,87 @@ export function capText(
 // of the call is echoed.
 export function callRefusedText(retryInSeconds: number): string {
   return `Appel refusé (limite_appels) : trop d'appels en une minute. Nouvel appel possible dans ${retryInSeconds} secondes.`;
+}
+
+// Plan 10-04 (10-UI-SPEC « Model-facing text » of get_brief_template and of the send_message
+// options). Server text only: the label, the guidance and the headings of a template are written
+// by the service (packages/shared/src/brief-templates.ts), never by a sender.
+//
+// The answer of get_brief_template: the label line, one line per body field (its guidance and its
+// headings, each shown between guillemets with its colon, as the server expects to find it at the
+// start of a line), then the closing line. No Markdown, no imperative, no tool name.
+export function templateAnswerText(id: TemplateId): string {
+  const template = BRIEF_TEMPLATES[id];
+  const lines = [`Modèle ${template.label} : rubriques attendues par champ.`];
+  for (const field of TEMPLATE_FIELDS) {
+    const spec = template.fields[field];
+    const name = BRIEF_FIELD_LABELS[field];
+    const label = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+    const headings =
+      spec.headings.length === 0
+        ? "Aucune rubrique imposée."
+        : `Rubriques : ${spec.headings.map((heading) => `« ${heading} »`).join(" ; ")}.`;
+    const guidance = spec.guidance === undefined ? "" : ` ${spec.guidance}`;
+    lines.push(`${label} :${guidance} ${headings}`);
+  }
+  lines.push(
+    "Le service vérifie la présence de ces rubriques au début d'une ligne de chaque champ.",
+  );
+  return lines.join("\n");
+}
+
+// The refusal of an option of a brief (template, actions, read once with actions). It names the
+// rule and, for fixed server text, the template, the field and the heading, or the number of an
+// action: never a submitted value (threat T-10-02). `template` is the identifier the sender gave.
+export function optionRefusalText(
+  refusal: OptionRefusal,
+  template: TemplateId | null,
+): string {
+  return `Brief refusé : ${optionRuleSentence(refusal, template)} ${REPLY_NOT_SENT}`;
+}
+
+function optionRuleSentence(
+  refusal: OptionRefusal,
+  template: TemplateId | null,
+): string {
+  if (refusal.rule === "read_once_actions") {
+    return "un brief à lecture unique ne peut pas avoir d'actions à suivre.";
+  }
+  if (refusal.rule === "template") {
+    if (refusal.field === "template" || template === null) {
+      return "ce modèle n'existe pas.";
+    }
+    return `le modèle ${BRIEF_TEMPLATES[template].label} attend la rubrique « ${refusal.heading} » au début d'une ligne du champ ${BRIEF_FIELD_LABELS[refusal.field]}.`;
+  }
+  const item = refusal.item ?? 0;
+  switch (refusal.actionRule) {
+    case "too_many":
+      return `${ACTION_LIMITS.items.max} actions au plus.`;
+    case "empty":
+      return `l'action ${item} est vide.`;
+    case "too_long":
+      return `l'action ${item} dépasse ${ACTION_LIMITS.item.max} caractères.`;
+    case "multiline":
+      return `l'action ${item} doit tenir sur une ligne.`;
+    case "control_character":
+      return `l'action ${item} contient un caractère de contrôle.`;
+    case "malformed_unicode":
+      return `l'action ${item} contient un caractère Unicode invalide.`;
+  }
+}
+
+// An option with the address of someone who is not a contact (the invitation path): the template,
+// read once and the actions apply to a confirmed contact only. Nothing is created.
+export const OPTION_FOR_CONTACT_ONLY_TEXT = `Brief refusé : le modèle, la lecture unique et les actions s'appliquent seulement à un contact confirmé. ${REPLY_NOT_SENT}`;
+
+// The lines the send receipt gains when the stored brief has an option.
+export const RECEIPT_READ_ONCE_LINE =
+  "Lecture unique : le texte sera effacé après la première lecture.";
+
+export function receiptTemplateLine(id: TemplateId): string {
+  return `Modèle : ${BRIEF_TEMPLATES[id].label}.`;
+}
+
+export function receiptActionsLine(count: number): string {
+  return `Actions à suivre : ${count}.`;
 }
