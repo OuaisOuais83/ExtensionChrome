@@ -16,6 +16,7 @@ import {
   type PreparedSend,
   prepareSend,
 } from "../../src/core/send-message.ts";
+import { type VersionInput, prepareVersion } from "../../src/core/version.ts";
 import type { ClaudeAccount } from "./phase3.ts";
 import { readerPair } from "./phase4.ts";
 import { ringOf } from "./phase8.ts";
@@ -160,6 +161,49 @@ export function pendingOptionsRow(id: string): Promise<{
 } | null> {
   return env.DB.prepare(
     "SELECT read_once, template, canon_v, status FROM pending_send WHERE id = ?1",
+  )
+    .bind(id)
+    .first();
+}
+
+// A version that left (plan 10-06): `from` makes a new version of the brief `previousId` through the
+// real prepare and commit of the core, nothing held. Throws on a refusal so that a suite never goes
+// on with a version that did not leave.
+export async function committedVersion(
+  from: ClaudeAccount,
+  previousId: string,
+  brief: Brief,
+  extra: Omit<VersionInput, "previousId" | "brief"> = {},
+): Promise<{ prepared: PreparedSend; messageId: string; sha256: string }> {
+  const deps = { db: env.DB, ring: await ringOf(), senderId: from.id };
+  const result = await prepareVersion(deps, { previousId, brief, ...extra });
+  if (!result.ok) {
+    throw new Error(`prepareVersion refused: ${result.reason}`);
+  }
+  const sent = await commitSend(deps, result.prepared);
+  if (!sent.ok) {
+    throw new Error(`commitSend refused: ${sent.reason}`);
+  }
+  return {
+    prepared: result.prepared,
+    messageId: result.prepared.messageId,
+    sha256: result.prepared.digest.sha256,
+  };
+}
+
+// The version columns of a stored message, as D1 holds them.
+export function versionRow(id: string): Promise<{
+  version_of: string | null;
+  version_no: number | null;
+  thread_id: string | null;
+  reply_to_id: string | null;
+  superseded_at: number | null;
+  canon_v: number;
+  recipient_id: string;
+} | null> {
+  return env.DB.prepare(
+    `SELECT version_of, version_no, thread_id, reply_to_id, superseded_at, canon_v, recipient_id
+       FROM message WHERE id = ?1`,
   )
     .bind(id)
     .first();
