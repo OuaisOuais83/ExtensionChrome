@@ -513,6 +513,32 @@ describe("the « Être prévenu d'un nouveau message » section", () => {
     expect(section).not.toContain('"mcp__hopbrief__share_skill"</code>');
   });
 
+  // Plan 10-12 (G33, T-10-59): the version tool and the list tool also send in the person's name, so
+  // they get the same refusal in the connector settings and in the Claude Code rule list; the
+  // read-only template tool is in neither refusal, and no egress tool is ever offered as a rule to copy.
+  it("refuses « Toujours autoriser » for the version tool and the list tool, in the connector settings and in Claude Code, and leaves the template tool out", async () => {
+    const { text } = await page("/installer");
+    const section = sectionOf(text);
+    expect(section).toContain(
+      "Même consigne pour l'outil « Envoyer une nouvelle version d'un brief » : ne choisissez jamais « Toujours autoriser », pour que chaque nouvelle version envoyée en votre nom reste validée par vous.",
+    );
+    expect(section).toContain(
+      "Même consigne pour l'outil « Envoyer un brief à une liste » : ne choisissez jamais « Toujours autoriser », pour qu'aucun brief ne parte à plusieurs personnes en votre nom sans votre confirmation.",
+    );
+    expect(section).toContain(
+      "N'ajoutez pas non plus l'outil de nouvelle version « mcp__hopbrief__send_brief_version » : Claude Code doit aussi vous demander avant chaque nouvelle version.",
+    );
+    expect(section).toContain(
+      "N'ajoutez pas non plus l'outil d'envoi à une liste « mcp__hopbrief__send_to_list » : Claude Code doit aussi vous demander avant chaque envoi à une liste.",
+    );
+    for (const tool of ["send_brief_version", "send_to_list"]) {
+      expect(section).not.toContain(`"mcp__hopbrief__${tool}"</code>`);
+    }
+    // The read-only template tool is neither refused nor a rule to copy.
+    expect(section).not.toContain("Lire la structure d'un modèle de brief");
+    expect(section).not.toContain("get_brief_template");
+  });
+
   it("holds the Claude Code disclosure with the memory file, the allow rule and the stop sentence", async () => {
     const { text } = await page("/installer");
     const section = sectionOf(text);

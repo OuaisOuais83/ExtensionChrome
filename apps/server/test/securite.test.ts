@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
+import { ACTION_LIMITS, CONFIDENTIALITY_STATEMENT_FR } from "@relay/shared";
 import { describe, expect, it } from "vitest";
 import { INVITE_LIMITS } from "../src/core/invite/config.ts";
 import {
@@ -143,6 +143,26 @@ const SKILLS = [
   `L'intégrité est attestée par ${env.PRODUCT_NAME}, elle n'est pas signée par l'expéditeur : l'empreinte SHA-256 est calculée par le service, et le même fichier se retrouve dans le .zip. Une signature de l'expéditeur n'existe pas encore.`,
 ];
 
+// The section « Versions, listes, actions et lecture unique » (plan 10-12, decision G32), exact text
+// after fr(). Every sentence describes a mechanism phase 10 delivers, in the present tense, or a limit
+// it cannot remove: the erasure of earlier versions at the recipient's acceptance, the lists that no
+// tool returns to Claude and no member sees, the progress shown only under a consent that can be
+// withdrawn, and read-once with what it does not cover (a screenshot, a copy, Claude's own
+// conversation, an answer that never arrived).
+const BRIEF_COMFORT_TITLE = "Versions, listes, actions et lecture unique";
+const BRIEF_COMFORT_LEAD_LIMITS = "Ce que la lecture unique ne couvre pas :";
+const BRIEF_COMFORT = [
+  "Un expéditeur peut remplacer un brief par une nouvelle version, l'envoyer à une liste de ses contacts, y joindre des actions à suivre ou le marquer à lecture unique. Rien de cela n'est automatique : chaque option s'affiche sur la page de décision avant que vous acceptiez le message.",
+  `Quand vous acceptez une nouvelle version d'un brief, le texte des versions précédentes est effacé de ${env.PRODUCT_NAME}, avec ses clés, et votre Claude ne lit plus que la dernière version. Un expéditeur qui envoie une version n'efface rien : seule votre acceptation efface. Un texte déjà affiché, copié, téléchargé ou lu par votre Claude reste là où il se trouve.`,
+  "Une liste d'envoi regroupe des contacts confirmés de l'expéditeur et se gère sur le web. Un brief envoyé à une liste part en un message séparé par membre : aucun membre ne voit les autres membres ni le nom de la liste. Chaque envoi à une liste est confirmé par l'expéditeur sur une page web qui montre l'adresse vérifiée de chaque destinataire, même sans lecture préalable ; aucun outil du service ne peut donner cette confirmation.",
+  "Aucun outil du service ne renvoie à votre Claude le nom d'une liste ni la liste de ses membres : il désigne la liste par le nom que vous lui avez donné, et le service lui répond par un nombre de membres et un lien de confirmation. Une fois envoyés, les messages figurent dans le suivi de vos envois comme les autres, avec la mention « Envoyé via une liste ».",
+  `Un brief peut contenir jusqu'à ${ACTION_LIMITS.items.max} actions à suivre. Le destinataire les coche sur le web ; votre Claude ne peut ni les cocher ni partager l'avancement. L'expéditeur ne voit l'avancement que si le destinataire a choisi de le partager, et ce choix se retire à tout moment : l'expéditeur ne voit alors plus rien de l'avancement, pas même un nombre. Même sans partage, les cases cochées sont enregistrées dans le compte du destinataire, sans le texte des actions.`,
+  `Un brief à lecture unique est effacé de ${env.PRODUCT_NAME} dès sa première lecture, sur le web ou par votre Claude : ni le destinataire ni l'expéditeur ne peuvent le rouvrir, et l'expéditeur ne voit jamais son texte, ni avant ni après. Tant qu'il n'est pas lu, l'expéditeur peut le rappeler et il expire comme un autre message.`,
+  BRIEF_COMFORT_LEAD_LIMITS,
+  `Ce qui a été lu reste là où il a été affiché : une capture d'écran, un texte copié ou la conversation de votre Claude gardent ce qui a été lu. ${env.PRODUCT_NAME} n'efface que sa propre copie.`,
+  "Une réponse perdue ne peut pas être relue : si la page se ferme, si la connexion coupe ou si la conversation de votre Claude s'interrompt après la lecture, le texte est déjà effacé et personne ne peut le relire. Choisissez le moment de la lecture.",
+];
+
 // A text node as nodesOf reads it: the product name replaced.
 function masked(text: string): string {
   return text.replaceAll(env.PRODUCT_NAME, "{PRODUCT_NAME}");
@@ -161,6 +181,7 @@ const H2_SEQUENCE = [
   SUIVI_TITLE,
   INVITATIONS_TITLE,
   SKILLS_TITLE,
+  BRIEF_COMFORT_TITLE,
   "Où sont vos données",
   "Notifications du navigateur",
   "Qui sommes-nous",
@@ -300,10 +321,12 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
       SUIVI_TITLE,
       INVITATIONS_TITLE,
       SKILLS_TITLE,
+      BRIEF_COMFORT_TITLE,
       ...CONSERVATION,
       ...SUIVI,
       ...INVITATIONS.map(flatten).map(masked),
       ...SKILLS.map(flatten).map(masked),
+      ...BRIEF_COMFORT.map(flatten).map(masked),
     ]);
     const actual = nodesOf(html).filter(
       (node) =>
@@ -636,7 +659,7 @@ describe.each(["/securite", "/security"])(
       paragraphs: string[];
     }> {
       const { html } = await getPage(path);
-      const part = sectionsHtml(html, SKILLS_TITLE, "Où sont vos données");
+      const part = sectionsHtml(html, SKILLS_TITLE, BRIEF_COMFORT_TITLE);
       return {
         html,
         flat: flatten(decodeEntities(part)),
@@ -646,14 +669,14 @@ describe.each(["/securite", "/security"])(
       };
     }
 
-    it("is an h2 with the id skills, after the invitations and before « Où sont vos données »", async () => {
+    it("is an h2 with the id skills, after the invitations and before « Versions, listes, actions et lecture unique »", async () => {
       const { html } = await getPage(path);
       expect(html).toContain('<h2 id="skills">Skills reçues</h2>');
       expect(html.split('id="skills"')).toHaveLength(2);
       const order = [
         '<h2 id="invitations">',
         '<h2 id="skills">',
-        "<h2>Où sont vos données</h2>",
+        `<h2 id="versions-listes-actions">${BRIEF_COMFORT_TITLE}</h2>`,
       ].map((heading) => html.indexOf(heading));
       expect(order.every((index) => index > -1)).toBe(true);
       expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -764,10 +787,12 @@ describe.each(["/securite", "/security"])(
         SUIVI_TITLE,
         INVITATIONS_TITLE,
         SKILLS_TITLE,
+        BRIEF_COMFORT_TITLE,
         ...CONSERVATION,
         ...SUIVI,
         ...INVITATIONS.map(flatten).map(masked),
         ...SKILLS.map(flatten).map(masked),
+        ...BRIEF_COMFORT.map(flatten).map(masked),
       ]);
       const actual = nodesOf(html).filter(
         (node) =>
@@ -778,6 +803,132 @@ describe.each(["/securite", "/security"])(
         (node) => !node.startsWith("Chaque message est chiffré"),
       );
       expect(actual).toEqual(before);
+    });
+  },
+);
+
+// The section « Versions, listes, actions et lecture unique » (plan 10-12, decision G32, threat
+// T-10-58): what the comfort features do and do not promise. Present tense only; no promise; no
+// end-to-end wording; the limits of read-once are stated in their own paragraphs.
+describe.each(["/securite", "/security"])(
+  "the comfort section on %s",
+  (path) => {
+    async function comfortSection(): Promise<{
+      html: string;
+      flat: string;
+      paragraphs: string[];
+    }> {
+      const { html } = await getPage(path);
+      const part = sectionsHtml(
+        html,
+        BRIEF_COMFORT_TITLE,
+        "Où sont vos données",
+      );
+      return {
+        html,
+        flat: flatten(decodeEntities(part)),
+        paragraphs: [
+          ...flatten(decodeEntities(part)).matchAll(/<p>(.*?)<\/p>/gs),
+        ].map((match) => match[1] ?? ""),
+      };
+    }
+
+    it("is an h2 with an id, right after « Skills reçues » and before « Où sont vos données »", async () => {
+      const { html } = await getPage(path);
+      expect(html).toContain(
+        `<h2 id="versions-listes-actions">${BRIEF_COMFORT_TITLE}</h2>`,
+      );
+      expect(html.split('id="versions-listes-actions"')).toHaveLength(2);
+      const titles = [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((match) =>
+        decodeEntities(match[1] ?? ""),
+      );
+      expect(titles[titles.indexOf(SKILLS_TITLE) + 1]).toBe(
+        BRIEF_COMFORT_TITLE,
+      );
+      expect(titles[titles.indexOf(BRIEF_COMFORT_TITLE) + 1]).toBe(
+        "Où sont vos données",
+      );
+    });
+
+    it("carries the nine paragraphs exact, with the product name from configuration and the number of actions from the limit", async () => {
+      const { paragraphs } = await comfortSection();
+      expect(paragraphs).toEqual(BRIEF_COMFORT);
+      expect(ACTION_LIMITS.items.max).toBe(10);
+      // fr() ran: no-break space before a colon.
+      const { text } = await getPage(path);
+      expect(text).toContain("ne couvre pas\u00a0:");
+    });
+
+    it("says what an acceptance erases, who erases it and what it leaves", async () => {
+      const { flat } = await comfortSection();
+      expect(flat).toContain("le texte des versions précédentes est effacé de");
+      expect(flat).toContain(
+        "votre Claude ne lit plus que la dernière version",
+      );
+      expect(flat).toContain(
+        "Un expéditeur qui envoie une version n'efface rien : seule votre acceptation efface.",
+      );
+      expect(flat).toContain(
+        "Un texte déjà affiché, copié, téléchargé ou lu par votre Claude reste là où il se trouve.",
+      );
+    });
+
+    it("says that no tool returns a list or its members to Claude, that every list send is confirmed on the web and that members see nothing of each other", async () => {
+      const { flat } = await comfortSection();
+      expect(flat).toContain(
+        "Aucun outil du service ne renvoie à votre Claude le nom d'une liste ni la liste de ses membres",
+      );
+      expect(flat).toContain(
+        "aucun membre ne voit les autres membres ni le nom de la liste",
+      );
+      expect(flat).toContain(
+        "Chaque envoi à une liste est confirmé par l'expéditeur sur une page web qui montre l'adresse vérifiée de chaque destinataire, même sans lecture préalable",
+      );
+      expect(flat).toContain("avec la mention « Envoyé via une liste »");
+    });
+
+    it("says that progress is shown only with a consent that can be withdrawn, and that Claude cannot tick or share", async () => {
+      const { flat } = await comfortSection();
+      expect(flat).toContain(
+        "votre Claude ne peut ni les cocher ni partager l'avancement",
+      );
+      expect(flat).toContain(
+        "L'expéditeur ne voit l'avancement que si le destinataire a choisi de le partager, et ce choix se retire à tout moment",
+      );
+      expect(flat).toContain("pas même un nombre");
+    });
+
+    it("states read-once and its limits: a screenshot, a copy, Claude's own conversation, and an answer that is lost", async () => {
+      const { paragraphs, flat } = await comfortSection();
+      const at = paragraphs.indexOf(flatten(BRIEF_COMFORT_LEAD_LIMITS));
+      expect(at).toBeGreaterThan(-1);
+      const limits = paragraphs.slice(at + 1);
+      expect(limits).toHaveLength(2);
+      expect(limits[0]).toContain(
+        "une capture d'écran, un texte copié ou la conversation de votre Claude gardent ce qui a été lu",
+      );
+      expect(limits[1]).toContain("Une réponse perdue ne peut pas être relue");
+      expect(flat).toContain(
+        "l'expéditeur ne voit jamais son texte, ni avant ni après",
+      );
+    });
+
+    it("never says end-to-end, never promises, never calls a feature safe, and uses no future tense", async () => {
+      const { flat } = await comfortSection();
+      expect(flat.length).toBeGreaterThan(1800);
+      expect(flat).not.toMatch(FORBIDDEN_WORDING);
+      expect(flat).not.toMatch(
+        /inviolable|sans risque|infaillible|garanti|à l'abri|a été prévenu|annule|empêche|protégé contre|supprimé définitivement/i,
+      );
+      expect(flat).not.toMatch(
+        /(?<![\p{L}])(sûre?s?|sécuris\p{L}*|inoffensi\p{L}*|protég\p{L}*)(?![\p{L}])/iu,
+      );
+      expect(flat).not.toMatch(/\bsera\b|\bseront\b/);
+    });
+
+    it("keeps the header comment of the source up to date with phase 10, and writes no number of actions in it", () => {
+      expect(securiteSource).toContain("Phase 10 delivers");
+      expect(securiteSource).toContain("ACTION_LIMITS.items.max");
     });
   },
 );
