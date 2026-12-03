@@ -16,7 +16,7 @@ import {
   type PreparedSend,
   prepareSend,
 } from "../../src/core/send-message.ts";
-import { type VersionInput, prepareVersion } from "../../src/core/version.ts";
+import { prepareVersion, type VersionInput } from "../../src/core/version.ts";
 import type { ClaudeAccount } from "./phase3.ts";
 import { readerPair } from "./phase4.ts";
 import { ringOf } from "./phase8.ts";

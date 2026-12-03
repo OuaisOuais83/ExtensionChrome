@@ -10,6 +10,7 @@ import { commitSend } from "../src/core/send-message.ts";
 import { threadFor } from "../src/core/thread.ts";
 import { prepareVersion } from "../src/core/version.ts";
 import { countRows } from "./helpers/phase3.ts";
+import { ringOf } from "./helpers/phase8.ts";
 import {
   briefPair,
   committedBrief,
@@ -18,7 +19,6 @@ import {
   versionRow,
   withActions,
 } from "./helpers/phase10.ts";
-import { ringOf } from "./helpers/phase8.ts";
 
 async function depsOf(senderId: string) {
   return { db: env.DB, ring: await ringOf(), senderId };
@@ -67,6 +67,11 @@ describe("eligibility", () => {
     const { a, b } = await briefPair("v6-ineligible");
     const c = await briefPair("v6-ineligible-c");
     const before = await messageCount();
+    const versionsBefore = await countRows(
+      "message",
+      "version_no IS NOT NULL",
+      [],
+    );
     const refusals: Record<string, unknown> = {};
     const ask = async (name: string, who: string, previousId: string) => {
       refusals[name] = await prepareVersion(await depsOf(who), {
@@ -115,11 +120,13 @@ describe("eligibility", () => {
 
     // closed or lost: refused, recalled, expired, purged
     const closed: Record<string, string> = {
-      refused: "UPDATE message SET state = 'refused', refused_at = 1 WHERE id = ?1",
+      refused:
+        "UPDATE message SET state = 'refused', refused_at = 1 WHERE id = ?1",
       recalled:
         "UPDATE message SET state = 'recalled', recalled_at = 1 WHERE id = ?1",
       expired: "UPDATE message SET expires_at = 1 WHERE id = ?1",
-      purged: "UPDATE message SET ciphertext = NULL, purged_at = 1 WHERE id = ?1",
+      purged:
+        "UPDATE message SET ciphertext = NULL, purged_at = 1 WHERE id = ?1",
     };
     for (const [name, sql] of Object.entries(closed)) {
       const row = await committedBrief(a, b, {
@@ -149,15 +156,24 @@ describe("eligibility", () => {
     )
       .bind(blocked.b.id, blocked.a.id)
       .run();
-    await ask("recipient blocked the sender", blocked.a.id, blockedRow.messageId);
+    await ask(
+      "recipient blocked the sender",
+      blocked.a.id,
+      blockedRow.messageId,
+    );
 
     for (const [name, result] of Object.entries(refusals)) {
-      expect(result, name).toEqual({ ok: false, reason: "version_unavailable" });
+      expect(result, name).toEqual({
+        ok: false,
+        reason: "version_unavailable",
+      });
     }
     // Refusals write nothing beyond the messages the cases created themselves.
     const created = (await messageCount()) - before;
     expect(created).toBeGreaterThan(0);
-    expect(await countRows("message", "version_no IS NOT NULL", [])).toBe(0);
+    expect(await countRows("message", "version_no IS NOT NULL", [])).toBe(
+      versionsBefore,
+    );
   });
 
   it("refuses an earlier version while a newer one is open, and lets the newest be replaced", async () => {
@@ -336,9 +352,14 @@ describe("commit", () => {
     const root = await committedBrief(a, b, {
       ...withActions(plainBrief("act-1"), ["Appeler le client"]),
     });
-    const second = await committedVersion(a, root.messageId, plainBrief("act-2"), {
-      actions: ["Appeler le client", "Envoyer le devis"],
-    });
+    const second = await committedVersion(
+      a,
+      root.messageId,
+      plainBrief("act-2"),
+      {
+        actions: ["Appeler le client", "Envoyer le devis"],
+      },
+    );
     expect(await versionRow(second.messageId)).toMatchObject({ canon_v: 4 });
     expect(
       await env.DB.prepare("SELECT action_count FROM message WHERE id = ?1")

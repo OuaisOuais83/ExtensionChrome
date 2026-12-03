@@ -41,6 +41,7 @@ import {
 import { LIMITS } from "./policy/limits.ts";
 import { readOnceFitsOnePage } from "./read-once.ts";
 import { type ContactCandidate, resolveContacts } from "./resolve-contact.ts";
+import { latestOpenClause } from "./version.ts";
 
 // A1: a message is readable for 30 days from the send. Read-side enforcement is in the pages;
 // the purge itself arrives in phase 5.
@@ -113,6 +114,10 @@ export type SendResult =
   // A reply whose parent is no longer an open message from the recipient to the replier (plan
   // 08-02): recalled, refused, expired, purged, or the pair ended. Nothing was written.
   | { ok: false; reason: "reply_unavailable" }
+  // A new version whose previous version is no longer the sender's open latest version of its chain
+  // (plan 10-06): recalled, refused, expired, purged, replaced by a newer version, or the pair
+  // ended. Nothing was written.
+  | { ok: false; reason: "version_unavailable" }
   // Too many messages of this sender already wait for this recipient to accept them (04-08):
   // the insert was refused inside the batch, nothing was written, a held request stays open.
   | { ok: false; reason: "waiting_cap" };
@@ -144,12 +149,27 @@ export interface PreparedSend {
   idemKey: string;
   // The options of a brief (the defaults for a reply or a skill).
   options: BriefOptions;
+  // The version link of a new version of a brief the sender already sent (plan 10-06), null for
+  // every other send.
+  version: VersionLink | null;
   existing: Receipt | null;
 }
 
 export interface ReplyLink {
   parentId: string;
   threadId: string;
+}
+
+// What a new version of a brief points to (decisions G8, G9): the version it replaces, the root of
+// the chain (the first brief), its number (2 and up) and the thread it joins. The link is server
+// metadata like thread_id: it is not part of the canonical text. `previousCreatedAt` is for the
+// pages and the answers only (the day the replaced version was sent).
+export interface VersionLink {
+  previousId: string;
+  rootId: string;
+  versionNo: number;
+  threadId: string;
+  previousCreatedAt: number;
 }
 
 // A send asked while the user is tainted is held (core/policy/egress.ts) and leaves only when
@@ -204,6 +224,7 @@ interface StoredMessage {
   created_at: number;
   read_once: number;
   template: string | null;
+  version_of: string | null;
 }
 
 const CONFLICT = { ok: false, reason: "conflict" } as const;
@@ -235,7 +256,7 @@ function countWaiting(
 }
 
 const STORED_COLUMNS =
-  "id, recipient_id, state, content_sha256, size_chars, size_bytes, created_at, read_once, template";
+  "id, recipient_id, state, content_sha256, size_chars, size_bytes, created_at, read_once, template, version_of";
 
 function findById(
   db: D1Database,
@@ -305,22 +326,26 @@ function isClosed(row: StoredMessage): boolean {
   return row.state === "recalled" || row.state === "expired";
 }
 
-// The same send: the same person, the same canonical content and the same options. A key reused
-// for another brief, for the same brief to someone else or with other options is not the same send
-// (threat T-10-12: a read-once send is never answered as the plain one).
+// The same send: the same person, the same canonical content, the same options and the same chain
+// of versions. A key reused for another brief, for the same brief to someone else, with other
+// options or as a version of a brief (or the reverse) is not the same send (threat T-10-12: a
+// read-once send is never answered as the plain one; plan 10-06, W2: a version is never answered as
+// the plain brief of the same text).
 function sameSend(
   row: StoredMessage,
   target: {
     recipient: ContactCandidate;
     digest: { sha256: string };
     options: BriefOptions;
+    versionRoot: string | null;
   },
 ): boolean {
   return (
     row.content_sha256 === target.digest.sha256 &&
     row.recipient_id === target.recipient.userId &&
     (row.read_once === 1) === target.options.readOnce &&
-    (row.template ?? null) === target.options.template
+    (row.template ?? null) === target.options.template &&
+    (row.version_of ?? null) === target.versionRoot
   );
 }
 
@@ -345,39 +370,44 @@ async function storedReceipt(
   };
 }
 
-// The two facts that make a stored row the same send as this one.
+// The facts that make a stored row the same send as this one.
 function sameTarget(
-  prepared: Pick<PreparedSend, "recipient" | "digest" | "options">,
+  prepared: Pick<PreparedSend, "recipient" | "digest" | "options" | "version">,
 ): {
   recipient: ContactCandidate;
   digest: { sha256: string };
   options: BriefOptions;
+  versionRoot: string | null;
 } {
   return {
     recipient: prepared.recipient,
     digest: prepared.digest,
     options: prepared.options,
+    versionRoot: prepared.version?.rootId ?? null,
   };
 }
 
-export async function prepareSend(
-  deps: SendDeps,
-  input: SendInput,
-): Promise<{ ok: true; prepared: PreparedSend } | PrepareRefusal> {
-  // Defence in depth: the tool validates too, but any other caller gets the same rule. The
-  // validated brief is the newline-normalised one, the one that is hashed and sealed.
-  const validated = validateBrief(input.brief);
+// The content rules of a brief and its options, in the order of the phase-3 to phase-10 refusals
+// (shared by prepareSend and prepareVersion, plan 10-06): the brief, then the actions, then read once
+// against the actions and the size of one answer, then the template. Nothing is read or written.
+export type CheckedBriefInput =
+  | { ok: true; brief: Brief; actions: string[] }
+  | { ok: false; reason: "invalid"; refusal: BriefRefusal }
+  | { ok: false; reason: "invalid_option"; refusal: OptionRefusal };
+
+export function checkBriefInput(
+  rawBrief: Brief,
+  rawActions: readonly string[] | undefined,
+  options: BriefOptions,
+): CheckedBriefInput {
+  const validated = validateBrief(rawBrief);
   if (!validated.ok) {
     return { ok: false, reason: "invalid", refusal: validated.refusal };
   }
   const brief = validated.brief;
-
-  // The options, after the brief rules (their order and refusals are unchanged): the actions, then
-  // read once against the actions, then the template.
-  const options = input.options ?? DEFAULT_BRIEF_OPTIONS;
   let actions: string[] = [];
-  if (input.actions !== undefined) {
-    const checked = validateActions(input.actions);
+  if (rawActions !== undefined) {
+    const checked = validateActions(rawActions);
     if (!checked.ok) {
       return {
         ok: false,
@@ -422,6 +452,21 @@ export async function prepareSend(
       };
     }
   }
+  return { ok: true, brief, actions };
+}
+
+export async function prepareSend(
+  deps: SendDeps,
+  input: SendInput,
+): Promise<{ ok: true; prepared: PreparedSend } | PrepareRefusal> {
+  // Defence in depth: the tool validates too, but any other caller gets the same rule. The
+  // validated brief is the newline-normalised one, the one that is hashed and sealed.
+  const options = input.options ?? DEFAULT_BRIEF_OPTIONS;
+  const checked = checkBriefInput(input.brief, input.actions, options);
+  if (!checked.ok) {
+    return checked;
+  }
+  const { brief, actions } = checked;
 
   // Nothing is sent when there is the slightest doubt: zero matches, several matches or too
   // many to list all refuse, before any write.
@@ -459,9 +504,10 @@ export async function prepareResolved(
   content: MessageContent,
   idempotencyKey: string | undefined,
   replyTo: ReplyLink | null,
-  extra: { options?: BriefOptions } = {},
+  extra: { options?: BriefOptions; version?: VersionLink } = {},
 ): Promise<{ ok: true; prepared: PreparedSend } | typeof CONFLICT> {
   const options = extra.options ?? DEFAULT_BRIEF_OPTIONS;
+  const version = extra.version ?? null;
   const canonical = canonicalContent(content);
   const digest = await briefDigest(canonical);
   const now = deps.now?.() ?? Date.now();
@@ -491,7 +537,10 @@ export async function prepareResolved(
     options.readOnce || options.template !== null
       ? `|o:${options.readOnce ? 1 : 0}:${options.template ?? "-"}`
       : "";
-  const dayKey = `auto:${hex(await sha256(`${recipient.userId}|${digest.sha256}${optionSuffix}`))}:${day}`;
+  // Plan 10-06 (W2): a version adds the id of the version it replaces, so a revert to an earlier
+  // text is a new version and never the « duplicate » of the earlier message.
+  const versionSuffix = version === null ? "" : `|v:${version.previousId}`;
+  const dayKey = `auto:${hex(await sha256(`${recipient.userId}|${digest.sha256}${optionSuffix}${versionSuffix}`))}:${day}`;
   const autoKey = generation === 0 ? dayKey : `${dayKey}:g${generation}`;
   const messageId = `msg_${base64Url(await sha256(`relay/msg/v1|${deps.senderId}|${autoKey}`)).slice(0, 22)}`;
   const idemKey = idempotencyKey ?? autoKey;
@@ -506,6 +555,7 @@ export async function prepareResolved(
     messageId,
     idemKey,
     options,
+    version,
     existing: null,
   };
   const target = sameTarget(prepared);
@@ -598,6 +648,29 @@ async function parentStillOpen(
   return row !== null;
 }
 
+// The condition of a version's INSERT, asked again after a refused insert to tell it apart from the
+// cap: the previous version is the sender's own open brief to this recipient, with its text, and
+// the latest open version of its chain.
+async function previousStillOpen(
+  db: D1Database,
+  link: VersionLink,
+  prepared: PreparedSend,
+  now: number,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS open FROM message p
+        WHERE p.id = ?1 AND p.sender_id = ?2 AND p.recipient_id = ?3
+          AND p.state IN ('delivered', 'accepted', 'read') AND p.expires_at > ?4
+          AND p.ciphertext IS NOT NULL AND p.canon_v IN (1, 4)
+          AND p.reply_to_id IS NULL AND p.read_once = 0
+          AND ${latestOpenClause("p", "?4")}`,
+    )
+    .bind(link.previousId, prepared.senderId, prepared.recipient.userId, now)
+    .first<{ open: number }>();
+  return row !== null;
+}
+
 export async function commitSend(
   deps: SendDeps,
   prepared: PreparedSend,
@@ -629,7 +702,7 @@ export async function commitSend(
   // user, recipient and text: the confirmation and the insert cannot disagree (T-04-06, T-04-07).
   const messageColumns = `id, sender_id, recipient_id, idem_key, state, content_sha256, size_chars,
             size_bytes, canon_v, ciphertext, created_at, expires_at, reply_to_id, thread_id,
-            read_once, template, action_count, list_send_id`;
+            read_once, template, action_count, list_send_id, version_of, version_no`;
   const canonV = canonVersionOf(prepared.content);
   // The option columns (G19, G20): read once and the template from the validated options, the
   // number of actions from the content, the list send from the caller.
@@ -641,6 +714,7 @@ export async function commitSend(
       : 0;
   const listSendId = options.listSendId ?? null;
   const replyTo = prepared.replyTo;
+  const version = prepared.version;
   // A reply is inserted only while its parent is still an open message from the recipient to the
   // replier, inside the same statement: a recall that committed first leaves no reply (T-08-07).
   // ?P is the placeholder that carries the parent id (the reply_to_id column value itself).
@@ -652,6 +726,18 @@ export async function commitSend(
                         AND state IN ('accepted', 'read') AND expires_at > ?10
                         AND (ciphertext IS NOT NULL
                              OR (read_once = 1 AND read_at IS NOT NULL)))`;
+  // A new version is inserted only while the version it replaces is still the sender's open latest
+  // version of its chain, inside the same statement: a recall (or a newer version) that committed
+  // first leaves nothing (plan 10-06, T-10-27). ?P carries the previous id; only a version binds it.
+  const previousOpen = (placeholder: string): string =>
+    version === null
+      ? ""
+      : `AND EXISTS (SELECT 1 FROM message p
+                      WHERE p.id = ${placeholder} AND p.sender_id = ?2 AND p.recipient_id = ?3
+                        AND p.state IN ('delivered', 'accepted', 'read') AND p.expires_at > ?10
+                        AND p.ciphertext IS NOT NULL AND p.canon_v IN (1, 4)
+                        AND p.reply_to_id IS NULL AND p.read_once = 0
+                        AND ${latestOpenClause("p", "?10")})`;
   // Decision P6: both directed rows are active at the commit, in the same transaction as the
   // insert. A contact that ended between the resolution and here (a delete, a block, either side)
   // leaves no message: the batch writes nothing and the refusal below is the unknown-name one.
@@ -664,7 +750,7 @@ export async function commitSend(
         .prepare(
           `INSERT OR IGNORE INTO message (${messageColumns})
            SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?14, ?15,
-                  ?16, ?17, ?18, ?19
+                  ?16, ?17, ?18, ?19, ?20, ?21
             WHERE EXISTS (SELECT 1 FROM pending_send
                            WHERE id = ?12 AND user_id = ?2 AND recipient_id = ?3
                              AND content_sha256 = ?5 AND status = 'pending'
@@ -672,7 +758,8 @@ export async function commitSend(
                              AND expires_at > ?10)
               AND ${activePair}
               AND ${waitingBelowCap("?13")}
-              ${parentOpen("?14")}`,
+              ${parentOpen("?14")}
+              ${previousOpen("?22")}`,
         )
         .bind(
           messageId,
@@ -689,20 +776,24 @@ export async function commitSend(
           heldSend.pendingId,
           LIMITS.waitingPerRecipient,
           replyTo?.parentId ?? null,
-          replyTo?.threadId ?? null,
+          replyTo?.threadId ?? version?.threadId ?? null,
           readOnce,
           template,
           actionCount,
           listSendId,
+          version?.rootId ?? null,
+          version?.versionNo ?? null,
+          ...(version === null ? [] : [version.previousId]),
         )
     : deps.db
         .prepare(
           `INSERT OR IGNORE INTO message (${messageColumns})
            SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?13, ?14,
-                  ?15, ?16, ?17, ?18
+                  ?15, ?16, ?17, ?18, ?19, ?20
             WHERE ${activePair}
               AND ${waitingBelowCap("?12")}
-              ${parentOpen("?13")}`,
+              ${parentOpen("?13")}
+              ${previousOpen("?21")}`,
         )
         .bind(
           messageId,
@@ -718,11 +809,14 @@ export async function commitSend(
           now + MESSAGE_TTL_MS,
           LIMITS.waitingPerRecipient,
           replyTo?.parentId ?? null,
-          replyTo?.threadId ?? null,
+          replyTo?.threadId ?? version?.threadId ?? null,
           readOnce,
           template,
           actionCount,
           listSendId,
+          version?.rootId ?? null,
+          version?.versionNo ?? null,
+          ...(version === null ? [] : [version.previousId]),
         );
 
   // One transaction: the message, the wrap of its key and its ledger row land together or not at
@@ -837,6 +931,14 @@ export async function commitSend(
     !(await parentStillOpen(deps.db, replyTo, prepared, now))
   ) {
     return { ok: false, reason: "reply_unavailable" };
+  }
+  // A version next: its previous version is no longer the sender's open latest one (plan 10-06);
+  // the answer says nothing about why, and comes before the contact re-check like the reply's.
+  if (
+    version !== null &&
+    !(await previousStillOpen(deps.db, version, prepared, now))
+  ) {
+    return { ok: false, reason: "version_unavailable" };
   }
   if (!(await bothActive(deps.db, senderId, recipient.userId))) {
     return { ok: false, reason: "unknown_recipient" };
