@@ -159,6 +159,8 @@ function row(
 // carries a copy button. The table below must agree with the rows (checked in the last test).
 const COPY_ROUTES = [
   "/installer",
+  "/assistants/chatgpt",
+  "/assistants/le-chat",
   "/messages",
   "/messages/:id",
   "/skills/:id",
@@ -196,6 +198,44 @@ function rows(): Row[] {
       (w) => w.signedIn,
     ),
   );
+  // Phase 11 (plan 11-05, D173-D175): the hub holds no copy field (page policy, no script); each
+  // guide holds one copy field (the connector address) and so the copy policy and the one copier.
+  add(
+    "/assistants",
+    "signed out",
+    "page",
+    200,
+    get(() => "/assistants"),
+  );
+  add(
+    "/assistants",
+    "signed in",
+    "page",
+    200,
+    get(
+      () => "/assistants",
+      (w) => w.signedIn,
+    ),
+  );
+  for (const guide of ["chatgpt", "le-chat"]) {
+    add(
+      `/assistants/${guide}`,
+      "signed out",
+      "copy",
+      200,
+      get(() => `/assistants/${guide}`),
+    );
+    add(
+      `/assistants/${guide}`,
+      "signed in",
+      "copy",
+      200,
+      get(
+        () => `/assistants/${guide}`,
+        (w) => w.signedIn,
+      ),
+    );
+  }
   add(
     "/connexion",
     "signed out",
