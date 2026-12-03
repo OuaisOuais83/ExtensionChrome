@@ -234,7 +234,7 @@ describe("GET /briefs/nouveau: the page", () => {
 
   it("sends a visitor to the sign-in page with the exact path to come back to", async () => {
     const visitor = await page("/briefs/nouveau");
-    expect(visitor.response.status).toBe(303);
+    expect(visitor.response.status).toBe(302);
     expect(visitor.response.headers.get("Location")).toBe(
       `/connexion?next=${encodeURIComponent("/briefs/nouveau")}`,
     );
@@ -476,8 +476,10 @@ describe("POST /briefs/nouveau: the refusals", () => {
     expect(text).toContain(
       `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}`,
     );
-    expect(html).toContain(`>${plainBrief(CANARY).objective}</textarea>`);
-    expect(html).toContain(`value="${plainBrief(CANARY).title}"`);
+    expect(decode(html)).toContain(
+      `>${plainBrief(CANARY).objective}</textarea>`,
+    );
+    expect(decode(html)).toContain(`value="${plainBrief(CANARY).title}"`);
     expect(html).toMatch(/aria-invalid="true"/);
     expect(html.match(/class="btn btn--primary"/g)).toHaveLength(1);
     expect(html).toContain(`name="modele"`);
@@ -490,7 +492,9 @@ describe("POST /briefs/nouveau: the refusals", () => {
     expect(summaryOf(html)).toContain(
       "Brief refusé : le champ titre est vide.",
     );
-    expect(html).toContain(`>${plainBrief(CANARY).objective}</textarea>`);
+    expect(decode(html)).toContain(
+      `>${plainBrief(CANARY).objective}</textarea>`,
+    );
   });
 
   it("refuses eleven action lines and keeps the typed actions", async () => {
@@ -534,7 +538,9 @@ describe("POST /briefs/nouveau: the refusals", () => {
       expect(summaryOf(html), String(destinataire)).toContain(
         `Brief refusé : ${NO_DESTINATION}`,
       );
-      expect(html).toContain(`>${plainBrief("c").objective}</textarea>`);
+      expect(decode(html)).toContain(
+        `>${plainBrief("c").objective}</textarea>`,
+      );
     }
   });
 
@@ -606,7 +612,7 @@ describe("POST /briefs/nouveau: the refusals", () => {
       "/briefs/nouveau",
       fields({ destinataire: contactPaul }),
     );
-    expect(visitor.status).toBe(303);
+    expect(visitor.status).toBe(302);
     expect(visitor.headers.get("Location")).toBe(
       `/connexion?next=${encodeURIComponent("/briefs/nouveau")}`,
     );

@@ -18,6 +18,10 @@ import { spikeToolsEnabled } from "./mcp/server.ts";
 import { appareilsGet, retirerGet, retirerPost } from "./pages/appareils.tsx";
 import { bienvenueGet, bienvenuePost } from "./pages/bienvenue.tsx";
 import {
+  briefComposerGet,
+  briefComposerPost,
+} from "./pages/brief-composer.tsx";
+import {
   confirmerCancelPost,
   confirmerGet,
   confirmerSendPost,
@@ -356,6 +360,8 @@ app.post("/listes/:id/supprimer", listeSupprimerPost);
 // The web deposit of a skill (plan 09-05, UI-SPEC P72, P73): GET never writes; the POST checks the
 // same origin first, bounds the body before parsing, and only creates a held request that the person
 // confirms on /confirmer/:id. Registered before any /skills/:id route (the literal segment wins).
+app.get("/briefs/nouveau", briefComposerGet);
+app.post("/briefs/nouveau", briefComposerPost);
 app.get("/skills/envoyer", skillEnvoyerGet);
 app.post("/skills/envoyer", skillEnvoyerPost);
 app.get("/skills/:id", skillGet);

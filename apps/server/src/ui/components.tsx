@@ -304,6 +304,8 @@ export interface TextAreaFieldProps {
   value?: string;
   helper?: string;
   error?: string;
+  // Visible rows (plan 10-11: the six fields of the composer show 8); 16 when absent.
+  rows?: number;
 }
 
 // A multi-line text field (plan 09-05, UI-SPEC « TextAreaField »): visible label, helper slot always
@@ -319,7 +321,7 @@ export function TextAreaField(props: TextAreaFieldProps) {
         class="input input--area"
         id={props.name}
         name={props.name}
-        rows={16}
+        rows={props.rows ?? 16}
         spellcheck={false}
         autocapitalize="off"
         aria-invalid={props.error ? "true" : undefined}

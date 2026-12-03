@@ -1,6 +1,5 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import {
-  BRIEF_FIELD_LABELS,
   BRIEF_LIMITS,
   type Brief,
   type BriefRefusal,
@@ -66,6 +65,7 @@ import {
   ownAddressText,
 } from "../../read/invite-text.ts";
 import {
+  briefRuleSentence,
   capText,
   clockUtc,
   contactCandidateLine,
@@ -219,20 +219,7 @@ function fmt(value: number): string {
 
 // One fixed sentence per refusal: it names the field and the rule, never a submitted value.
 export function briefRefusalText(refusal: BriefRefusal): string {
-  if (refusal.field === "total") {
-    return `Brief refusé : l'ensemble dépasse ${fmt(BRIEF_LIMITS.bodyTotal)} caractères. Rien n'a été envoyé.`;
-  }
-  const label = BRIEF_FIELD_LABELS[refusal.field];
-  const limits = BRIEF_LIMITS[refusal.field];
-  const reasons: Record<BriefRefusal["reason"], string> = {
-    empty: "est vide",
-    too_short: `est trop court (minimum ${fmt(limits.min)} caractères)`,
-    too_long: `dépasse ${fmt(limits.max)} caractères`,
-    multiline: "doit tenir sur une ligne",
-    control_character: "contient un caractère de contrôle",
-    malformed_unicode: "contient un caractère Unicode invalide",
-  };
-  return `Brief refusé : le champ ${label} ${reasons[refusal.reason]}. Rien n'a été envoyé.`;
+  return `Brief refusé : ${briefRuleSentence(refusal)}. Rien n'a été envoyé.`;
 }
 
 // What the receipt says about the options of the brief (plan 10-04): the stored options of the

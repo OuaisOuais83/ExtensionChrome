@@ -68,7 +68,8 @@ export type VersionRefusal =
 
 const UNAVAILABLE = { ok: false, reason: "version_unavailable" } as const;
 
-interface PreviousRow {
+// What the non-content checks of a version read about the message it would replace.
+export interface VersionPrevious {
   id: string;
   recipient_id: string;
   version_of: string | null;
@@ -76,6 +77,8 @@ interface PreviousRow {
   thread_id: string | null;
   created_at: number;
   content_sha256: string;
+  // The template the previous brief followed (a column of the message), for the web composer.
+  template: string | null;
   // 1 when the message is still an open, valid, readable brief and the latest open version of its
   // chain; a replay of an earlier send is answered before this is looked at.
   open_latest: number;
@@ -83,6 +86,46 @@ interface PreviousRow {
   email: string;
   name: string | null;
   top_no: number;
+}
+
+// The non-content checks of a new version, in one read shared by prepareVersion and the web composer
+// (plan 10-11, T-10-53): the previous message is the CALLER's own sent brief (sender in the WHERE, so
+// an id that is not theirs matches nothing), canon_v 1 or 4, no reply link, not read once, both
+// directed contact rows active. Null when any of that fails or the id is malformed. `open_latest` is 1
+// when the message is also open, valid, still holds its text and is the latest open version of its
+// chain: the web asks for it before it shows or prefills anything; prepareVersion reads it after the
+// replay check. Nothing is written.
+export async function versionEligibility(
+  db: D1Database,
+  previousId: string,
+  senderId: string,
+  now: number,
+): Promise<VersionPrevious | null> {
+  if (!MESSAGE_ID_PATTERN.test(previousId)) {
+    return null;
+  }
+  return db
+    .prepare(
+      `SELECT m."id" AS id, m.recipient_id, m.version_of, m.version_no, m.thread_id, m.created_at,
+              m.content_sha256, m.template,
+              (m.state IN ('delivered', 'accepted', 'read') AND m.expires_at > ?3
+                 AND m.ciphertext IS NOT NULL AND ${latestOpenClause("m", "?3")}) AS open_latest,
+              c.id AS contact_id, u."email" AS email, u."name" AS name,
+              coalesce((SELECT MAX(t.version_no) FROM message t
+                         WHERE t.version_of = coalesce(m.version_of, m."id")
+                           AND t.sender_id = m.sender_id), 1) AS top_no
+         FROM message m
+         JOIN contact c ON c.owner_id = m.sender_id AND c.contact_user_id = m.recipient_id
+                       AND c.status = 'active'
+         JOIN "user" u ON u."id" = m.recipient_id
+        WHERE m."id" = ?1 AND m.sender_id = ?2
+          AND m.canon_v IN (1, 4) AND m.reply_to_id IS NULL AND m.read_once = 0
+          AND EXISTS (SELECT 1 FROM contact r
+                       WHERE r.owner_id = m.recipient_id AND r.contact_user_id = m.sender_id
+                         AND r.status = 'active')`,
+    )
+    .bind(previousId, senderId, now)
+    .first<VersionPrevious>();
 }
 
 export async function prepareVersion(
@@ -103,32 +146,16 @@ export async function prepareVersion(
   }
   const now = deps.now?.() ?? Date.now();
 
-  // The previous message is the CALLER's own sent brief: canon_v 1 or 4, no reply link, not read
-  // once, both directed contact rows active. Whether it is still open and the latest of its chain is
-  // a column of the same row, so that a repeat of a version that already left (whose previous is no
-  // longer the latest) is answered from the stored receipt, not refused.
-  const previous = await deps.db
-    .prepare(
-      `SELECT m."id" AS id, m.recipient_id, m.version_of, m.version_no, m.thread_id, m.created_at,
-              m.content_sha256,
-              (m.state IN ('delivered', 'accepted', 'read') AND m.expires_at > ?3
-                 AND m.ciphertext IS NOT NULL AND ${latestOpenClause("m", "?3")}) AS open_latest,
-              c.id AS contact_id, u."email" AS email, u."name" AS name,
-              coalesce((SELECT MAX(t.version_no) FROM message t
-                         WHERE t.version_of = coalesce(m.version_of, m."id")
-                           AND t.sender_id = m.sender_id), 1) AS top_no
-         FROM message m
-         JOIN contact c ON c.owner_id = m.sender_id AND c.contact_user_id = m.recipient_id
-                       AND c.status = 'active'
-         JOIN "user" u ON u."id" = m.recipient_id
-        WHERE m."id" = ?1 AND m.sender_id = ?2
-          AND m.canon_v IN (1, 4) AND m.reply_to_id IS NULL AND m.read_once = 0
-          AND EXISTS (SELECT 1 FROM contact r
-                       WHERE r.owner_id = m.recipient_id AND r.contact_user_id = m.sender_id
-                         AND r.status = 'active')`,
-    )
-    .bind(input.previousId, deps.senderId, now)
-    .first<PreviousRow>();
+  // The previous message is the CALLER's own sent brief (versionEligibility). Whether it is still
+  // open and the latest of its chain is a column of the same row, so that a repeat of a version that
+  // already left (whose previous is no longer the latest) is answered from the stored receipt, not
+  // refused.
+  const previous = await versionEligibility(
+    deps.db,
+    input.previousId,
+    deps.senderId,
+    now,
+  );
   if (!previous) {
     return UNAVAILABLE;
   }

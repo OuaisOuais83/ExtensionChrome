@@ -9,7 +9,9 @@
 import {
   ACTION_LIMITS,
   BRIEF_FIELD_LABELS,
+  BRIEF_LIMITS,
   BRIEF_TEMPLATES,
+  type BriefRefusal,
   REPLY_LIMITS,
   type ReplyRefusal,
   type SkillRefusal,
@@ -938,6 +940,30 @@ export function templateAnswerText(id: TemplateId): string {
   return lines.join("\n");
 }
 
+// U+00A0 between thousands (French typography for new strings, like fr() in the UI).
+function groupThousands(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+}
+
+// The rule a brief broke, as one sentence that names the field and the rule and never a submitted
+// value (threat T-10-02). Shared by the tool refusal and the web composer, so that it is written once.
+export function briefRuleSentence(refusal: BriefRefusal): string {
+  if (refusal.field === "total") {
+    return `l'ensemble dépasse ${groupThousands(BRIEF_LIMITS.bodyTotal)} caractères`;
+  }
+  const label = BRIEF_FIELD_LABELS[refusal.field];
+  const limits = BRIEF_LIMITS[refusal.field];
+  const reasons: Record<BriefRefusal["reason"], string> = {
+    empty: "est vide",
+    too_short: `est trop court (minimum ${groupThousands(limits.min)} caractères)`,
+    too_long: `dépasse ${groupThousands(limits.max)} caractères`,
+    multiline: "doit tenir sur une ligne",
+    control_character: "contient un caractère de contrôle",
+    malformed_unicode: "contient un caractère Unicode invalide",
+  };
+  return `le champ ${label} ${reasons[refusal.reason]}`;
+}
+
 // The refusal of an option of a brief (template, actions, read once with actions). It names the
 // rule and, for fixed server text, the template, the field and the heading, or the number of an
 // action: never a submitted value (threat T-10-02). `template` is the identifier the sender gave.
@@ -948,7 +974,9 @@ export function optionRefusalText(
   return `Brief refusé : ${optionRuleSentence(refusal, template)} ${REPLY_NOT_SENT}`;
 }
 
-function optionRuleSentence(
+// The rule of an option, as a sentence without the page or tool prefix and without the full stop
+// before « Rien n'a été envoyé » (the web composer takes it as it is, plan 10-11).
+export function optionRuleSentence(
   refusal: OptionRefusal,
   template: TemplateId | null,
 ): string {
