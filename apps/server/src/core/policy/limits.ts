@@ -32,6 +32,13 @@ export const LIMITS = {
   pushSubscriptionsPerUser: 10,
   pushSubscribesPerHour: 10,
   pushTestsPerHour: 5,
+  // Brief comforts (plan 10-02, decisions G13 and G30): the lists one account keeps, the members of
+  // one list (equal to distinctRecipientsPerDay, so a full list can be confirmed in one day), and
+  // the versions one brief chain holds. They bound their own pages and tools and are no send code:
+  // every message a list or a version produces is still admitted by the send caps above.
+  listsPerUser: 20,
+  listMembers: 10,
+  versionsPerChain: 20,
 } as const;
 
 // The refusal codes of a send, in the order the caps are checked, then the one decided inside the
