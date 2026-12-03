@@ -6,10 +6,10 @@ current_phase: 10
 current_phase_name: Confort des briefs
 status: verifying
 stopped_at: Completed 10-12-PLAN.md
-last_updated: "2026-12-03T03:53:46.284Z"
+last_updated: "2026-12-03T04:18:44.617Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: 58fa913f3a27159d39800e3a8148ad1d7edfe157
+state_head: d920e03baad08617001d9adf01d84781a31c308d
 progress:
   total_phases: 11
   completed_phases: 0
@@ -159,6 +159,10 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-11: composer body bound is 12 x the brief limits + 4096 = 281536 bytes (I4), not 200000; version mode shows no template links; forged read_once ignored for a version
 - [Phase 10]: 10-12: rewrapHeldRequests added to rewrap.ts (Rule 2): a request waiting for its web confirmation keeps its wrap on pending_send, which no loop read; G29 said rewrap.ts unchanged but its own truth required the fix
 - [Phase 10]: 10-12: /securite section Versions, listes, actions et lecture unique claims only what the pages do (decision page shows version, actions, read-once; consent withdrawn on the message page while the brief is open; sender tracking page never shows a read-once text); local D1 drift from an earlier 0017 draft is reset by deleting .wrangler/state/v3/d1
+- [Phase 10]: Quick 2026-12-03-phase10-review-fixes (F1, MEDIUM) : une version (version_no non nul) n'est rappelable que tant qu'elle est « delivered » ; son acceptation (qui efface les versions précédentes) est le point de non-retour. WHERE de recallMessage et isRecallable/toSentRow alignés, issue too_late, /securite le dit.
+- [Phase 10]: Quick 2026-12-03-phase10-review-fixes (F2, LOW) : le retrait du partage d'avancement (share=false) est toujours possible pour le destinataire (id, recipient_id, canon_v 4, action_count > 0), et les pages fermées/remplacées gardent « Ne plus partager » ; rappel, acceptation d'une version et purge horaire effacent consentement + coches dans leur lot ; progressForSender exige un brief ouvert (accepted/read, valide, non remplacé).
+- [Phase 10]: Quick 2026-12-03-phase10-review-fixes (F3, LOW) : la lecture unique web construit le fil et le HTML dans le render hook (désormais asynchrone et attendu) de consumeReadOnce, avant le lot qui efface ; un échec de construction n'efface rien.
+- [Phase 10]: Quick 2026-12-03-phase10-review-fixes (F4) : validateBrief refuse dans un champ de corps une ligne exactement égale à « ## Actions à suivre » (raison reserved_heading, erreur de champ) : aucune forme canonique v1 ne peut égaler une v4 ; formes canoniques inchangées, hachages et ids existants intacts.
 
 ### Pending Todos
 
@@ -188,6 +192,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 |---|-------------|------|--------|-----------|
 | 2026-12-02-reply-always-held | M1 : toute réponse reply_to_message retenue pour confirmation web (politique holdPolicy au niveau egress) + worker-src 'none' dans CSP_COPY | 2026-12-02 | 9e04689 | [2026-12-02-reply-always-held](./quick/2026-12-02-reply-always-held/) |
 | 2026-12-02-skill-bang-fence | HIGH : commande_au_chargement refusée n'importe où sur la ligne (```!, !`, fence + espaces Unicode + !, forme NFKC), scanSkill la signale, installSkill revalide (422, rien d'écrit) ; LOW : /securite exact sur la durée d'une demande retenue ; passe 2 : jeton de substitution à côté de `, ~ ou ! refusé ; passe 3 : règle substitution, aucun jeton ($ARGUMENTS, $N, ${) dans une skill partagée | 2026-12-02 | c7bc25e | [2026-12-02-skill-bang-fence](./quick/2026-12-02-skill-bang-fence/) |
+| 2026-12-03-phase10-review-fixes | Revue sécurité phase 10 : MEDIUM version rappelable seulement « delivered » ; LOW retrait du partage d'avancement toujours possible + effacement du consentement à la fermeture (rappel, version acceptée, purge) ; LOW lecture unique web construite avant l'effacement ; mineur ligne « ## Actions à suivre » refusée dans un champ (reserved_heading) | 2026-12-03 | d920e03 | [2026-12-03-phase10-review-fixes](./quick/2026-12-03-phase10-review-fixes/) |
 
 ## Session Continuity
 
