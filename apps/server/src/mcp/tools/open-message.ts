@@ -32,7 +32,7 @@ import {
   skillNotExaminedText,
   supersededText,
   TAINT_FAILED_TEXT,
-  UNKNOWN_ACCOUNT_TEXT,
+  unknownAccountText,
   versionHeaderLine,
 } from "../../read/model-text.ts";
 import {
@@ -420,10 +420,10 @@ export function registerOpenMessageTool(
     effect: "read-third-party",
     // Never the error: it can carry request data.
     failureText: NOT_FOUND_TEXT,
-    handler: async (args, { props, env }) => {
+    handler: async (args, { props, env, meta }) => {
       const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
-        return failure(UNKNOWN_ACCOUNT_TEXT, "refused");
+        return failure(unknownAccountText(meta.assistant), "refused");
       }
       return openMessageStep(
         {

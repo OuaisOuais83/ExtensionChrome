@@ -14,6 +14,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { type AccountProps, AccountPropsSchema } from "../auth/account.ts";
 import { logEvent, routeTemplate } from "../log.ts";
+import type { AssistantWordsKind } from "../oauth/assistant.ts";
 import { checkGrantActive, grantIdFromToken } from "../oauth/grants.ts";
 import { buildMcpServer, type RequestMeta } from "./server.ts";
 
@@ -210,6 +211,8 @@ export const mcpApiHandler = {
     const baseHost = new URL(env.PUBLIC_BASE_URL).hostname;
     const meta: RequestMeta = { era: undefined, clientCaps: undefined };
     let metadata: RequestMetadata = {};
+    // Known once the props are verified: the kind of the grant (absent: written before phase 11).
+    let assistant: AssistantWordsKind | undefined;
 
     const finish = (response: Response): Response => {
       logEvent({
@@ -219,6 +222,7 @@ export const mcpApiHandler = {
         status: response.status,
         ms: Date.now() - start,
         era: meta.era,
+        ...(assistant === undefined ? {} : { assistant }),
         ...metadata,
       });
       return response;
@@ -239,6 +243,9 @@ export const mcpApiHandler = {
     if (!props.success || !auth) {
       return finish(internalError());
     }
+
+    assistant = props.data.assistant ?? "legacy";
+    meta.assistant = assistant;
 
     // Strongly consistent revocation guard (research Pattern 6, Pitfall 7): KV may still hold a
     // valid token for up to a minute after a revoke, D1 never does. Runs before the MCP server

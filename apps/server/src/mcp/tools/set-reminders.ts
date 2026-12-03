@@ -20,12 +20,12 @@ import {
 import { REMIND_INTERVAL_MS, setReminderPref } from "../../core/reminders.ts";
 import { logEvent } from "../../log.ts";
 import {
-  REMINDERS_OFF_TEXT,
   REMINDERS_REFUSED_UNREADABLE_TEXT,
+  remindersOffText,
   remindersOnText,
   remindersRefusedReadText,
   remindersRefusedSkillText,
-  UNKNOWN_ACCOUNT_TEXT,
+  unknownAccountText,
 } from "../../read/model-text.ts";
 import {
   type RelayToolContext,
@@ -87,10 +87,10 @@ export function registerSetRemindersTool(
     effect: "self-setting",
     // Never the error: it can carry request data.
     failureText: "L'appel a échoué de notre côté.",
-    handler: async ({ enabled }, { props, env }) => {
+    handler: async ({ enabled }, { props, env, meta }) => {
       const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
-        return failure(UNKNOWN_ACCOUNT_TEXT, "refused");
+        return failure(unknownAccountText(meta.assistant), "refused");
       }
       const now = Date.now();
       if (!enabled) {
@@ -109,6 +109,7 @@ export function registerSetRemindersTool(
             taint.cause === "skill"
               ? remindersRefusedSkillText(
                   env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
+                  meta.assistant,
                 )
               : remindersRefusedReadText(fmtDuration(TAINT_TTL_MS)),
             "refused",
@@ -129,8 +130,8 @@ export function registerSetRemindersTool(
       }
       return plain(
         enabled
-          ? remindersOnText(fmtDuration(REMIND_INTERVAL_MS))
-          : REMINDERS_OFF_TEXT,
+          ? remindersOnText(fmtDuration(REMIND_INTERVAL_MS), meta.assistant)
+          : remindersOffText(meta.assistant),
       );
     },
   });

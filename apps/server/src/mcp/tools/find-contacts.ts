@@ -3,7 +3,10 @@ import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
 import { MAX_CANDIDATES, resolveContacts } from "../../core/resolve-contact.ts";
 import { safeDisplayName } from "../../read/display-name.ts";
-import { contactCandidateLine } from "../../read/model-text.ts";
+import {
+  contactCandidateLine,
+  unknownAccountText,
+} from "../../read/model-text.ts";
 import { type RelayToolContext, registerRelayTool } from "../register.ts";
 
 const FindContactsInputSchema = z.object({
@@ -49,7 +52,7 @@ export function registerFindContactsTool(
     },
     effect: "none",
     failureText: "L'appel a échoué de notre côté.",
-    handler: async (args, { props, env }) => {
+    handler: async (args, { props, env, meta }) => {
       const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
         return {
@@ -59,7 +62,7 @@ export function registerFindContactsTool(
             content: [
               {
                 type: "text" as const,
-                text: "Compte inconnu : reconnectez ce Claude.",
+                text: unknownAccountText(meta.assistant),
               },
             ],
           },

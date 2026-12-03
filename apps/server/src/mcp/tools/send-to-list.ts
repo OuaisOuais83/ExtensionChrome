@@ -22,6 +22,7 @@ import {
   listUnusableText,
   optionRefusalText,
   SEND_TO_LIST_FAILED_TEXT,
+  unknownAccountText,
 } from "../../read/model-text.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
 import {
@@ -123,11 +124,11 @@ export function registerSendToListTool(
       logSend("failed");
     },
 
-    prepare: async (args, { props, env }) => {
+    prepare: async (args, { props, env, meta }) => {
       const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
         logSend("refused_account");
-        return { refusal: refusal("Compte inconnu : reconnectez ce Claude.") };
+        return { refusal: refusal(unknownAccountText(meta.assistant)) };
       }
       let ring: Awaited<ReturnType<typeof keyringFromEnv>>;
       try {
@@ -179,7 +180,11 @@ export function registerSendToListTool(
           logSend("refused_option");
           return {
             refusal: refusal(
-              optionRefusalText(prepared.refusal, args.template ?? null),
+              optionRefusalText(
+                prepared.refusal,
+                args.template ?? null,
+                meta.assistant,
+              ),
             ),
           };
         default:

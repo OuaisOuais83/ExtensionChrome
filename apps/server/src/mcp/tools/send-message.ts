@@ -77,6 +77,7 @@ import {
   RECEIPT_READ_ONCE_LINE,
   receiptActionsLine,
   receiptTemplateLine,
+  unknownAccountText,
 } from "../../read/model-text.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
 import {
@@ -270,7 +271,11 @@ function renderSendResult(
     if (result.reason === "invalid_option") {
       logEvent({ event: "message_send", sendOutcome: "refused_option" });
       return refusal(
-        optionRefusalText(result.refusal, shown?.template ?? null),
+        optionRefusalText(
+          result.refusal,
+          shown?.template ?? null,
+          ctx.meta.assistant,
+        ),
       );
     }
     if (result.reason === "invalid") {
@@ -735,11 +740,11 @@ export function registerSendMessageTool(
       logEvent({ event: "message_send", sendOutcome: "failed" });
     },
 
-    prepare: async (args, { props, env }) => {
+    prepare: async (args, { props, env, meta }) => {
       const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
         logEvent({ event: "message_send", sendOutcome: "refused_account" });
-        return { refusal: refusal("Compte inconnu : reconnectez ce Claude.") };
+        return { refusal: refusal(unknownAccountText(meta.assistant)) };
       }
       const brief = {
         title: args.title,

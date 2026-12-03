@@ -24,6 +24,7 @@ import {
   capText,
   clockUtc,
   optionRefusalText,
+  unknownAccountText,
   VERSION_CONFLICT_TEXT,
   VERSION_FAILED_TEXT,
   VERSION_IDENTICAL_TEXT,
@@ -228,11 +229,11 @@ export function registerSendBriefVersionTool(
       logVersion("failed");
     },
 
-    prepare: async (args, { props, env }) => {
+    prepare: async (args, { props, env, meta }) => {
       const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
         logVersion("refused_account");
-        return { refusal: refusal("Compte inconnu : reconnectez ce Claude.") };
+        return { refusal: refusal(unknownAccountText(meta.assistant)) };
       }
       let ring: Awaited<ReturnType<typeof keyringFromEnv>>;
       try {
@@ -276,7 +277,11 @@ export function registerSendBriefVersionTool(
           logVersion("refused_option");
           return {
             refusal: refusal(
-              optionRefusalText(prepared.refusal, args.template ?? null),
+              optionRefusalText(
+                prepared.refusal,
+                args.template ?? null,
+                meta.assistant,
+              ),
             ),
           };
         case "version_identical":

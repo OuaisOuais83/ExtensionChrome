@@ -20,7 +20,7 @@ import {
   LIST_SENT_FAILED_TEXT,
   listSentText,
   type SentLine,
-  UNKNOWN_ACCOUNT_TEXT,
+  unknownAccountText,
 } from "../../read/model-text.ts";
 import {
   type RelayToolContext,
@@ -246,7 +246,7 @@ export async function listSentStep(deps: ListSentDeps): Promise<ToolStep> {
 export async function listSentCall(ctx: RelayToolContext): Promise<ToolStep> {
   const account = await resolveAccount(ctx.env.DB, ctx.props.userId);
   if (!account) {
-    return failure(UNKNOWN_ACCOUNT_TEXT, "refused");
+    return failure(unknownAccountText(ctx.meta.assistant), "refused");
   }
   return listSentStep({
     db: ctx.env.DB,

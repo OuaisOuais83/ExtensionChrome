@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import type { AccountProps } from "../auth/account.ts";
+import type { AssistantWordsKind } from "../oauth/assistant.ts";
 import type { RelayToolContext } from "./register.ts";
 import { registerFindContactsTool } from "./tools/find-contacts.ts";
 import { registerGetBriefTemplateTool } from "./tools/get-brief-template.ts";
@@ -19,9 +20,14 @@ import { registerWhoamiTool } from "./tools/whoami.ts";
 
 // Per-request metadata holder: filled by the handler (client capabilities read from the request)
 // and by the server factory (protocol era), read by tools.
+//
+// `assistant` (phase 11, 11-CONTEXT G6) is the kind the grant was given to, read from its props: it
+// only chooses the words that name the caller's assistant in an answer (G7), never what a tool does.
+// Absent means a grant written before phase 11, read as « legacy » (the Claude words).
 export interface RequestMeta {
   era: "legacy" | "modern" | undefined;
   clientCaps: string | undefined;
+  assistant?: AssistantWordsKind;
 }
 
 export interface BuildMcpServerArgs {
@@ -51,6 +57,9 @@ export function buildMcpServer({
   waitUntil,
   grantId,
 }: BuildMcpServerArgs): McpServer {
+  // The handler fills it from the verified props; a caller that built the meta without it (a test
+  // driving the factory directly) gets the same reading from the props it passed.
+  meta.assistant ??= props.assistant ?? "legacy";
   const server = new McpServer({
     name: "relay",
     version: "0.1.0",

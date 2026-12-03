@@ -30,6 +30,7 @@ import {
   replyInvalidText,
   replyNotAcceptedText,
   replySentText,
+  unknownAccountText,
 } from "../../read/model-text.ts";
 import { keyringFromEnv } from "../../vault/vault.ts";
 import {
@@ -195,11 +196,11 @@ export function registerReplyToMessageTool(
       logReply("failed");
     },
 
-    prepare: async (args, { props, env }) => {
+    prepare: async (args, { props, env, meta }) => {
       const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
         logReply("refused_account");
-        return { refusal: refusal("Compte inconnu : reconnectez ce Claude.") };
+        return { refusal: refusal(unknownAccountText(meta.assistant)) };
       }
       let ring: Awaited<ReturnType<typeof keyringFromEnv>>;
       try {

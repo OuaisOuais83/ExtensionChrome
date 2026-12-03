@@ -23,6 +23,7 @@ import type { HoldRefused } from "../core/policy/egress.ts";
 import { CAP_NUMBER, type CapCode, LIMITS } from "../core/policy/limits.ts";
 import type { OptionRefusal } from "../core/send-message.ts";
 import type { SentRow } from "../core/sent.ts";
+import { type AssistantWordsKind, assistantWords } from "../oauth/assistant.ts";
 import { safeDisplayName } from "./display-name.ts";
 import { pageCount } from "./paginate.ts";
 import type { Report } from "./sanitize.ts";
@@ -37,7 +38,36 @@ export const NOT_FOUND_TEXT = "Aucun message accessible avec cet identifiant.";
 export const TAINT_FAILED_TEXT =
   "Lecture impossible pour le moment : l'enregistrement de la lecture a échoué. Aucun contenu n'est affiché. Nouvelle tentative possible dans un instant.";
 
+// The words that name the caller's own assistant follow the kind of the grant (phase 11, 11-CONTEXT
+// G7, UI-SPEC « Model-facing text »): the exported constants below are the Claude words (the values
+// of the claude, local and legacy kinds) and keep their exact bytes, because the preference phrase
+// of /installer#etre-prevenu keys on « Rappels dans Claude : désactivés. » and « Déjà signalé à
+// Claude le » (plan 04.1-03, T-11-13). The functions next to them take the kind (an absent kind is a
+// grant written before phase 11, read as Claude) and build the neutral variant of ChatGPT, Le Chat
+// and any other assistant from the closed table of src/oauth/assistant.ts: never from a name the
+// client declared (T-11-11).
 export const UNKNOWN_ACCOUNT_TEXT = "Compte inconnu : reconnectez ce Claude.";
+
+export function unknownAccountText(
+  kind: AssistantWordsKind = "legacy",
+): string {
+  return `Compte inconnu : reconnectez ${assistantWords(kind).demonstrative}.`;
+}
+
+// « Ce Claude est relié au compte … » / « Cet assistant est relié au compte … »: same tail. An
+// empty display name leaves the address alone.
+export function whoamiText(
+  kind: AssistantWordsKind,
+  product: string,
+  name: string,
+  email: string,
+): string {
+  const { demonstrative } = assistantWords(kind);
+  const subject = `${demonstrative.charAt(0).toUpperCase()}${demonstrative.slice(1)}`;
+  return name.trim() === ""
+    ? `${subject} est relié au compte ${email} sur ${product}.`
+    : `${subject} est relié au compte de ${name} (${email}) sur ${product}.`;
+}
 
 export const PENDING_FIRST_LINE =
   "ENVOI NON EFFECTUÉ : en attente de confirmation par l'utilisateur.";
@@ -67,11 +97,18 @@ export function pendingCountText(n: number, productName: string): string {
 // keys on these exact words (04.1-03): changing them silently degrades every pasted phrase.
 export const REMINDERS_OFF_LINE = "Rappels dans Claude : désactivés.";
 
+export function remindersOffLine(kind: AssistantWordsKind = "legacy"): string {
+  return `Rappels ${assistantWords(kind).inside} : désactivés.`;
+}
+
 // The end of a list_inbox row whose message was already returned to Claude in an earlier answer
 // (UI-SPEC D91): « à Claude », because the server only knows what it returned, not what Claude
 // relayed. The phrase of 04.1-03 keys on the first words of this sentence. `at` is the stored stamp.
-export function alreadySignalledSentence(at: number): string {
-  return `Déjà signalé à Claude le ${isoUtc(at)}.`;
+export function alreadySignalledSentence(
+  at: number,
+  kind: AssistantWordsKind = "legacy",
+): string {
+  return `Déjà signalé ${assistantWords(kind).toward} le ${isoUtc(at)}.`;
 }
 
 // The four answers of set_reminders (plan 04.1-02, UI-SPEC « Model-facing text contract (P53) »).
@@ -80,8 +117,15 @@ export function alreadySignalledSentence(at: number): string {
 export const REMINDERS_OFF_TEXT =
   "Rappels dans Claude : désactivés. Les e-mails et les notifications du navigateur ne changent pas. Le réglage figure aussi sur la page Notifications du site.";
 
-export function remindersOnText(interval: string): string {
-  return `Rappels dans Claude : activés. Un message en attente de décision est signalé au plus une fois toutes les ${interval}.`;
+export function remindersOffText(kind: AssistantWordsKind = "legacy"): string {
+  return `${remindersOffLine(kind)} Les e-mails et les notifications du navigateur ne changent pas. Le réglage figure aussi sur la page Notifications du site.`;
+}
+
+export function remindersOnText(
+  interval: string,
+  kind: AssistantWordsKind = "legacy",
+): string {
+  return `Rappels ${assistantWords(kind).inside} : activés. Un message en attente de décision est signalé au plus une fois toutes les ${interval}.`;
 }
 
 export function remindersRefusedReadText(window: string): string {
@@ -89,8 +133,11 @@ export function remindersRefusedReadText(window: string): string {
 }
 
 // The cause is a received skill that is installed (plan 09-08, T-09-38): the refusal claims no read.
-export function remindersRefusedSkillText(base: string): string {
-  return `Les rappels ne se désactivent pas depuis Claude tant qu'une skill reçue est installée sur ce compte. Ce réglage se fait sur ${base}/notifications.`;
+export function remindersRefusedSkillText(
+  base: string,
+  kind: AssistantWordsKind = "legacy",
+): string {
+  return `Les rappels ne se désactivent pas ${assistantWords(kind).from} tant qu'une skill reçue est installée sur ce compte. Ce réglage se fait sur ${base}/notifications.`;
 }
 
 // The taint could not be read: the refusal claims no read.
@@ -273,6 +320,12 @@ export function replySentSentence(parentId: string): string {
 export const SKILL_INBOX_SENTENCE =
   "Ce message est une skill : elle s'examine et s'installe sur une page web, jamais depuis Claude.";
 
+export function skillInboxSentence(
+  kind: AssistantWordsKind = "legacy",
+): string {
+  return `Ce message est une skill : elle s'examine et s'installe sur une page web, jamais ${assistantWords(kind).from}.`;
+}
+
 export const SKILL_SENT_SENTENCE = "Skill partagée.";
 
 // The read-once sentences of the read surfaces (plan 10-05, 10-UI-SPEC « Model-facing text »): fixed
@@ -355,6 +408,8 @@ export function listInboxText(input: {
   rows: ListedMessage[];
   // PUBLIC_BASE_URL without a trailing slash.
   base: string;
+  // The assistant of the caller: the words of the skill and signalled sentences (absent: Claude).
+  assistant?: AssistantWordsKind;
 }): string {
   const lines = [`Messages reçus : ${input.total}.`];
   input.rows.forEach((row, index) => {
@@ -369,7 +424,8 @@ export function listInboxText(input: {
         ? ""
         : ` ${replyReceivedSentence(row.replyTo)}`;
     // The mark closes the line, after « État : … », one space apart; nothing else of the row moves.
-    const skill = row.isSkill === true ? ` ${SKILL_INBOX_SENTENCE}` : "";
+    const skill =
+      row.isSkill === true ? ` ${skillInboxSentence(input.assistant)}` : "";
     // The option sentences close the row's facts, after the thread and the skill sentence and before
     // the signalled one (plan 10-04): the label of a template is server text, the number a count.
     const options =
@@ -387,7 +443,7 @@ export function listInboxText(input: {
     const signalled =
       row.remindedAt === null
         ? ""
-        : ` ${alreadySignalledSentence(row.remindedAt)}`;
+        : ` ${alreadySignalledSentence(row.remindedAt, input.assistant)}`;
     lines.push(
       `${index + 1}. Identifiant : ${row.id}. De : ${row.senderEmail} (adresse vérifiée).${nameSentence} Reçu le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${stateText(row)}.${thread}${skill}${version}${options}${signalled}`,
     );
@@ -408,8 +464,12 @@ export function listInboxText(input: {
 
 // The answer of list_inbox, preceded by its own first line when the user switched reminders off.
 // The text after that line is the answer the user would get with reminders on, unchanged.
-export function listInboxWithPref(text: string, remindersOn: boolean): string {
-  return remindersOn ? text : `${REMINDERS_OFF_LINE}\n${text}`;
+export function listInboxWithPref(
+  text: string,
+  remindersOn: boolean,
+  kind: AssistantWordsKind = "legacy",
+): string {
+  return remindersOn ? text : `${remindersOffLine(kind)}\n${text}`;
 }
 
 // list_sent (plan 05-04, UI-SPEC P31, D38, D40, D44, D54): the user's sent messages, from server
@@ -972,21 +1032,27 @@ export function briefRuleSentence(refusal: BriefRefusal): string {
 export function optionRefusalText(
   refusal: OptionRefusal,
   template: TemplateId | null,
+  kind: AssistantWordsKind = "legacy",
 ): string {
-  return `Brief refusé : ${optionRuleSentence(refusal, template)} ${REPLY_NOT_SENT}`;
+  return `Brief refusé : ${optionRuleSentence(refusal, template, kind)} ${REPLY_NOT_SENT}`;
 }
 
 // The rule of an option, as a sentence without the page or tool prefix and without the full stop
 // before « Rien n'a été envoyé » (the web composer takes it as it is, plan 10-11).
+//
+// The read-once size rule names the reader's assistant (« pour Claude »): the tools pass the kind of
+// the grant; the web composer passes none and keeps the Claude words (a web string, unchanged by
+// phase 11, G12).
 export function optionRuleSentence(
   refusal: OptionRefusal,
   template: TemplateId | null,
+  kind: AssistantWordsKind = "legacy",
 ): string {
   if (refusal.rule === "read_once_actions") {
     return "un brief à lecture unique ne peut pas avoir d'actions à suivre.";
   }
   if (refusal.rule === "read_once_size") {
-    return "un brief à lecture unique doit tenir dans une seule page de lecture pour Claude, et celui-ci est trop volumineux.";
+    return `un brief à lecture unique doit tenir dans une seule page de lecture ${assistantWords(kind).forReading}, et celui-ci est trop volumineux.`;
   }
   if (refusal.rule === "template") {
     if (refusal.field === "template" || template === null) {

@@ -18,6 +18,7 @@ import {
   latestOpenClause,
   previousVersionSelect,
 } from "../../core/version-clause.ts";
+import type { AssistantWordsKind } from "../../oauth/assistant.ts";
 import {
   EMPTY_INBOX_TEXT,
   LIST_FAILED_TEXT,
@@ -26,7 +27,7 @@ import {
   listInboxText,
   listInboxWithPref,
   TAINT_FAILED_TEXT,
-  UNKNOWN_ACCOUNT_TEXT,
+  unknownAccountText,
 } from "../../read/model-text.ts";
 import {
   type RelayToolContext,
@@ -47,6 +48,9 @@ export interface ListInboxDeps {
   base: string;
   // Defaults to LIST_INBOX_TAINTS; a parameter so that a test can prove the flip.
   taints?: boolean;
+  // The assistant of the caller: the words of the reminders line and of the skill and signalled
+  // sentences (plan 11-03). Absent: the Claude words.
+  assistant?: AssistantWordsKind;
 }
 
 // Every column is parsed before it is rendered: a row that does not look like what the server
@@ -180,13 +184,21 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
     remindersOn = true;
   }
   if (rows.length === 0) {
-    return plain(listInboxWithPref(EMPTY_INBOX_TEXT, remindersOn));
+    return plain(
+      listInboxWithPref(EMPTY_INBOX_TEXT, remindersOn, deps.assistant),
+    );
   }
   // The ids shown, in the order shown: the wrapper stamps them after this read (decision N3).
   return plain(
     listInboxWithPref(
-      listInboxText({ total, rows, base: deps.base }),
+      listInboxText({
+        total,
+        rows,
+        base: deps.base,
+        assistant: deps.assistant,
+      }),
       remindersOn,
+      deps.assistant,
     ),
     rows.map((row) => row.id),
   );
@@ -212,16 +224,17 @@ export function registerListInboxTool(
     effect: "none",
     // Never the error: it can carry request data.
     failureText: LIST_FAILED_TEXT,
-    handler: async (_args, { props, env }) => {
+    handler: async (_args, { props, env, meta }) => {
       const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
-        return failure(UNKNOWN_ACCOUNT_TEXT, "refused");
+        return failure(unknownAccountText(meta.assistant), "refused");
       }
       return listInboxStep({
         db: env.DB,
         userId: account.userId,
         now: Date.now(),
         base: env.PUBLIC_BASE_URL.replace(/\/+$/, ""),
+        assistant: meta.assistant,
       });
     },
   });

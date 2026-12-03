@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
+import { unknownAccountText } from "../../read/model-text.ts";
 import { type RelayToolContext, registerRelayTool } from "../register.ts";
 
 const PingOutputSchema = z.object({
@@ -42,7 +43,7 @@ export function registerPingTool(
             content: [
               {
                 type: "text" as const,
-                text: "Compte inconnu : reconnectez ce Claude.",
+                text: unknownAccountText(meta.assistant),
               },
             ],
           },

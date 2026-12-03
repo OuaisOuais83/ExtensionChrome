@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
+import { unknownAccountText, whoamiText } from "../../read/model-text.ts";
 import { type RelayToolContext, registerRelayTool } from "../register.ts";
 
 const WhoamiOutputSchema = z.object({
@@ -28,7 +29,7 @@ export function registerWhoamiTool(
     },
     effect: "none",
     failureText: "L'appel a échoué de notre côté.",
-    handler: async (_args, { props, env }) => {
+    handler: async (_args, { props, env, meta }) => {
       const account = await resolveAccount(env.DB, props.userId);
       if (!account) {
         return {
@@ -38,17 +39,19 @@ export function registerWhoamiTool(
             content: [
               {
                 type: "text" as const,
-                text: "Compte inconnu : reconnectez ce Claude.",
+                text: unknownAccountText(meta.assistant),
               },
             ],
           },
         };
       }
       const product = env.PRODUCT_NAME;
-      const text =
-        account.name.trim() === ""
-          ? `Ce Claude est relié au compte ${account.email} sur ${product}.`
-          : `Ce Claude est relié au compte de ${account.name} (${account.email}) sur ${product}.`;
+      const text = whoamiText(
+        meta.assistant ?? "legacy",
+        product,
+        account.name,
+        account.email,
+      );
       return {
         outcome: "ok",
         result: {
