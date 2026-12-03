@@ -1395,6 +1395,12 @@ describe("the copy policy, route by route", { timeout: 300_000 }, () => {
         broken.push(`${name}: status ${response.status}`);
       }
       const policy = response.headers.get("content-security-policy");
+      // Edge transformations off (quick 2026-12-03-no-transform): every state of every page.
+      if (
+        !(response.headers.get("cache-control") ?? "").includes("no-transform")
+      ) {
+        broken.push(`${name}: Cache-Control has no no-transform`);
+      }
       const hasButton = COPY_BUTTON.test(html);
       const scripts = scriptsOf(html);
       if (entry.policy === "copy") {

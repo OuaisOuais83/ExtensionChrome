@@ -89,7 +89,9 @@ describe("every apex page meets the site contract in every theme", () => {
         const { response } = await fetchPage(page, theme);
         expect(response.status).toBe(page.status);
         expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
-        expect(response.headers.get("cache-control")).toBe("no-cache");
+        expect(response.headers.get("cache-control")).toBe(
+          "no-cache, no-transform",
+        );
         expect(response.headers.get("vary")?.includes("Cookie")).toBe(true);
         expect(response.headers.get("x-frame-options")).toBe("DENY");
         expect(response.headers.get("referrer-policy")).toBe("no-referrer");
