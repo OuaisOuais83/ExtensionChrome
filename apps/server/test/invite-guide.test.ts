@@ -46,6 +46,19 @@ function guidePath(claim: { invitationId: string }): string {
   return `/premiers-pas/${claim.invitationId}`;
 }
 
+// Phase 11 (plan 11-05, D177): one paragraph and one link to the other assistants, after the
+// install guidance of the waiting and released pages (never on the ended page).
+const OTHER_ASSISTANTS = `Votre assistant n'est pas Claude ? ${PRODUCT} marche aussi avec ChatGPT et Le Chat.`;
+
+function expectOtherAssistants(html: string, after: string): void {
+  const text = visible(html);
+  expect(text).toContain(OTHER_ASSISTANTS);
+  expect(text).toContain("Voir les autres assistants");
+  expect(html.split('href="/assistants"').length - 1).toBe(1);
+  expect(text.indexOf(OTHER_ASSISTANTS)).toBeGreaterThan(text.indexOf(after));
+  expect(html.includes("[À CONFIRMER]")).toBe(false);
+}
+
 function primaries(html: string): number {
   return html.match(/btn--primary/g)?.length ?? 0;
 }
@@ -138,6 +151,15 @@ describe("P36 waiting, then released, for an invitee without a Claude", () => {
     expect(html.includes("[À CONFIRMER]")).toBe(false);
   });
 
+  it("D177: the waiting page points to the other assistants after the install guidance", async () => {
+    const { html } = await page(guidePath(claim), claim.cookie);
+    expectOtherAssistants(
+      html,
+      "Vous avez ouvert ce lien depuis WhatsApp ou une autre application ?",
+    );
+    expect((html.match(/<li class="step/g) ?? []).length).toBe(STEPS);
+  });
+
   it("answers ten GETs without writing anything", async () => {
     const before = await tableSnapshot(tables);
     for (let index = 0; index < 10; index += 1) {
@@ -180,6 +202,14 @@ describe("P36 waiting, then released, for an invitee without a Claude", () => {
     expect(html.split(`/messages/${claim.messageId}"`).length - 1).toBe(2);
     expect(html.includes("[À CONFIRMER]")).toBe(false);
     expect(text.includes(CANARY)).toBe(false);
+  });
+
+  it("D177: the released page points to the other assistants after the install guidance", async () => {
+    const { html } = await page(guidePath(claim), claim.cookie);
+    expectOtherAssistants(
+      html,
+      "Vous avez ouvert ce lien depuis WhatsApp ou une autre application ?",
+    );
   });
 
   it("reads the brief on the web inside the untrusted box, with the SHA-256 of the creation", async () => {
@@ -225,6 +255,7 @@ describe("P36 waiting, then released, for an invitee without a Claude", () => {
     expect(html.indexOf("Lire le message ici")).toBeLessThan(
       html.indexOf(PROMPT),
     );
+    expectOtherAssistants(html, "Relier un autre Claude");
 
     // In Claude: listed, then opened inside the untrusted envelope.
     const listed = await callTool(connected.accessToken, "list_inbox", {});
@@ -256,6 +287,7 @@ describe("P36 waiting with a Claude, and the « déjà » flash", () => {
       "Un Claude est déjà relié à votre compte. Quand le message sera là, demandez-lui :",
     );
     expect(text.includes("voici les")).toBe(false);
+    expectOtherAssistants(waiting.html, PROMPT);
     expect(
       waiting.html.includes(
         `<code class="cmd" tabindex="0" id="texte-pour-claude">${PROMPT}</code>`,
@@ -354,6 +386,7 @@ describe("P36 ended", { timeout: 60_000 }, () => {
       expect(text).toContain("Aller aux messages");
       expect(primaries(html)).toBe(0);
       expect(/refus|signal|bloqu|expir/i.test(text)).toBe(false);
+      expect(html.includes('href="/assistants"')).toBe(false);
     }
     // The three are the same page.
     // The theme form of the footer carries the page's own path as its way back (07-03, D114), the

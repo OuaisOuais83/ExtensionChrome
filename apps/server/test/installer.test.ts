@@ -384,6 +384,59 @@ function sectionOf(html: string): string {
   return end === -1 ? html.slice(start) : html.slice(start, end);
 }
 
+// Phase 11 (plan 11-05, D176, correction B2): a section after the install steps and the two
+// disclosures, before « Être prévenu d'un nouveau message », pointing to the guides of the other
+// assistants. Nothing else of the page changes.
+describe("the « Vous utilisez ChatGPT ou Le Chat ? » section (D176)", () => {
+  const HEADING = "<h2>Vous utilisez ChatGPT ou Le Chat ?</h2>";
+  const BODY = `${env.PRODUCT_NAME} marche aussi avec ChatGPT (Business, Enterprise, Edu) et avec Le Chat de Mistral.`;
+
+  it("sits between the organisation disclosure and the notification section, with one link to /assistants", async () => {
+    const cookie = await signInTestUser();
+    for (const view of [
+      await page("/installer"),
+      await page("/installer", cookie),
+    ]) {
+      const { html, text } = view;
+      expect(text).toContain(HEADING);
+      expect(text).toContain(BODY);
+      expect(text).toContain("Voir les guides des autres assistants");
+      expect(html.split('href="/assistants"').length - 1).toBe(1);
+      const at = text.indexOf(HEADING);
+      expect(at).toBeGreaterThan(
+        text.indexOf("Votre Claude fait partie d'une organisation ?"),
+      );
+      expect(at).toBeGreaterThan(text.indexOf("Vous utilisez Claude Code ?"));
+      expect(at).toBeLessThan(text.indexOf('<h2 id="etre-prevenu">'));
+      // The link follows the sentence, inside the section.
+      expect(text.indexOf(BODY)).toBeGreaterThan(at);
+      expect(html.indexOf('href="/assistants"')).toBeGreaterThan(
+        html.indexOf("marche aussi avec ChatGPT"),
+      );
+      expect(html.indexOf('href="/assistants"')).toBeLessThan(
+        html.indexOf('id="etre-prevenu"'),
+      );
+    }
+  });
+
+  it("adds neither a step, nor a primary button, nor a nav item", async () => {
+    const { html } = await page("/installer");
+    expect(stepTitles(html)).toHaveLength(INSTALL_STEPS.length);
+    expect(primaryButtons(html)).toBe(1);
+    expect(html).not.toContain(
+      '<nav class="nav"><ul><li><a href="/assistants"',
+    );
+  });
+
+  it("renders the section from the page component too (no session needed)", async () => {
+    const text = await renderGuide();
+    expect(text).toContain(HEADING);
+    expect(text.indexOf(HEADING)).toBeLessThan(
+      text.indexOf('<h2 id="etre-prevenu">'),
+    );
+  });
+});
+
 describe("the « Être prévenu d'un nouveau message » section", () => {
   it("ends the page after the two existing disclosures, signed out and signed in", async () => {
     const cookie = await signInTestUser();

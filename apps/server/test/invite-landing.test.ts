@@ -167,6 +167,20 @@ describe("the landing before proof", { timeout: 60_000 }, () => {
     expect(text).toContain("Signaler l'invitation");
   });
 
+  it("points to the other assistants after the explanation and before the way out (D177)", async () => {
+    const { html, text } = await page(`/i/${token}`);
+    expect(text).toContain(
+      `Votre assistant n'est pas Claude ? ${env.PRODUCT_NAME} marche aussi avec ChatGPT et Le Chat.`,
+    );
+    expect(text).toContain("Voir les autres assistants");
+    expect(html.split('href="/assistants"').length - 1).toBe(1);
+    const other = html.indexOf('href="/assistants"');
+    expect(other).toBeGreaterThan(html.indexOf('href="/securite#invitations"'));
+    expect(other).toBeLessThan(html.indexOf(`href="/i/${token}/refuser"`));
+    // No new button: the page keeps its single primary.
+    expect(html.match(/btn--primary/g)?.length).toBe(1);
+  });
+
   it("omits the name row when the sender has no display name and keeps the four other facts", async () => {
     await env.DB.prepare('UPDATE "user" SET "name" = \'\' WHERE "id" = ?1')
       .bind(alice.id)
