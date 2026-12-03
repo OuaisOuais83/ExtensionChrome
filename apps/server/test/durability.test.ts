@@ -416,3 +416,96 @@ describe("logs", () => {
     }
   });
 });
+
+// Phase-11 review F4 (rollback availability): the refresh reads the age of a grant with a tolerant
+// schema. Props written by a later build (a new key, a kind this build does not know) still
+// refresh; a grant is revoked only on a real age proof (a finite authorizedAt beyond the cap);
+// props that cannot prove their age are refused without revoking anything.
+describe("the refresh reads the grant age with a tolerant schema (F4)", () => {
+  let accounts = 0;
+  async function liveGrant(prefix: string) {
+    accounts += 1;
+    const email = `${prefix}-${accounts}@relay.invalid`;
+    const session = await connectAndGetToken({ email });
+    const grantId = await grantIdOf(session);
+    const row = await mirrorRow(grantId);
+    if (!row) {
+      throw new Error("mirror row missing");
+    }
+    return { session, grantId, userId: row.user_id };
+  }
+
+  function exchange(
+    grant: { grantId: string; userId: string },
+    props: unknown,
+  ) {
+    return onTokenExchange({
+      grantType: "refresh_token",
+      userId: grant.userId,
+      grantId: grant.grantId,
+      props,
+      env,
+    } as Parameters<typeof onTokenExchange>[0]);
+  }
+
+  for (const [label, extra] of [
+    ["an unknown key", { future: "x" }],
+    ["a kind this build does not know", { assistant: "gemini" }],
+    ["both", { assistant: "claude", scopeHint: ["a", "b"], v: 2 }],
+  ] as const) {
+    it(`refreshes props that carry ${label}`, async () => {
+      const grant = await liveGrant("f4-extra");
+      await expect(
+        exchange(grant, {
+          userId: grant.userId,
+          authorizedAt: new Date().toISOString(),
+          ...extra,
+        }),
+      ).resolves.toBeUndefined();
+      expect((await mirrorRow(grant.grantId))?.revoked_at).toBeNull();
+      expect(capture.text()).toContain('"grantOutcome":"refreshed"');
+    });
+  }
+
+  it("still revokes on a real age proof, unknown keys or not", async () => {
+    const grant = await liveGrant("f4-old");
+    const call = exchange(grant, {
+      userId: grant.userId,
+      authorizedAt: new Date(Date.now() - 400 * DAY_MS).toISOString(),
+      future: "x",
+    });
+    await expect(call).rejects.toMatchObject({ code: "invalid_grant" });
+    expect((await mirrorRow(grant.grantId))?.revoked_at).not.toBeNull();
+  });
+
+  for (const [label, props] of [
+    ["no authorizedAt", (id: string) => ({ userId: id })],
+    [
+      "an authorizedAt that is not a date",
+      (id: string) => ({ userId: id, authorizedAt: "yesterday" }),
+    ],
+    [
+      "an authorizedAt that is a number",
+      (id: string) => ({ userId: id, authorizedAt: Date.now() }),
+    ],
+    ["no props at all", (_id: string) => undefined],
+  ] as const) {
+    it(`fails closed on ${label} without revoking it or any other grant`, async () => {
+      const other = await liveGrant("f4-other");
+      const grant = await liveGrant("f4-bad");
+      const call = exchange(grant, props(grant.userId));
+      await expect(call).rejects.toBeInstanceOf(OAuthError);
+      // Not invalid_grant: the library would delete the grant (rollback must not destroy grants).
+      await expect(call).rejects.not.toMatchObject({ code: "invalid_grant" });
+      expect((await mirrorRow(grant.grantId))?.revoked_at).toBeNull();
+      expect((await mirrorRow(other.grantId))?.revoked_at).toBeNull();
+      // The other account keeps refreshing and calling tools.
+      const renewed = await refresh(other.session, other.session.refreshToken);
+      expect(renewed.status).toBe(200);
+      expect((await ping(renewed.accessToken)).status).toBe(200);
+      expect(capture.text()).toContain(
+        '"grantOutcome":"refused_unreadable_props"',
+      );
+    });
+  }
+});
