@@ -92,6 +92,7 @@ const COPY = {
   createAgain: "Créer un nouveau lien",
   namesNote: (product: string) =>
     `Chaque contact choisit son nom : il n'est pas vérifié. L'adresse e-mail, elle, est vérifiée par ${product}.`,
+  listsLink: "Listes d'envoi",
   howToSend:
     "Pour envoyer un brief, dites à votre Claude : « Envoie ce brief à [nom du contact] ».",
   contactTag: "Contact",
@@ -383,6 +384,11 @@ export function ContactsPage(props: ContactsPageProps) {
       <div class="flow-page">
         <h1>{COPY.title}</h1>
         <p>{fr(COPY.lead)}</p>
+        <div class="actions">
+          <Button variant="link" href="/listes">
+            {COPY.listsLink}
+          </Button>
+        </div>
         {flashCopy ? (
           <Alert kind={flashCopy.kind}>{fr(flashCopy.text)}</Alert>
         ) : null}

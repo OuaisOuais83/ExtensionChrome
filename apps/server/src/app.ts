@@ -78,6 +78,15 @@ import {
   reportPost,
 } from "./pages/invite-decline.tsx";
 import {
+  listeGet,
+  listeMembresPost,
+  listeRenommerPost,
+  listeSupprimerGet,
+  listeSupprimerPost,
+  listesGet,
+  listesPost,
+} from "./pages/listes.tsx";
+import {
   messageAcceptPost,
   messageGet,
   messageInstallPost,
@@ -328,6 +337,16 @@ app.get("/envois/:id/retirer", retirerSkillGet);
 app.post("/envois/:id/retirer", retirerSkillPost);
 // The list of the skills the person installed (plan 09-07, UI-SPEC P71): GET never writes.
 app.get("/skills", skillsGet);
+// The send lists (plan 10-08, UI-SPEC P85 to P87): the owner's pages and their POSTs. GET never writes;
+// every POST checks the same origin, then the session, and takes the owner from the session only, so
+// another person's list is the 404 page. No navigation item: the entry is a link on /contacts.
+app.get("/listes", listesGet);
+app.post("/listes", listesPost);
+app.get("/listes/:id", listeGet);
+app.post("/listes/:id/membres", listeMembresPost);
+app.post("/listes/:id/renommer", listeRenommerPost);
+app.get("/listes/:id/supprimer", listeSupprimerGet);
+app.post("/listes/:id/supprimer", listeSupprimerPost);
 // The web deposit of a skill (plan 09-05, UI-SPEC P72, P73): GET never writes; the POST checks the
 // same origin first, bounds the body before parsing, and only creates a held request that the person
 // confirms on /confirmer/:id. Registered before any /skills/:id route (the literal segment wins).

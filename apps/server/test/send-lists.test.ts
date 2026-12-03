@@ -19,7 +19,7 @@ import {
   setMembers,
 } from "../src/core/send-list.ts";
 import { testOutbox } from "../src/email/sender.ts";
-import { BASE, captureConsole } from "./helpers/oauth-flow.ts";
+import { captureConsole } from "./helpers/oauth-flow.ts";
 import { insertContactPair } from "./helpers/phase3.ts";
 import { type Person, person } from "./helpers/phase3-journey.ts";
 import { listOf } from "./helpers/phase10.ts";
@@ -477,6 +477,8 @@ function memberFields(contacts: readonly string[]): Record<string, string> {
 }
 
 const CANARY = "KANARILISTE";
+// Letters only: a display name with a digit is not a safe name (safeLabel) and gets no helper.
+const PAGE_NAMES = ["Alice", "Bruno", "Carla", "Diane", "Elsa"];
 
 describe("pages", () => {
   afterEach(() => {
@@ -487,7 +489,10 @@ describe("pages", () => {
     const owner = await person(`p10-sp-${prefix}`, "Proprio Pages");
     const others = [];
     for (let index = 0; index < members; index += 1) {
-      const other = await person(`p10-sp-${prefix}m`, `Membre ${index} Pages`);
+      const other = await person(
+        `p10-sp-${prefix}m`,
+        `${PAGE_NAMES[index] ?? "Zoé"} Pages`,
+      );
       const ids = await insertContactPair(owner.id, other.id);
       others.push({ person: other, ct: ids.aToB, oCt: ids.bToA });
     }
@@ -520,7 +525,7 @@ describe("pages", () => {
       const { response, html } = await page("/listes", owner.cookie);
       expect(response.status).toBe(200);
       expect(h1Of(html)).toBe("Listes d'envoi");
-      expect(html).toContain("<title>Listes d'envoi");
+      expect(decode(html)).toContain("<title>Listes d'envoi — ");
       const text = strip(html);
       expect(text).toContain(
         "Une liste regroupe des contacts confirmés. Un brief envoyé à une liste part en un message séparé pour chaque membre : personne ne voit les autres membres ni le nom de la liste.",
@@ -545,7 +550,7 @@ describe("pages", () => {
       );
       await endContact(env.DB, owner.id, b?.ct ?? "", "removed", 10);
       const { html } = await page("/listes", owner.cookie);
-      expect(html).toContain('<h3 class="row-title">Zèbre &amp; Cie</h3>');
+      expect(html).toContain('<h2 class="row-title">Zèbre &amp; Cie</h2>');
       const text = strip(html);
       expect(text).toContain("2 membres · 1 recevrait un brief aujourd'hui");
       expect(html).toContain(
@@ -650,7 +655,7 @@ describe("pages", () => {
       );
       expect(boxes.every((box) => box.checked)).toBe(true);
       expect(html).toContain("<legend>Membres</legend>");
-      expect(html).toContain("Membre 0 Pages (nom choisi par ce contact)");
+      expect(decode(html)).toContain("Alice Pages (nom choisi par ce contact)");
       // Ended members: listed apart, by e-mail, and no checkbox.
       const text = strip(html);
       expect(text).toContain("Ne recevront rien (contact terminé ou bloqué) :");
@@ -977,15 +982,14 @@ describe("pages", () => {
   });
 
   describe("entry from /contacts", () => {
-    it("carries the « Listes d'envoi » header link once, and the page link is the only change to the contacts page", async () => {
+    it("carries the « Listes d'envoi » header link once, as a link button", async () => {
       const owner = await person("p10-sp-entry", "Entrée Pages");
       const { html } = await page("/contacts", owner.cookie);
       expect(strip(html)).toContain("Listes d'envoi");
       expect((html.match(/href="\/listes"/g) ?? []).length).toBe(1);
-      expect(html).toMatch(
+      expect(decode(html)).toMatch(
         /<a class="btn btn--link" href="\/listes">Listes d'envoi<\/a>/,
       );
-      expect(BASE).toBeTruthy();
     });
   });
 });
