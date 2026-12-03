@@ -11,7 +11,7 @@ import {
   type OAuthHelpers,
   type TokenExchangeCallbackOptions,
 } from "@cloudflare/workers-oauth-provider";
-import { AccountPropsSchema, GrantMetadataSchema } from "../auth/account.ts";
+import { GrantAgeSchema, GrantMetadataSchema } from "../auth/account.ts";
 import { logEvent } from "../log.ts";
 import type { AssistantKind } from "./assistant.ts";
 
@@ -125,16 +125,23 @@ export async function onTokenExchange(
     return;
   }
 
-  // Absolute cap from the consent, independent of how often the Claude refreshes. Props that
-  // do not parse cannot prove their age: fail closed.
-  const props = AccountPropsSchema.safeParse(options.props);
-  const authorizedAt = props.success
-    ? Date.parse(props.data.authorizedAt)
-    : NaN;
-  if (
-    !Number.isFinite(authorizedAt) ||
-    now - authorizedAt > ABSOLUTE_GRANT_CAP_MS
-  ) {
+  // Absolute cap from the consent, independent of how often the Claude refreshes. The age is
+  // read with a tolerant schema (phase-11 review F4): props written by another build (an unknown
+  // key, a kind this build does not know) keep refreshing after a rollback. Only a real age proof
+  // (a finite authorizedAt beyond the cap) revokes the grant. Props that cannot prove their age
+  // fail closed without invalid_grant (the library would delete the grant) and revoke nothing:
+  // the client is told to retry, so a roll-forward that can read them again finds the grant alive.
+  const age = GrantAgeSchema.safeParse(options.props);
+  const authorizedAt = age.success ? Date.parse(age.data.authorizedAt) : NaN;
+  if (!Number.isFinite(authorizedAt)) {
+    logEvent({
+      event: "grant_refresh",
+      grantType: "refresh_token",
+      grantOutcome: "refused_unreadable_props",
+    });
+    throw unavailable();
+  }
+  if (now - authorizedAt > ABSOLUTE_GRANT_CAP_MS) {
     await markRevoked(env.DB, userId, grantId, now);
     throw refused("refused_absolute_cap");
   }

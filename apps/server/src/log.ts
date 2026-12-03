@@ -240,6 +240,8 @@ export const LogEventSchema = z.strictObject({
       "refreshed",
       "refused_revoked",
       "refused_absolute_cap",
+      // Phase-11 review F4: props that cannot prove their age; refused, nothing revoked.
+      "refused_unreadable_props",
       "d1_unavailable",
     ])
     .optional(),

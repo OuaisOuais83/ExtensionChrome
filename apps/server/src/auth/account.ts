@@ -30,6 +30,15 @@ export const AccountPropsSchema = z.strictObject({
 
 export type AccountProps = z.infer<typeof AccountPropsSchema>;
 
+// The age of a grant, read by the token-exchange callback only (phase-11 review F4, rollback
+// availability). Not strict on purpose: props written by a later build (a new key, a kind this
+// build does not know) must still prove their age, because a refusal there answers invalid_grant
+// and the library then deletes the grant. Unknown keys are ignored, never kept: nothing else of
+// the props is read through this schema.
+export const GrantAgeSchema = z.object({
+  authorizedAt: z.iso.datetime(),
+});
+
 // Grant metadata is stored unencrypted in KV: only client-supplied naming and a class.
 export const GrantMetadataSchema = z.strictObject({
   v: z.literal(1),
