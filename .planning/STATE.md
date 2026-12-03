@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 11
 current_phase_name: Autres IA
 status: executing
-stopped_at: Completed 11-02-PLAN.md
-last_updated: "2026-12-03T05:27:25.424Z"
+stopped_at: Completed 11-03-PLAN.md
+last_updated: "2026-12-03T05:50:17.011Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 11 execution started
-state_head: 07478cbf462378500b817c3cca65cda320f4b109
+state_head: d2c443916b93f97ac8f47285e7fcfbede480790d
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 37
-  completed_plans: 32
+  completed_plans: 33
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 11 (Autres IA) — EXECUTING
-Plan: 3 of 7
+Plan: 4 of 7
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 11 execution started
 
@@ -90,6 +90,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 10 P12 | 21min | 2 tasks | 11 files |
 | Phase 11 P01 | 12min | 2 tasks | 7 files |
 | Phase 11 P02 | 21min | 2 tasks | 7 files |
+| Phase 11 P03 | 22 min | 2 tasks | 19 files |
 
 ## Accumulated Context
 
@@ -171,6 +172,7 @@ Recent decisions affecting current work:
 - [Phase 11]: [11-01] assistantOf: loopback first, then exact claude.ai or claude.com, exact chatgpt.com, mistral.ai or *.mistral.ai, else other; the stored kind never says legacy
 - [Phase 11]: [11-01] Today a token with an empty scope is served in full at /mcp (observed, pinned): 11-02 must edit that pin and decide on refusing empty-scope tokens
 - [Phase 11]: 11-02: scope-less requests get mcp:tools (listed on the page); /mcp keeps serving old empty-scope tokens; grant props always carry the assistant kind, metadata omits it for claude (tracer pins metadata keys), absent reads as claude
+- [Phase 11]: 11-03: RequestMeta.assistant is optional (absent = legacy = Claude words); /mcp fills it from props and buildMcpServer normalises it; the read-once size rule takes the kind with a legacy default so the web composer keeps its Claude words
 
 ### Pending Todos
 
@@ -204,8 +206,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T05:27:24.908Z
-Stopped at: Completed 11-02-PLAN.md
+Last session: 2026-12-03T05:50:16.477Z
+Stopped at: Completed 11-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
