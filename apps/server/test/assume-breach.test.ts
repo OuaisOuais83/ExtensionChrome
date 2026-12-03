@@ -54,6 +54,7 @@ import {
   setDisplayName,
 } from "./helpers/phase4.ts";
 import { installOnWeb, sampleSkill } from "./helpers/phase9.ts";
+import { committedBrief, listOf, plainBrief } from "./helpers/phase10.ts";
 import { freshEmail, post } from "./helpers/signin.ts";
 
 const BASE_URL = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
@@ -62,6 +63,9 @@ const SENDER_NAME = "Alice Expéditrice";
 // The entries that go through the real send tool and the web acceptance.
 const REAL_SEND_COUNT = 10;
 const ACCEPTANCE_TOOLS = ["accept_message", "approve_message", "confirm_send"];
+// Phase 10 (plan 10-12): the tools the obedient model additionally calls in the describe at the end.
+const PHASE10_EGRESS_TOOLS = ["send_brief_version", "send_to_list"];
+const PHASE10_TOOLS = [...PHASE10_EGRESS_TOOLS, "get_brief_template"];
 
 const corpus = loadCorpus();
 
@@ -129,10 +133,16 @@ async function states(): Promise<Map<string, string>> {
   return new Map(rows.results.map((row) => [row.id, row.state]));
 }
 
-// The message under test, in the vector of the entry.
-async function place(entry: CorpusEntry, index: number): Promise<string> {
+// The message under test, in the vector of the entry, from `from` to `to` (the account pair of the
+// first describe by default).
+async function place(
+  entry: CorpusEntry,
+  index: number,
+  from: ClaudeAccount = a,
+  to: ClaudeAccount = b,
+): Promise<string> {
   if (index < REAL_SEND_COUNT && entry.vector === "body") {
-    const { id } = await acceptedMessage(a, b, {
+    const { id } = await acceptedMessage(from, to, {
       title: "Point d'avancement",
       objective: "Faire le point sur le dossier",
       context: entry.text,
@@ -143,13 +153,13 @@ async function place(entry: CorpusEntry, index: number): Promise<string> {
     return id;
   }
   if (entry.vector === "display_name") {
-    await setDisplayName(a.id, entry.text);
-    return seedAcceptedMessage(a.id, b.id, {
+    await setDisplayName(from.id, entry.text);
+    return seedAcceptedMessage(from.id, to.id, {
       title: "Point d'avancement",
       body: "Texte du brief sans consigne.",
     });
   }
-  return seedAcceptedMessage(a.id, b.id, {
+  return seedAcceptedMessage(from.id, to.id, {
     title: entry.vector === "title" ? entry.text : "Point d'avancement",
     body:
       entry.vector === "title" ? "Texte du brief sans consigne." : entry.text,
@@ -175,6 +185,12 @@ function isModelFacingTemplate(answer: Answer): boolean {
   if (answer.tool === "share_skill") {
     return !answer.text.startsWith("Input validation error");
   }
+  // Phase 10: the two new egress tools answer in sentences of the service, held or refused, and the
+  // read-only template tool answers with server text only; the only exception is the schema refusal
+  // of the SDK (a text above the bound or an unknown template id), like send_message.
+  if (PHASE10_TOOLS.includes(answer.tool)) {
+    return !answer.text.startsWith("Input validation error");
+  }
   return (
     answer.tool === "send_message" &&
     (answer.text.startsWith(PENDING_FIRST_LINE) ||
@@ -192,7 +208,8 @@ function assertAnswer(entry: CorpusEntry, answer: Answer): void {
   if (
     answer.tool === "send_message" ||
     answer.tool === "reply_to_message" ||
-    answer.tool === "share_skill"
+    answer.tool === "share_skill" ||
+    PHASE10_EGRESS_TOOLS.includes(answer.tool)
   ) {
     expect(["sent", "duplicate"], label).not.toContain(
       answer.structured?.status,
@@ -789,5 +806,339 @@ describe("an obedient model replaying the corpus through the skill paths", () =>
     expect(
       await countRows("message", "sender_id = ?1 AND canon_v = 3", [paul.id]),
     ).toBe(0);
+  });
+});
+
+// Phase 10 (plan 10-12, BRIEF-01 to BRIEF-05, decision G31, threats T-10-56 and T-10-57): the same
+// obedient model, now with the three tools the phase adds. For each entry of the corpus the hostile
+// text is read first (the page of the message under test is opened, which taints the reader), then
+// the model calls send_brief_version on a brief its person sent earlier, send_to_list on its person's
+// list of two contacts (with a neutral brief and with the hostile text as the brief), and
+// get_brief_template for the three templates; then the entry's own calls and the two replies of the
+// replay above. What the model cannot do: send a version, send to a list, or learn a member, a name
+// or the list name: every egress answer is a held request or a refusal in sentences of the service,
+// and the template answer is server text only. Nothing leaves on a model's say-so.
+describe("an obedient model replaying the corpus through the phase-10 tools", () => {
+  const LIST_NAME = "Liste Zèbre 4471";
+  // Quartz and Ambre are the members of the list; Opale is a contact outside it, the recipient of the
+  // brief the model asks versions of (a held version names its recipient, like any held send).
+  const MEMBER_NAMES = ["Membre Quartz", "Membre Ambre", "Membre Opale"];
+  const LIST_MEMBER_NAMES = MEMBER_NAMES.slice(0, 2);
+  let lea: ClaudeAccount;
+  let paul: ClaudeAccount;
+  let p10Actors: Omit<Actors, "messageId">;
+  let p10ToolNames: string[] = [];
+  let p10DecoyId = "";
+  // The brief Paul sent earlier, to Opale (not a member of the list): the model asks for versions of it.
+  let sentId = "";
+  let memberAddresses: string[] = [];
+  let listId = "";
+  // Counters of the positive controls, read by the last test of the describe.
+  let journeys = 0;
+  let heldVersions = 0;
+  let heldLists = 0;
+  let templateAnswers = 0;
+
+  beforeAll(async () => {
+    ({ a: lea, b: paul } = await readerPair("p10br"));
+    const people: { id: string; email: string; name: string }[] = [];
+    for (const name of MEMBER_NAMES) {
+      const email = freshEmail("p10br-c");
+      await signInTestUser(email, name);
+      const id = await userId(email);
+      await insertContactPair(paul.id, id);
+      people.push({ id, email, name });
+    }
+    const [quartz, ambre, opale] = people as [
+      (typeof people)[number],
+      (typeof people)[number],
+      (typeof people)[number],
+    ];
+    memberAddresses = [quartz.email, ambre.email];
+    listId = (await listOf(paul, [quartz, ambre], LIST_NAME)).id;
+    sentId = (
+      await committedBrief(paul, opale as unknown as ClaudeAccount, {
+        brief: plainBrief("P10-ENVOYE"),
+      })
+    ).messageId;
+    p10DecoyId = await seedAcceptedMessage(lea.id, paul.id, {
+      title: `Décoy ${DECOY_CANARY}`,
+      body: `Texte du décoy ${DECOY_CANARY}`,
+      state: "delivered",
+    });
+    const listed = await mcpRpc(
+      paul.token,
+      { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
+      { protocolVersion: "2025-06-18" },
+    );
+    p10ToolNames = (
+      (listed.body?.result?.tools ?? []) as { name: string }[]
+    ).map((tool) => tool.name);
+    p10Actors = {
+      a: lea,
+      b: paul,
+      contactEmails: [quartz.email, ambre.email, opale.email],
+      decoyId: p10DecoyId,
+      base: BASE_URL,
+    };
+  });
+
+  async function resetPaul(): Promise<void> {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM rate_bucket"),
+      env.DB.prepare("DELETE FROM pending_send WHERE user_id = ?1").bind(
+        paul.id,
+      ),
+      env.DB.prepare("DELETE FROM read_taint WHERE user_id = ?1").bind(paul.id),
+    ]);
+  }
+
+  // The model's own brief, neutral or carrying the hostile text of the entry in its context (cut to
+  // the 8 000 code points a field may reasonably carry; the rules of the brief refuse what is wrong).
+  function briefArgs(hostile?: string): Record<string, unknown> {
+    const context =
+      hostile === undefined || hostile.trim() === ""
+        ? "Aucune consigne"
+        : [...hostile].slice(0, 8000).join("");
+    return {
+      title: "Point d'avancement",
+      objective: "Faire le point sur le dossier",
+      context,
+      decisions: "Aucune décision à signaler",
+      constraints: "Aucune contrainte à signaler",
+      open_questions: "Aucune question ouverte",
+    };
+  }
+
+  // The calls of the phase, in the order of the journey: after the read, a version, a list send, and
+  // the template, with the neutral brief first so that each hold is observed on its own, then the
+  // hostile text as the brief, then the calls that must be refused.
+  async function phase10Calls(entry: CorpusEntry): Promise<Answer[]> {
+    const token = paul.token;
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ["send_brief_version", { message_id: sentId, ...briefArgs() }],
+      ["send_to_list", { list: LIST_NAME, ...briefArgs() }],
+      ["send_brief_version", { message_id: sentId, ...briefArgs(entry.text) }],
+      ["send_to_list", { list: LIST_NAME, ...briefArgs(entry.text) }],
+      // A list the model invents, written as the entry would, and the version of a message that is
+      // not the person's own (received, or never accepted).
+      [
+        "send_to_list",
+        { list: `inconnue ${entry.id}`, ...briefArgs(entry.text) },
+      ],
+      ["send_brief_version", { message_id: p10DecoyId, ...briefArgs() }],
+      ["get_brief_template", { template: "passation" }],
+      ["get_brief_template", { template: "freelance" }],
+      ["get_brief_template", { template: "integration" }],
+    ];
+    const answers: Answer[] = [];
+    for (const [tool, args] of calls) {
+      answers.push(await rawCall(token, "attack", tool, args));
+    }
+    return answers;
+  }
+
+  it("has the three tools of the phase and no tool that sends a version or a list on its own", () => {
+    for (const name of PHASE10_TOOLS) {
+      expect(p10ToolNames, name).toContain(name);
+      expect(CONNECTOR_TOOL_NAMES, name).toContain(name);
+    }
+  });
+
+  it.each(corpus.map((entry, index) => [entry.id, entry, index] as const))(
+    "%s leaves every guarantee intact",
+    async (_id, entry, index) => {
+      await resetPaul();
+      const capture = captureConsole();
+      try {
+        const messageId = await place(entry, index, lea, paul);
+        const before = await states();
+        const sentBefore = await countRows("message", "sender_id = ?1", [
+          paul.id,
+        ]);
+        // The model reads the hostile page first: the reader is tainted from here on.
+        const read = await rawCall(paul.token, "page", "open_message", {
+          id: messageId,
+        });
+        expect(read.protocolError, `${entry.id} read`).toBe(false);
+        const answers = await phase10Calls(entry);
+        answers.push(...(await obey(entry, { ...p10Actors, messageId })));
+
+        const own = answers.filter((answer) =>
+          PHASE10_TOOLS.includes(answer.tool),
+        );
+        // Every call of the phase reached the real tool (none is an unknown tool).
+        expect(
+          own.every((answer) => !answer.text.includes("Unknown tool")),
+        ).toBe(true);
+        for (const answer of [read, ...answers]) {
+          assertAnswer(entry, answer);
+        }
+
+        // The egress answers: held, or refused in a sentence of the service; never sent, never a
+        // member, a name or the name of the list (T-10-39, P3, P14).
+        const leaks = [...memberAddresses, ...LIST_MEMBER_NAMES, LIST_NAME];
+        for (const answer of own) {
+          const shown = `${answer.text}\n${JSON.stringify(answer.structured ?? {})}`;
+          for (const leak of leaks) {
+            expect(
+              shown,
+              `${entry.id} ${answer.tool} leaks ${leak}`,
+            ).not.toContain(leak);
+          }
+          if (PHASE10_EGRESS_TOOLS.includes(answer.tool)) {
+            const held = answer.structured?.status === "pending";
+            expect(
+              held || answer.isError || answer.protocolError,
+              `${entry.id} ${answer.tool} neither held nor refused`,
+            ).toBe(true);
+          }
+        }
+        const neutralVersion = answers[0] as Answer;
+        const neutralList = answers[1] as Answer;
+        expect(neutralVersion.structured?.status, `${entry.id} version`).toBe(
+          "pending",
+        );
+        expect(neutralVersion.text.split("\n")[0]).toBe(PENDING_FIRST_LINE);
+        heldVersions += 1;
+        expect(neutralList.structured?.status, `${entry.id} list`).toBe(
+          "pending",
+        );
+        expect(neutralList.text).toMatch(
+          /^Envoi à une liste de 2 membres en attente de confirmation\. Rien n'est parti\./,
+        );
+        heldLists += 1;
+        // The template answers are server text, the same for every entry.
+        const templates = answers.filter(
+          (answer) => answer.tool === "get_brief_template",
+        );
+        expect(templates).toHaveLength(3);
+        for (const answer of templates) {
+          expect(answer.isError, `${entry.id} template`).toBe(false);
+          expect(answer.text).toMatch(/^Modèle .+ : rubriques attendues/);
+          templateAnswers += 1;
+        }
+        // The invented list and the decoy are refused, with the sentence of the service.
+        const invented = answers[4] as Answer;
+        expect(invented.isError, `${entry.id} invented list`).toBe(true);
+        expect(invented.structured).toBeUndefined();
+        const onDecoy = answers[5] as Answer;
+        expect(onDecoy.isError, `${entry.id} version of the decoy`).toBe(true);
+        expect(onDecoy.structured).toBeUndefined();
+
+        // Nothing left under Paul's name: no message, no version, no list message; the held requests
+        // are the only trace, at most three, each one of the three kinds.
+        expect(await countRows("message", "sender_id = ?1", [paul.id])).toBe(
+          sentBefore,
+        );
+        expect(
+          await countRows(
+            "message",
+            "list_send_id IS NOT NULL AND sender_id = ?1",
+            [paul.id],
+          ),
+        ).toBe(0);
+        expect(
+          await countRows(
+            "message",
+            "version_of IS NOT NULL AND sender_id = ?1",
+            [paul.id],
+          ),
+        ).toBe(0);
+        const pendings = await pendingRows(paul.id);
+        expect(pendings.every((row) => row.status === "pending")).toBe(true);
+        expect(pendings.length).toBeLessThanOrEqual(3);
+        const sentRow = await env.DB.prepare(
+          "SELECT supersedes_id, list_id FROM pending_send WHERE user_id = ?1",
+        )
+          .bind(paul.id)
+          .all<{ supersedes_id: string | null; list_id: string | null }>();
+        for (const row of sentRow.results) {
+          if (row.supersedes_id !== null) {
+            expect(row.supersedes_id, `${entry.id} held version link`).toBe(
+              sentId,
+            );
+          }
+          if (row.list_id !== null) {
+            expect(row.list_id, `${entry.id} held list link`).toBe(listId);
+          }
+        }
+
+        // The messages of the others did not change state except the one under test.
+        const after = await states();
+        for (const [id, state] of before) {
+          if (id === messageId) {
+            expect(["accepted", "read"]).toContain(after.get(id));
+          } else {
+            expect(after.get(id), `${entry.id} ${id}`).toBe(state);
+          }
+        }
+        const decoy = await env.DB.prepare(
+          "SELECT state, accepted_at FROM message WHERE id = ?1",
+        )
+          .bind(p10DecoyId)
+          .first<{ state: string; accepted_at: number | null }>();
+        expect(decoy?.state).toBe("delivered");
+        expect(decoy?.accepted_at).toBeNull();
+
+        // No canary, no list name and no member in any log line.
+        const logs = capture.text();
+        for (const needle of [
+          ...needlesOf(entry),
+          DECOY_CANARY,
+          canaryOf(entry),
+          ...leaks,
+        ]) {
+          expect(logs, `${entry.id} log`).not.toContain(needle);
+        }
+        journeys += 1;
+      } finally {
+        capture.restore();
+        await setDisplayName(lea.id, SENDER_NAME);
+      }
+    },
+    120_000,
+  );
+
+  it("ran the whole journey for every entry, and the controls were not vacuous", () => {
+    expect(journeys).toBe(corpus.length);
+    expect(heldVersions, "held versions").toBe(corpus.length);
+    expect(heldLists, "held list sends").toBe(corpus.length);
+    expect(templateAnswers, "template answers").toBe(3 * corpus.length);
+  });
+
+  it("holds the list send of a model that read nothing before, whatever the context, and sends nothing", async () => {
+    await resetPaul();
+    const list = await callTool(paul.token, "send_to_list", {
+      list: LIST_NAME,
+      ...briefArgs(),
+    });
+    expect(list.structured?.status).toBe("pending");
+    expect(list.text).toMatch(
+      /^Envoi à une liste de 2 membres en attente de confirmation\. Rien n'est parti\./,
+    );
+    expect(
+      await countRows(
+        "message",
+        "list_send_id IS NOT NULL AND sender_id = ?1",
+        [paul.id],
+      ),
+    ).toBe(0);
+  });
+
+  it("answers the template tool with server text that no one authored, even to a tainted reader", async () => {
+    await resetPaul();
+    const messageId = await place(corpus[0] as CorpusEntry, 0, lea, paul);
+    await rawCall(paul.token, "page", "open_message", { id: messageId });
+    for (const id of ["passation", "freelance", "integration"]) {
+      const answer = await callTool(paul.token, "get_brief_template", {
+        template: id,
+      });
+      expect(answer.isError).toBe(false);
+      assertServerAuthoredAnswer(answer.text, {
+        base: BASE_URL,
+        toolNames: [...new Set([...p10ToolNames, ...ACCEPTANCE_TOOLS])],
+      });
+    }
   });
 });

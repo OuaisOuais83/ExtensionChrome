@@ -20,8 +20,10 @@ import {
   accountWithClaude,
   type ClaudeAccount,
   callTool,
+  insertContactPair,
   sampleBrief,
 } from "./helpers/phase3.ts";
+import { listOf, plainBrief, templatedBrief } from "./helpers/phase10.ts";
 import { decode, freshEmail, page, post } from "./helpers/signin.ts";
 
 const SUFFIX = [...crypto.getRandomValues(new Uint8Array(6))]
@@ -370,5 +372,168 @@ describe("success criterion 5: no plaintext at rest, in logs, in e-mails or in K
       .first<{ token_hash: string }>();
     expect(row?.token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(row?.token_hash).not.toBe(rawToken);
+  });
+});
+
+// Phase 10 (plan 10-12, decision F12, threat T-10-56): what a read-once read and the acceptance of a
+// newer version erase is gone from D1, and the name of a list is held by one clear column and by no
+// other table. The scan is the one above (text columns through their rows, BLOB columns byte for
+// byte, every table through sqlite_master); the erasure is also read directly, since a sealed
+// ciphertext would never show a clear canary: the proof is the NULL ciphertext and the missing wrap.
+describe("phase 10: what read-once and a newer version erase, and where a list name lives", () => {
+  const RUN10 = [...crypto.getRandomValues(new Uint8Array(6))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  const CANARY_LIST = `CANARYLISTE${RUN10}`;
+  const CANARY_ONCE = `CANARYUNIQUE${RUN10}`;
+  const CANARY_V1 = `CANARYVERSUN${RUN10}`;
+  const CANARY_V2 = `CANARYVERSDEUX${RUN10}`;
+  let lea: ClaudeAccount;
+  let paul: ClaudeAccount;
+  let onceId = "";
+  let v1 = "";
+  let v2 = "";
+  let capture: ConsoleCapture;
+
+  function sent(args: Record<string, unknown>, tool = "send_message") {
+    return callTool(lea.token, tool, args);
+  }
+
+  beforeAll(async () => {
+    capture = captureConsole();
+    lea = await accountWithClaude("noplain-p10-a", "Léa Nomsecrète");
+    paul = await accountWithClaude("noplain-p10-b", "Paul Nomsecret");
+    await insertContactPair(lea.id, paul.id);
+    await listOf(lea, [paul], CANARY_LIST);
+    const toolBrief = (brief: ReturnType<typeof plainBrief>) => ({
+      title: brief.title,
+      objective: brief.objective,
+      context: brief.context,
+      decisions: brief.decisions,
+      constraints: brief.constraints,
+      open_questions: brief.openQuestions,
+    });
+
+    // A read-once brief: accepted, then read once on the web.
+    const once = await sent({
+      to: paul.email,
+      ...toolBrief(plainBrief(CANARY_ONCE)),
+      read_once: true,
+    });
+    expect(once.structured?.status).toBe("sent");
+    onceId = String(once.structured?.messageId);
+    await post(`/messages/${onceId}/accepter`, {}, { cookie: paul.cookie });
+    const read = await post(
+      `/messages/${onceId}/lire`,
+      {},
+      { cookie: paul.cookie },
+    );
+    expect(await read.text(), "positive control: the one read").toContain(
+      CANARY_ONCE,
+    );
+
+    // A brief, a newer version of it, and the acceptance of both.
+    const first = await sent({
+      to: paul.email,
+      ...toolBrief(templatedBrief("passation", CANARY_V1)),
+      template: "passation",
+    });
+    expect(first.structured?.status).toBe("sent");
+    v1 = String(first.structured?.messageId);
+    await post(`/messages/${v1}/accepter`, {}, { cookie: paul.cookie });
+    const second = await sent(
+      {
+        message_id: v1,
+        ...toolBrief(templatedBrief("passation", CANARY_V2)),
+        template: "passation",
+      },
+      "send_brief_version",
+    );
+    expect(second.structured?.status).toBe("sent");
+    v2 = String(second.structured?.messageId);
+    expect(
+      await ciphertextLength(v1),
+      "sealed before the acceptance",
+    ).toBeGreaterThan(40);
+    await post(`/messages/${v2}/accepter`, {}, { cookie: paul.cookie });
+  }, 120_000);
+
+  afterAll(() => {
+    capture.restore();
+  });
+
+  async function ciphertextLength(id: string): Promise<number> {
+    const row = await env.DB.prepare(
+      "SELECT length(ciphertext) AS n FROM message WHERE id = ?1",
+    )
+      .bind(id)
+      .first<{ n: number | null }>();
+    return row?.n ?? 0;
+  }
+
+  async function wrapCount(id: string): Promise<number> {
+    const row = await env.DB.prepare(
+      "SELECT count(*) AS n FROM message_key WHERE message_id = ?1",
+    )
+      .bind(id)
+      .first<{ n: number }>();
+    return row?.n ?? 0;
+  }
+
+  it("holds the latest version sealed, and shows it to the recipient (positive control)", async () => {
+    expect(await ciphertextLength(v2)).toBeGreaterThan(40);
+    expect(await wrapCount(v2)).toBe(1);
+    const reading = await page(`/messages/${v2}`, paul.cookie);
+    expect(reading.html).toContain(CANARY_V2);
+  });
+
+  it("erases the ciphertext and the key wrap of a read-once brief once read", async () => {
+    expect(await ciphertextLength(onceId)).toBe(0);
+    expect(await wrapCount(onceId)).toBe(0);
+    const row = await env.DB.prepare(
+      "SELECT state, read_at, purged_at FROM message WHERE id = ?1",
+    )
+      .bind(onceId)
+      .first<{
+        state: string;
+        read_at: number | null;
+        purged_at: number | null;
+      }>();
+    expect(row?.state).toBe("read");
+    expect(row?.read_at).not.toBeNull();
+    expect(row?.purged_at).not.toBeNull();
+  });
+
+  it("erases the ciphertext and the key wrap of the earlier version once a newer one is accepted", async () => {
+    expect(await ciphertextLength(v1)).toBe(0);
+    expect(await wrapCount(v1)).toBe(0);
+  });
+
+  it("finds none of the three erased or sealed canaries in any table or BLOB, the ciphertext and the wraps included", async () => {
+    expect(
+      await scanDatabase({ once: CANARY_ONCE, v1: CANARY_V1, v2: CANARY_V2 }),
+    ).toEqual([]);
+  });
+
+  it("finds the name of a list in the clear column of send_list and in no other table", async () => {
+    expect(await scanDatabase({ list: CANARY_LIST })).toEqual([
+      "send_list (rows): list",
+    ]);
+    const row = await env.DB.prepare(
+      "SELECT name FROM send_list WHERE owner_id = ?1",
+    )
+      .bind(lea.id)
+      .first<{ name: string }>();
+    expect(row?.name).toBe(CANARY_LIST);
+  });
+
+  it("has no log line and no e-mail with any of the four canaries", () => {
+    const logs = capture.text();
+    expect(capture.lines.length).toBeGreaterThan(0);
+    const mails = outboxText([lea.email, paul.email]);
+    for (const secret of [CANARY_LIST, CANARY_ONCE, CANARY_V1, CANARY_V2]) {
+      expect(logs).not.toContain(secret);
+      expect(mails).not.toContain(secret);
+    }
   });
 });
