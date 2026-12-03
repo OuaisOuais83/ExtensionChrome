@@ -55,7 +55,8 @@ const COPY = {
     other: "Autre assistant",
   },
   legacyLocal: "Claude Code, sur un ordinateur",
-  // The name an application declares is never verified (same wording as the consent page).
+  // The name an application declares is never verified (same wording as the consent page): shown
+  // on every DCR row whatever its kind, and on every « other » row (phase-11 review F1).
   declaredName: "Nom déclaré par l'application, non vérifié",
   connectedOn: "Connecté le",
   lastActivity: "Dernière activité :",
@@ -184,7 +185,7 @@ export function AppareilsPage(props: AppareilsPageProps) {
                   tag={<Tag>{surfaceLine(claude)}</Tag>}
                   meta={
                     <>
-                      {claude.assistant === "other" ? (
+                      {claude.declaredName || claude.assistant === "other" ? (
                         <p>{COPY.declaredName}</p>
                       ) : null}
                       {connectedLine(claude)}

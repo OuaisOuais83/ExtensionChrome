@@ -41,8 +41,8 @@ type AuthorizeContext = Context<{ Bindings: AuthorizeBindings }>;
 
 const GRANTABLE_SCOPES: readonly string[] = ["mcp:tools", "offline_access"];
 
-// The heading names what is being linked, from the kind the verified redirect host gives
-// (UI-SPEC D170). Claude and a local application keep the bytes of before phase 11.
+// The heading names what is being linked, from the kind the full verified redirect URI gives
+// (UI-SPEC D170, phase-11 review F1: a host alone would name ChatGPT for any chatgpt.com URI). Claude and a local application keep the bytes of before phase 11.
 const CLAUDE_HEADING = "Relier un Claude à votre compte";
 const HEADINGS: Record<AssistantKind, string> = {
   claude: CLAUDE_HEADING,
@@ -425,7 +425,7 @@ export async function authorizePost(c: AuthorizeContext): Promise<Response> {
     }
     const details = await oauth.describeConsent(approved.request);
     // The same kind feeds the page copy, the grant metadata and the props (G1, G3): a label from
-    // the verified redirect host, never a permission.
+    // the full verified redirect URI, never a permission.
     const assistant = assistantOf(details);
     // The metadata of a Claude grant stays byte-identical to what 58b2066 wrote (an absent kind
     // reads as Claude's own words and surface lines, and tracer.flow.test.ts pins the metadata

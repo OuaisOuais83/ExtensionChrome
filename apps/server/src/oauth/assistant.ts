@@ -4,11 +4,15 @@
 // it is read only by the consent page, the connected-assistants page, the model-facing words of G7
 // and the closed log enum.
 //
-// The kind comes from the redirect host and nothing else. The authorization code only reaches that
-// host, so a client that lies about it gets no token; the client name and the client id are
-// declared by the client and never decide anything (T-11-01). The comparisons are exact (or a
-// dot-suffix for Mistral): « claude.ai.evil.example », « evilchatgpt.com » and « mistral.ai.example »
-// are « other ».
+// The kind comes from the FULL redirect URI and nothing else (quick fix 2026-12-03, phase-11
+// review F1). The authorization code only reaches that URI, so a client that lies about it gets no
+// token; the client name and the client id are declared by the client and never decide anything
+// (T-11-01). A host alone is not enough: anyone can register a custom GPT Action callback
+// (https://chatgpt.com/aip/g-<id>/oauth/callback) through open DCR, and the code would land in a
+// GPT its author controls. So Claude and the fixed ChatGPT callback are exact strings, the ChatGPT
+// callback-id family is one anchored pattern, and any variant (query, fragment, trailing slash,
+// other case, explicit port, other path) is « other ». « claude.ai.evil.example »,
+// « evilchatgpt.com » and « mistral.ai.example » are « other ».
 //
 // Erasable TypeScript only (no enum keyword, namespace or parameter property).
 
@@ -38,26 +42,60 @@ export interface AssistantWords {
   readonly forReading: string;
 }
 
+const CLAUDE_CALLBACKS: ReadonlySet<string> = new Set([
+  "https://claude.ai/api/mcp/auth_callback",
+  // claude.com: Anthropic may move the hosted callback there; only the exact URI counts.
+  "https://claude.com/api/mcp/auth_callback",
+]);
+
+const CHATGPT_CALLBACK =
+  "https://chatgpt.com/connector_platform_oauth_redirect";
+// The callback-id family of ChatGPT connectors: one path segment of the id alphabet, nothing after.
+const CHATGPT_CALLBACK_ID =
+  /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]+$/;
+
 const MISTRAL_HOST = "mistral.ai";
 
-// Expects the hostname a URL parser gives (lower case). Loopback decides first: the library flags it
-// from the redirect URI, and a local application is not a hosted assistant whatever it says.
+// Le Chat: the real callback path is not documented (owner check G29), so the host decides, on a
+// plain https URI (no credentials, no explicit port, no fragment).
+function isLeChat(redirectUri: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(redirectUri);
+  } catch {
+    return false;
+  }
+  if (
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.port !== "" ||
+    url.hash !== "" ||
+    redirectUri.includes("#")
+  ) {
+    return false;
+  }
+  const host = url.hostname;
+  return host === MISTRAL_HOST || host.endsWith(`.${MISTRAL_HOST}`);
+}
+
+// Loopback decides first: the library flags it from the redirect URI, and a local application is
+// not a hosted assistant whatever it says.
 export function assistantOf(input: {
-  redirectHost: string;
+  redirectUri: string;
   redirectIsLoopback: boolean;
 }): AssistantKind {
   if (input.redirectIsLoopback) {
     return "local";
   }
-  const host = input.redirectHost;
-  // claude.com: Anthropic may move the hosted callback there; only the exact host counts.
-  if (host === "claude.ai" || host === "claude.com") {
+  const uri = input.redirectUri;
+  if (CLAUDE_CALLBACKS.has(uri)) {
     return "claude";
   }
-  if (host === "chatgpt.com") {
+  if (uri === CHATGPT_CALLBACK || CHATGPT_CALLBACK_ID.test(uri)) {
     return "chatgpt";
   }
-  if (host === MISTRAL_HOST || host.endsWith(`.${MISTRAL_HOST}`)) {
+  if (isLeChat(uri)) {
     return "lechat";
   }
   return "other";

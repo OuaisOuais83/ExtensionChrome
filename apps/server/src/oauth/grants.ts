@@ -199,6 +199,10 @@ export interface ConnectedClaude {
   // Application name from the grant metadata (cut to 64 at write), « Application » if unreadable.
   client: string;
   surface: "hosted" | "local";
+  // The client registered itself through DCR (its id is not an https URL of a CIMD document): its
+  // name is declared by the client and never verified, whatever kind its redirect URI gives
+  // (phase-11 review F1). The page says so on the row.
+  declaredName: boolean;
   // The assistant the grant was given to (phase 11, G3). The metadata of a Claude grant never
   // stores the kind, so a hosted grant without one reads as « claude »; a local grant without
   // one was written before phase 11 (new local grants store « local ») and keeps today's line
@@ -259,6 +263,7 @@ async function activeClaudes(
       grantId: grant.id,
       client: label.success ? label.data.client : "Application",
       surface,
+      declaredName: !grant.clientId.startsWith("https://"),
       assistant:
         (label.success ? label.data.assistant : undefined) ??
         (surface === "hosted" ? "claude" : null),

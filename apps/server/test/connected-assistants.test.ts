@@ -278,7 +278,8 @@ describe("a grant written before phase 11 (no stored kind)", () => {
     });
     expect(row).toContain("claude.ai, Desktop ou mobile");
     expect(row).toContain("Client ancien");
-    expect(row).not.toContain("non vérifié");
+    // A DCR client (its id is not a CIMD URL): its name is declared (phase-11 review F1).
+    expect(row).toContain("Nom déclaré par l'application, non vérifié");
   });
 
   it("a local grant without a kind shows today's « Claude Code, sur un ordinateur »", async () => {
