@@ -49,8 +49,13 @@ function headerLines(response: Response): string[] {
     .sort();
 }
 
-function expectLinkPageHeaders(response: Response): void {
-  expect(response.headers.get("Cache-Control")).toBe("no-store");
+// A page carries no-transform next to no-store (the edge must not rewrite HTML); a redirect has no
+// HTML body and keeps the bare no-store.
+function expectLinkPageHeaders(
+  response: Response,
+  cache = "no-store, no-transform",
+): void {
+  expect(response.headers.get("Cache-Control")).toBe(cache);
   expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
   expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
   expect(response.headers.get("X-Frame-Options")).toBe("DENY");
@@ -166,13 +171,13 @@ describe("the link page is read-only and generic", { timeout: 30_000 }, () => {
 
     const accepted = await acceptInvitation(cookie, second.token);
     expect(accepted.status).toBe(303);
-    expectLinkPageHeaders(accepted);
+    expectLinkPageHeaders(accepted, "no-store");
     const claimer = await open(`/i/${second.token}`, "GET", { Cookie: cookie });
     expect(claimer.status).toBe(303);
     expect(claimer.headers.get("Location")).toBe(
       `/premiers-pas/${second.invitationId}`,
     );
-    expectLinkPageHeaders(claimer);
+    expectLinkPageHeaders(claimer, "no-store");
   });
 
   it("carries the same headers on the code request answer", async () => {

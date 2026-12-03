@@ -273,7 +273,9 @@ describe("contact management pages", () => {
       // Gate 7: the entry actions are secondary, no red, nothing primary.
       expect(html).not.toContain("btn--danger");
       expect(html).not.toContain("btn--primary");
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("Cache-Control")).toBe(
+        "no-store, no-transform",
+      );
     });
 
     it("omits the chosen name when there is none, and shows no name for a blocked person", async () => {

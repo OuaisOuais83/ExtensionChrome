@@ -134,7 +134,9 @@ describe("recall tracer", () => {
       // Never a title, an excerpt or a canary of the brief (D13).
       expect(text).not.toContain(BRIEF_TITLE);
       expect(html).not.toContain("CANARY-05");
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("Cache-Control")).toBe(
+        "no-store, no-transform",
+      );
     });
 
     it("shows one sent message with the recipient, its state and the recall link", async () => {

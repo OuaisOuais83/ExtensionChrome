@@ -92,7 +92,9 @@ describe("GET /installer signed out", () => {
     const { response, html } = await page("/installer");
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toBe(CSP_COPY);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "no-store, no-transform",
+    );
     expect(html).toContain(
       '<a href="/installer" aria-current="page">Installer</a>',
     );

@@ -442,7 +442,9 @@ describe("confirmation page", () => {
       expect(shown.response.headers.get("Content-Security-Policy")).toBe(
         CSP_PAGE,
       );
-      expect(shown.response.headers.get("Cache-Control")).toBe("no-store");
+      expect(shown.response.headers.get("Cache-Control")).toBe(
+        "no-store, no-transform",
+      );
     });
 
     it("lists the held skill with the Skill tag after the status tag", async () => {

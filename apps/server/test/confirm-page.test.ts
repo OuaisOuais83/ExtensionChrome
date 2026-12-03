@@ -538,7 +538,7 @@ describe("confirmation page", () => {
 
     it("sets the headers of the other pages", () => {
       const headers = shown.response.headers;
-      expect(headers.get("Cache-Control")).toBe("no-store");
+      expect(headers.get("Cache-Control")).toBe("no-store, no-transform");
       expect(headers.get("Referrer-Policy")).toBe("no-referrer");
       expect(headers.get("X-Frame-Options")).toBe("DENY");
     });

@@ -133,7 +133,9 @@ describe("GET /appareils", () => {
     const { response, html, text } = await page("/appareils", cookie);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "no-store, no-transform",
+    );
     expect(text).toContain(
       `<title>Assistants connectés — ${env.PRODUCT_NAME}</title>`,
     );

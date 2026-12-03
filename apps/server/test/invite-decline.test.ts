@@ -126,7 +126,9 @@ describe("refuse before proof (P37)", { timeout: 60_000 }, () => {
     expect(html).not.toContain("btn--danger");
     expect(text).toContain("Revenir à l'invitation");
     // The /i/ headers.
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe(
+      "no-store, no-transform",
+    );
     expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
   });
@@ -589,7 +591,9 @@ describe("outcome page (P40)", { timeout: 60_000 }, () => {
       expect(shown.html).toContain('href="/"');
       expect(text).toContain("Aller à l'accueil");
       expect(shown.html).not.toContain("btn--primary");
-      expect(shown.response.headers.get("Cache-Control")).toBe("no-store");
+      expect(shown.response.headers.get("Cache-Control")).toBe(
+        "no-store, no-transform",
+      );
       expect((await tableSnapshot(tables)) === before).toBe(true);
     },
   );

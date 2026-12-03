@@ -84,6 +84,9 @@ interface PageCase {
   // /notifications without Web Push configured: no script, but the server still renders the
   // hidden state blocks (plan 04.1-07).
   hiddenBlocks?: boolean;
+  // The response comes from the Hono app directly (a custom env), not through the Worker entry:
+  // no-transform is appended at the entry only, so Cache-Control stays the bare no-store.
+  viaApp?: boolean;
   // Phase-3 pages: which shell the page uses (focus has no navigation) and, when set, the exact
   // number of primary buttons (the reading, link and refused pages carry none).
   shell?: "focus" | "app";
@@ -585,9 +588,10 @@ function violations(
     headers.get("x-content-type-options") === "nosniff",
     "X-Content-Type-Options is not nosniff",
   );
+  const expectedCache = testCase.viaApp ? "no-store" : "no-store, no-transform";
   rule(
-    headers.get("cache-control") === "no-store",
-    "Cache-Control is not no-store",
+    headers.get("cache-control") === expectedCache,
+    `Cache-Control is not ${expectedCache}`,
   );
   rule((html.match(/<h1[\s>]/g) ?? []).length === 1, "not exactly one h1");
   const levels = [...html.matchAll(/<h([1-6])[\s>]/g)].map((m) => Number(m[1]));
@@ -952,6 +956,7 @@ describe("page contract sweep", () => {
       primary: 1,
       noDanger: true,
       hiddenBlocks: true,
+      viaApp: true,
       load: async () => ({ response, html }),
     };
     expect(violations(testCase.name, testCase, response, html)).toEqual([]);
@@ -1671,6 +1676,8 @@ interface Phase6Case {
   danger?: boolean;
   // The page carries copy buttons (plan 08-07): CSP_COPY and the one copier script.
   copy?: boolean;
+  // Loaded from the Hono app directly (a custom env), not through the Worker entry.
+  viaApp?: boolean;
   load: (w: Phase6World) => Promise<{ response: Response; html: string }>;
 }
 
@@ -1865,6 +1872,7 @@ const PHASE6_CASES: Phase6Case[] = [
     status: 503,
     shell: "focus",
     primary: 0,
+    viaApp: true,
     load: async (w) => {
       const response = await app.request(
         `${BASE}/i/${w.pending.token}`,
@@ -2040,6 +2048,7 @@ describe("phase 6 pages", { timeout: 120_000 }, () => {
             primary: row.primary,
             csp: row.copy ? "copy" : undefined,
             noDanger: !row.danger,
+            viaApp: row.viaApp,
           },
           response,
           html,

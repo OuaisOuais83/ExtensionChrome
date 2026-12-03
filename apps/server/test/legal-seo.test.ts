@@ -73,7 +73,9 @@ describe("the legal notice of the apex (P57, D107)", () => {
     const { response, html } = await legal();
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
-    expect(response.headers.get("cache-control")).toBe("no-cache");
+    expect(response.headers.get("cache-control")).toBe(
+      "no-cache, no-transform",
+    );
     expect(response.headers.get("vary")?.includes("Cookie")).toBe(true);
     const head = headOf(html);
     expect(head.includes('<meta name="robots" content="index, follow"/>')).toBe(

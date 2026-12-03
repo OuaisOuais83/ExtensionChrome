@@ -166,7 +166,9 @@ describe("GET /contacts", () => {
     const a = await person("liste");
     const { response, html, text } = await page("/contacts", a.cookie);
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "no-store, no-transform",
+    );
     expect(html).toMatch(
       /<a href="\/contacts" aria-current="page">Contacts<\/a>/,
     );
@@ -262,7 +264,9 @@ describe("the one-time link page", () => {
     const location = created.headers.get("Location") ?? "";
     const first = await page(location, a.cookie);
     expect(first.response.status).toBe(200);
-    expect(first.response.headers.get("cache-control")).toBe("no-store");
+    expect(first.response.headers.get("cache-control")).toBe(
+      "no-store, no-transform",
+    );
     expect(first.response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(h1Of(first.html)).toBe("Votre lien d'invitation");
     expect(first.text).toContain(
@@ -443,7 +447,9 @@ describe("caps and rate limits", () => {
     expect(plain(listing.html)).toContain(capSentence());
     const response = await createLink(a);
     expect(response.status).toBe(409);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "no-store, no-transform",
+    );
     const html = await response.text();
     expect(html).toMatch(/<div class="alert alert--error" role="alert"/);
     expect(plain(html)).toContain(capSentence());
@@ -745,7 +751,9 @@ describe("GET /invitations/:token", () => {
     const row = (await invitationsOf(a.id))[0] as InvitationRow;
     const { response, html, text } = await page(path, b.cookie);
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "no-store, no-transform",
+    );
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(text).toContain(`<title>Invitation — ${env.PRODUCT_NAME}</title>`);
     expect(html).not.toContain('aria-label="Navigation principale"');

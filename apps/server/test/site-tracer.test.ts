@@ -33,7 +33,9 @@ describe("the apex landing (D95, D98, D106)", () => {
     const { response } = await get(`${APEX}/`);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
-    expect(response.headers.get("cache-control")).toBe("no-cache");
+    expect(response.headers.get("cache-control")).toBe(
+      "no-cache, no-transform",
+    );
     expect(response.headers.get("vary")).toBe("Cookie");
     expect(response.headers.get("x-frame-options")).toBe("DENY");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");

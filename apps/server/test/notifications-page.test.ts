@@ -139,7 +139,9 @@ describe("GET /notifications", () => {
     expect(shown.response.headers.get("Content-Security-Policy")).toBe(
       CSP_NOTIFICATIONS,
     );
-    expect(shown.response.headers.get("Cache-Control")).toBe("no-store");
+    expect(shown.response.headers.get("Cache-Control")).toBe(
+      "no-store, no-transform",
+    );
     expect(shown.response.headers.get("Referrer-Policy")).toBe("no-referrer");
     expect(shown.response.headers.get("X-Frame-Options")).toBe("DENY");
     expect(shown.html).toContain(`<title>Notifications — ${PRODUCT}</title>`);
@@ -982,7 +984,9 @@ describe("GET /notifications, the page script and its policy", () => {
     expect(shown.response.headers.get("Content-Security-Policy")).toBe(
       CSP_NOTIFICATIONS_HEAD,
     );
-    expect(shown.response.headers.get("Cache-Control")).toBe("no-store");
+    expect(shown.response.headers.get("Cache-Control")).toBe(
+      "no-store, no-transform",
+    );
     const other = await SELF.fetch(`${BASE}/securite`);
     await other.text();
     expect(other.headers.get("Content-Security-Policy")).toBe(CSP_PAGE_HEAD);

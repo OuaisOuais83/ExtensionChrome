@@ -6,6 +6,7 @@ import { retryStuckNotifications } from "./core/notify.ts";
 import { runEgressMaintenance } from "./core/policy/egress.ts";
 import { runPushMaintenance } from "./core/push.ts";
 import { type LogEvent, logEvent, routeTemplate } from "./log.ts";
+import { withNoTransform } from "./no-transform.ts";
 import { getOAuthProvider } from "./oauth.ts";
 import { siteApp } from "./site/app.tsx";
 import { siteHostKind } from "./site/config.ts";
@@ -73,7 +74,8 @@ export default {
       ms: Date.now() - start,
       grantType,
     });
-    return response;
+    // Every HTML answer of both hosts asks the edge not to transform it (no injected beacon).
+    return withNoTransform(response);
   },
 
   // Hourly cron (wrangler.jsonc triggers.crons): Vault key rotation, the purge of held sends past

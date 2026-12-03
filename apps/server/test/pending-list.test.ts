@@ -254,7 +254,9 @@ describe("the list of held sends", () => {
 
     it("sends the same headers as every page", async () => {
       const response = await get("/envois-en-attente", owner.cookie);
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("Cache-Control")).toBe(
+        "no-store, no-transform",
+      );
       expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
       expect(response.headers.get("X-Frame-Options")).toBe("DENY");
       const html = await response.text();

@@ -345,7 +345,9 @@ describe("GET /contacts/demandes/:id", () => {
       a.cookie,
     );
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "no-store, no-transform",
+    );
     expect(text).toContain(
       `<title>Confirmer un contact — ${env.PRODUCT_NAME}</title>`,
     );

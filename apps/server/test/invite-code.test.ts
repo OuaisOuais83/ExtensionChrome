@@ -110,7 +110,9 @@ describe("the backup code page (P39)", { timeout: 90_000 }, () => {
     expect(response.status).toBe(200);
     expect(h1Of(html)).toBe("Ouvrir une invitation avec un code");
     expect(html).toContain(`<title>${TITLE.replace("'", "&#39;")}</title>`);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe(
+      "no-store, no-transform",
+    );
     expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
     expect(response.headers.get("X-Frame-Options")).toBe("DENY");
