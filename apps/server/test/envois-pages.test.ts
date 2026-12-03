@@ -1051,7 +1051,7 @@ describe("the sent pages", () => {
         "Messages",
         "Messages envoyés",
         "Contacts",
-        "Claudes connectés",
+        "Assistants connectés",
         "Sécurité",
         "Se déconnecter",
       ]);
@@ -1083,7 +1083,7 @@ describe("the sent pages", () => {
         "Messages envoyés",
         "Envois en attente (1)",
         "Contacts",
-        "Claudes connectés",
+        "Assistants connectés",
         "Sécurité",
         "Se déconnecter",
       ]);

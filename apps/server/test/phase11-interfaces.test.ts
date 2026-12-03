@@ -270,10 +270,10 @@ describe("seams of phase 11 (11-CONTEXT G30)", () => {
     );
   });
 
-  it("NAV_ITEMS has the /appareils item labelled « Claudes connectés »", () => {
+  it("NAV_ITEMS has the /appareils item labelled « Assistants connectés » (plan 11-04, D172)", () => {
     const item = NAV_ITEMS.find((candidate) => candidate.href === "/appareils");
     expect(item?.key).toBe("appareils");
-    expect(item?.label).toBe("Claudes connectés");
+    expect(item?.label).toBe("Assistants connectés");
   });
 
   it("/installer/* is served by the static handler: an unknown file is its 404, so no page lives under it", async () => {

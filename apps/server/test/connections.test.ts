@@ -154,13 +154,13 @@ describe("GET /appareils", () => {
     expect(html).not.toContain('<li class="row card">');
     // The navigation marks the page as current and sits between Installer and Sécurité.
     expect(html).toMatch(
-      /<a href="\/appareils" aria-current="page">Claudes connectés<\/a>/,
+      /<a href="\/appareils" aria-current="page">Assistants connectés<\/a>/,
     );
     const nav = /<nav[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
     expect(nav.indexOf("Installer")).toBeLessThan(
-      nav.indexOf("Claudes connectés"),
+      nav.indexOf("Assistants connectés"),
     );
-    expect(nav.indexOf("Claudes connectés")).toBeLessThan(
+    expect(nav.indexOf("Assistants connectés")).toBeLessThan(
       nav.indexOf("Sécurité"),
     );
   });
@@ -197,8 +197,9 @@ describe("GET /appareils", () => {
     );
   });
 
-  it("keeps the connected-Claudes link out of the signed-out navigation", async () => {
+  it("keeps the connected-assistants link out of the signed-out navigation", async () => {
     const { html } = await page("/installer");
+    expect(html).not.toContain("Assistants connectés");
     expect(html).not.toContain("Claudes connectés");
   });
 
@@ -219,7 +220,8 @@ describe("GET /appareils", () => {
     });
     const nav =
       /<nav class="nav"[\s\S]*?<\/nav>/.exec(await browser.text())?.[0] ?? "";
-    expect(nav).toContain("Claudes connectés");
+    expect(nav).toContain("Assistants connectés");
+    expect(nav).not.toContain("Claudes connectés");
     expect(nav).not.toContain("Installer");
     expect(shown.html).toMatch(
       /<a [^>]*href="\/installer"[^>]*>Voir l(?:'|&#39;)installation<\/a>/,
@@ -671,7 +673,7 @@ describe("the connected banner of /installer", () => {
     const { html, text } = await page("/installer", cookie);
     expect(text).toContain("Un Claude est déjà relié à votre compte.");
     expect(html).toMatch(
-      /<a [^>]*href="\/appareils"[^>]*>Voir les Claudes connectés<\/a>/,
+      /<a [^>]*href="\/appareils"[^>]*>Voir les assistants connectés<\/a>/,
     );
     expect(html).toContain('class="alert alert--success"');
     // The six steps all stay; the section of phase 04.1 after them has two h3 headings of its own.
@@ -702,7 +704,7 @@ describe("the connected banner of /installer", () => {
     });
     const text = decode(await Promise.resolve(node.toString()));
     expect(text).toContain("Un Claude est déjà relié à votre compte.");
-    expect(text).toContain("Voir les Claudes connectés");
+    expect(text).toContain("Voir les assistants connectés");
   });
 });
 

@@ -92,7 +92,7 @@ describe("the « Installer » item of the nav", () => {
     capture.restore();
   });
 
-  it("is in the nav between « Contacts » and « Claudes connectés » for an account with no Claude", async () => {
+  it("is in the nav between « Contacts » and « Assistants connectés » for an account with no Claude", async () => {
     const { cookie } = await plainAccount("nav-none");
     for (const path of ["/messages", "/contacts", "/envois", "/appareils"]) {
       const { response, html } = await browse(path, cookie);
@@ -102,7 +102,7 @@ describe("the « Installer » item of the nav", () => {
         "Messages envoyés",
         "Contacts",
         "Installer",
-        "Claudes connectés",
+        "Assistants connectés",
         "Sécurité",
         "Se déconnecter",
       ]);
@@ -118,7 +118,7 @@ describe("the « Installer » item of the nav", () => {
         "Messages",
         "Messages envoyés",
         "Contacts",
-        "Claudes connectés",
+        "Assistants connectés",
         "Sécurité",
         "Se déconnecter",
       ]);
@@ -152,7 +152,7 @@ describe("the « Installer » item of the nav", () => {
       "Messages envoyés",
       "Envois en attente (1)",
       "Contacts",
-      "Claudes connectés",
+      "Assistants connectés",
       "Sécurité",
       "Se déconnecter",
     ]);
@@ -190,7 +190,7 @@ describe("the « Installer » item of the nav", () => {
         "Messages envoyés",
         "Contacts",
         "Installer",
-        "Claudes connectés",
+        "Assistants connectés",
         "Sécurité",
         "Se déconnecter",
       ]);
@@ -221,7 +221,7 @@ describe("the « Installer » item of the nav", () => {
         "Messages envoyés",
         "Contacts",
         "Installer",
-        "Claudes connectés",
+        "Assistants connectés",
         "Sécurité",
         "Se déconnecter",
       ]);

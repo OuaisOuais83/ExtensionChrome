@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listConnectedClaudes } from "../src/oauth/grants.ts";
 import { AppareilsPage } from "../src/pages/appareils.tsx";
+import { NAV_ITEMS } from "../src/ui/page.tsx";
 import {
   authorizeAndApprove,
   BASE,
@@ -346,6 +347,19 @@ describe("the page copy of D172", () => {
     expect(text).toContain("Aucun assistant n'est relié à votre compte.");
     expect(html).toMatch(
       /<a class="btn btn--primary" href="\/installer">Relier mon assistant<\/a>/,
+    );
+  });
+
+  it("names the page « Assistants connectés » in the nav and nowhere says « Claudes connectés » (G9, nav item unchanged)", async () => {
+    const { cookie } = await newAccount();
+    const { html, text } = await page("/appareils", cookie);
+    expect(html).toMatch(
+      /<a href="\/appareils" aria-current="page">Assistants connectés<\/a>/,
+    );
+    expect(text).not.toContain("Claudes connectés");
+    // Label only: phase9-interfaces pins the keys, so no item was added or removed.
+    expect(NAV_ITEMS.find((item) => item.key === "appareils")?.label).toBe(
+      "Assistants connectés",
     );
   });
 

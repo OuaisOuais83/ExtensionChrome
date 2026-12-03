@@ -161,7 +161,7 @@ describe("the inbox page", () => {
       "Messages envoyés",
       "Contacts",
       "Installer",
-      "Claudes connectés",
+      "Assistants connectés",
       "Sécurité",
       "Se déconnecter",
     ]);
