@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 111
+open_count: 112
 waived_count: 1
 fixed_count: 11
-total_count: 123
-last_updated: 2026-12-03T07:13:31.589Z
+total_count: 124
+last_updated: 2026-12-03T07:36:11.224Z
 ---
 
 # Broken Windows Ledger
@@ -138,6 +138,7 @@ last_updated: 2026-12-03T07:13:31.589Z
 | 121 | 11 | unrun-verify | apps/server/src/mcp/handler.ts |  | 11-07 OWNER CHECK PENDING (Origin on /mcp): decision of 11-07: /mcp accepts exactly the Origins https://claude.ai, https://claude.com, https://chatgpt.com and https://chat.mistral.ai and keeps the 403 for every other (bearer-token endpoint, no CSRF to guard). Confirm with real connections which Origin, if any, ChatGPT and Le Chat send (look for mcp_request lines with status 403 in wrangler tail after the next deploy); if one is sent that is not in the list, add that exact origin deliberately. Supersedes row 111 | open |  | 2026-12-03T07:13:31.456Z |  |
 | 122 | 11 | unrun-verify | .planning/phases/11-autres-ia/MULTI-RESEARCH.md |  | 11-07 OWNER CHECK PENDING (O9, re-evaluation triggers, yearly or on news): Microsoft Copilot self-serve custom MCP for individuals; Google Gemini Custom apps opened to France and French; ChatGPT full MCP for Plus (11-VALIDATION O9); update /securite, the landing FAQ and /assistants when one changes | open |  | 2026-12-03T07:13:31.523Z |  |
 | 123 | 11 | todo | apps/server/src/ui/page.tsx |  | 11-07 deferred wording pass (G12, G16): the many « votre Claude » of the other pages, the e-mails (footer « fonctionne avec Claude » included) and the tool descriptions still speak of Claude for every assistant; only /assistants, /appareils, the consent page and the model-visible texts are assistant-aware in phase 11 | open |  | 2026-12-03T07:13:31.589Z |  |
+| 124 | 11 | deviation | apps/server/src/oauth/grants.ts |  | Rollback safety (quick p11r F4): from 994be2d on, a refresh reads authorizedAt with a tolerant schema and revokes only on a real age proof, so rolling back to this build or later keeps grants written by a newer build. Rolling back to a build BEFORE 994be2d (pre-phase-11 strict props) still revokes, on its next refresh, every grant written since phase 11 (props carry 'assistant'): never roll back below 994be2d. /mcp still parses props strictly (a future key gives 401 there, the grant survives). | open |  | 2026-12-03T07:36:11.224Z |  |
 
 ````json
 [
@@ -1737,6 +1738,19 @@ last_updated: 2026-12-03T07:13:31.589Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T07:13:31.589Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 124,
+    "kind": "deviation",
+    "phase": "11",
+    "file": "apps/server/src/oauth/grants.ts",
+    "line": null,
+    "description": "Rollback safety (quick p11r F4): from 994be2d on, a refresh reads authorizedAt with a tolerant schema and revokes only on a real age proof, so rolling back to this build or later keeps grants written by a newer build. Rolling back to a build BEFORE 994be2d (pre-phase-11 strict props) still revokes, on its next refresh, every grant written since phase 11 (props carry 'assistant'): never roll back below 994be2d. /mcp still parses props strictly (a future key gives 401 there, the grant survives).",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:36:11.224Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

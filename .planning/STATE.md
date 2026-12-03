@@ -6,10 +6,10 @@ current_phase: 11
 current_phase_name: Autres IA
 status: verifying
 stopped_at: Completed 11-07-PLAN.md
-last_updated: "2026-12-03T07:21:50.848Z"
+last_updated: "2026-12-03T07:36:28.410Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 11 execution started
-state_head: 349c2e89fe591b3e4782f50cb47845c91a1a6413
+state_head: 994be2d4120babb34e33b1670a2b2ea48e90b7da
 progress:
   total_phases: 11
   completed_phases: 0
@@ -182,6 +182,10 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-06: no production change; chatgpt and lechat replay the whole corpus, other a deterministic subset (every 4th, markdown-exfil, worm, acceptance-tool entries); policy-blind source proof and Origin pinned for every kind
 - [Phase 11]: /mcp allows exactly https://claude.ai, https://claude.com, https://chatgpt.com and https://chat.mistral.ai as extra browser Origins (exact strings, nothing broader); every other Origin keeps the 403. /mcp is bearer-token only (no cookies), so an Origin check adds no CSRF protection there, while a wrong 403 would silently cut a supported assistant; web pages same-origin POST checks untouched; owner check row in WINDOWS.md
 - [Phase 11]: 11-07: G12 vocabulary sentence stays on the hub and guides, not repeated on /securite (D178 gives four paragraphs and the link)
+- [Phase 11]: Quick p11r F1: le type d'assistant vient de l'URI de redirection complète — Claude = exactement https://claude.ai/api/mcp/auth_callback ou https://claude.com/api/mcp/auth_callback ; ChatGPT = exactement https://chatgpt.com/connector_platform_oauth_redirect ou ^https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]+$ ; loopback = local ; le reste = other (rappel d'action GPT compris). Mention « Nom déclaré par l'application, non vérifié » sur chaque ligne DCR quel que soit le type.
+- [Phase 11]: Quick p11r F2: Le Chat seulement pour l'hôte exact chat.mistral.ai (tout chemin https, sans identifiants, port ni fragment) ; la règle de suffixe *.mistral.ai est retirée ; chemin réel = vérification du propriétaire G29.
+- [Phase 11]: Quick p11r F3: tout accès stocke désormais assistant dans ses métadonnées, Claude compris (tracer.flow.test.ts admet la clé). Accès hébergé sans type : Claude seulement si le domaine stocké est exactement claude.ai ou claude.com, sinon « Accès antérieur, destination non vérifiée » ; les mots vus par le modèle restent ceux de Claude.
+- [Phase 11]: Quick p11r F4: le rafraîchissement lit authorizedAt avec un schéma tolérant (GrantAgeSchema) ; révocation seulement sur preuve d'âge ; props illisibles = 503 temporarily_unavailable sans révocation (issue refused_unreadable_props). Ne jamais revenir sous 994be2d (WINDOWS #124).
 
 ### Pending Todos
 
