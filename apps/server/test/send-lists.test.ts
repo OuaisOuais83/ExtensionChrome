@@ -4,9 +4,9 @@
 // nowhere but on its owner's pages. A list is the owner's own label: never a log line, a mail or
 // another person's page.
 import { env } from "cloudflare:workers";
-import { LIMITS } from "../src/core/policy/limits.ts";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { endContact } from "../src/core/contacts.ts";
+import { LIMITS } from "../src/core/policy/limits.ts";
 import {
   createList,
   deleteList,
@@ -41,14 +41,6 @@ async function pairWith(owner: Person, name: string) {
 }
 
 describe("core", () => {
-  let lea: Person;
-  let paul: Person;
-
-  beforeAll(async () => {
-    lea = await person("p10-sl-lea", "Léa Liste");
-    paul = await person("p10-sl-paul", "Paul Membre");
-  });
-
   afterEach(() => {
     captureConsole().restore();
   });
