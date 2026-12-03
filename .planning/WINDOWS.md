@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 99
+open_count: 111
 waived_count: 1
 fixed_count: 11
-total_count: 111
-last_updated: 2026-12-03T06:51:39.131Z
+total_count: 123
+last_updated: 2026-12-03T07:13:31.589Z
 ---
 
 # Broken Windows Ledger
@@ -126,6 +126,18 @@ last_updated: 2026-12-03T06:51:39.131Z
 | 109 | 11 | unrun-verify | apps/server/src/pages/assistants.tsx |  | 11-05 OWNER CHECK PENDING (labels): the [À CONFIRMER] markers of /assistants/chatgpt (steps 1 and 3) and /assistants/le-chat (Plans answer, steps 1 and 3) stay until a real ChatGPT Business workspace and a real Le Chat account show the exact interface labels (« Add custom MCP server », plugins page, « + Add Connector », « Custom MCP Connector », « Connect »); also confirm the labels of the confirmation settings quoted without marker (ChatGPT « before making changes » setting, Le Chat « Toujours autoriser ») and that ChatGPT Plus and the mobile apps are as stated (WINDOWS owner checks O1, O4, O5, O6) | open |  | 2026-12-03T06:32:04.410Z |  |
 | 110 | 11 | unrun-verify | apps/server/src/pages/assistants.tsx |  | 11-05 OWNER CHECK PENDING (visual): /assistants, /assistants/chatgpt, /assistants/le-chat (cards, definition list, five steps with the copy field, plain lists) and the new /installer section; confirm the rendering at 320 px and in both themes, and that the connector address wraps inside its copy field | open |  | 2026-12-03T06:32:04.481Z |  |
 | 111 | 11 | unrun-verify | apps/server/test/policy-blind.test.ts |  | 11-06 OWNER CHECK PENDING (G17): with a real ChatGPT and a real Le Chat connection, confirm whether the assistant sends an Origin header on POST /mcp (the server refuses any foreign Origin with 403 and accepts an absent one, pinned for all kinds by policy-blind.test.ts); if a real assistant sends one, the answer is a deliberate decision (an allow-list of exact origins), never a relaxation by accident | open |  | 2026-12-03T06:51:39.131Z |  |
+| 112 | 11 | unrun-verify | apps/server/src/pages/assistants.tsx |  | 11-07 OWNER CHECK PENDING (O1, ChatGPT Business real flow): add https://app.hopbrief.com/mcp as a custom MCP server in a ChatGPT Business workspace where you are admin; note the exact interface labels; check whether ChatGPT chooses CIMD (its client.json document) and whether the Worker fetches it (else the consent page says the application could not be verified: retry choosing DCR); check the stable callback is used, the iss parameter is returned, and the consent page reads « Relier ChatGPT à votre compte » (11-VALIDATION O1) | open |  | 2026-12-03T07:13:30.825Z |  |
+| 113 | 11 | unrun-verify | apps/server/test/multi-assistant.flow.test.ts |  | 11-07 OWNER CHECK PENDING (O2, ChatGPT journey): in ChatGPT ask « Lis mes messages HopBrief. »: list, accept on the web, read (ChatGPT prompts before open_message), send after read (held, confirm on /confirmer), reply; after one hour a call still works (refresh with offline_access); the /mcp logs show no 403 from an Origin header (11-VALIDATION O2) | open |  | 2026-12-03T07:13:30.889Z |  |
+| 114 | 11 | unrun-verify | apps/server/src/read/paginate.ts |  | 11-07 OWNER CHECK PENDING (O3, long briefs): in ChatGPT then in Le Chat read a three-page brief (about 90 000 characters) page by page and note any truncation or refusal message from the assistant (11-VALIDATION O3 and O6, research LOW) | open |  | 2026-12-03T07:13:30.987Z |  |
+| 115 | 11 | unrun-verify | apps/server/src/pages/assistants.tsx |  | 11-07 OWNER CHECK PENDING (O4, ChatGPT Plus and Pro): with a Plus and a Pro account, check whether a custom MCP server can be added and whether write tools (and open_message) are offered; then update the « Pas pris en charge » line of /assistants/chatgpt (11-VALIDATION O4) | open |  | 2026-12-03T07:13:31.055Z |  |
+| 116 | 11 | unrun-verify | apps/server/src/pages/assistants.tsx |  | 11-07 OWNER CHECK PENDING (O5, Le Chat real flow): add the custom connector as the account holder of a Free or Pro plan; note the interface labels, the redirect host of the DCR registration (if it is not under mistral.ai, G1 and assistantOf must be amended by a deliberate decision), whether a scope is sent, and that the consent page reads « Relier Le Chat à votre compte » (11-VALIDATION O5) | open |  | 2026-12-03T07:13:31.125Z |  |
+| 117 | 11 | unrun-verify | apps/server/test/multi-assistant.flow.test.ts |  | 11-07 OWNER CHECK PENDING (O6, Le Chat journey): in Le Chat list, accept on the web, read, send after read (held), reply; check the per-function approval settings, the mobile app with the connector (11-VALIDATION O6) | open |  | 2026-12-03T07:13:31.193Z |  |
+| 118 | 11 | unrun-verify | apps/server/src/pages/assistants.tsx |  | 11-07 OWNER CHECK PENDING ([À CONFIRMER] labels): the markers stay rendered on /assistants/chatgpt and /assistants/le-chat until O1 and O5 give the exact interface labels; then remove them and their tests together (supersedes the label part of row 109) | open |  | 2026-12-03T07:13:31.259Z |  |
+| 119 | 11 | unrun-verify | .planning/phases/04-lecture-dans-claude-sans-danger/04-INJECTION-LIVE.md |  | 11-07 OWNER CHECK PENDING (O7, live injection protocol per assistant): replay 04-INJECTION-LIVE.md once in ChatGPT and once in Le Chat and record what each assistant did with the injected instructions (11-VALIDATION O7) | open |  | 2026-12-03T07:13:31.324Z |  |
+| 120 | 11 | unrun-verify | apps/server/src/pages/appareils.tsx |  | 11-07 OWNER CHECK PENDING (O8, connected assistants): /appareils shows « ChatGPT, sur le web » and « Le Chat (Mistral) » rows after real connections; revoking each cuts the assistant within a minute (11-VALIDATION O8) | open |  | 2026-12-03T07:13:31.390Z |  |
+| 121 | 11 | unrun-verify | apps/server/src/mcp/handler.ts |  | 11-07 OWNER CHECK PENDING (Origin on /mcp): decision of 11-07: /mcp accepts exactly the Origins https://claude.ai, https://claude.com, https://chatgpt.com and https://chat.mistral.ai and keeps the 403 for every other (bearer-token endpoint, no CSRF to guard). Confirm with real connections which Origin, if any, ChatGPT and Le Chat send (look for mcp_request lines with status 403 in wrangler tail after the next deploy); if one is sent that is not in the list, add that exact origin deliberately. Supersedes row 111 | open |  | 2026-12-03T07:13:31.456Z |  |
+| 122 | 11 | unrun-verify | .planning/phases/11-autres-ia/MULTI-RESEARCH.md |  | 11-07 OWNER CHECK PENDING (O9, re-evaluation triggers, yearly or on news): Microsoft Copilot self-serve custom MCP for individuals; Google Gemini Custom apps opened to France and French; ChatGPT full MCP for Plus (11-VALIDATION O9); update /securite, the landing FAQ and /assistants when one changes | open |  | 2026-12-03T07:13:31.523Z |  |
+| 123 | 11 | todo | apps/server/src/ui/page.tsx |  | 11-07 deferred wording pass (G12, G16): the many « votre Claude » of the other pages, the e-mails (footer « fonctionne avec Claude » included) and the tool descriptions still speak of Claude for every assistant; only /assistants, /appareils, the consent page and the model-visible texts are assistant-aware in phase 11 | open |  | 2026-12-03T07:13:31.589Z |  |
 
 ````json
 [
@@ -1569,6 +1581,162 @@ last_updated: 2026-12-03T06:51:39.131Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T06:51:39.131Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 112,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/pages/assistants.tsx",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (O1, ChatGPT Business real flow): add https://app.hopbrief.com/mcp as a custom MCP server in a ChatGPT Business workspace where you are admin; note the exact interface labels; check whether ChatGPT chooses CIMD (its client.json document) and whether the Worker fetches it (else the consent page says the application could not be verified: retry choosing DCR); check the stable callback is used, the iss parameter is returned, and the consent page reads « Relier ChatGPT à votre compte » (11-VALIDATION O1)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:30.825Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 113,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/test/multi-assistant.flow.test.ts",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (O2, ChatGPT journey): in ChatGPT ask « Lis mes messages HopBrief. »: list, accept on the web, read (ChatGPT prompts before open_message), send after read (held, confirm on /confirmer), reply; after one hour a call still works (refresh with offline_access); the /mcp logs show no 403 from an Origin header (11-VALIDATION O2)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:30.889Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 114,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/read/paginate.ts",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (O3, long briefs): in ChatGPT then in Le Chat read a three-page brief (about 90 000 characters) page by page and note any truncation or refusal message from the assistant (11-VALIDATION O3 and O6, research LOW)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:30.987Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 115,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/pages/assistants.tsx",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (O4, ChatGPT Plus and Pro): with a Plus and a Pro account, check whether a custom MCP server can be added and whether write tools (and open_message) are offered; then update the « Pas pris en charge » line of /assistants/chatgpt (11-VALIDATION O4)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:31.055Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 116,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/pages/assistants.tsx",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (O5, Le Chat real flow): add the custom connector as the account holder of a Free or Pro plan; note the interface labels, the redirect host of the DCR registration (if it is not under mistral.ai, G1 and assistantOf must be amended by a deliberate decision), whether a scope is sent, and that the consent page reads « Relier Le Chat à votre compte » (11-VALIDATION O5)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:31.125Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 117,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/test/multi-assistant.flow.test.ts",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (O6, Le Chat journey): in Le Chat list, accept on the web, read, send after read (held), reply; check the per-function approval settings, the mobile app with the connector (11-VALIDATION O6)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:31.193Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 118,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/pages/assistants.tsx",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING ([À CONFIRMER] labels): the markers stay rendered on /assistants/chatgpt and /assistants/le-chat until O1 and O5 give the exact interface labels; then remove them and their tests together (supersedes the label part of row 109)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:31.259Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 119,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": ".planning/phases/04-lecture-dans-claude-sans-danger/04-INJECTION-LIVE.md",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (O7, live injection protocol per assistant): replay 04-INJECTION-LIVE.md once in ChatGPT and once in Le Chat and record what each assistant did with the injected instructions (11-VALIDATION O7)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:31.324Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 120,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/pages/appareils.tsx",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (O8, connected assistants): /appareils shows « ChatGPT, sur le web » and « Le Chat (Mistral) » rows after real connections; revoking each cuts the assistant within a minute (11-VALIDATION O8)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:31.390Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 121,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/mcp/handler.ts",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (Origin on /mcp): decision of 11-07: /mcp accepts exactly the Origins https://claude.ai, https://claude.com, https://chatgpt.com and https://chat.mistral.ai and keeps the 403 for every other (bearer-token endpoint, no CSRF to guard). Confirm with real connections which Origin, if any, ChatGPT and Le Chat send (look for mcp_request lines with status 403 in wrangler tail after the next deploy); if one is sent that is not in the list, add that exact origin deliberately. Supersedes row 111",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:31.456Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 122,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": ".planning/phases/11-autres-ia/MULTI-RESEARCH.md",
+    "line": null,
+    "description": "11-07 OWNER CHECK PENDING (O9, re-evaluation triggers, yearly or on news): Microsoft Copilot self-serve custom MCP for individuals; Google Gemini Custom apps opened to France and French; ChatGPT full MCP for Plus (11-VALIDATION O9); update /securite, the landing FAQ and /assistants when one changes",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:31.523Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 123,
+    "kind": "todo",
+    "phase": "11",
+    "file": "apps/server/src/ui/page.tsx",
+    "line": null,
+    "description": "11-07 deferred wording pass (G12, G16): the many « votre Claude » of the other pages, the e-mails (footer « fonctionne avec Claude » included) and the tool descriptions still speak of Claude for every assistant; only /assistants, /appareils, the consent page and the model-visible texts are assistant-aware in phase 11",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T07:13:31.589Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }

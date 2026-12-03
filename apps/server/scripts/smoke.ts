@@ -588,6 +588,11 @@ async function main(): Promise<void> {
     if (metadata.client_id_metadata_document_supported !== true) {
       fail("CIMD is not advertised");
     }
+    // Phase 11 (G21, G26): the issuer is returned on the authorization response, the parameter
+    // ChatGPT's client checks (RFC 9207).
+    if (metadata.authorization_response_iss_parameter_supported !== true) {
+      fail("authorization_response_iss_parameter_supported is not true");
+    }
     const authMethods = metadata.token_endpoint_auth_methods_supported;
     if (!Array.isArray(authMethods) || !authMethods.includes("none")) {
       fail('token_endpoint_auth_methods_supported lacks "none"');
@@ -628,6 +633,46 @@ async function main(): Promise<void> {
       fail(`expected 201, got ${response.status}`);
     }
     return asString((await json(response)).client_id, "client_id");
+  });
+
+  // 3a. Phase 11 (G26): the hub and the two guides of the other assistants answer 200 without a
+  // session, under the exact policy of their kind: the hub carries no script (page policy), the
+  // guides carry the copy policy (script-src 'self' only). Nothing here reaches chatgpt.com or
+  // mistral.ai.
+  await step("assistant-guides", async () => {
+    const pages: [string, string][] = [
+      ["/assistants", EXPECTED_PAGE_CSP],
+      [
+        "/assistants/chatgpt",
+        `${EXPECTED_PAGE_CSP}; script-src 'self'; worker-src 'none'`,
+      ],
+      [
+        "/assistants/le-chat",
+        `${EXPECTED_PAGE_CSP}; script-src 'self'; worker-src 'none'`,
+      ],
+    ];
+    for (const [path, policy] of pages) {
+      const response = await fetch(`${base}${path}`, {
+        redirect: "manual",
+        headers: { Accept: "text/html" },
+      });
+      if (response.status !== 200) {
+        fail(`${path} answered ${response.status}`);
+      }
+      if ((response.headers.get("content-security-policy") ?? "") !== policy) {
+        fail(`${path} does not carry its exact policy`);
+      }
+      const html = await response.text();
+      if (!html.includes('href="/assets/relay.css"')) {
+        fail(`${path} does not link /assets/relay.css`);
+      }
+      if (path === "/assistants" && html.includes("<script")) {
+        fail("/assistants carries a script element");
+      }
+      if (path !== "/assistants" && !html.includes("/assets/copier.js")) {
+        fail(`${path} lacks the copy script`);
+      }
+    }
   });
 
   // 3b. Public mode: an anonymous /authorize for the registered client is sent to the sign-in
@@ -671,6 +716,47 @@ async function main(): Promise<void> {
     console.log(`SMOKE PUBLIC OK ${base}`);
     return;
   }
+
+  // 3c. Phase 11 (G26), full mode: dynamic registrations with the redirect URIs of ChatGPT and of
+  // Le Chat answer 201 and a client id (no external fetch: a DCR registration reads only its own
+  // body), and the signed-in account's connections page carries the assistants wording.
+  await step("assistant-registrations", async () => {
+    for (const assistantRedirect of [
+      "https://chatgpt.com/connector_platform_oauth_redirect",
+      "https://chat.mistral.ai/oauth/callback",
+    ]) {
+      const response = await fetch(server.registration, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_name: "Relay smoke assistant",
+          redirect_uris: [assistantRedirect],
+          token_endpoint_auth_method: "none",
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+        }),
+      });
+      if (response.status !== 201) {
+        fail(
+          `registration for ${assistantRedirect} answered ${response.status}`,
+        );
+      }
+      asString((await json(response)).client_id, "client_id");
+    }
+  });
+  await step("assistants-nav-label", async () => {
+    if (!sessionCookie) {
+      fail("no session: full mode signs in through the dev mailbox");
+    }
+    const list = await pageAs(base, "/appareils", sessionCookie);
+    if (list.status !== 200) {
+      fail(`/appareils answered ${list.status}`);
+    }
+    if (!list.html.includes("Assistants connectés")) {
+      fail("/appareils does not carry the label « Assistants connectés »");
+    }
+  });
 
   // 4. PKCE S256 and the consent page.
   const verifier = base64Url(randomBytes(32));
