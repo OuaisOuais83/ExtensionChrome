@@ -272,7 +272,13 @@ describe("honesty (T-11-18, D169)", () => {
       const main = mainOf(text);
       expect(main).not.toMatch(/partenaire|officiel|certifi/i);
       expect(mainOf(html)).not.toContain("<img");
-      expect(mainOf(html)).not.toContain("<svg");
+      // The only icon is the hidden « Copié » check of the copy button.
+      expect(
+        mainOf(html).replace(
+          /<div class="copy-control">[\s\S]*?<\/p><\/div>/g,
+          "",
+        ),
+      ).not.toContain("<svg");
       expect(html).not.toContain(" style=");
       expect(html).not.toContain("<style");
       // The vocabulary note is on the three pages (G12).

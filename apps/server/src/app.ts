@@ -16,6 +16,7 @@ import {
 import { logEvent } from "./log.ts";
 import { spikeToolsEnabled } from "./mcp/server.ts";
 import { appareilsGet, retirerGet, retirerPost } from "./pages/appareils.tsx";
+import { assistantGuideGet, assistantsHubGet } from "./pages/assistants.tsx";
 import { bienvenueGet, bienvenuePost } from "./pages/bienvenue.tsx";
 import {
   briefComposerGet,
@@ -241,6 +242,11 @@ app.post("/apparence", (c) =>
   ),
 );
 app.get("/installer", installerGet);
+// The guides to use the service with ChatGPT and with Le Chat (plan 11-05, D173 to D175): public,
+// in the app shell, no nav item. Fixed paths: any other path under /assistants is the 404 below.
+app.get("/assistants", assistantsHubGet);
+app.get("/assistants/chatgpt", (c) => assistantGuideGet(c, "chatgpt"));
+app.get("/assistants/le-chat", (c) => assistantGuideGet(c, "le-chat"));
 // Same-origin static files bundled in the Worker (stylesheet, fonts, favicon, installer
 // screenshots when present). Exact paths only: any other path falls through to the 404 below.
 app.get("/assets/*", serveStatic);
