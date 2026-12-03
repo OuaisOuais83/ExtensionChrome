@@ -225,7 +225,7 @@ describe("one row per assistant kind (D172)", () => {
 
 describe("a grant written before phase 11 (no stored kind)", () => {
   // A real user (the mirror row has a foreign key), a stubbed KV listing for the grant metadata.
-  async function setup(metadata: unknown) {
+  async function setup(metadata: unknown, clientId = "client") {
     const email = freshEmail("legacy");
     await signInTestUser(email);
     const userId = await userIdOf(email);
@@ -241,7 +241,7 @@ describe("a grant written before phase 11 (no stored kind)", () => {
           items: [
             {
               id: grantId,
-              clientId: "client",
+              clientId,
               userId,
               scope: ["mcp:tools"],
               metadata,
@@ -254,8 +254,11 @@ describe("a grant written before phase 11 (no stored kind)", () => {
     return { userId, email, stub };
   }
 
-  async function renderedRow(metadata: unknown): Promise<string> {
-    const { userId, email, stub } = await setup(metadata);
+  async function renderedRow(
+    metadata: unknown,
+    clientId = "client",
+  ): Promise<string> {
+    const { userId, email, stub } = await setup(metadata, clientId);
     const { items } = await listConnectedClaudes(env, stub, userId);
     const node = AppareilsPage({
       productName: env.PRODUCT_NAME,
@@ -270,17 +273,51 @@ describe("a grant written before phase 11 (no stored kind)", () => {
     return rows[0] ?? "";
   }
 
-  it("a hosted grant without a kind reads as Claude (the metadata of a Claude grant never stores the kind)", async () => {
+  // Phase-11 review F3: from phase 11 on a Claude grant stores « claude », so a hosted grant
+  // without a kind was written before phase 11 and may have gone anywhere. It reads as Claude only
+  // when its stored domain (the CIMD host) is exactly claude.ai or claude.com; otherwise a neutral
+  // line that says the destination is not verified.
+  for (const domain of ["claude.ai", "claude.com"]) {
+    it(`a hosted grant without a kind whose stored domain is ${domain} reads as Claude`, async () => {
+      const row = await renderedRow(
+        { v: 1, client: "Claude", domain, surface: "hosted" },
+        `https://${domain}/oauth/mcp-oauth-client-metadata`,
+      );
+      expect(row).toContain("Claude — claude.ai, Desktop ou mobile");
+      expect(row).not.toContain("Accès antérieur");
+      expect(row).not.toContain("non vérifié");
+    });
+  }
+
+  it("a hosted grant without a kind and without a domain shows the neutral line, never the Claude one", async () => {
     const row = await renderedRow({
       v: 1,
       client: "Client ancien",
       surface: "hosted",
     });
-    expect(row).toContain("claude.ai, Desktop ou mobile");
     expect(row).toContain("Client ancien");
+    expect(row).toContain("Accès antérieur, destination non vérifiée");
+    expect(row).not.toContain("claude.ai, Desktop ou mobile");
     // A DCR client (its id is not a CIMD URL): its name is declared (phase-11 review F1).
     expect(row).toContain("Nom déclaré par l'application, non vérifié");
   });
+
+  for (const domain of [
+    "chatgpt.com",
+    "claude.ai.evil.example",
+    "www.claude.ai",
+    "CLAUDE.AI",
+    "evil.example",
+  ]) {
+    it(`a hosted grant without a kind whose stored domain is ${domain} shows the neutral line`, async () => {
+      const row = await renderedRow(
+        { v: 1, client: "Client ancien", domain, surface: "hosted" },
+        `https://${domain}/client.json`,
+      );
+      expect(row).toContain("Accès antérieur, destination non vérifiée");
+      expect(row).not.toContain("claude.ai, Desktop ou mobile");
+    });
+  }
 
   it("a local grant without a kind shows today's « Claude Code, sur un ordinateur »", async () => {
     const row = await renderedRow({
@@ -292,10 +329,11 @@ describe("a grant written before phase 11 (no stored kind)", () => {
     expect(row).not.toContain("votre ordinateur");
   });
 
-  it("unreadable metadata keeps today's fallback: « Application », the hosted line", async () => {
+  it("unreadable metadata falls back to « Application » and the neutral line (F3)", async () => {
     const row = await renderedRow({ email: "someone@relay.invalid" });
     expect(row).toContain("Application");
-    expect(row).toContain("claude.ai, Desktop ou mobile");
+    expect(row).toContain("Accès antérieur, destination non vérifiée");
+    expect(row).not.toContain("claude.ai, Desktop ou mobile");
   });
 
   it("a stored kind wins over the surface", async () => {
@@ -309,7 +347,7 @@ describe("a grant written before phase 11 (no stored kind)", () => {
     expect(row).not.toContain("claude.ai");
   });
 
-  it("the listing carries the kind: stored, claude for a hosted grant without one, null for a local one", async () => {
+  it("the listing carries the kind: stored, claude for a legacy hosted grant of claude.ai, legacy-unverified for another, null for a local one", async () => {
     const read = async (metadata: unknown) => {
       const { userId, stub } = await setup(metadata);
       return (await listConnectedClaudes(env, stub, userId)).items[0]
@@ -318,7 +356,20 @@ describe("a grant written before phase 11 (no stored kind)", () => {
     expect(
       await read({ v: 1, client: "A", surface: "hosted", assistant: "other" }),
     ).toBe("other");
-    expect(await read({ v: 1, client: "A", surface: "hosted" })).toBe("claude");
+    expect(
+      await read({ v: 1, client: "A", surface: "hosted", assistant: "claude" }),
+    ).toBe("claude");
+    expect(
+      await read({
+        v: 1,
+        client: "A",
+        domain: "claude.ai",
+        surface: "hosted",
+      }),
+    ).toBe("claude");
+    expect(await read({ v: 1, client: "A", surface: "hosted" })).toBe(
+      "legacy-unverified",
+    );
     expect(await read({ v: 1, client: "A", surface: "local" })).toBeNull();
   });
 });

@@ -212,9 +212,13 @@ describe("tracer: sign in, consent naming the account, token, ping, whoami", () 
             const keys = Object.keys(record.metadata ?? {});
             expect(keys.length).toBeGreaterThan(0);
             for (const metadataKey of keys) {
-              expect(["v", "client", "domain", "surface"]).toContain(
-                metadataKey,
-              );
+              expect([
+                "v",
+                "client",
+                "domain",
+                "surface",
+                "assistant",
+              ]).toContain(metadataKey);
             }
           }
         }

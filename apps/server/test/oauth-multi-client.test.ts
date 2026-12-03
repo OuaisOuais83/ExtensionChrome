@@ -453,13 +453,14 @@ describe("the assistant kind is stored at consent (G1, G3)", () => {
   const KINDS = ["claude", "chatgpt", "lechat", "other", "local"] as const;
 
   for (const kind of KINDS) {
-    it(`${kind}: the props carry the kind${kind === "claude" ? ", the metadata stays as before (an absent kind reads as Claude)" : " and the grant listing carries the same metadata.assistant"}`, async () => {
+    it(`${kind}: the props carry the kind and the grant listing carries the same metadata.assistant`, async () => {
       const account = await accountWithAssistant(`kind-${kind}`, kind);
       const metadata = await grantMetadataOf(account.id);
       expect(metadata).toHaveLength(1);
       const stored = (metadata[0] as { assistant?: string }).assistant;
-      // Claude grants keep the metadata keys of 58b2066 (tracer.flow.test.ts pins them).
-      expect(stored).toBe(kind === "claude" ? undefined : kind);
+      // Phase-11 review F3: Claude grants store « claude » too, so a hosted grant without a kind
+      // can only be one written before phase 11 (tracer.flow.test.ts pins the key).
+      expect(stored).toBe(kind);
       const behind = await grantBehind(account.token);
       expect(behind?.props.assistant).toBe(kind);
       expect(behind?.props.userId).toBe(account.id);
