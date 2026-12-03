@@ -37,37 +37,48 @@ type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 const SIGN_IN = `/connexion?next=${encodeURIComponent("/appareils")}`;
 
 const COPY = {
-  heading: "Claudes connectés",
-  lead: "Ces applications Claude peuvent utiliser {PRODUCT_NAME} avec votre compte. Retirez l'accès de celles que vous n'utilisez plus.",
+  heading: "Assistants connectés",
+  lead: "Ces assistants peuvent utiliser {PRODUCT_NAME} avec votre compte. Retirez l'accès de ceux que vous n'utilisez plus.",
   notificationsLead:
     "Pour être prévenu(e) d'un nouveau message dans Claude ou par votre navigateur,",
   notificationsLink: "régler les notifications",
   signOut: "Se déconnecter",
   retired:
-    "L'accès a été retiré. Ce Claude devra se reconnecter pour utiliser {PRODUCT_NAME}.",
-  hosted: "claude.ai, Desktop ou mobile",
-  local: "Claude Code, sur un ordinateur",
+    "L'accès a été retiré. Cet assistant devra se reconnecter pour utiliser {PRODUCT_NAME}.",
+  // The surface line of each kind (D172). « legacyLocal » is today's line of a grant written
+  // before phase 11 that stored no kind and came from a loopback address.
+  kindLines: {
+    claude: "Claude — claude.ai, Desktop ou mobile",
+    local: "Claude Code ou une autre application de votre ordinateur",
+    chatgpt: "ChatGPT, sur le web",
+    lechat: "Le Chat (Mistral)",
+    other: "Autre assistant",
+  },
+  legacyLocal: "Claude Code, sur un ordinateur",
+  // The name an application declares is never verified (same wording as the consent page).
+  declaredName: "Nom déclaré par l'application, non vérifié",
   connectedOn: "Connecté le",
   lastActivity: "Dernière activité :",
   noActivity: "Aucune activité depuis la connexion",
   timezone: "Heures de Paris.",
   limit: "Les 50 accès les plus récents sont affichés.",
   another:
-    "Pour relier un autre Claude, sur un autre appareil ou dans Claude Code, suivez à nouveau l'installation.",
+    "Pour relier un autre assistant (Claude sur un autre appareil, Claude Code, ChatGPT ou Le Chat), suivez à nouveau l'installation.",
   anotherLink: "Voir l'installation",
+  othersLink: "Autres assistants",
   remove: "Retirer l'accès",
-  emptyHeading: "Aucun Claude n'est relié à votre compte.",
+  emptyHeading: "Aucun assistant n'est relié à votre compte.",
   emptyBody:
-    "Reliez votre Claude pour qu'il puisse utiliser {PRODUCT_NAME} en votre nom.",
-  emptyAction: "Relier mon Claude",
+    "Reliez votre assistant pour qu'il puisse utiliser {PRODUCT_NAME} en votre nom.",
+  emptyAction: "Relier mon assistant",
   keep: "Garder l'accès",
   consequence:
-    "Après cela, cette application ne pourra plus utiliser {PRODUCT_NAME} avec votre compte. L'accès est coupé en quelques instants. Pour la reconnecter, il faudra autoriser à nouveau depuis Claude.",
+    "Après cela, cette application ne pourra plus utiliser {PRODUCT_NAME} avec votre compte. L'accès est coupé en quelques instants. Pour la reconnecter, il faudra autoriser à nouveau depuis cet assistant.",
   application: "Application",
   missingHeading: "Cet accès n'existe plus",
   missingBody:
     "Il a déjà été retiré, ou il n'a jamais été relié à votre compte.",
-  missingAction: "Retour aux Claudes connectés",
+  missingAction: "Retour aux assistants connectés",
 } as const;
 
 function withProduct(text: string, productName: string): string {
@@ -83,6 +94,14 @@ function Moment(props: { at: number; withTime: boolean }) {
         : fmtDay(props.at)}
     </time>
   );
+}
+
+// The surface line of a row: from the stored kind, else today's line of a grant written before
+// phase 11 (a local one without a kind; a hosted one reads as Claude, see grants.ts).
+function surfaceLine(claude: ConnectedClaude): string {
+  return claude.assistant === null
+    ? COPY.legacyLocal
+    : COPY.kindLines[claude.assistant];
 }
 
 function connectedLine(claude: ConnectedClaude) {
@@ -162,13 +181,12 @@ export function AppareilsPage(props: AppareilsPageProps) {
               {claudes.map((claude) => (
                 <ListRow
                   title={claude.client}
-                  tag={
-                    <Tag>
-                      {claude.surface === "local" ? COPY.local : COPY.hosted}
-                    </Tag>
-                  }
+                  tag={<Tag>{surfaceLine(claude)}</Tag>}
                   meta={
                     <>
+                      {claude.assistant === "other" ? (
+                        <p>{COPY.declaredName}</p>
+                      ) : null}
                       {connectedLine(claude)}
                       {activityLine(claude)}
                     </>
@@ -188,7 +206,8 @@ export function AppareilsPage(props: AppareilsPageProps) {
             <p class="caption">{COPY.timezone}</p>
             {props.truncated ? <p class="caption">{COPY.limit}</p> : null}
             <p>
-              {fr(COPY.another)} <a href="/installer">{COPY.anotherLink}</a>
+              {fr(COPY.another)} <a href="/installer">{COPY.anotherLink}</a>{" "}
+              <a href="/assistants">{COPY.othersLink}</a>
             </p>
           </>
         )}

@@ -13,6 +13,7 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { AccountPropsSchema, GrantMetadataSchema } from "../auth/account.ts";
 import { logEvent } from "../log.ts";
+import type { AssistantKind } from "./assistant.ts";
 
 // Research assumption A2 (reversible configuration, owner to confirm): a Claude that comes back
 // after a day refreshes without a new consent, a connection that is used stays alive, and one
@@ -198,6 +199,11 @@ export interface ConnectedClaude {
   // Application name from the grant metadata (cut to 64 at write), « Application » if unreadable.
   client: string;
   surface: "hosted" | "local";
+  // The assistant the grant was given to (phase 11, G3). The metadata of a Claude grant never
+  // stores the kind, so a hosted grant without one reads as « claude »; a local grant without
+  // one was written before phase 11 (new local grants store « local ») and keeps today's line
+  // (null). The name only labels the row, it decides nothing.
+  assistant: AssistantKind | null;
   // Epoch milliseconds from the D1 mirror.
   createdAt: number;
   // Last token refresh; null when the Claude never refreshed since the connection.
@@ -248,10 +254,14 @@ async function activeClaudes(
       continue;
     }
     const label = GrantMetadataSchema.safeParse(grant.metadata);
+    const surface = label.success ? label.data.surface : "hosted";
     claudes.push({
       grantId: grant.id,
       client: label.success ? label.data.client : "Application",
-      surface: label.success ? label.data.surface : "hosted",
+      surface,
+      assistant:
+        (label.success ? label.data.assistant : undefined) ??
+        (surface === "hosted" ? "claude" : null),
       createdAt: row.created_at,
       lastSeenAt: row.last_seen_at === row.created_at ? null : row.last_seen_at,
     });

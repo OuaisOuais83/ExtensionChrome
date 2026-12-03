@@ -388,6 +388,7 @@ describe("the 50-row cap", () => {
       grantId: `Grant${String(index).padStart(11, "0")}`,
       client: `Application ${index}`,
       surface: "hosted" as const,
+      assistant: "claude" as const,
       createdAt: Date.UTC(2026, 10, 1) + index * 1000,
       lastSeenAt: null,
     }));

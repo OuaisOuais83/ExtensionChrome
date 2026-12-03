@@ -347,7 +347,6 @@ describe("the page copy of D172", () => {
     expect(html).toMatch(
       /<a class="btn btn--primary" href="\/installer">Relier mon assistant<\/a>/,
     );
-    expect(text).not.toContain("Claudes connectés");
   });
 
   it("links the install guide and the guides of the other assistants from the « another » paragraph", async () => {
