@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 80
+open_count: 82
 waived_count: 1
 fixed_count: 11
-total_count: 92
-last_updated: 2026-12-03T02:18:53.482Z
+total_count: 94
+last_updated: 2026-12-03T02:33:07.945Z
 ---
 
 # Broken Windows Ledger
@@ -107,6 +107,8 @@ last_updated: 2026-12-03T02:18:53.482Z
 | 90 | 10 | deviation | apps/server/src/core/version.ts |  | 10-06: a new version takes the highest number of its chain plus one (a recalled version keeps its number), and the 20-version cap is tested on that number; a repeat of a version already sent is answered from its stored receipt even though its previous version is no longer the latest (replay before eligibility); a refused too-many-versions call is logged as refused_version_unavailable (no dedicated log value). Behaviour to confirm by the owner. | open |  | 2026-12-03T01:55:23.399Z |  |
 | 91 | 10 | unrun-verify | apps/server/src/pages/message.tsx |  | OWNER CHECK PENDING (10-07): the owner looks at the recipient pages of a version in a real browser at 320 px and on desktop, dark and light: the decision page of a version (h1 « Nouvelle version d'un brief », lead, « Ce qui change » line diff with its + and − signs, info Alert, « Refuser cette version » before « Accepter cette version »), an earlier version superseded by an open one (info Alert « Une version plus récente de ce brief existe. », link, no accept form), the « Version remplacée » page, the reading page of an accepted version (fact « Version », erasure sentence), and on the sender side the « Version n » and « Remplacée » tags of /envois and the facts of /envois/<id> (« Version précédente », « Texte effacé le … »). The sentences added beyond the UI-SPEC (diff label with the version numbers, lead without a date, thread heading « Fil de ce brief ») are product copy. Not run: visual and wording approval are owner-only. | open |  | 2026-12-03T02:18:53.412Z |  |
 | 92 | 10 | deviation | apps/server/src/core/messages.ts |  | 10-07: an earlier version is tagged « Remplacée » in the recipient's inbox as soon as a newer one is open (not only once erased), so that it is never listed as awaiting a decision; the recipient's decision page of a version shows the diff (a few lines of the new text) before the decision, as D155 asks, which is the one place a text appears before acceptance; recall of an earlier version whose text an acceptance erased is refused (nothing left to take back). Behaviour to confirm by the owner. | open |  | 2026-12-03T02:18:53.482Z |  |
+| 93 | 10 | unrun-verify | apps/server/src/pages/listes.tsx |  | OWNER CHECK PENDING (10-08): the owner looks at /listes, /listes/<id> and /listes/<id>/supprimer in a real browser at 320 px and on desktop, dark and light (empty state, rows with the counts, member checkboxes with the chosen-name helper, the 'Ne recevront rien' list, error summaries, the delete confirmation with 'Garder la liste' before 'Supprimer'), and the 'Listes d'envoi' link on /contacts. Not run: visual approval is owner-only. | open |  | 2026-12-03T02:33:07.871Z |  |
+| 94 | 10 | deviation | apps/server/src/pages/listes.tsx |  | 10-08: product copy added beyond the UI-SPEC and to confirm by the owner: the four flashes (Liste créée. / Membres enregistrés. / Liste renommée. / Liste supprimée.), the 404 page of a list (Cette liste n'existe plus), the links Revoir le nom / Revoir les membres / Revenir aux listes, the label Nom de la liste of the rename form, the page title Liste d'envoi (no list name in any title). Saving the members replaces the set with the ticked boxes: a member whose contact ended (listed under Ne recevront rien) is dropped when the owner saves, and a person with no confirmed contact sees the empty state instead of the form. | open |  | 2026-12-03T02:33:07.945Z |  |
 
 ````json
 [
@@ -1303,6 +1305,32 @@ last_updated: 2026-12-03T02:18:53.482Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T02:18:53.482Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 93,
+    "kind": "unrun-verify",
+    "phase": "10",
+    "file": "apps/server/src/pages/listes.tsx",
+    "line": null,
+    "description": "OWNER CHECK PENDING (10-08): the owner looks at /listes, /listes/<id> and /listes/<id>/supprimer in a real browser at 320 px and on desktop, dark and light (empty state, rows with the counts, member checkboxes with the chosen-name helper, the 'Ne recevront rien' list, error summaries, the delete confirmation with 'Garder la liste' before 'Supprimer'), and the 'Listes d'envoi' link on /contacts. Not run: visual approval is owner-only.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T02:33:07.871Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 94,
+    "kind": "deviation",
+    "phase": "10",
+    "file": "apps/server/src/pages/listes.tsx",
+    "line": null,
+    "description": "10-08: product copy added beyond the UI-SPEC and to confirm by the owner: the four flashes (Liste créée. / Membres enregistrés. / Liste renommée. / Liste supprimée.), the 404 page of a list (Cette liste n'existe plus), the links Revoir le nom / Revoir les membres / Revenir aux listes, the label Nom de la liste of the rename form, the page title Liste d'envoi (no list name in any title). Saving the members replaces the set with the ticked boxes: a member whose contact ended (listed under Ne recevront rien) is dropped when the owner saves, and a person with no confirmed contact sees the empty state instead of the form.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T02:33:07.945Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }
