@@ -4,6 +4,7 @@
 // send core. Erasable TypeScript only (no enum, namespace or parameter property): Node
 // type-stripping runs the shared package directly.
 import {
+  ACTIONS_HEADING_LINE,
   codePointLength,
   hasControlCharacter,
   normaliseNewlines,
@@ -16,8 +17,9 @@ export const ACTION_LIMITS = {
   item: { min: 1, max: 300 },
 } as const;
 
-// The heading of the actions part of the canonical text of version 4.
-export const ACTIONS_HEADING = "## Actions à suivre";
+// The heading of the actions part of the canonical text of version 4. A brief field may not carry
+// it as a line of its own (validateBrief, « reserved_heading »).
+export const ACTIONS_HEADING = ACTIONS_HEADING_LINE;
 
 // Closed list of reasons, in the order the checks run for one item (the order of validateBrief):
 // well-formed Unicode, control character, a line break, blank, then the bounds.

@@ -960,6 +960,8 @@ export function briefRuleSentence(refusal: BriefRefusal): string {
     multiline: "doit tenir sur une ligne",
     control_character: "contient un caractère de contrôle",
     malformed_unicode: "contient un caractère Unicode invalide",
+    reserved_heading:
+      "contient une ligne identique au titre réservé aux actions à suivre",
   };
   return `le champ ${label} ${reasons[refusal.reason]}`;
 }

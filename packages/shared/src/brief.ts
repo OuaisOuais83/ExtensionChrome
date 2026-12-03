@@ -44,8 +44,17 @@ export type BriefRefusal = {
     | "too_long"
     | "multiline"
     | "control_character"
-    | "malformed_unicode";
+    | "malformed_unicode"
+    // A body field carries a line that is exactly the heading of the actions part of canonical
+    // version 4 (quick fix 2026-12-03, finding 4): refused so that no brief without actions has the
+    // canonical text, hence the receipt hash, of a different brief with actions.
+    | "reserved_heading";
 };
+
+// The heading line of the actions part of the canonical text of version 4 (reply.ts). Defined here,
+// re-exported by brief-actions.ts as ACTIONS_HEADING, so that the rule of a brief field can refuse
+// it without an import cycle.
+export const ACTIONS_HEADING_LINE = "## Actions à suivre";
 
 const FIELD_ORDER: readonly (keyof Brief)[] = [
   "title",
@@ -124,6 +133,12 @@ export function validateBrief(
     }
     if (length > max) {
       return { ok: false, refusal: { field, reason: "too_long" } };
+    }
+    if (
+      field !== "title" &&
+      value.split("\n").some((line) => line === ACTIONS_HEADING_LINE)
+    ) {
+      return { ok: false, refusal: { field, reason: "reserved_heading" } };
     }
     lengths.set(field, length);
   }

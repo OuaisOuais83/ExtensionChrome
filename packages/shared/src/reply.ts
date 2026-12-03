@@ -49,7 +49,7 @@ export type MessageContent =
   | { kind: "skill"; skill: SkillContent };
 
 export type ReplyRefusal = {
-  reason: Exclude<BriefRefusal["reason"], "multiline">;
+  reason: Exclude<BriefRefusal["reason"], "multiline" | "reserved_heading">;
 };
 
 // The rule of a brief field applied to the reply text, in the same order of checks: newlines are
