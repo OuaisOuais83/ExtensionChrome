@@ -8,9 +8,10 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { briefDigest, canonicalContent } from "@relay/shared";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { prepareListSend } from "../src/core/list-send.ts";
+import { listSendOutcomes, prepareListSend } from "../src/core/list-send.ts";
 import { getPendingView, holdSend } from "../src/core/policy/egress.ts";
-import { LIMITS } from "../src/core/policy/limits.ts";
+import { LIMITS, windowStart } from "../src/core/policy/limits.ts";
+import { membersDigest } from "../src/core/send-list.ts";
 import {
   type RelayToolContext,
   registerRelayTool,
@@ -20,7 +21,7 @@ import { buildMcpServer } from "../src/mcp/server.ts";
 import { SKILL_HOLD_REASON_LINE } from "../src/read/model-text.ts";
 import { assertServerAuthoredAnswer } from "./helpers/compromised-model.ts";
 import { callInProcess, dbFailingOn } from "./helpers/in-process.ts";
-import { mcpRpc } from "./helpers/oauth-flow.ts";
+import { mcpRpc, signInTestUser } from "./helpers/oauth-flow.ts";
 import {
   accountWithClaude,
   callTool,
@@ -36,7 +37,7 @@ import {
   plainBrief,
   templatedBrief,
 } from "./helpers/phase10.ts";
-import { page } from "./helpers/signin.ts";
+import { decode, freshEmail, h1Of, page, post } from "./helpers/signin.ts";
 
 const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
 const LIST_NAME = "équipe marketing";
@@ -554,5 +555,466 @@ describe("the pending list page", () => {
     }
     expect(shown.text).not.toContain(LIST_NAME);
     expect(shown.text).not.toContain("Adresse non affichable");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The second half of the plan: the list confirmation, the fan-out and the result.
+// ---------------------------------------------------------------------------------------------
+
+// A signed-in account without a connected Claude: enough to be a member of a list.
+async function lightUser(prefix: string, name: string) {
+  const email = freshEmail(prefix);
+  const cookie = await signInTestUser(email, name);
+  const row = await env.DB.prepare('SELECT "id" FROM "user" WHERE "email" = ?1')
+    .bind(email)
+    .first<{ id: string }>();
+  return { id: String(row?.id), email, name, cookie };
+}
+
+// Léa with a held list send of three members, ready for the page.
+async function heldGroup(prefix: string, tag: string, count = 3) {
+  const world = await group(prefix, count);
+  const held = await heldList(world.lea, LIST_NAME, plainBrief(tag));
+  return { ...world, pendingId: held.pendingId };
+}
+
+function confirmPath(pendingId: string): string {
+  return `/confirmer/${pendingId}`;
+}
+
+// The digest field of the page, as the browser would post it.
+function digestOf(html: string): string {
+  return /name="members"[^>]*value="([0-9a-f]{64})"/.exec(html)?.[1] ?? "";
+}
+
+function sendList(pendingId: string, cookie: string, members: string) {
+  return post(`${confirmPath(pendingId)}/envoyer`, { members }, { cookie });
+}
+
+function messagesOfSend(pendingId: string) {
+  return env.DB.prepare(
+    `SELECT id, recipient_id, sender_id, list_send_id, state FROM message WHERE list_send_id = ?1 ORDER BY recipient_id`,
+  )
+    .bind(pendingId)
+    .all<{
+      id: string;
+      recipient_id: string;
+      sender_id: string;
+      list_send_id: string;
+      state: string;
+    }>()
+    .then((result) => result.results);
+}
+
+describe("confirm", () => {
+  it("shows the verified address of each member, the count, the option notices and no copy button", async () => {
+    const { lea, members, pendingId } = await heldGroup("l9-c1", "confirm-1");
+    const shown = await page(confirmPath(pendingId), lea.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(h1Of(shown.html)).toBe("Confirmer l'envoi à la liste ?");
+    for (const member of members) {
+      expect(shown.text).toContain(member.email);
+    }
+    expect(shown.text).toContain("Membres qui le recevront");
+    expect(shown.text).toContain(LIST_NAME);
+    expect(shown.text).toContain(
+      "Chaque membre reçoit son propre message et ne voit pas les autres.",
+    );
+    // The count of the button is the number of items of the list (D168).
+    expect(shown.text).toContain("Envoyer à 3 personnes");
+    const items =
+      /<ul class="member-list[^>]*>(.*?)<\/ul>|<ul[^>]*data-members[^>]*>(.*?)<\/ul>/s.exec(
+        shown.html,
+      );
+    const listHtml = items?.[1] ?? items?.[2] ?? "";
+    expect((listHtml.match(/<li/g) ?? []).length).toBe(3);
+    expect(shown.text).toContain("Annuler l'envoi");
+    expect(shown.text).toContain("3 messages partent, un par membre");
+    expect(shown.html).not.toContain("data-copy");
+    expect(shown.text).not.toContain("Copier");
+    expect(digestOf(shown.html)).toBe(
+      await membersDigest(members.map((member) => member.id)),
+    );
+    // The notices of the options: read once is announced before the send.
+    const once = await heldList(lea, LIST_NAME, plainBrief("confirm-1b"), {
+      options: { readOnce: true },
+    });
+    const onceShown = await page(confirmPath(once.pendingId), lea.cookie);
+    expect(onceShown.text).toContain("Lecture unique.");
+  });
+
+  it("sends one message per member on confirmation, counted in the limits, and the result page lists each member", async () => {
+    const { lea, members, pendingId } = await heldGroup("l9-c2", "confirm-2");
+    const shown = await page(confirmPath(pendingId), lea.cookie);
+    const answer = await sendList(pendingId, lea.cookie, digestOf(shown.html));
+    expect(answer.status).toBe(200);
+    const html = await answer.text();
+    expect(h1Of(html)).toBe("Envoi à la liste terminé");
+    for (const member of members) {
+      expect(decode(html)).toContain(`${member.email} : envoyé`);
+    }
+    expect(decode(html)).toContain("Voir vos envois");
+    const rows = await messagesOfSend(pendingId);
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => row.recipient_id).sort()).toEqual(
+      members.map((member) => member.id).sort(),
+    );
+    expect(new Set(rows.map((row) => row.id)).size).toBe(3);
+    for (const row of rows) {
+      expect(row.sender_id).toBe(lea.id);
+      expect(row.list_send_id).toBe(pendingId);
+      expect(row.state).toBe("delivered");
+      expect(await countRows("credit_ledger", "ref_id = ?1", [row.id])).toBe(1);
+      expect(
+        await countRows(
+          "notification",
+          "kind = 'message_received' AND ref_id = ?1",
+          [row.id],
+        ),
+      ).toBe(1);
+    }
+    const stored = await env.DB.prepare(
+      "SELECT status, ciphertext, wrap, sent_count, not_sent_count FROM pending_send WHERE id = ?1",
+    )
+      .bind(pendingId)
+      .first();
+    expect(stored).toEqual({
+      status: "confirmed",
+      ciphertext: null,
+      wrap: null,
+      sent_count: 3,
+      not_sent_count: 0,
+    });
+    // The result outlives the click: reloading the page shows the same members.
+    const again = await page(confirmPath(pendingId), lea.cookie);
+    expect(again.response.status).toBe(200);
+    expect(h1Of(again.html)).toBe("Envoi à la liste terminé");
+    for (const member of members) {
+      expect(again.text).toContain(`${member.email} : envoyé`);
+    }
+    expect(
+      (await listSendOutcomes(env.DB, pendingId, lea.id))
+        .map((row) => row.email)
+        .sort(),
+    ).toEqual(members.map((member) => member.email).sort());
+  });
+
+  it("says « déjà envoyé » for a member who already has the very same message, and counts what was not sent (W4)", async () => {
+    const { lea, members, pendingId } = await heldGroup("l9-c3", "confirm-3");
+    const first = await page(confirmPath(pendingId), lea.cookie);
+    expect(
+      (await sendList(pendingId, lea.cookie, digestOf(first.html))).status,
+    ).toBe(200);
+    // The same text to the same list, the same day: every member already has it.
+    const second = await heldList(lea, LIST_NAME, plainBrief("confirm-3"));
+    const shown = await page(confirmPath(second.pendingId), lea.cookie);
+    const answer = await sendList(
+      second.pendingId,
+      lea.cookie,
+      digestOf(shown.html),
+    );
+    expect(answer.status).toBe(200);
+    const text = decode(await answer.text());
+    for (const member of members) {
+      expect(text).toContain(`${member.email} : déjà envoyé`);
+    }
+    expect(await messagesOfSend(second.pendingId)).toHaveLength(0);
+    expect(await countRows("message", "sender_id = ?1", [lea.id])).toBe(3);
+    const stored = await env.DB.prepare(
+      "SELECT sent_count, not_sent_count FROM pending_send WHERE id = ?1",
+    )
+      .bind(second.pendingId)
+      .first();
+    expect(stored).toEqual({ sent_count: 0, not_sent_count: 3 });
+    // Reloaded: no member is listed, the count of those who received nothing is stated, with the limit.
+    const reloaded = await page(confirmPath(second.pendingId), lea.cookie);
+    expect(reloaded.text).toContain(
+      "3 membres de cette liste n'ont rien reçu de cet envoi",
+    );
+    expect(reloaded.text).toContain("Après rechargement");
+  });
+});
+
+describe("changed", () => {
+  it("answers 409, re-renders the page with the new members and sends nothing when a member was added after the page", async () => {
+    const { lea, members, pendingId } = await heldGroup("l9-ch", "changed-1");
+    const shown = await page(confirmPath(pendingId), lea.cookie);
+    const stale = digestOf(shown.html);
+    const fourth = await accountWithClaude("l9-ch-4", "Quatrième");
+    const pair = await env.DB.prepare(
+      "SELECT id FROM contact WHERE owner_id = ?1 AND contact_user_id = ?2",
+    )
+      .bind(lea.id, fourth.id)
+      .first<{ id: string }>();
+    expect(pair).toBeNull();
+    const created = await listOf(lea, [fourth], "autre liste");
+    await env.DB.prepare(
+      "INSERT INTO send_list_member (list_id, contact_id, added_at) SELECT l.id, ?2, 1 FROM send_list l WHERE l.owner_id = ?1 AND l.name = ?3",
+    )
+      .bind(lea.id, created.contactIds[fourth.id], LIST_NAME)
+      .run();
+    const answer = await sendList(pendingId, lea.cookie, stale);
+    expect(answer.status).toBe(409);
+    const html = await answer.text();
+    expect(decode(html)).toContain(
+      "La liste a changé depuis l'affichage de cette page.",
+    );
+    expect(decode(html)).toContain(fourth.email);
+    for (const member of members) {
+      expect(decode(html)).toContain(member.email);
+    }
+    expect(decode(html)).toContain("Envoyer à 4 personnes");
+    expect(await messagesOfSend(pendingId)).toHaveLength(0);
+    const row = await env.DB.prepare(
+      "SELECT status FROM pending_send WHERE id = ?1",
+    )
+      .bind(pendingId)
+      .first<{ status: string }>();
+    expect(row?.status).toBe("pending");
+    // With the digest of the new page the send goes through to four people.
+    const fresh = await sendList(pendingId, lea.cookie, digestOf(html));
+    expect(fresh.status).toBe(200);
+    expect(await messagesOfSend(pendingId)).toHaveLength(4);
+  });
+});
+
+describe("ended", () => {
+  it("receives nothing when a member blocked the sender between the page and the click (409), then two people get it", async () => {
+    const { lea, members, pendingId } = await heldGroup("l9-end", "ended-1");
+    const carla = members[2];
+    if (!carla) {
+      throw new Error("no third member");
+    }
+    const shown = await page(confirmPath(pendingId), lea.cookie);
+    await env.DB.prepare(
+      "UPDATE contact SET status = 'blocked' WHERE owner_id = ?1 AND contact_user_id = ?2",
+    )
+      .bind(carla.id, lea.id)
+      .run();
+    const refused = await sendList(pendingId, lea.cookie, digestOf(shown.html));
+    expect(refused.status).toBe(409);
+    expect(await messagesOfSend(pendingId)).toHaveLength(0);
+    const fresh = await page(confirmPath(pendingId), lea.cookie);
+    expect(fresh.text).not.toContain(carla.email);
+    expect(fresh.text).toContain(
+      "1 membre de cette liste ne recevra rien (contact terminé ou bloqué).",
+    );
+    expect(fresh.text).toContain("Envoyer à 2 personnes");
+    const sent = await sendList(pendingId, lea.cookie, digestOf(fresh.html));
+    expect(sent.status).toBe(200);
+    const rows = await messagesOfSend(pendingId);
+    expect(rows.map((row) => row.recipient_id).sort()).toEqual(
+      [members[0]?.id, members[1]?.id].sort(),
+    );
+    expect(await countRows("message", "recipient_id = ?1", [carla.id])).toBe(0);
+  });
+
+  it("refuses at the confirmation, nothing sent, a list that was deleted behind an open request, and a list with no eligible member", async () => {
+    const gone = await heldGroup("l9-gone", "gone-1");
+    const shown = await page(confirmPath(gone.pendingId), gone.lea.cookie);
+    await env.DB.prepare("DELETE FROM send_list WHERE id = ?1")
+      .bind(gone.list.id)
+      .run();
+    const refused = await sendList(
+      gone.pendingId,
+      gone.lea.cookie,
+      digestOf(shown.html),
+    );
+    expect(refused.status).toBe(409);
+    expect(await countRows("message", "sender_id = ?1", [gone.lea.id])).toBe(0);
+    const row = await env.DB.prepare(
+      "SELECT status FROM pending_send WHERE id = ?1",
+    )
+      .bind(gone.pendingId)
+      .first<{ status: string }>();
+    expect(row?.status).toBe("refused");
+
+    const empty = await heldGroup("l9-empty", "empty-1", 2);
+    const emptyShown = await page(
+      confirmPath(empty.pendingId),
+      empty.lea.cookie,
+    );
+    await env.DB.prepare(
+      "UPDATE contact SET status = 'removed' WHERE owner_id = ?1",
+    )
+      .bind(empty.lea.id)
+      .run();
+    const none = await sendList(
+      empty.pendingId,
+      empty.lea.cookie,
+      digestOf(emptyShown.html),
+    );
+    expect(none.status).toBe(409);
+    expect(await countRows("message", "sender_id = ?1", [empty.lea.id])).toBe(
+      0,
+    );
+  });
+});
+
+describe("capacity", () => {
+  it("refuses the whole send with the cap sentence when the hour cannot admit every member, the request staying open", async () => {
+    const { lea, pendingId } = await heldGroup("l9-cap", "cap-1");
+    const now = Date.now();
+    await env.DB.prepare(
+      "INSERT INTO rate_bucket (key, window_start, count) VALUES (?1, ?2, 9)",
+    )
+      .bind(`u:${lea.id}:send:hour`, windowStart(now, "hour"))
+      .run();
+    const shown = await page(confirmPath(pendingId), lea.cookie);
+    const answer = await sendList(pendingId, lea.cookie, digestOf(shown.html));
+    expect(answer.status).toBe(409);
+    const text = decode(await answer.text());
+    expect(text).toContain(
+      "Vos limites d'envoi ne permettent pas d'envoyer à 3 personnes maintenant.",
+    );
+    expect(text).toContain(
+      `Votre compte a atteint sa limite de ${LIMITS.sendsPerHour} envois par heure.`,
+    );
+    expect(text).toContain("Rien n'est parti.");
+    expect(await messagesOfSend(pendingId)).toHaveLength(0);
+    const row = await env.DB.prepare(
+      "SELECT status FROM pending_send WHERE id = ?1",
+    )
+      .bind(pendingId)
+      .first<{ status: string }>();
+    expect(row?.status).toBe("pending");
+  });
+
+  it("never exceeds the caps when two list sends race: each member is sent or « non envoyé (limite d'envoi) »", async () => {
+    const lea = await lightUser("l9-race-lea", "Léa Course");
+    const members = [];
+    for (let index = 0; index < 6; index += 1) {
+      members.push(await lightUser(`l9-race-${index}`, `Course ${index}`));
+    }
+    const one = await listOf(lea, members, "liste un");
+    const two = await listOf(lea, members, "liste deux");
+    const a = await heldList(lea, one.name, plainBrief("race-a"));
+    const b = await heldList(lea, two.name, plainBrief("race-b"));
+    const shownA = await page(confirmPath(a.pendingId), lea.cookie);
+    const shownB = await page(confirmPath(b.pendingId), lea.cookie);
+    const [answerA, answerB] = await Promise.all([
+      sendList(a.pendingId, lea.cookie, digestOf(shownA.html)),
+      sendList(b.pendingId, lea.cookie, digestOf(shownB.html)),
+    ]);
+    let sent = 0;
+    for (const answer of [answerA, answerB]) {
+      const html = await answer.text();
+      if (answer.status === 409) {
+        expect(decode(html)).toContain("Rien n'est parti.");
+        continue;
+      }
+      expect(answer.status).toBe(200);
+      const text = decode(html);
+      sent += (text.match(/ : envoyé/g) ?? []).length;
+      for (const line of text.match(/[^\s]+@[^\s]+ : [^<\n]+/g) ?? []) {
+        expect(line).toMatch(/ : (envoyé|non envoyé \(limite d'envoi\))$/);
+      }
+    }
+    expect(sent).toBeLessThanOrEqual(LIMITS.sendsPerHour);
+    expect(await countRows("message", "sender_id = ?1", [lea.id])).toBe(sent);
+    expect(await countRows("credit_ledger", "user_id = ?1", [lea.id])).toBe(
+      sent,
+    );
+  });
+});
+
+describe("double submit", () => {
+  it("sends once: one request claims, the other renders the decided result, each member has exactly one message", async () => {
+    const { lea, members, pendingId } = await heldGroup("l9-dbl", "double-1");
+    const shown = await page(confirmPath(pendingId), lea.cookie);
+    const digest = digestOf(shown.html);
+    const [one, two] = await Promise.all([
+      sendList(pendingId, lea.cookie, digest),
+      sendList(pendingId, lea.cookie, digest),
+    ]);
+    for (const answer of [one, two]) {
+      expect([200, 303]).toContain(answer.status);
+    }
+    expect([one.status, two.status]).toContain(200);
+    const rows = await messagesOfSend(pendingId);
+    expect(rows).toHaveLength(3);
+    for (const member of members) {
+      expect(
+        await countRows("message", "recipient_id = ?1 AND sender_id = ?2", [
+          member.id,
+          lea.id,
+        ]),
+      ).toBe(1);
+    }
+    expect(await countRows("credit_ledger", "user_id = ?1", [lea.id])).toBe(3);
+  });
+});
+
+describe("privacy toward the members", () => {
+  it("shows a member nothing about the list or the other members, on the web and in the answers of Claude", async () => {
+    const { lea, members, pendingId } = await heldGroup("l9-priv", "privacy-1");
+    const shown = await page(confirmPath(pendingId), lea.cookie);
+    expect(
+      (await sendList(pendingId, lea.cookie, digestOf(shown.html))).status,
+    ).toBe(200);
+    for (const member of members) {
+      const mine = (await messagesOfSend(pendingId)).find(
+        (row) => row.recipient_id === member.id,
+      );
+      expect(mine).toBeDefined();
+      const others = members.filter((other) => other.id !== member.id);
+      const decision = await page(`/messages/${mine?.id}`, member.cookie);
+      expect(decision.response.status).toBe(200);
+      const inbox = await callTool(member.token, "list_inbox", {});
+      expect(inbox.text).toContain(String(mine?.id));
+      const accepted = await post(
+        `/messages/${mine?.id}/accepter`,
+        {},
+        { cookie: member.cookie },
+      );
+      expect(accepted.status).toBe(303);
+      const reading = await page(`/messages/${mine?.id}`, member.cookie);
+      const opened = await openMessage(member.token, String(mine?.id));
+      for (const surface of [
+        decision.html,
+        reading.html,
+        inbox.text,
+        opened.text,
+      ]) {
+        expect(surface).not.toContain(LIST_NAME);
+        expect(surface).not.toContain(pendingId);
+        for (const other of others) {
+          expect(surface).not.toContain(other.email);
+        }
+      }
+      // The recipient's side of the row says nothing of the list: only the sender's pages do.
+      expect(opened.text).not.toContain("liste");
+    }
+  });
+});
+
+describe("the sender's marks", () => {
+  it("tags the messages sent through a list « Liste » on /envois and says it in list_sent, without the list name", async () => {
+    const { lea, members, pendingId } = await heldGroup("l9-mark", "mark-1");
+    const shown = await page(confirmPath(pendingId), lea.cookie);
+    await sendList(pendingId, lea.cookie, digestOf(shown.html));
+    const listed = await page("/envois", lea.cookie);
+    expect(listed.response.status).toBe(200);
+    expect(listed.text).toContain("Liste");
+    expect(listed.html).toMatch(
+      /class="tag[^"]*"[^>]*>(?:<[^>]+>)*\s*Liste\s*</,
+    );
+    expect(listed.text).not.toContain(LIST_NAME);
+    const sentCall = await callTool(lea.token, "list_sent", {});
+    expect(sentCall.text.split("Envoyé via une liste.").length - 1).toBe(3);
+    expect(sentCall.text).not.toContain(LIST_NAME);
+    assertServerAuthoredAnswer(sentCall.text, { base: BASE });
+    const mine = (await messagesOfSend(pendingId))[0];
+    const detail = await page(`/envois/${mine?.id}`, lea.cookie);
+    expect(detail.text).toContain("Envoyé via une liste");
+    expect(detail.text).not.toContain(LIST_NAME);
+    const plainMessage = await callTool(lea.token, "send_message", {
+      to: members[0]?.email,
+      ...sampleBrief("plain-send"),
+    });
+    expect(plainMessage.isError).toBe(false);
+    const after = await callTool(lea.token, "list_sent", {});
+    expect(after.text.split("Envoyé via une liste.").length - 1).toBe(3);
   });
 });
