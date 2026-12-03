@@ -18,6 +18,7 @@
 // clause, so a recall or a newer version that commits first leaves nothing (T-10-27).
 import type { Brief, BriefRefusal, TemplateId } from "@relay/shared";
 import type { Keyring } from "../vault/vault.ts";
+import { CLEAR_PROGRESS_SET } from "./action-progress.ts";
 import { MESSAGE_ID_PATTERN } from "./message-state.ts";
 import { readAccepted } from "./messages.ts";
 import { LIMITS } from "./policy/limits.ts";
@@ -259,7 +260,7 @@ export async function previousCanonicalOf(
 //
 //   1. every earlier version of the chain of that message (lower number, same recipient) still
 //      holding a ciphertext loses it, and is dated: ciphertext NULL, purged_at and superseded_at
-//      = now;
+//      = now; its consent and ticks on actions are cleared with it (finding 2 of 2026-12-03);
 //   2. the key wraps of the messages that statement erased are deleted.
 //
 // The recipient is in every WHERE: a version of a chain is only ever erased for the person who
@@ -285,7 +286,7 @@ export function eraseEarlierVersionsStatements(
     db
       .prepare(
         `UPDATE message AS m
-            SET ciphertext = NULL, purged_at = ?2, superseded_at = ?2
+            SET ciphertext = NULL, purged_at = ?2, superseded_at = ?2, ${CLEAR_PROGRESS_SET}
           WHERE ${earlier} AND m.ciphertext IS NOT NULL AND ${acceptedHere}`,
       )
       .bind(messageId, now, recipientId),

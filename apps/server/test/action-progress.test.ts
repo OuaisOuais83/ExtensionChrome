@@ -294,7 +294,7 @@ describe("recipient", () => {
     const later = Date.now() + 31 * 24 * 3600 * 1000;
     expect(await markProgress(env.DB, id, b.id, [1], later)).toBe(false);
     expect(await setConsent(env.DB, id, b.id, true, later)).toBe(false);
-    expect(await progressForSender(env.DB, id, a.id)).toBeNull();
+    expect(await progressForSender(env.DB, id, a.id, Date.now())).toBeNull();
   });
 
   it("logs closed outcomes only, never an action text or an id", async () => {
@@ -387,7 +387,7 @@ describe("sender", () => {
     const listed = await callTool(a.token, "list_sent", {});
     expect(sentLine(listed.text, id)).not.toContain("Avancement");
     expect(listed.text).not.toContain("actions faites");
-    expect(await progressForSender(env.DB, id, a.id)).toBeNull();
+    expect(await progressForSender(env.DB, id, a.id, Date.now())).toBeNull();
   });
 
   it("shows the count, the date and each action with the consent, then hides it again when withdrawn", async () => {
@@ -406,12 +406,14 @@ describe("sender", () => {
       "Avancement partagé : 2 sur 3 actions faites.",
     );
     expect(listed.isError).toBe(false);
-    expect(await progressForSender(env.DB, id, a.id)).toMatchObject({
-      total: 3,
-      done: [1, 3],
-    });
+    expect(await progressForSender(env.DB, id, a.id, Date.now())).toMatchObject(
+      {
+        total: 3,
+        done: [1, 3],
+      },
+    );
     // Nobody but the sender of the message reads it.
-    expect(await progressForSender(env.DB, id, b.id)).toBeNull();
+    expect(await progressForSender(env.DB, id, b.id, Date.now())).toBeNull();
 
     const stopped = await post(
       `/messages/${id}/avancement`,
@@ -435,7 +437,10 @@ describe("sender", () => {
     expect(detail.text).toContain("1. Appeler le client : à faire");
   });
 
-  it("keeps the progress as numbers only once the text is recalled, and under the fake clock expiry", async () => {
+  // Quick fix 2026-12-03 (finding 2): a closed brief shows its sender nothing of the progress. A
+  // recall clears the consent and the ticks in its batch; an expiry hides them at read time and the
+  // hourly purge clears them.
+  it("shows nothing of the progress once the brief is recalled or expired", async () => {
     const recalledPair = await ticked("snd-recall", [2], true);
     const recalled = await recallMessage(
       env.DB,
@@ -448,9 +453,11 @@ describe("sender", () => {
       `/envois/${recalledPair.id}`,
       recalledPair.a.cookie,
     );
-    expect(afterRecall.text).toContain("1 sur 3 faites");
-    expect(afterRecall.text).toContain("Action 1 : à faire");
-    expect(afterRecall.text).toContain("Action 2 : faite");
+    expect(afterRecall.text).toContain(
+      "Ce brief est fermé : son avancement n'est plus affiché.",
+    );
+    expect(afterRecall.text).not.toContain("sur 3 faites");
+    expect(afterRecall.text).not.toContain("Action 2 : faite");
     expect(afterRecall.text).not.toContain("Envoyer le devis");
     expect(afterRecall.text).not.toContain("Appeler le client");
     // The recipient can no longer change it.
@@ -466,18 +473,23 @@ describe("sender", () => {
 
     const expiredPair = await ticked("snd-expiry", [1, 2, 3], true);
     const later = Date.now() + 31 * 24 * 3600 * 1000;
+    // The hourly run at a time past the validity: the row is aligned to « expired » and cleared.
     await purgeClosedMessages(env.DB, later);
     const afterExpiry = await page(
       `/envois/${expiredPair.id}`,
       expiredPair.a.cookie,
     );
-    expect(afterExpiry.text).toContain("3 sur 3 faites");
-    expect(afterExpiry.text).toContain("Action 3 : faite");
+    expect(afterExpiry.text).toContain(
+      "Ce brief est fermé : son avancement n'est plus affiché.",
+    );
+    expect(afterExpiry.text).not.toContain("sur 3 faites");
     expect(afterExpiry.text).not.toContain("Relire");
     const listed = await callTool(expiredPair.a.token, "list_sent", {});
-    expect(sentLine(listed.text, expiredPair.id)).toContain(
-      "Avancement partagé : 3 sur 3 actions faites.",
+    expect(sentLine(listed.text, expiredPair.id)).not.toContain(
+      "Avancement partagé",
     );
+    expect((await columns(expiredPair.id)).progress_shared_at).toBeNull();
+    expect((await columns(expiredPair.id)).actions_done).toBe(0);
   });
 
   it("goes with the account of the recipient", async () => {

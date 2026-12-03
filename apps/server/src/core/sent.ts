@@ -8,6 +8,7 @@
 // touch the read window of the recipient or any held send (D52): a recall changes a message, never
 // what the reader of that message has already taken from it.
 import { SKILL_CANON_VERSION } from "@relay/shared";
+import { CLEAR_PROGRESS_SET } from "./action-progress.ts";
 import { type InvitationState, senderFacingState } from "./invite/state.ts";
 import {
   effectiveState,
@@ -373,7 +374,9 @@ export interface RecallResult {
 // the sender, the open state, the absence of a read and the validity are all in its WHERE, so a
 // double submit, a stranger, a read that landed first and an expired message change nothing. The
 // two others act only when that statement recalled this very row at this very instant, so a wrap
-// or a notification of a message that was not recalled is never touched.
+// or a notification of a message that was not recalled is never touched. The same statement clears
+// the consent and the ticks of a brief with actions (finding 2 of 2026-12-03): a recalled brief
+// shows its sender nothing of the progress.
 //
 // An earlier version whose text an acceptance erased (superseded_at, plan 10-07) is never recalled
 // either: there is nothing left to take back, and its state must keep telling what the recipient did.
@@ -401,7 +404,8 @@ export async function recallMessage(
     db
       .prepare(
         `UPDATE message
-            SET state = 'recalled', recalled_at = ?3, ciphertext = NULL, purged_at = ?3
+            SET state = 'recalled', recalled_at = ?3, ciphertext = NULL, purged_at = ?3,
+                ${CLEAR_PROGRESS_SET}
           WHERE id = ?1 AND sender_id = ?2 AND state IN ('delivered', 'accepted')
             AND read_at IS NULL AND expires_at > ?3
             AND canon_v <> 3

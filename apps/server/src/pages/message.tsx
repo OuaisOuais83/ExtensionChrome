@@ -785,6 +785,37 @@ function ActionsSection(props: {
   );
 }
 
+// The withdrawal of a consent on a brief that is closed for its reader (recalled, expired, replaced
+// by a newer version they accepted; quick fix 2026-12-03, finding 2). The closures clear the consent
+// themselves; this block is for the time before the hourly purge and for a row closed by an earlier
+// release: while a consent is stored, its recipient can still withdraw it from the page they reach.
+// Nothing of the brief or its actions is shown, only the consent and its form.
+function StopSharingSection(props: {
+  meta: MessageMeta;
+  progress: RecipientProgress | null;
+  flash: FlashKey | undefined;
+}) {
+  const { meta, progress } = props;
+  if (progress === null || progress.sharedAt === null) {
+    return props.flash === "avancement-arrete" ? (
+      <Flash flash={props.flash} only="avancement-arrete" />
+    ) : null;
+  }
+  return (
+    <section class="flow-section">
+      <h2 id="actions">{ACTIONS_COPY.heading}</h2>
+      <Alert kind="info">
+        {fr(ACTIONS_COPY.shared(meta.senderEmail, fmtDay(progress.sharedAt)))}
+      </Alert>
+      <form method="post" action={`/messages/${meta.id}/avancement`}>
+        <Button variant="secondary" name="partager" value="0">
+          {ACTIONS_COPY.stop}
+        </Button>
+      </form>
+    </section>
+  );
+}
+
 function ReadingPage(props: {
   productName: string;
   meta: MessageMeta;
@@ -1154,7 +1185,12 @@ function ConsumedPage(props: { productName: string; meta: MessageMeta }) {
 
 // An earlier version whose text was erased when a newer one was accepted (D156): the day, the number
 // of the version that replaced it and a link to it. Nothing of the text, which no longer exists.
-function SupersededPage(props: { productName: string; meta: MessageMeta }) {
+function SupersededPage(props: {
+  productName: string;
+  meta: MessageMeta;
+  progress: RecipientProgress | null;
+  flash: FlashKey | undefined;
+}) {
   const { productName, meta } = props;
   return (
     <Page
@@ -1194,6 +1230,11 @@ function SupersededPage(props: { productName: string; meta: MessageMeta }) {
             </Button>
           </div>
         )}
+        <StopSharingSection
+          meta={meta}
+          progress={props.progress}
+          flash={props.flash}
+        />
         <Button variant="link" href="/messages">
           {COPY.back}
         </Button>
@@ -1253,6 +1294,8 @@ function ClosedPage(props: {
   productName: string;
   meta: MessageMeta;
   variant: "recalled" | "expired";
+  progress: RecipientProgress | null;
+  flash: FlashKey | undefined;
 }) {
   const { productName, meta, variant } = props;
   const copy = COPY[variant];
@@ -1291,6 +1334,11 @@ function ClosedPage(props: {
                   },
                 ]),
           ]}
+        />
+        <StopSharingSection
+          meta={meta}
+          progress={props.progress}
+          flash={props.flash}
         />
         <Button variant="link" href="/messages">
           {COPY.back}
@@ -1401,8 +1449,21 @@ export async function messageGet(c: Ctx): Promise<Response> {
   if (view.kind === "consumed") {
     return renderPage(<ConsumedPage productName={productName} meta={meta} />);
   }
+  // A consent on the actions of a brief that closed under its reader stays withdrawable from the
+  // page they reach (finding 2 of 2026-12-03); a skill has no actions.
+  const closedProgress = async (): Promise<RecipientProgress | null> =>
+    meta.actionCount > 0 && !meta.isSkill
+      ? await progressForRecipient(c.env.DB, id, user.id)
+      : null;
   if (view.kind === "superseded") {
-    return renderPage(<SupersededPage productName={productName} meta={meta} />);
+    return renderPage(
+      <SupersededPage
+        productName={productName}
+        meta={meta}
+        progress={await closedProgress()}
+        flash={flashOf(c)}
+      />,
+    );
   }
   if (view.kind === "delivered") {
     if (meta.isSkill) {
@@ -1466,7 +1527,13 @@ export async function messageGet(c: Ctx): Promise<Response> {
       }
     }
     return renderPage(
-      <ClosedPage productName={productName} meta={meta} variant={view.kind} />,
+      <ClosedPage
+        productName={productName}
+        meta={meta}
+        variant={view.kind}
+        progress={await closedProgress()}
+        flash={flashOf(c)}
+      />,
       { status: 404 },
     );
   }
@@ -1776,7 +1843,11 @@ async function progressRefused(
   user: { id: string; email: string },
 ): Promise<Response> {
   const view = await getRecipientView(c.env.DB, id, user.id, Date.now());
-  if (view.kind === "recalled" || view.kind === "expired") {
+  if (
+    view.kind === "recalled" ||
+    view.kind === "expired" ||
+    view.kind === "superseded"
+  ) {
     return redirect(path, 303);
   }
   return notFound(c, id, user.email);

@@ -219,7 +219,7 @@ export async function listSentStep(deps: ListSentDeps): Promise<ToolStep> {
     list.rows
       .filter((row) => row.actionCount > 0 && row.acceptedAt !== null)
       .map(async (row) => {
-        const shared = await progressForSender(db, row.id, userId);
+        const shared = await progressForSender(db, row.id, userId, now);
         if (shared !== null) {
           progress.set(row.id, {
             done: shared.done.length,

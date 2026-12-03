@@ -21,6 +21,23 @@ import { MESSAGE_ID_PATTERN } from "./message-state.ts";
 const WRITABLE = `id = ?1 AND recipient_id = ?2 AND state IN ('accepted', 'read')
             AND expires_at > ?3 AND ciphertext IS NOT NULL AND canon_v = 4 AND action_count > 0`;
 
+// What the recipient may always withdraw (quick fix 2026-12-03, finding 2): their own brief with
+// actions, whatever its state, its text or its validity. Withdrawing only ever takes something away
+// from the sender, so no closure of the brief may keep it from its recipient.
+const WITHDRAWABLE = `id = ?1 AND recipient_id = ?2 AND canon_v = 4 AND action_count > 0`;
+
+// The columns of the progress, cleared in the same batch as every closure of a brief: a recall, the
+// acceptance of a newer version that erases it, the retention purge (quick fix 2026-12-03, finding 2).
+// A closed brief keeps no consent and no ticks: its sender sees nothing of it any more, and its
+// recipient no longer has the checklist to change them.
+export const CLEAR_PROGRESS_SET =
+  "progress_shared_at = NULL, actions_done = 0, progress_updated_at = NULL";
+
+// What the sender may read: a consent on a brief that is still open for its recipient (accepted or
+// handed to their Claude, within its validity, not replaced by an accepted newer version). The
+// twin of the closures that clear the progress, for the time before the hourly purge aligns the row.
+const OPEN_FOR_SENDER = `state IN ('accepted', 'read') AND expires_at > ?3 AND superseded_at IS NULL`;
+
 // The bitmask of a set of 1-based positions. Anything that is not an integer from 1 to the maximum
 // number of actions is ignored (the SQL bound then drops what the brief does not have).
 export function positionsToMask(positions: readonly number[]): number {
@@ -79,7 +96,8 @@ export async function markProgress(
 
 // Grants (share = true) or withdraws the consent of the recipient to show the progress to the
 // sender. The date of the first consent is kept while it lasts; a withdrawal clears it, and the
-// sender sees nothing again.
+// sender sees nothing again. A grant needs an open brief (WRITABLE); a withdrawal is always
+// possible on the recipient's own brief with actions (WITHDRAWABLE, finding 2 of 2026-12-03).
 export async function setConsent(
   db: D1Database,
   id: string,
@@ -90,14 +108,20 @@ export async function setConsent(
   if (!MESSAGE_ID_PATTERN.test(id)) {
     return false;
   }
-  const result = await db
-    .prepare(
-      `UPDATE message
-          SET progress_shared_at = CASE WHEN ?4 = 1 THEN coalesce(progress_shared_at, ?3) ELSE NULL END
-        WHERE ${WRITABLE}`,
-    )
-    .bind(id, recipientId, now, share ? 1 : 0)
-    .run();
+  const result = share
+    ? await db
+        .prepare(
+          `UPDATE message SET progress_shared_at = coalesce(progress_shared_at, ?3)
+            WHERE ${WRITABLE}`,
+        )
+        .bind(id, recipientId, now)
+        .run()
+    : await db
+        .prepare(
+          `UPDATE message SET progress_shared_at = NULL WHERE ${WITHDRAWABLE}`,
+        )
+        .bind(id, recipientId)
+        .run();
   return (result.meta.changes ?? 0) === 1;
 }
 
@@ -153,12 +177,15 @@ export interface SenderProgress {
 
 // What the sender may see: nothing at all (null) unless the recipient consented. The consent is a
 // condition of the query itself, so no caller can read a count or a date by forgetting a check
-// (T-10-46). It still answers after the text of the brief was purged (recall, expiry): the progress
-// is numbers only, and it goes with the message row.
+// (T-10-46). It answers only while the brief is open for its recipient (finding 2 of 2026-12-03):
+// a recalled, expired or replaced brief shows its sender nothing, even before the hourly purge
+// clears the row. A read-once text erased by its read keeps the brief open: the progress is numbers
+// only, and it goes with the message row.
 export async function progressForSender(
   db: D1Database,
   id: string,
   senderId: string,
+  now: number,
 ): Promise<SenderProgress | null> {
   if (!MESSAGE_ID_PATTERN.test(id)) {
     return null;
@@ -168,9 +195,9 @@ export async function progressForSender(
       `SELECT action_count, actions_done, progress_shared_at, progress_updated_at
          FROM message
         WHERE id = ?1 AND sender_id = ?2 AND canon_v = 4 AND action_count > 0
-          AND progress_shared_at IS NOT NULL`,
+          AND progress_shared_at IS NOT NULL AND ${OPEN_FOR_SENDER}`,
     )
-    .bind(id, senderId)
+    .bind(id, senderId, now)
     .first<ProgressRow>();
   if (!row) {
     return null;

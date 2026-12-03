@@ -122,6 +122,9 @@ const COPY = {
   actionsHeading: "Actions à suivre",
   actionsNotShared: (email: string) =>
     `${email} n'a pas choisi de partager l'avancement.`,
+  // A recalled, expired or replaced brief (quick fix 2026-12-03, finding 2): its closure cleared the
+  // consent, so nothing of the progress is shown any more, whatever the recipient had chosen.
+  actionsClosed: "Ce brief est fermé : son avancement n'est plus affiché.",
   actionsCount: (done: number, total: number) => `${done} sur ${total} faites`,
   actionsUpdated: (day: string, time: string) =>
     ` (mise à jour le ${day} à ${time})`,
@@ -1078,7 +1081,15 @@ function ActionsSection(props: {
     <section class="flow-section">
       <h2 id="actions">{COPY.actionsHeading}</h2>
       {progress === null ? (
-        <p>{fr(COPY.actionsNotShared(row.recipientEmail))}</p>
+        <p>
+          {fr(
+            row.state === "recalled" ||
+              row.state === "expired" ||
+              row.supersededAt !== null
+              ? COPY.actionsClosed
+              : COPY.actionsNotShared(row.recipientEmail),
+          )}
+        </p>
       ) : (
         <>
           <p>
@@ -1368,7 +1379,7 @@ export async function envoiGet(c: Ctx): Promise<Response> {
   // its WHERE (T-10-46).
   const progress =
     row.actionCount > 0 && row.acceptedAt !== null
-      ? await progressForSender(c.env.DB, id, user.id)
+      ? await progressForSender(c.env.DB, id, user.id, Date.now())
       : null;
   // A new version is offered only where the composer would accept it (versionEligibility, the same
   // read) and the text it prefills is shown and proven on this page.

@@ -11,6 +11,8 @@
 // message row: the row, its hash and its dates stay for idempotency and for the sender's status
 // (03-RESEARCH Pitfall 2). Only the bytes and their wraps go.
 
+import { CLEAR_PROGRESS_SET } from "./action-progress.ts";
+
 // At most this many rows per statement and per run: a backlog never exceeds the Worker's budget.
 export const RETENTION_BATCH = 500;
 
@@ -30,7 +32,10 @@ export interface PurgeResult {
 //   1. a delivered, accepted or read message past its validity becomes « expired »;
 //   2. every refused, expired or recalled message loses its ciphertext (purged_at is the run time);
 //   3. their key wraps are deleted;
-//   4. the pending arrival e-mail of a closed message is suppressed (nothing announces it).
+//   4. the pending arrival e-mail of a closed message is suppressed (nothing announces it);
+//   5. the consent and the ticks on the actions of a closed or replaced brief are cleared (quick fix
+//      2026-12-03, finding 2): an expiry clears them like a recall or a replacement does in their
+//      own batch, and a row closed by an earlier release is cleaned up too.
 export async function purgeClosedMessages(
   db: D1Database,
   now: number,
@@ -68,6 +73,17 @@ export async function purgeClosedMessages(
                          JOIN message m ON m.id = n.ref_id
                         WHERE n.kind = 'message_received' AND n.state = 'pending'
                           AND m.state IN ${CLOSED_STATES}
+                        LIMIT ?1)`,
+      )
+      .bind(RETENTION_BATCH),
+    db
+      .prepare(
+        `UPDATE message SET ${CLEAR_PROGRESS_SET}
+          WHERE id IN (SELECT id FROM message
+                        WHERE canon_v = 4 AND action_count > 0
+                          AND (state IN ${CLOSED_STATES} OR superseded_at IS NOT NULL)
+                          AND (progress_shared_at IS NOT NULL OR actions_done <> 0
+                               OR progress_updated_at IS NOT NULL)
                         LIMIT ?1)`,
       )
       .bind(RETENTION_BATCH),
