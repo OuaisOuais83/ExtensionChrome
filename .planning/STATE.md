@@ -6,10 +6,10 @@ current_phase: 10
 current_phase_name: Confort des briefs
 status: verifying
 stopped_at: Completed 10-12-PLAN.md
-last_updated: "2026-12-03T04:18:44.617Z"
+last_updated: "2026-12-03T04:32:55.144Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: d920e03baad08617001d9adf01d84781a31c308d
+state_head: c5b4cfa1c9ae86083cd378cd555987509dd802f8
 progress:
   total_phases: 11
   completed_phases: 0
@@ -163,6 +163,7 @@ Recent decisions affecting current work:
 - [Phase 10]: Quick 2026-12-03-phase10-review-fixes (F2, LOW) : le retrait du partage d'avancement (share=false) est toujours possible pour le destinataire (id, recipient_id, canon_v 4, action_count > 0), et les pages fermées/remplacées gardent « Ne plus partager » ; rappel, acceptation d'une version et purge horaire effacent consentement + coches dans leur lot ; progressForSender exige un brief ouvert (accepted/read, valide, non remplacé).
 - [Phase 10]: Quick 2026-12-03-phase10-review-fixes (F3, LOW) : la lecture unique web construit le fil et le HTML dans le render hook (désormais asynchrone et attendu) de consumeReadOnce, avant le lot qui efface ; un échec de construction n'efface rien.
 - [Phase 10]: Quick 2026-12-03-phase10-review-fixes (F4) : validateBrief refuse dans un champ de corps une ligne exactement égale à « ## Actions à suivre » (raison reserved_heading, erreur de champ) : aucune forme canonique v1 ne peut égaler une v4 ; formes canoniques inchangées, hachages et ids existants intacts.
+- [Phase 10]: Phase 10 déployée (commit c5b4cfa, version 5fbcdab4) : migration distante 0017 appliquée sur une base sans demande retenue ni message (bookmark time-travel 00000095-00000000-00005136-04c0d168a9e61ed376c1abc951237eec pris avant) ; versions, listes, actions, lecture unique, modèles et composeur web en production ; SMOKE PUBLIC OK. — Vérification human_needed 5/5 ; revue de sécurité indépendante : 1 MEDIUM et 2 LOW corrigés avant déploiement, contre-vérification sans nouveau défaut.
 
 ### Pending Todos
 
