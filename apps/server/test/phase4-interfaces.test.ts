@@ -518,7 +518,8 @@ describe("migration 0012_lifecycle", () => {
     // phase 8 (08-01) adds 0015_reply_thread: this test pins the position of 0012 to 0015 and the
     // count, deliberately updated (the highest file is pinned by phase5-interfaces.test.ts and
     // phase8-interfaces.test.ts).
-    // Phase 9 (09-02) adds 0016_skills: the count and the position of the sixteenth are pinned below.
+    // Phase 9 (09-02) adds 0016_skills and phase 10 (10-02) adds 0017_brief_comfort: the position of
+    // the sixteenth and of the seventeenth and the count are pinned below.
     const names = migrations().map((migration) => migration.name);
     expect(names.slice(0, 12).at(-1)).toMatch(/^0012_lifecycle/);
     expect(names.slice(0, 12).at(-2)).toMatch(/^0011_notifications/);
@@ -526,7 +527,8 @@ describe("migration 0012_lifecycle", () => {
     expect(names[13]).toMatch(/^0014_pending_send_invitee/);
     expect(names[14]).toMatch(/^0015_reply_thread/);
     expect(names[15]).toMatch(/^0016_skills/);
-    expect(names).toHaveLength(16);
+    expect(names[16]).toMatch(/^0017_brief_comfort/);
+    expect(names).toHaveLength(17);
   });
 
   it("adds a nullable status_at to contact and a nullable silenced_at to contact_invitation", async () => {

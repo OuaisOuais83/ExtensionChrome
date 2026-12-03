@@ -365,6 +365,7 @@ describe("migration 0014_pending_send_invitee", () => {
     expect(indexes.results.map((row) => row.name)).toEqual([
       "pending_send_dedupe",
       "pending_send_invite_dedupe",
+      "pending_send_list_dedupe",
       "pending_send_user",
     ]);
     const dedupe = await env.DB.prepare(

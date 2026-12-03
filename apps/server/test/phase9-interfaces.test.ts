@@ -446,11 +446,12 @@ const SK_ID = (n: number) => `sk_${String(n).padStart(22, "a")}`;
 const MSG_ID = (n: number) => `msg_${String(n).padStart(22, "b")}`;
 
 describe("migration 0016_skills: numbering", () => {
-  it("is the sixteenth and highest migration, after 0015_reply_thread", () => {
+  it("is the sixteenth migration, after 0015_reply_thread and followed by 0017_brief_comfort of phase 10", () => {
     const names = migrationFiles().map((entry) => entry.name);
-    expect(names.at(-1)).toMatch(/^0016_skills/);
-    expect(names.at(-2)).toMatch(/^0015_reply_thread/);
-    expect(names).toHaveLength(16);
+    expect(names.at(-2)).toMatch(/^0016_skills/);
+    expect(names.at(-1)).toMatch(/^0017_brief_comfort/);
+    expect(names.at(-3)).toMatch(/^0015_reply_thread/);
+    expect(names).toHaveLength(17);
   });
 
   it("keeps the notification table as 0010 left it until 0016 (no migration in between touches it)", () => {
@@ -706,14 +707,27 @@ describe("migration 0016_skills: skill_install", () => {
 });
 
 describe("migration 0016_skills: pending_send.canon_v and the skill message index", () => {
-  it("adds a nullable canon_v with no default, restricted to 1, 2 and 3", async () => {
+  it("adds a nullable canon_v with no default: 0016 restricts it to 1, 2 and 3, 0017 widens it to 4", async () => {
     const column = await env.DB.prepare(
       `SELECT type, "notnull" AS not_null, dflt_value AS dflt FROM pragma_table_info('pending_send') WHERE name = 'canon_v'`,
     ).first<{ type: string; not_null: number; dflt: string | null }>();
     expect(column).toEqual({ type: "INTEGER", not_null: 0, dflt: null });
-    expect(squash(await sqlOf("table", "pending_send"))).toContain(
-      "canon_v INTEGER CHECK (canon_v IS NULL OR canon_v IN (1, 2, 3))",
-    );
+    // The 0016 statement still reads (1, 2, 3); the live table was rebuilt by 0017 (phase 10, plan
+    // 10-02) and now reads (1, 2, 3, 4): a brief with actions is canon_v 4.
+    expect(
+      statementsOf("0016_skills").some((query) =>
+        squash(query).includes(
+          "ALTER TABLE pending_send ADD COLUMN canon_v INTEGER CHECK (canon_v IS NULL OR canon_v IN (1, 2, 3))",
+        ),
+      ),
+    ).toBe(true);
+    const liveSql = squash(await sqlOf("table", "pending_send"));
+    expect(
+      liveSql.includes(
+        "canon_v INTEGER CHECK (canon_v IS NULL OR canon_v IN (1, 2, 3, 4))",
+      ),
+    ).toBe(true);
+    expect(liveSql.includes("canon_v IN (1, 2, 3))")).toBe(false);
     const owner = await plainAccount("sk-ps", "Paule Attente");
     const insert = (id: string, canon: number | null | "absent") =>
       env.DB.prepare(
@@ -735,13 +749,13 @@ describe("migration 0016_skills: pending_send.canon_v and the skill message inde
       )?.canon_v,
     ).toBeNull();
     await expect(insert("2".repeat(32), null)).resolves.toBeDefined();
-    for (const [index, canon] of [1, 2, 3].entries()) {
+    for (const [index, canon] of [1, 2, 3, 4].entries()) {
       await expect(
         insert(`${index + 3}`.repeat(32), canon),
       ).resolves.toBeDefined();
     }
-    for (const [index, canon] of [0, 4, -1].entries()) {
-      await expect(insert(`${index + 6}`.repeat(32), canon)).rejects.toThrow();
+    for (const [index, canon] of [0, 5, -1].entries()) {
+      await expect(insert(`${index + 7}`.repeat(32), canon)).rejects.toThrow();
     }
   });
 
