@@ -94,6 +94,9 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/listes/:id": `/listes/${LIST_ID}`,
   "/listes/:id/:action": `/listes/${LIST_ID}/membres`,
   "/briefs/nouveau": "/briefs/nouveau",
+  "/assistants": "/assistants",
+  "/assistants/chatgpt": "/assistants/chatgpt",
+  "/assistants/le-chat": "/assistants/le-chat",
 };
 
 describe("GET / on the Worker", () => {
@@ -1473,5 +1476,86 @@ describe("logEvent phase-10 seam (plan 10-01)", () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]).not.toContain(id);
     expect(captured[0]).toContain("/listes/:id/:action");
+  });
+});
+
+describe("logEvent phase-11 seam (plan 11-01)", () => {
+  const KINDS = [
+    "claude",
+    "chatgpt",
+    "lechat",
+    "local",
+    "other",
+    "legacy",
+  ] as const;
+
+  it("accepts assistant, a closed enum, on authorize_decision and mcp_request", () => {
+    for (const assistant of KINDS) {
+      for (const event of [
+        { event: "authorize_decision", decision: "approve", assistant },
+        { event: "mcp_request", status: 200, assistant },
+      ] as const) {
+        captured.length = 0;
+        logEvent(event);
+        expect(captured, JSON.stringify(event)).toHaveLength(1);
+        expect(JSON.parse(captured[0] as string)).toEqual(event);
+      }
+    }
+  });
+
+  it("prints only log_rejected when a host, a URL, a client name or an unknown assistant rides in that field", () => {
+    for (const value of [
+      "chatgpt.com",
+      "https://chat.mistral.ai/oauth/callback",
+      "Client Example",
+      "gemini",
+      "ChatGPT",
+      "",
+      "claude ",
+    ]) {
+      for (const event of ["authorize_decision", "mcp_request"] as const) {
+        captured.length = 0;
+        logEvent({ event, assistant: value } as never);
+        expect(captured, `${event} ${JSON.stringify(value)}`).toEqual([
+          '{"event":"log_rejected"}',
+        ]);
+      }
+    }
+  });
+
+  it("maps the three assistant guides to their templates and keeps the look-alikes in 'other'", () => {
+    expect(routeTemplate("/assistants")).toBe("/assistants");
+    expect(routeTemplate("/assistants/chatgpt")).toBe("/assistants/chatgpt");
+    expect(routeTemplate("/assistants/le-chat")).toBe("/assistants/le-chat");
+    for (const path of [
+      "/assistants/other",
+      "/assistants/",
+      "/assistants/chatgpt/x",
+      "/assistants/le-chat/",
+      "/assistants/lechat",
+      "/assistant",
+      "/assistants/mistral",
+    ]) {
+      expect(routeTemplate(path), path).toBe("other");
+    }
+    for (const template of [
+      "/assistants",
+      "/assistants/chatgpt",
+      "/assistants/le-chat",
+    ]) {
+      expect(ROUTE_TEMPLATES).toContain(template);
+    }
+  });
+
+  it("logs the three guide routes without log_rejected", () => {
+    for (const route of [
+      "/assistants",
+      "/assistants/chatgpt",
+      "/assistants/le-chat",
+    ] as const) {
+      captured.length = 0;
+      logEvent({ event: "http_request", method: "GET", route, status: 200 });
+      expect(JSON.parse(captured[0] as string).route).toBe(route);
+    }
   });
 });
