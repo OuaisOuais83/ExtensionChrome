@@ -50,6 +50,7 @@ import {
   sampleSkill,
   skillPair,
 } from "./helpers/phase9.ts";
+import { briefPair } from "./helpers/phase10.ts";
 import { freshEmail, freshIp, post } from "./helpers/signin.ts";
 
 const COPIER_TAG = '<script src="/assets/copier.js" defer=""></script>';
@@ -86,6 +87,9 @@ interface World {
   recalledReply: string;
   heldReply: string;
   ticketPath: string;
+  // Phase 10 (plan 10-05): a read-once brief accepted and unread, one already read (cookie of the
+  // reader | message id).
+  readOnce: { unread: string; consumed: string };
   // Phase 9 (plan 09-06): a delivered skill (the preview), an installed one (the short message page
   // and the skill page) and one marked removed.
   skill: {
@@ -317,6 +321,23 @@ function rows(): Row[] {
     404,
     get(() => `/messages/${UNKNOWN_MESSAGE}`, bruno),
   );
+  // Read once (plan 10-05, D159): the gate page and the consumed page carry no text and no copy
+  // button; the reading answer is a POST, outside this table of GET routes.
+  for (const [state, pick] of [
+    ["read once, unread", (w: World) => w.readOnce.unread],
+    ["read once, already read", (w: World) => w.readOnce.consumed],
+  ] as const) {
+    add(
+      "/messages/:id",
+      state,
+      "page",
+      200,
+      get(
+        (w) => `/messages/${pick(w).split("|")[1]}`,
+        (w) => pick(w).split("|")[0],
+      ),
+    );
+  }
   add(
     "/messages/:id",
     "a reply to decide",
@@ -954,6 +975,33 @@ beforeAll(async () => {
     {},
     { cookie: journey.alice.cookie },
   );
+  // Read once (plan 10-05): one accepted and unread, one consumed by Claude.
+  const once = await briefPair("cc10");
+  const sendOnce = async (tag: string): Promise<string> => {
+    const sent = await callTool(once.a.token, "send_message", {
+      to: once.b.email,
+      ...sampleBrief(tag),
+      read_once: true,
+    });
+    const id = String(sent.structured?.messageId);
+    const accepted = await post(
+      `/messages/${id}/accepter`,
+      {},
+      { cookie: once.b.cookie },
+    );
+    if (accepted.status !== 303) {
+      throw new Error("accept refused");
+    }
+    return id;
+  };
+  const onceUnread = await sendOnce("cc10-unread");
+  const onceConsumed = await sendOnce("cc10-consumed");
+  const consumedRead = await callTool(once.b.token, "open_message", {
+    id: onceConsumed,
+  });
+  if (consumedRead.isError) {
+    throw new Error("read-once read refused");
+  }
   // Skills (plan 09-06): b has one delivered, one installed and one installed then marked removed.
   const skills = await skillPair("cc9");
   const skillDelivered = await deliveredSkill(skills);
@@ -1013,6 +1061,10 @@ beforeAll(async () => {
     recalledReply: recalled,
     heldReply: heldOne.pendingId,
     ticketPath: created.headers.get("Location") ?? "",
+    readOnce: {
+      unread: `${once.b.cookie}|${onceUnread}`,
+      consumed: `${once.b.cookie}|${onceConsumed}`,
+    },
     skill: {
       a: skills.a.cookie,
       b: skills.b.cookie,

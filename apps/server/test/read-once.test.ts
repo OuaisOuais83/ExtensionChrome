@@ -17,6 +17,7 @@ import {
   readOnceTooLargeText,
 } from "../src/read/model-text.ts";
 import { pageCount } from "../src/read/paginate.ts";
+import { CSP_COPY, CSP_PAGE } from "../src/ui/page.tsx";
 import { keyringFromEnv } from "../src/vault/vault.ts";
 import { captureConsole } from "./helpers/oauth-flow.ts";
 import {
@@ -34,7 +35,7 @@ import {
 import { keyCount, messageRow } from "./helpers/phase5.ts";
 import { sentReply } from "./helpers/phase8.ts";
 import { briefPair } from "./helpers/phase10.ts";
-import { post } from "./helpers/signin.ts";
+import { decode, page, post } from "./helpers/signin.ts";
 
 const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
 const DAY = 24 * 3600 * 1000;
@@ -369,3 +370,229 @@ describe("read once: lifecycle", () => {
     );
   });
 });
+
+describe("read once: web", () => {
+  let a: ClaudeAccount;
+  let b: ClaudeAccount;
+  let stranger: ClaudeAccount;
+
+  beforeAll(async () => {
+    ({ a, b } = await briefPair("ro-web"));
+    ({ a: stranger } = await briefPair("ro-web-x"));
+  });
+
+  const gate = (id: string) => `/messages/${id}`;
+  const read = (id: string) => `/messages/${id}/lire`;
+
+  it("shows no text and the form before the read, and a GET never consumes (T-10-21)", async () => {
+    const id = await acceptedReadOnce(a, b, "CANARY-WEB-GATE");
+    const { response, html, text } = await page(gate(id), b.cookie);
+    expect(response.status).toBe(200);
+    expect(html).toContain("<h1>Brief à lecture unique</h1>");
+    expect(text).toContain("Une seule lecture possible.");
+    expect(text).toContain("Lire maintenant (une seule fois)");
+    expect(html).toContain(`action="${read(id)}"`);
+    expect(html).toContain('method="post"');
+    expect(html).not.toContain("CANARY-WEB-GATE");
+    expect(html).not.toContain("original.md");
+    expect(html).not.toContain("data-copier=");
+    expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
+    // Scanners fetch the page again and again: the text stays where it is.
+    await page(gate(id), b.cookie);
+    await SELF_HEAD(gate(id), b.cookie);
+    const row = await readOnceFlags(id);
+    expect(row.read_at).toBeNull();
+    expect((await messageRow(id))?.ciphertext).not.toBeNull();
+    expect(await keyCount(id)).toBe(1);
+  });
+
+  it("refuses a cross-origin POST, a visitor, a stranger and an unknown id, and consumes nothing", async () => {
+    const id = await acceptedReadOnce(a, b, "CANARY-WEB-REFUSE");
+    const cross = await post(
+      read(id),
+      {},
+      {
+        cookie: b.cookie,
+        headers: { Origin: "https://evil.example" },
+        withOrigin: false,
+      },
+    );
+    expect(cross.status).toBe(403);
+    const visitor = await post(read(id), {});
+    expect(visitor.status).toBeGreaterThanOrEqual(300);
+    expect(visitor.status).toBeLessThan(400);
+    expect(visitor.headers.get("location") ?? "").toContain("/connexion");
+    for (const who of [a, stranger]) {
+      const other = await post(read(id), {}, { cookie: who.cookie });
+      expect(other.status).toBe(404);
+      expect(await other.text()).not.toContain("CANARY-WEB-REFUSE");
+    }
+    const unknown = await post(
+      read("msg_AAAAAAAAAAAAAAAAAAAAAA"),
+      {},
+      { cookie: b.cookie },
+    );
+    expect(unknown.status).toBe(404);
+    const row = await readOnceFlags(id);
+    expect(row.read_at).toBeNull();
+    expect((await messageRow(id))?.ciphertext).not.toBeNull();
+  });
+
+  it("the POST answers the reading page once, then the page says it was read (T-10-19, T-10-21)", async () => {
+    const id = await acceptedReadOnce(a, b, "CANARY-WEB-READ");
+    const first = await post(read(id), {}, { cookie: b.cookie });
+    expect(first.status).toBe(200);
+    expect(first.headers.get("cache-control")).toContain("no-store");
+    expect(first.headers.get("content-security-policy")).toBe(CSP_COPY);
+    const html = await first.text();
+    const text = decode(html);
+    expect(text).toContain("CANARY-WEB-READ-");
+    expect(text).toContain(
+      `Son texte vient d'être effacé de ${env.PRODUCT_NAME}. Cette page ne pourra pas être rechargée.`,
+    );
+    // The copy button stays, the download does not.
+    expect(html).toContain("data-copier=");
+    expect(html).not.toContain("original.md");
+    expect(html).not.toContain("download");
+    const row = await readOnceFlags(id);
+    expect(row.state).toBe("read");
+    expect(row.read_at).not.toBeNull();
+    expect((await messageRow(id))?.ciphertext).toBeNull();
+    expect(await keyCount(id)).toBe(0);
+
+    const second = await post(read(id), {}, { cookie: b.cookie });
+    expect(second.status).toBe(303);
+    expect(second.headers.get("location")).toBe(gate(id));
+    const after = await page(gate(id), b.cookie);
+    expect(after.response.status).toBe(200);
+    expect(after.html).toContain("<h1>Brief à lecture unique, déjà lu</h1>");
+    expect(after.text).toMatch(/Lu le .+ à .+\./);
+    expect(after.text).toContain(
+      `Son texte a été effacé de ${env.PRODUCT_NAME}.`,
+    );
+    expect(after.html).not.toContain("CANARY-WEB-READ");
+    expect(after.html).not.toContain("data-copier=");
+    expect(after.response.headers.get("content-security-policy")).toBe(
+      CSP_PAGE,
+    );
+    // Claude gets nothing either.
+    const claude = await openMessage(b.token, id);
+    expect(claude.text).toBe(NOT_FOUND_TEXT);
+  });
+
+  it("a read by Claude closes the web read, and the other way round", async () => {
+    const byClaude = await acceptedReadOnce(a, b, "CANARY-WEB-RACE-1");
+    expect((await openMessage(b.token, byClaude)).isError).toBe(false);
+    const late = await post(read(byClaude), {}, { cookie: b.cookie });
+    expect(late.status).toBe(303);
+    expect(await late.text()).not.toContain("CANARY-WEB-RACE-1");
+
+    const byWeb = await acceptedReadOnce(a, b, "CANARY-WEB-RACE-2");
+    expect((await post(read(byWeb), {}, { cookie: b.cookie })).status).toBe(
+      200,
+    );
+    expect((await openMessage(b.token, byWeb)).text).toBe(NOT_FOUND_TEXT);
+  });
+
+  it("original.md is the 404 page for a read-once brief, before and after the read, for both people", async () => {
+    const id = await acceptedReadOnce(a, b, "CANARY-WEB-FILE");
+    const file = `/messages/${id}/original.md`;
+    for (const who of [b, a]) {
+      const before = await page(file, who.cookie);
+      expect(before.response.status).toBe(404);
+      expect(before.html).not.toContain("CANARY-WEB-FILE");
+      expect(before.response.headers.get("content-disposition")).toBeNull();
+    }
+    await post(read(id), {}, { cookie: b.cookie });
+    for (const who of [b, a]) {
+      const after = await page(file, who.cookie);
+      expect(after.response.status).toBe(404);
+      expect(after.html).not.toContain("CANARY-WEB-FILE");
+    }
+  });
+
+  it("the web read has no answer cap: a text that Claude is refused is read in full on the page", async () => {
+    const id = await seedAcceptedMessage(a.id, b.id, {
+      title: "gros",
+      body: "\u{1f600}".repeat(15_000),
+    });
+    await env.DB.prepare("UPDATE message SET read_once = 1 WHERE id = ?1")
+      .bind(id)
+      .run();
+    const response = await post(read(id), {}, { cookie: b.cookie });
+    expect(response.status).toBe(200);
+    expect(decode(await response.text())).toContain("\u{1f600}".repeat(200));
+    expect((await messageRow(id))?.ciphertext).toBeNull();
+  });
+
+  it("the lists and the sender's pages carry the tag and never the text", async () => {
+    const id = await acceptedReadOnce(a, b, "CANARY-WEB-LISTS");
+    const inbox = await page("/messages", b.cookie);
+    expect(rowOf(inbox.html, id)).toContain("Lecture unique");
+    const sent = await page("/envois", a.cookie);
+    expect(rowOf(sent.html, id)).toContain("Lecture unique");
+
+    const detail = await page(`/envois/${id}`, a.cookie);
+    expect(detail.response.status).toBe(200);
+    expect(detail.text).toContain(
+      "Brief à lecture unique : son texte n'est pas affiché, ni avant ni après sa lecture.",
+    );
+    expect(detail.html).not.toContain("CANARY-WEB-LISTS");
+    expect(detail.html).not.toContain("original.md");
+    expect(detail.html).not.toContain("download");
+    expect(detail.html).not.toContain('id="texte"');
+
+    await post(read(id), {}, { cookie: b.cookie });
+    const inboxAfter = await page("/messages", b.cookie);
+    expect(rowOf(inboxAfter.html, id)).toContain("Lecture unique");
+    expect(rowOf(inboxAfter.html, id)).not.toContain("Indisponible");
+    const detailAfter = await page(`/envois/${id}`, a.cookie);
+    expect(detailAfter.response.status).toBe(200);
+    expect(detailAfter.text).toMatch(/Lu le .+ à .+, texte effacé/);
+    expect(detailAfter.html).not.toContain("CANARY-WEB-LISTS");
+    expect(detailAfter.html).not.toContain("download");
+    // Recall is refused after the read.
+    const recall = await post(
+      `/envois/${id}/rappeler`,
+      {},
+      { cookie: a.cookie },
+    );
+    expect(recall.status).toBe(303);
+    expect((await readOnceFlags(id)).state).toBe("read");
+  });
+
+  it("an accepted read-once brief announces itself on the decision page before the decision", async () => {
+    counter += 1;
+    const sent = await callTool(a.token, "send_message", {
+      to: b.email,
+      ...sampleBrief(`CANARY-WEB-DECISION-${counter}`),
+      read_once: true,
+    });
+    const id = String(sent.structured?.messageId);
+    const decision = await page(gate(id), b.cookie);
+    expect(decision.text).toContain("Brief à lecture unique.");
+    expect(decision.html).not.toContain("CANARY-WEB-DECISION");
+    expect(decision.html).not.toContain(read(id));
+  });
+});
+
+// The markup of the row of one message in a list page: from its link to the end of the row.
+function rowOf(html: string, id: string): string {
+  const at = html.indexOf(`href="/messages/${id}"`);
+  const sentAt = at === -1 ? html.indexOf(`href="/envois/${id}"`) : at;
+  if (sentAt === -1) {
+    return "";
+  }
+  const start = html.lastIndexOf("<li", sentAt);
+  const end = html.indexOf("</li>", sentAt);
+  return html.slice(start, end);
+}
+
+async function SELF_HEAD(path: string, cookie: string): Promise<Response> {
+  const { SELF } = await import("cloudflare:test");
+  return SELF.fetch(`${BASE}${path}`, {
+    method: "HEAD",
+    redirect: "manual",
+    headers: { Cookie: cookie },
+  });
+}
