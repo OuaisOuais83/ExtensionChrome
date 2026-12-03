@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 85
+open_count: 87
 waived_count: 1
 fixed_count: 11
-total_count: 97
-last_updated: 2026-12-03T02:51:25.886Z
+total_count: 99
+last_updated: 2026-12-03T03:10:47.742Z
 ---
 
 # Broken Windows Ledger
@@ -112,6 +112,8 @@ last_updated: 2026-12-03T02:51:25.886Z
 | 95 | 10 | unrun-verify | apps/server/src/pages/confirmer.tsx |  | OWNER CHECK PENDING (10-09): the owner looks at /confirmer/<id> of a held list send (heading, the list of verified addresses, the count in the button, the 'La liste a changé' warning, the capacity refusal, the result page with envoyé / déjà envoyé / non envoyé) and at the reloaded result, at 320 px and on desktop, dark and light. Not run: visual approval is owner-only. | open |  | 2026-12-03T02:51:25.707Z |  |
 | 96 | 10 | deviation | apps/server/src/pages/confirmer.tsx |  | 10-09: product copy added beyond the UI-SPEC, to confirm by the owner: 'Qui le recevra' (h2 above the addresses), 'Aucun membre de cette liste ne peut recevoir ce brief pour le moment : vous pouvez annuler cet envoi.' (page with nobody eligible: only Annuler l'envoi), the cannot-leave page 'Cet envoi ne peut plus partir' of a list (link Voir mes listes), the fifth result label 'non envoyé (erreur de notre côté)', the reload sentences ('{k} membres de cette liste n'ont rien reçu de cet envoi.', 'Après rechargement de cette page, seuls les membres qui ont reçu le message sont listés…', 'Le détail des membres qui n'ont rien reçu n'a pas été conservé.'), the model-facing reason line 'Raison : chaque envoi à une liste est confirmé par l'utilisateur sur une page web avant de partir.' in the held answer of send_to_list, the sender-detail fact 'Envoyé via une liste : Oui'. The members-changed 409 and the capacity refusal are logged as pending_decision refused_cap (no new log value). | open |  | 2026-12-03T02:51:25.806Z |  |
 | 97 | 10 | deviation | apps/server/migrations/0017_brief_comfort.sql |  | 10-09 (orchestrator W4): migration 0017 (local only, never applied remotely) amended before it ships: pending_send gains sent_count and not_sent_count (nullable, >= 0) so that the reloaded result of a list send states how many members received nothing, without keeping any member. If 0017 was already applied somewhere, a 0018 with two ALTER TABLE ADD COLUMN is needed instead. | open |  | 2026-12-03T02:51:25.886Z |  |
+| 98 | 10 | deviation | apps/server/src/pages/message.tsx |  | 10-10: OWNER CHECK PENDING: visual and wording approval, at 320 px and on desktop, of the recipient actions section (checklist, consent block in its two states, three flash sentences) and of the sender actions section on /envois/:id (no-consent sentence, count and list); product copy follows the UI-SPEC D158 and D165 sentences; sentences added beyond the UI-SPEC: none except the sender's numbers-only form 'Action {i} : faite\|à faire'. | open |  | 2026-12-03T03:10:47.673Z |  |
+| 99 | 10 | deviation | apps/server/src/core/action-progress.ts |  | 10-10: markProgress and setConsent keep the same WHERE (accepted or read, valid, canon_v 4): once a brief is recalled or expired the recipient can no longer withdraw an earlier consent, but the closed page shows nothing to the sender beyond the numbers already shared and the data goes with the account; decision recorded, owner may prefer a withdrawal allowed in any state. | open |  | 2026-12-03T03:10:47.742Z |  |
 
 ````json
 [
@@ -1373,6 +1375,32 @@ last_updated: 2026-12-03T02:51:25.886Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T02:51:25.886Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 98,
+    "kind": "deviation",
+    "phase": "10",
+    "file": "apps/server/src/pages/message.tsx",
+    "line": null,
+    "description": "10-10: OWNER CHECK PENDING: visual and wording approval, at 320 px and on desktop, of the recipient actions section (checklist, consent block in its two states, three flash sentences) and of the sender actions section on /envois/:id (no-consent sentence, count and list); product copy follows the UI-SPEC D158 and D165 sentences; sentences added beyond the UI-SPEC: none except the sender's numbers-only form 'Action {i} : faite|à faire'.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T03:10:47.673Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 99,
+    "kind": "deviation",
+    "phase": "10",
+    "file": "apps/server/src/core/action-progress.ts",
+    "line": null,
+    "description": "10-10: markProgress and setConsent keep the same WHERE (accepted or read, valid, canon_v 4): once a brief is recalled or expired the recipient can no longer withdraw an earlier consent, but the closed page shows nothing to the sender beyond the numbers already shared and the data goes with the account; decision recorded, owner may prefer a withdrawal allowed in any state.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T03:10:47.742Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }
