@@ -20,13 +20,14 @@ import {
   versionHeaderLine,
   versionInboxSentence,
 } from "../src/read/model-text.ts";
+import { fmtDay } from "../src/ui/page.tsx";
 import { keyringFromEnv } from "../src/vault/vault.ts";
 import { assertServerAuthoredText } from "./helpers/compromised-model.ts";
 import { type ClaudeAccount, callTool, sampleBrief } from "./helpers/phase3.ts";
 import { acceptedMessage, openMessage, taintOf } from "./helpers/phase4.ts";
 import { keyCount, messageRow } from "./helpers/phase5.ts";
 import { briefPair, versionRow } from "./helpers/phase10.ts";
-import { page, post } from "./helpers/signin.ts";
+import { h1Of, page, post } from "./helpers/signin.ts";
 
 const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
 
@@ -418,5 +419,235 @@ describe("count", () => {
     );
     expect(tags[first.id]).toBe("superseded");
     expect(tags[second]).toBe("accepted");
+  });
+});
+
+// The pages of both people (plan 10-07 task 2, UI-SPEC D152, D155 to D157, D165).
+async function createdAt(id: string): Promise<number> {
+  return (await messageRow(id))?.created_at ?? 0;
+}
+
+describe("pages: the recipient's decision page of a version", () => {
+  it("shows the line diff of the previous text against the new one, the lead, the Alert, and refuses before it accepts", async () => {
+    const pair = await briefPair("v7-pg-decision");
+    const first = await acceptedMessage(
+      pair.a,
+      pair.b,
+      sampleBrief("V7-PG-ONE"),
+    );
+    const second = await sentVersion(pair, first.id, "V7-PG-TWO");
+    const view = await page(`/messages/${second}`, pair.b.cookie);
+    expect(view.response.status).toBe(200);
+    expect(h1Of(view.html)).toBe("Nouvelle version d'un brief");
+    expect(view.text).toContain(
+      `${pair.a.email} a envoyé la version 2 d'un brief que vous avez reçu le ${fmtDay(await createdAt(first.id))}.`,
+    );
+    expect(view.text).toContain("Ce qui change");
+    // The diff: the old line is removed, the new one added, both escaped; the page carries no
+    // other text of the brief.
+    expect(view.html).toContain("diff-del");
+    expect(view.html).toContain("diff-add");
+    expect(view.text).toContain("V7-PG-ONE");
+    expect(view.text).toContain("V7-PG-TWO");
+    expect(view.text).toContain(
+      `Si vous acceptez cette version, le texte des versions précédentes est effacé de ${env.PRODUCT_NAME} et votre Claude ne lira plus que celle-ci.`,
+    );
+    const refuseAt = view.html.indexOf("Refuser cette version");
+    const acceptAt = view.html.indexOf("Accepter cette version");
+    expect(refuseAt).toBeGreaterThan(0);
+    expect(acceptAt).toBeGreaterThan(refuseAt);
+    expect(view.html).toContain(`/messages/${second}/accepter`);
+    expect(view.html).toContain(`/messages/${second}/refuser`);
+  });
+
+  it("says the previous text is gone, instead of the diff, when the previous version is no longer open", async () => {
+    const pair = await briefPair("v7-pg-gone");
+    const first = await sentBrief(pair, "V7-PG-GONE-ONE");
+    const second = await sentVersion(pair, first, "V7-PG-GONE-TWO");
+    // The previous version's validity ends first (it is made shorter, then time passes).
+    await env.DB.prepare("UPDATE message SET expires_at = ?2 WHERE id = ?1")
+      .bind(first, Date.now() + 1000)
+      .run();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 5000);
+      const view = await page(`/messages/${second}`, pair.b.cookie);
+      expect(h1Of(view.html)).toBe("Nouvelle version d'un brief");
+      expect(view.text).toContain(
+        "La version précédente n'est plus disponible : vous lirez le texte complet après acceptation.",
+      );
+      expect(view.html).not.toContain("diff-del");
+      expect(view.text).not.toContain("V7-PG-GONE-ONE");
+      expect(view.text).not.toContain("V7-PG-GONE-TWO");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens the previous text only for a message of the same sender to the same recipient (T-10-33)", async () => {
+    const pair = await briefPair("v7-pg-cross");
+    const other = await briefPair("v7-pg-cross-other");
+    // Someone else's brief, to a third person: never the base of a diff.
+    const foreign = await sentBrief(other, "V7-PG-FOREIGN");
+    const first = await sentBrief(pair, "V7-PG-CROSS-ONE");
+    const second = await sentVersion(pair, first, "V7-PG-CROSS-TWO");
+    await env.DB.prepare("UPDATE message SET version_of = ?2 WHERE id = ?1")
+      .bind(second, foreign)
+      .run();
+    const view = await page(`/messages/${second}`, pair.b.cookie);
+    expect(view.text).not.toContain("V7-PG-FOREIGN");
+    expect(view.text).not.toContain("V7-PG-CROSS-ONE");
+    expect(view.html).not.toContain("diff-del");
+  });
+
+  it("is the same 404 page for the sender, a stranger and an unknown id (no oracle)", async () => {
+    const pair = await briefPair("v7-pg-oracle");
+    const stranger = await briefPair("v7-pg-oracle-s");
+    const first = await sentBrief(pair, "V7-PG-O-ONE");
+    const second = await sentVersion(pair, first, "V7-PG-O-TWO");
+    const own = await page(`/messages/${second}`, pair.a.cookie);
+    const foreign = await page(`/messages/${second}`, stranger.b.cookie);
+    expect(own.response.status).toBe(404);
+    expect(foreign.response.status).toBe(404);
+    expect(foreign.text).not.toContain("V7-PG-O-TWO");
+  });
+});
+
+describe("pages: superseded states of the recipient", () => {
+  it("an earlier version not erased but superseded: the info Alert and the link to the newer one; a delivered one has no accept form", async () => {
+    const pair = await briefPair("v7-pg-super");
+    const first = await sentBrief(pair, "V7-PG-S-ONE");
+    const second = await sentVersion(pair, first, "V7-PG-S-TWO");
+    const decision = await page(`/messages/${first}`, pair.b.cookie);
+    expect(decision.response.status).toBe(200);
+    expect(decision.text).toContain(
+      "Une version plus récente de ce brief existe.",
+    );
+    expect(decision.html).toContain(`href="/messages/${second}"`);
+    expect(decision.text).toContain("Voir la version 2");
+    expect(decision.html).not.toContain(`/messages/${first}/accepter`);
+    expect(decision.html).toContain(`/messages/${first}/refuser`);
+
+    const accepted = await briefPair("v7-pg-super-acc");
+    const one = await acceptedMessage(
+      accepted.a,
+      accepted.b,
+      sampleBrief("V7-PG-SA-ONE"),
+    );
+    const two = await sentVersion(accepted, one.id, "V7-PG-SA-TWO");
+    const reading = await page(`/messages/${one.id}`, accepted.b.cookie);
+    expect(reading.response.status).toBe(200);
+    expect(reading.text).toContain(
+      "Une version plus récente de ce brief existe.",
+    );
+    expect(reading.html).toContain(`href="/messages/${two}"`);
+    // The text is still there (only an acceptance erases it).
+    expect(reading.text).toContain("V7-PG-SA-ONE");
+  });
+
+  it("an erased earlier version: the « Version remplacée » page, the day, the number, the link and no text", async () => {
+    const pair = await briefPair("v7-pg-erased");
+    const first = await acceptedMessage(
+      pair.a,
+      pair.b,
+      sampleBrief("V7-PG-E-ONE"),
+    );
+    const second = await sentVersion(pair, first.id, "V7-PG-E-TWO");
+    expect(await accept(pair.b, second)).toBe(303);
+    const erasedAt = (await row(first.id))?.superseded_at ?? 0;
+    const view = await page(`/messages/${first.id}`, pair.b.cookie);
+    expect(view.response.status).toBe(200);
+    expect(h1Of(view.html)).toBe("Version remplacée");
+    expect(view.text).toContain(
+      `Le texte de cette version a été effacé de ${env.PRODUCT_NAME} le ${fmtDay(erasedAt)}, quand vous avez accepté la version 2.`,
+    );
+    expect(view.html).toContain(`href="/messages/${second}"`);
+    expect(view.html).not.toContain("V7-PG-E-ONE");
+    expect(view.html).not.toContain("/original.md");
+    const file = await page(`/messages/${first.id}/original.md`, pair.b.cookie);
+    expect(file.text).not.toContain("V7-PG-E-ONE");
+  });
+
+  it("the reading page of an accepted version carries the version fact, the erasure sentence and the thread", async () => {
+    const pair = await briefPair("v7-pg-reading");
+    const first = await acceptedMessage(
+      pair.a,
+      pair.b,
+      sampleBrief("V7-PG-R-ONE"),
+    );
+    const second = await sentVersion(pair, first.id, "V7-PG-R-TWO");
+    expect(await accept(pair.b, second)).toBe(303);
+    const view = await page(`/messages/${second}`, pair.b.cookie);
+    expect(view.response.status).toBe(200);
+    expect(view.text).toContain("Version");
+    expect(view.text).toContain(
+      `2 (remplace la version du ${fmtDay(await createdAt(first.id))})`,
+    );
+    expect(view.text).toContain(
+      `La version précédente a été effacée de ${env.PRODUCT_NAME} quand vous avez accepté celle-ci.`,
+    );
+    expect(view.text).toContain("V7-PG-R-TWO");
+    expect(view.text).not.toContain("V7-PG-R-ONE");
+    // The thread lists the earlier version and this one.
+    expect(view.html).toContain(`/messages/${first.id}`);
+    expect(view.text).toContain("(ce message)");
+  });
+});
+
+describe("pages: the sender's side", () => {
+  it("/envois rows carry « Version 2 » and « Remplacée »; /envois/<id> shows the version facts and the erasure, never the erased text", async () => {
+    const pair = await briefPair("v7-pg-sender");
+    const first = await acceptedMessage(
+      pair.a,
+      pair.b,
+      sampleBrief("V7-PG-X-ONE"),
+    );
+    const second = await sentVersion(pair, first.id, "V7-PG-X-TWO");
+
+    const before = await page(`/envois/${second}`, pair.a.cookie);
+    expect(before.response.status).toBe(200);
+    expect(before.text).toContain("Version précédente");
+    expect(before.html).toContain(`href="/envois/${first.id}"`);
+    expect(before.text).toContain("V7-PG-X-TWO");
+    // The earlier one is still shown with its text until the recipient accepts the newer one.
+    expect((await page(`/envois/${first.id}`, pair.a.cookie)).text).toContain(
+      "V7-PG-X-ONE",
+    );
+
+    expect(await accept(pair.b, second)).toBe(303);
+    const erasedAt = (await row(first.id))?.superseded_at ?? 0;
+    const list = await page("/envois", pair.a.cookie);
+    expect(list.text).toContain("Version 2");
+    expect(list.text).toContain("Remplacée");
+
+    const detail = await page(`/envois/${first.id}`, pair.a.cookie);
+    expect(detail.response.status).toBe(200);
+    expect(detail.text).toContain(
+      `Texte effacé le ${fmtDay(erasedAt)} : votre contact a accepté la version 2.`,
+    );
+    expect(detail.text).not.toContain("V7-PG-X-ONE");
+    expect(detail.html).not.toContain("/rappeler");
+    const newer = await page(`/envois/${second}`, pair.a.cookie);
+    expect(newer.text).toContain("V7-PG-X-TWO");
+  });
+
+  it("list_sent says « Version 2. » and « Remplacée par une version acceptée. » in fixed sentences", async () => {
+    const pair = await briefPair("v7-pg-listsent");
+    const first = await acceptedMessage(
+      pair.a,
+      pair.b,
+      sampleBrief("V7-PG-L-ONE"),
+    );
+    const second = await sentVersion(pair, first.id, "V7-PG-L-TWO");
+    expect(await accept(pair.b, second)).toBe(303);
+    const listed = await callTool(pair.a.token, "list_sent", {});
+    const lineOf = (id: string) =>
+      listed.text.split("\n").find((line) => line.includes(id)) ?? "";
+    expect(lineOf(second)).toContain(" Version 2.");
+    expect(lineOf(second)).not.toContain("Remplacée");
+    expect(lineOf(first.id)).toContain(" Remplacée par une version acceptée.");
+    expect(lineOf(first.id)).not.toContain("Version 2");
+    assertServerAuthoredText(lineOf(second), { base: BASE });
+    expect(listed.text).not.toContain("V7-PG-L");
   });
 });

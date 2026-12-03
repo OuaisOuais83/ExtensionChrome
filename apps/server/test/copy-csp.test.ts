@@ -90,6 +90,19 @@ interface World {
   // Phase 10 (plan 10-05): a read-once brief accepted and unread, one already read (cookie of the
   // reader | message id).
   readOnce: { unread: string; consumed: string };
+  // Phase 10 (plan 10-07): a chain of versions. `decision` is a delivered version 2 (its decision
+  // page), `superseded` the delivered version 1 of another chain whose newer version is open, `erased`
+  // a version 1 whose text an acceptance erased, `accepted` the accepted version 2 of that chain
+  // (reading page); `a` and `b` are the cookies of the sender and the recipient.
+  version: {
+    a: string;
+    b: string;
+    erasedB: string;
+    decision: string;
+    superseded: string;
+    erased: string;
+    accepted: string;
+  };
   // Phase 9 (plan 09-06): a delivered skill (the preview), an installed one (the short message page
   // and the skill page) and one marked removed.
   skill: {
@@ -600,6 +613,56 @@ function rows(): Row[] {
     ),
   );
   add(
+    "/messages/:id",
+    "a new version of a brief to decide",
+    "copy",
+    200,
+    get(
+      (w) => `/messages/${w.version.decision}`,
+      (w) => w.version.b,
+    ),
+  );
+  add(
+    "/messages/:id",
+    "an earlier version superseded by an open one",
+    "copy",
+    200,
+    get(
+      (w) => `/messages/${w.version.superseded}`,
+      (w) => w.version.b,
+    ),
+  );
+  add(
+    "/messages/:id",
+    "an earlier version whose text was erased",
+    "page",
+    200,
+    get(
+      (w) => `/messages/${w.version.erased}`,
+      (w) => w.version.erasedB,
+    ),
+  );
+  add(
+    "/messages/:id",
+    "an accepted version",
+    "copy",
+    200,
+    get(
+      (w) => `/messages/${w.version.accepted}`,
+      (w) => w.version.erasedB,
+    ),
+  );
+  add(
+    "/envois/:id",
+    "an earlier version erased by an accepted one",
+    "copy",
+    200,
+    get(
+      (w) => `/envois/${w.version.erased}`,
+      (w) => w.version.a,
+    ),
+  );
+  add(
     "/skills/:id",
     "replaced by a newer version",
     "page",
@@ -1002,6 +1065,62 @@ beforeAll(async () => {
   if (consumedRead.isError) {
     throw new Error("read-once read refused");
   }
+  // Versions (plan 10-07): one chain with its version 2 delivered (decision page and superseded
+  // version 1), one chain whose version 2 was accepted (erased version 1, reading page).
+  const chain = await briefPair("cc10-v");
+  const chainSend = async (
+    tool: "send_message" | "send_brief_version",
+    tag: string,
+    previous?: string,
+  ): Promise<string> => {
+    const sent = await callTool(chain.a.token, tool, {
+      ...(previous === undefined
+        ? { to: chain.b.email }
+        : { message_id: previous }),
+      ...sampleBrief(tag),
+    });
+    if (sent.isError) {
+      throw new Error(`${tool} refused`);
+    }
+    return String(sent.structured?.messageId);
+  };
+  const supersededFirst = await chainSend("send_message", "cc10-v1");
+  const decisionSecond = await chainSend(
+    "send_brief_version",
+    "cc10-v2",
+    supersededFirst,
+  );
+  const erasedChain = await briefPair("cc10-w");
+  const erasedSend = async (
+    tool: "send_message" | "send_brief_version",
+    tag: string,
+    previous?: string,
+  ): Promise<string> => {
+    const sent = await callTool(erasedChain.a.token, tool, {
+      ...(previous === undefined
+        ? { to: erasedChain.b.email }
+        : { message_id: previous }),
+      ...sampleBrief(tag),
+    });
+    if (sent.isError) {
+      throw new Error(`${tool} refused`);
+    }
+    return String(sent.structured?.messageId);
+  };
+  const erasedFirst = await erasedSend("send_message", "cc10-w1");
+  const acceptedSecond = await erasedSend(
+    "send_brief_version",
+    "cc10-w2",
+    erasedFirst,
+  );
+  const acceptedVersion = await post(
+    `/messages/${acceptedSecond}/accepter`,
+    {},
+    { cookie: erasedChain.b.cookie },
+  );
+  if (acceptedVersion.status !== 303) {
+    throw new Error("version accept refused");
+  }
   // Skills (plan 09-06): b has one delivered, one installed and one installed then marked removed.
   const skills = await skillPair("cc9");
   const skillDelivered = await deliveredSkill(skills);
@@ -1064,6 +1183,15 @@ beforeAll(async () => {
     readOnce: {
       unread: `${once.b.cookie}|${onceUnread}`,
       consumed: `${once.b.cookie}|${onceConsumed}`,
+    },
+    version: {
+      a: erasedChain.a.cookie,
+      b: chain.b.cookie,
+      erasedB: erasedChain.b.cookie,
+      decision: decisionSecond,
+      superseded: supersededFirst,
+      erased: erasedFirst,
+      accepted: acceptedSecond,
     },
     skill: {
       a: skills.a.cookie,
