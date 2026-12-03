@@ -463,7 +463,7 @@ describe("the send_message and tools/list surface as built", () => {
     owner = await accountWithClaude("p6-surface", "Surface Owner");
   });
 
-  it("pins the production tools/list: eleven tools (get_brief_template joined in phase 10), send_message without any e-mail parameter", async () => {
+  it("pins the production tools/list: twelve tools (get_brief_template and send_brief_version joined in phase 10), send_message without any e-mail parameter", async () => {
     const listed = await mcpRpc(
       owner.token,
       { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
@@ -477,7 +477,7 @@ describe("the send_message and tools/list surface as built", () => {
       )
       .sort();
     expect(names).toEqual(golden.map((tool) => tool.name).sort());
-    expect(names).toHaveLength(11);
+    expect(names).toHaveLength(12);
     const send = golden.find((tool) => tool.name === "send_message");
     const input = send?.inputSchema as unknown as {
       properties: Record<string, unknown>;

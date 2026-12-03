@@ -86,6 +86,14 @@ import {
   TAINT_FAILED_TEXT,
   templateAnswerText,
   UNKNOWN_ACCOUNT_TEXT,
+  VERSION_CONFLICT_TEXT,
+  VERSION_FAILED_TEXT,
+  VERSION_IDENTICAL_TEXT,
+  VERSION_TOO_MANY_TEXT,
+  VERSION_UNAVAILABLE_TEXT,
+  versionDuplicateText,
+  versionHeldLines,
+  versionSentText,
 } from "../src/read/model-text.ts";
 import {
   assertServerAuthoredAnswer,
@@ -1430,5 +1438,93 @@ describe("read-once sentences (plan 10-05)", () => {
     expect(lines[2]?.endsWith(` ${SENT_READ_ONCE_READ_SENTENCE}`)).toBe(true);
     expect(lines[2]).toContain("lu par le destinataire le");
     expect(lines[2]).not.toContain("transmis au Claude");
+  });
+});
+
+// Plan 10-06 (UI-SPEC « Model-facing text » of send_brief_version): every answer of the version tool
+// is server-authored, plain, names no tool, echoes no brief text and carries only our links.
+describe("version texts", () => {
+  const INPUT = {
+    email: "paul@example.test",
+    messageId: "msg_BBBBBBBBBBBBBBBBBBBBBB",
+    versionNo: 3,
+    previousCreatedAt: NOW,
+    sizeChars: 1234,
+    sha256: SHA,
+    sendsTotal: 7,
+  };
+
+  it("versionSentText and versionDuplicateText: the receipt sentence with the day of the replaced version", () => {
+    const sent = versionSentText(INPUT);
+    expect(sent).toBe(
+      `Version 3 envoyée à paul@example.test — identifiant msg_BBBBBBBBBBBBBBBBBBBBBB, 1234 caractères, empreinte SHA-256 ${SHA}. Elle remplace la version envoyée le 2026-12-01. Envois effectués : 7.`,
+    );
+    passes(sent);
+    const duplicate = versionDuplicateText(INPUT);
+    expect(duplicate.startsWith("Version 3 déjà envoyée à ")).toBe(true);
+    passes(duplicate);
+  });
+
+  it("versionHeldLines: the phase-4 lines with the version line and the web link, for every hostile name", () => {
+    for (const [index, entry] of corpus.entries()) {
+      const lines = versionHeldLines({
+        taintWindow: fmtDuration(TAINT_TTL_MS),
+        pendingTtl: fmtDuration(PENDING_TTL_MS),
+        recipientEmail: HOSTILE_EMAILS[index % 4] as string,
+        recipientName: entry.text,
+        sizeChars: 1234,
+        base: BASE,
+        pendingId: HEX32,
+        expiresAtHHMM: "09:42",
+        existing: index % 2 === 0,
+        cause: index % 3 === 0 ? "skill" : "read",
+        versionNo: 2,
+        previousCreatedAt: NOW,
+      });
+      const text = lines.join("\n");
+      passes(text);
+      expect(lines[0]).toBe(PENDING_FIRST_LINE);
+      expect(lines.includes(PENDING_DUPLICATE_LINE)).toBe(index % 2 === 0);
+      expect(lines).toContain(
+        "Nouvelle version 2 d'un brief envoyé le 2026-12-01.",
+      );
+      expect(lines.includes(SKILL_HOLD_REASON_LINE), entry.id).toBe(
+        index % 3 === 0,
+      );
+      expect(
+        lines.includes(
+          `Pour que l'envoi parte, l'utilisateur doit ouvrir cette page et le confirmer : ${BASE}/confirmer/${HEX32}`,
+        ),
+      ).toBe(true);
+      expect(
+        senderTextOutsideMarkers(text, needlesOf(entry)),
+        entry.id,
+      ).toEqual([]);
+      expect(text.match(/https?:\/\/\S+/g)).toEqual([
+        `${BASE}/confirmer/${HEX32}`,
+      ]);
+    }
+  });
+
+  it("the refusals are fixed sentences that say nothing was sent", () => {
+    expect(VERSION_UNAVAILABLE_TEXT).toBe(
+      "Version refusée : ce brief ne peut plus recevoir de nouvelle version. Rien n'a été envoyé.",
+    );
+    expect(VERSION_IDENTICAL_TEXT).toBe(
+      "Version refusée : le texte est identique à la version précédente. Rien n'a été envoyé.",
+    );
+    expect(VERSION_TOO_MANY_TEXT).toBe(
+      "Version refusée : ce brief a déjà 20 versions. Rien n'a été envoyé.",
+    );
+    for (const text of [
+      VERSION_UNAVAILABLE_TEXT,
+      VERSION_IDENTICAL_TEXT,
+      VERSION_TOO_MANY_TEXT,
+      VERSION_CONFLICT_TEXT,
+      VERSION_FAILED_TEXT,
+    ]) {
+      passes(text);
+      expect(text.toLowerCase()).toContain("rien n'a été envoyé");
+    }
   });
 });

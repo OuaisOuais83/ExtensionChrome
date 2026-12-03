@@ -659,6 +659,15 @@ describe("every tool carries the line", () => {
         args: () => ({ message_id: messageId, text: "Réponse minimale." }),
         repeatable: true,
       },
+      // Phase 10 (plan 10-06, B1): the message is b's own received one, so the answer is the fixed
+      // refusal « ne peut plus recevoir de nouvelle version », the same twice; the line follows it.
+      send_brief_version: {
+        args: () => ({
+          message_id: messageId,
+          ...sampleBrief("every-version"),
+        }),
+        repeatable: true,
+      },
       // Phase 9 (plan 09-04, B1): a skill is always held, so the answer is the held request; a repeat
       // carries the duplicate line and is not byte-identical to the first answer.
       share_skill: {

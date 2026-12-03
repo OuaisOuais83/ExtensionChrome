@@ -169,6 +169,7 @@ describe("tool surface", () => {
       "open_message",
       "ping",
       "reply_to_message",
+      "send_brief_version",
       "send_message",
       "set_reminders",
       "share_skill",
@@ -357,6 +358,7 @@ describe("tool surface", () => {
     const egress = [...effects].filter(([, effect]) => effect === "egress");
     expect(egress).toEqual([
       ["send_message", "egress"],
+      ["send_brief_version", "egress"],
       ["reply_to_message", "egress"],
       ["share_skill", "egress"],
     ]);
@@ -551,7 +553,7 @@ describe("tool surface", () => {
   // send_message is the other write and the only destructive tool. set_reminders (phase 04.1) is
   // the third writer, allowed on purpose: it writes only the caller's own preference, is never
   // destructive and never open-world.
-  it("lets only send_message, reply_to_message, share_skill, open_message and set_reminders write, and only the three egress tools destroy", () => {
+  it("lets only send_message, send_brief_version, reply_to_message, share_skill, open_message and set_reminders write, and only the four egress tools destroy", () => {
     const writers = production
       .filter((tool) => tool.annotations?.readOnlyHint === false)
       .map((tool) => tool.name)
@@ -559,6 +561,7 @@ describe("tool surface", () => {
     expect(writers).toEqual([
       "open_message",
       "reply_to_message",
+      "send_brief_version",
       "send_message",
       "set_reminders",
       "share_skill",
@@ -573,7 +576,12 @@ describe("tool surface", () => {
         .filter((tool) => tool.annotations?.destructiveHint === true)
         .map((tool) => tool.name)
         .sort(),
-    ).toEqual(["reply_to_message", "send_message", "share_skill"]);
+    ).toEqual([
+      "reply_to_message",
+      "send_brief_version",
+      "send_message",
+      "share_skill",
+    ]);
     for (const tool of production.filter(
       (entry) => !writers.includes(entry.name),
     )) {

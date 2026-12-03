@@ -2,15 +2,26 @@
 // (eligibility, one uniform refusal), the commit with the version link re-checked inside the INSERT,
 // the hold, then send_brief_version and the /confirmer variant.
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { readAccepted } from "../src/core/messages.ts";
 import { getPendingView, holdSend } from "../src/core/policy/egress.ts";
 import { LIMITS } from "../src/core/policy/limits.ts";
 import { commitSend } from "../src/core/send-message.ts";
+import { recallMessage } from "../src/core/sent.ts";
 import { threadFor } from "../src/core/thread.ts";
 import { prepareVersion } from "../src/core/version.ts";
-import { countRows } from "./helpers/phase3.ts";
+import { relayEgressHoldPolicies } from "../src/mcp/register.ts";
+import { buildMcpServer } from "../src/mcp/server.ts";
+import {
+  PENDING_FIRST_LINE,
+  SKILL_HOLD_REASON_LINE,
+} from "../src/read/model-text.ts";
+import { assertServerAuthoredAnswer } from "./helpers/compromised-model.ts";
+import { mcpRpc } from "./helpers/oauth-flow.ts";
+import { callTool, countRows, sampleBrief } from "./helpers/phase3.ts";
+import { acceptedMessage, openMessage, pendingRows } from "./helpers/phase4.ts";
 import { ringOf } from "./helpers/phase8.ts";
+import { installedSkillPair } from "./helpers/phase9.ts";
 import {
   briefPair,
   committedBrief,
@@ -19,6 +30,7 @@ import {
   versionRow,
   withActions,
 } from "./helpers/phase10.ts";
+import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 async function depsOf(senderId: string) {
   return { db: env.DB, ring: await ringOf(), senderId };
@@ -605,3 +617,444 @@ async function prepareVersionOrThrow(
     withoutVersion: { ...result.prepared, version: null },
   };
 }
+
+const BASE = env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+
+type Pair = Awaited<ReturnType<typeof briefPair>>;
+
+// A brief that a's Claude sent through the real tool, and its id.
+async function sentBrief(
+  pair: Pair,
+  tag: string,
+  extra: Record<string, unknown> = {},
+): Promise<string> {
+  const sent = await callTool(pair.a.token, "send_message", {
+    to: pair.b.email,
+    ...sampleBrief(tag),
+    ...extra,
+  });
+  if (sent.isError) {
+    throw new Error(`send_message refused: ${sent.text}`);
+  }
+  return String(sent.structured?.messageId);
+}
+
+function versionCall(
+  token: string,
+  previousId: string,
+  tag: string,
+  extra: Record<string, unknown> = {},
+) {
+  return callTool(token, "send_brief_version", {
+    message_id: previousId,
+    ...sampleBrief(tag),
+    ...extra,
+  });
+}
+
+// a read a message of b (the read window opens): the next send of a is held for the web.
+async function readerOf(pair: Pair): Promise<void> {
+  const received = await acceptedMessage(pair.b, pair.a, sampleBrief("lue"));
+  const read = await openMessage(pair.a.token, received.id);
+  if (read.isError) {
+    throw new Error(`open_message refused: ${read.text}`);
+  }
+}
+
+describe("from Claude", () => {
+  it("sends version 2 untainted, with the receipt sentence, the number and the id it replaces, then a repeat is a duplicate", async () => {
+    const pair = await briefPair("v6-tool");
+    const first = await sentBrief(pair, "tool-1");
+    const sent = await versionCall(pair.a.token, first, "tool-2");
+    expect(sent.isError).toBe(false);
+    expect(sent.structured?.status).toBe("sent");
+    expect(sent.structured?.versionNo).toBe(2);
+    expect(sent.structured?.replaces).toBe(first);
+    expect(sent.structured?.recipient.email).toBe(pair.b.email);
+    const id = String(sent.structured?.messageId);
+    expect(id).not.toBe(first);
+    expect(sent.text).toMatch(
+      new RegExp(
+        `^Version 2 envoyée à ${pair.b.email} — identifiant ${id}, \\d+ caractères, empreinte SHA-256 [0-9a-f]{64}\\. Elle remplace la version envoyée le \\d{4}-\\d{2}-\\d{2}\\. Envois effectués : 2\\.$`,
+      ),
+    );
+    assertServerAuthoredAnswer(sent.text, { base: BASE });
+    expect(sent.text).not.toContain("tool-2");
+    expect(await versionRow(id)).toMatchObject({
+      version_of: first,
+      version_no: 2,
+      thread_id: first,
+      reply_to_id: null,
+      recipient_id: pair.b.id,
+    });
+    expect(await countRows("credit_ledger", "ref_id = ?1", [id])).toBe(1);
+
+    const again = await versionCall(pair.a.token, first, "tool-2");
+    expect(again.isError).toBe(false);
+    expect(again.structured?.status).toBe("duplicate");
+    expect(again.structured?.messageId).toBe(id);
+    expect(again.structured?.versionNo).toBe(2);
+    expect(again.text.startsWith("Version 2 déjà envoyée à ")).toBe(true);
+    assertServerAuthoredAnswer(again.text, { base: BASE });
+    expect(await countRows("credit_ledger", "ref_id = ?1", [id])).toBe(1);
+  });
+
+  it("refuses with the sentences of the UI-SPEC, writes nothing and never echoes the text", async () => {
+    const pair = await briefPair("v6-refuse");
+    const stranger = await briefPair("v6-refuse-stranger");
+    const first = await sentBrief(pair, "ref-1");
+    const second = await versionCall(pair.a.token, first, "ref-2");
+    const secondId = String(second.structured?.messageId);
+    const before = await countRows("message", "version_no IS NOT NULL", []);
+
+    // The earlier version while a newer one is open, someone else's message, an unknown id.
+    for (const [name, call] of [
+      ["earlier", await versionCall(pair.a.token, first, "ref-3")],
+      ["someone else", await versionCall(stranger.a.token, secondId, "ref-3")],
+      [
+        "unknown",
+        await versionCall(pair.a.token, "msg_ZZZZZZZZZZZZZZZZZZZZZZ", "ref-3"),
+      ],
+      ["received", await versionCall(pair.b.token, secondId, "ref-3")],
+    ] as const) {
+      expect(call.isError, name).toBe(true);
+      expect(call.text, name).toBe(
+        "Version refusée : ce brief ne peut plus recevoir de nouvelle version. Rien n'a été envoyé.",
+      );
+      expect(call.structured, name).toBeUndefined();
+    }
+    const identical = await versionCall(pair.a.token, secondId, "ref-2");
+    expect(identical.isError).toBe(true);
+    expect(identical.text).toBe(
+      "Version refusée : le texte est identique à la version précédente. Rien n'a été envoyé.",
+    );
+    const invalid = await callTool(pair.a.token, "send_brief_version", {
+      message_id: secondId,
+      ...sampleBrief("ref-4"),
+      title: "",
+    });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.text).toContain("Brief refusé : le champ");
+    const badTemplate = await versionCall(pair.a.token, secondId, "ref-5", {
+      template: "passation",
+    });
+    expect(badTemplate.isError).toBe(true);
+    expect(badTemplate.text).toContain("le modèle Passation de dossier attend");
+    expect(await countRows("message", "version_no IS NOT NULL", [])).toBe(
+      before,
+    );
+    for (const call of [identical, invalid, badTemplate]) {
+      assertServerAuthoredAnswer(call.text, { base: BASE });
+      expect(call.text).not.toContain("ref-");
+    }
+    // The 21st version of a chain.
+    await env.DB.prepare("UPDATE message SET version_no = ?2 WHERE id = ?1")
+      .bind(secondId, LIMITS.versionsPerChain)
+      .run();
+    const many = await versionCall(pair.a.token, secondId, "ref-many");
+    expect(many.isError).toBe(true);
+    expect(many.text).toBe(
+      `Version refusée : ce brief a déjà ${LIMITS.versionsPerChain} versions. Rien n'a été envoyé.`,
+    );
+  });
+
+  it("refuses a version of a read-once brief", async () => {
+    const pair = await briefPair("v6-once");
+    const once = await sentBrief(pair, "once-1", { read_once: true });
+    const call = await versionCall(pair.a.token, once, "once-2");
+    expect(call.isError).toBe(true);
+    expect(call.text).toContain("ne peut plus recevoir de nouvelle version");
+    // The tool has no way to ask for read once on a version.
+    const asked = await versionCall(pair.a.token, once, "once-3", {
+      read_once: true,
+    });
+    expect(asked.isError).toBe(true);
+  });
+
+  it("holds the version after a read and gives the confirmation URL; nothing leaves", async () => {
+    const pair = await briefPair("v6-held");
+    const first = await sentBrief(pair, "held-1");
+    await readerOf(pair);
+    const held = await versionCall(pair.a.token, first, "held-2");
+    expect(held.isError).toBe(false);
+    expect(held.structured?.status).toBe("pending");
+    expect(held.structured?.versionNo).toBe(2);
+    expect(held.structured?.replaces).toBe(first);
+    expect(held.structured?.recipient.email).toBe(pair.b.email);
+    const url = String(held.structured?.confirmationUrl);
+    expect(url).toMatch(new RegExp(`^${BASE}/confirmer/[0-9a-f]{32}$`));
+    const lines = held.text.split("\n");
+    expect(lines[0]).toBe(PENDING_FIRST_LINE);
+    expect(lines).toContain(
+      `Pour que l'envoi parte, l'utilisateur doit ouvrir cette page et le confirmer : ${url}`,
+    );
+    expect(
+      lines.some((line) =>
+        /^Nouvelle version 2 d'un brief envoyé le \d{4}-\d{2}-\d{2}\.$/.test(
+          line,
+        ),
+      ),
+    ).toBe(true);
+    assertServerAuthoredAnswer(held.text, { base: BASE });
+    expect(held.text).not.toContain("held-2");
+    expect(await countRows("message", "version_of = ?1", [first])).toBe(0);
+    const pendings = await pendingRows(pair.a.id);
+    expect(pendings).toHaveLength(1);
+    const row = await env.DB.prepare(
+      "SELECT supersedes_id FROM pending_send WHERE id = ?1",
+    )
+      .bind(url.split("/").pop())
+      .first();
+    expect(row).toEqual({ supersedes_id: first });
+    // The same request again lands on the same held request.
+    const twice = await versionCall(pair.a.token, first, "held-2");
+    expect(twice.structured?.status).toBe("pending");
+    expect(twice.structured?.confirmationUrl).toBe(url);
+    expect(twice.text).toContain("Une demande identique est déjà en attente.");
+  });
+
+  it("holds the version under a skill taint too (I2), with the wording of the skill cause", async () => {
+    const skill = await installedSkillPair("v6-skill-taint");
+    // b installed a skill of a: b is held. b has sent a brief to a, and asks for a version of it.
+    const sent = await callTool(skill.b.token, "send_message", {
+      to: skill.a.email,
+      ...sampleBrief("skill-1"),
+    });
+    // The very send is held too: the version is asked of a brief that left through the web.
+    expect(sent.structured?.status).toBe("pending");
+    const pendingId = String(sent.structured?.confirmationUrl).split("/").pop();
+    const confirmed = await post(
+      `/confirmer/${pendingId}/envoyer`,
+      {},
+      { cookie: skill.b.cookie },
+    );
+    expect(confirmed.status).toBe(303);
+    const row = await env.DB.prepare(
+      "SELECT message_id FROM pending_send WHERE id = ?1",
+    )
+      .bind(pendingId)
+      .first<{ message_id: string }>();
+    const held = await versionCall(
+      skill.b.token,
+      String(row?.message_id),
+      "skill-2",
+    );
+    expect(held.isError).toBe(false);
+    expect(held.structured?.status).toBe("pending");
+    expect(held.text).toContain(SKILL_HOLD_REASON_LINE);
+    expect(held.text).not.toContain("a été lu dans les dernières");
+    expect(
+      await countRows("message", "version_of = ?1", [String(row?.message_id)]),
+    ).toBe(0);
+  });
+});
+
+describe("on /confirmer", () => {
+  // The brief of the page tests: three lines of context, one of them changes.
+  const before = {
+    context: "Ligne un conservée.\nLigne deux retirée.\nLigne trois conservée.",
+  };
+  const after = {
+    context:
+      "Ligne un conservée.\nLigne deux remplacée par celle-ci.\nLigne trois conservée.",
+  };
+
+  async function heldVersion(
+    prefix: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    const pair = await briefPair(prefix);
+    const first = await sentBrief(pair, `${prefix}-1`, before);
+    await readerOf(pair);
+    const held = await versionCall(pair.a.token, first, `${prefix}-2`, {
+      ...after,
+      ...extra,
+    });
+    if (held.structured?.status !== "pending") {
+      throw new Error(`version not held: ${held.text}`);
+    }
+    const pendingId = String(held.structured?.confirmationUrl).split("/").pop();
+    return { pair, first, pendingId: String(pendingId) };
+  }
+
+  it("shows the version variant: heading, lead with the number and the date, the diff with its signs, no copy button", async () => {
+    const { pair, pendingId } = await heldVersion("v6-page");
+    const shown = await page(`/confirmer/${pendingId}`, pair.a.cookie);
+    expect(shown.response.status).toBe(200);
+    expect(h1Of(shown.html)).toBe("Confirmer cette nouvelle version ?");
+    expect(shown.text).toMatch(
+      /Elle remplacera la version 1 envoyée le [^.]+ à /,
+    );
+    expect(shown.text).toContain(pair.b.email);
+    expect(shown.text).toContain("Ce qui change");
+    expect(shown.html).toContain("diff-add");
+    expect(shown.html).toContain("diff-del");
+    expect(shown.html).toContain("Ligne deux retirée.");
+    expect(shown.html).toContain("Ligne deux remplacée par celle-ci.");
+    // The sign of each changed line is in the markup, and its words are spoken.
+    expect(shown.text).toMatch(/\+ .*Ligne deux remplacée par celle-ci\./);
+    expect(shown.text).toMatch(/− .*Ligne deux retirée\./);
+    expect(shown.text).toContain("(ajoutée)");
+    expect(shown.text).toContain("(retirée)");
+    expect(shown.text).toContain("Texte qui serait envoyé");
+    expect(shown.text).toContain("Envoyer la nouvelle version");
+    expect(shown.text).toContain("Annuler l'envoi");
+    expect(shown.text).toContain(
+      "le texte des versions précédentes est effacé de",
+    );
+    expect(shown.html).not.toContain("data-copy");
+    expect(shown.text).not.toContain("Copier");
+  });
+
+  it("shows the option notices of the version and says when the previous text is gone", async () => {
+    const { pair, first, pendingId } = await heldVersion("v6-page-opt", {
+      actions: ["Appeler le client"],
+    });
+    const shown = await page(`/confirmer/${pendingId}`, pair.a.cookie);
+    expect(shown.text).toContain("Actions à suivre");
+    expect(shown.text).toContain("Appeler le client");
+    await env.DB.prepare(
+      "UPDATE message SET ciphertext = NULL, purged_at = 1 WHERE id = ?1",
+    )
+      .bind(first)
+      .run();
+    const gone = await page(`/confirmer/${pendingId}`, pair.a.cookie);
+    expect(gone.text).toContain(
+      "Le texte de la version précédente n'est plus disponible",
+    );
+    expect(gone.html).not.toContain("diff-add");
+  });
+
+  it("sends the version on confirmation, in the same thread, and redirects like a brief", async () => {
+    const { pair, first, pendingId } = await heldVersion("v6-confirm");
+    const confirmed = await post(
+      `/confirmer/${pendingId}/envoyer`,
+      {},
+      { cookie: pair.a.cookie },
+    );
+    expect(confirmed.status).toBe(303);
+    expect(confirmed.headers.get("location")).toBe(
+      "/envois-en-attente?msg=envoye",
+    );
+    const row = await env.DB.prepare(
+      "SELECT status, message_id FROM pending_send WHERE id = ?1",
+    )
+      .bind(pendingId)
+      .first<{ status: string; message_id: string }>();
+    expect(row?.status).toBe("confirmed");
+    expect(await versionRow(String(row?.message_id))).toMatchObject({
+      version_of: first,
+      version_no: 2,
+      thread_id: first,
+      reply_to_id: null,
+      recipient_id: pair.b.id,
+    });
+    expect(
+      await countRows("credit_ledger", "ref_id = ?1", [
+        String(row?.message_id),
+      ]),
+    ).toBe(1);
+  });
+
+  it("closes the request when the previous version was recalled in between: nothing is sent", async () => {
+    const { pair, first, pendingId } = await heldVersion("v6-closed");
+    expect(
+      (await recallMessage(env.DB, first, pair.a.id, Date.now())).changed,
+    ).toBe(true);
+    const answer = await post(
+      `/confirmer/${pendingId}/envoyer`,
+      {},
+      { cookie: pair.a.cookie },
+    );
+    expect(answer.status).toBe(409);
+    const html = await answer.text();
+    expect(h1Of(html)).toBe("Ce brief ne peut plus partir");
+    expect(decode(html)).toContain("Rien n'est parti.");
+    expect(await countRows("message", "version_of = ?1", [first])).toBe(0);
+    const row = await env.DB.prepare(
+      "SELECT status FROM pending_send WHERE id = ?1",
+    )
+      .bind(pendingId)
+      .first<{ status: string }>();
+    expect(row?.status).toBe("refused");
+  });
+
+  it("tags the held version « Version 2 » on /envois-en-attente", async () => {
+    const { pair } = await heldVersion("v6-list");
+    const list = await page("/envois-en-attente", pair.a.cookie);
+    expect(list.response.status).toBe(200);
+    expect(list.text).toContain("Version 2");
+    expect(list.text).toContain(pair.b.email);
+  });
+});
+
+describe("tools/list", () => {
+  let owner: Pair["a"];
+  beforeAll(async () => {
+    owner = (await briefPair("v6-surface")).a;
+  });
+
+  it("lists send_brief_version with the annotations and the inputs of the UI-SPEC, and no recipient or read-once input", async () => {
+    const listed = await mcpRpc(
+      owner.token,
+      { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
+      { protocolVersion: "2025-06-18" },
+    );
+    const tools = (listed.body?.result?.tools ?? []) as {
+      name: string;
+      title?: string;
+      annotations?: Record<string, unknown>;
+      inputSchema?: {
+        properties?: Record<string, unknown>;
+        required?: string[];
+      };
+      outputSchema?: { properties?: Record<string, unknown> };
+    }[];
+    const entry = tools.find((tool) => tool.name === "send_brief_version");
+    expect(entry?.title).toBe("Envoyer une nouvelle version d'un brief");
+    expect(entry?.annotations).toEqual({
+      title: "Envoyer une nouvelle version d'un brief",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+    });
+    expect(Object.keys(entry?.inputSchema?.properties ?? {}).sort()).toEqual([
+      "actions",
+      "constraints",
+      "context",
+      "decisions",
+      "idempotency_key",
+      "message_id",
+      "objective",
+      "open_questions",
+      "template",
+      "title",
+    ]);
+    expect(entry?.inputSchema?.required).toEqual([
+      "message_id",
+      "title",
+      "objective",
+      "context",
+      "decisions",
+      "constraints",
+      "open_questions",
+    ]);
+    expect(Object.keys(entry?.outputSchema?.properties ?? {})).toEqual(
+      expect.arrayContaining(["versionNo", "replaces", "status"]),
+    );
+  });
+
+  it("declares send_brief_version after-read in the hold-policy map", () => {
+    const server = buildMcpServer({
+      props: { userId: "u", authorizedAt: new Date().toISOString() },
+      env,
+      meta: { era: undefined, clientCaps: undefined },
+      waitUntil: () => {},
+      grantId: "AbCdEfGhIjKlMnOp",
+    });
+    expect(relayEgressHoldPolicies(server).get("send_brief_version")).toBe(
+      "after-read",
+    );
+  });
+});
