@@ -5,19 +5,29 @@
 // derives (it writes nothing), commitSend seals and writes in one atomic D1 batch. sendMessage
 // is prepareSend then commitSend; the confirmation page of a held send calls the two itself.
 //
+// Options (plan 10-03, decisions G1, G19): a brief may be read once, follow a template and carry
+// actions. Read once and the template are closed metadata (columns, set from validated input); the
+// actions are content, sealed with the brief (canon_v 4). A brief with every option at its default
+// derives the phase-3 id byte for byte.
+//
 // One send is: resolve the recipient among the sender's active contacts (exactly one match, else
 // nothing is sent), canonicalise the
 // brief, derive a deterministic message id, seal the brief with a fresh key, and write the
 // message and its wrapped key in one atomic D1 batch. Nothing readable is ever stored.
 import {
+  type ActionRule,
   type Brief,
   type BriefDigest,
   type BriefRefusal,
   briefDigest,
   canonicalContent,
   canonVersionOf,
+  checkTemplate,
   type MessageContent,
   sealedPayloadOf,
+  type TemplateField,
+  type TemplateId,
+  validateActions,
   validateBrief,
 } from "@relay/shared";
 import { type Keyring, seal } from "../vault/vault.ts";
@@ -46,9 +56,30 @@ export interface SendDeps {
   now?: () => number;
 }
 
+// The options of a brief (G1): read once and the template id. The actions are content and travel
+// beside the brief.
+export interface BriefOptions {
+  readOnce: boolean;
+  template: TemplateId | null;
+}
+
+export const DEFAULT_BRIEF_OPTIONS: BriefOptions = {
+  readOnce: false,
+  template: null,
+};
+
+// What an option refusal names: the rule and, for fixed server text, the field and heading of the
+// template or the item number of an action. Never a submitted value (threat T-10-02).
+export type OptionRefusal =
+  | { rule: "template"; field: TemplateField | "template"; heading: string }
+  | { rule: "actions"; actionRule: ActionRule; item?: number }
+  | { rule: "read_once_actions" };
+
 export interface SendInput {
   to: string;
   brief: Brief;
+  actions?: readonly string[];
+  options?: BriefOptions;
   idempotencyKey?: string;
 }
 
@@ -87,7 +118,10 @@ export type PrepareRefusal =
   | { ok: false; reason: "unknown_recipient" | "conflict" | "too_many" }
   // Several contacts match: nothing was written, the caller lists the candidates (at most 5).
   | { ok: false; reason: "ambiguous"; candidates: ContactCandidate[] }
-  | { ok: false; reason: "invalid"; refusal: BriefRefusal };
+  | { ok: false; reason: "invalid"; refusal: BriefRefusal }
+  // An option of the brief is refused (plan 10-03): a template whose headings are missing, an
+  // invalid action list, read once with actions. Nothing was written.
+  | { ok: false; reason: "invalid_option"; refusal: OptionRefusal };
 
 // Everything a send decides before it writes (phase 4 split): the resolved recipient, the
 // validated content (a brief, or since phase 8 a reply), its canonical text and digest, the
@@ -104,6 +138,8 @@ export interface PreparedSend {
   digest: BriefDigest;
   messageId: string;
   idemKey: string;
+  // The options of a brief (the defaults for a reply or a skill).
+  options: BriefOptions;
   existing: Receipt | null;
 }
 
@@ -116,6 +152,9 @@ export interface ReplyLink {
 // the human confirms it: the message insert and the pending update are one D1 transaction.
 export interface CommitOptions {
   heldSend?: { pendingId: string };
+  // The id of the list send this message is one member's share of (plan 10-09): 32 lowercase hex,
+  // written to message.list_send_id. Absent for every other send.
+  listSendId?: string;
 }
 
 async function sha256(text: string): Promise<Uint8Array> {
@@ -159,6 +198,8 @@ interface StoredMessage {
   size_chars: number;
   size_bytes: number;
   created_at: number;
+  read_once: number;
+  template: string | null;
 }
 
 const CONFLICT = { ok: false, reason: "conflict" } as const;
@@ -190,7 +231,7 @@ function countWaiting(
 }
 
 const STORED_COLUMNS =
-  "id, recipient_id, state, content_sha256, size_chars, size_bytes, created_at";
+  "id, recipient_id, state, content_sha256, size_chars, size_bytes, created_at, read_once, template";
 
 function findById(
   db: D1Database,
@@ -221,12 +262,17 @@ function findByKey(
 // The closed messages of one send within one UTC day: the same sender, recipient and canonical
 // content, recalled or expired (UI-SPEC D42, owner O1, decision P1). It is the generation of the
 // send. Served by message_generation_idx; nothing here reads a message's content.
+//
+// Plan 10-03: the options are part of the send (a read-once brief is another message than the same
+// text sent plainly), so only the closed messages with the same options are counted. With the
+// default options the count is the one of phase 3 (the columns default to 0 and NULL).
 export async function closedGeneration(
   db: D1Database,
   senderId: string,
   recipientUserId: string,
   sha256Hex: string,
   now: number,
+  options: BriefOptions = DEFAULT_BRIEF_OPTIONS,
 ): Promise<number> {
   const dayStart = now - (now % DAY_MS);
   const row = await db
@@ -234,9 +280,18 @@ export async function closedGeneration(
       `SELECT COUNT(*) AS n FROM message
         WHERE sender_id = ?1 AND recipient_id = ?2 AND content_sha256 = ?3
           AND created_at >= ?4 AND created_at < ?5
-          AND state IN ('recalled', 'expired')`,
+          AND state IN ('recalled', 'expired')
+          AND read_once = ?6 AND template IS ?7`,
     )
-    .bind(senderId, recipientUserId, sha256Hex, dayStart, dayStart + DAY_MS)
+    .bind(
+      senderId,
+      recipientUserId,
+      sha256Hex,
+      dayStart,
+      dayStart + DAY_MS,
+      options.readOnce ? 1 : 0,
+      options.template,
+    )
     .first<{ n: number }>();
   return row?.n ?? 0;
 }
@@ -246,18 +301,22 @@ function isClosed(row: StoredMessage): boolean {
   return row.state === "recalled" || row.state === "expired";
 }
 
-// The same send: the same person and the same canonical content. A key reused for another
-// brief, or for the same brief to someone else, is not the same send.
+// The same send: the same person, the same canonical content and the same options. A key reused
+// for another brief, for the same brief to someone else or with other options is not the same send
+// (threat T-10-12: a read-once send is never answered as the plain one).
 function sameSend(
   row: StoredMessage,
   target: {
     recipient: ContactCandidate;
     digest: { sha256: string };
+    options: BriefOptions;
   },
 ): boolean {
   return (
     row.content_sha256 === target.digest.sha256 &&
-    row.recipient_id === target.recipient.userId
+    row.recipient_id === target.recipient.userId &&
+    (row.read_once === 1) === target.options.readOnce &&
+    (row.template ?? null) === target.options.template
   );
 }
 
@@ -283,11 +342,18 @@ async function storedReceipt(
 }
 
 // The two facts that make a stored row the same send as this one.
-function sameTarget(prepared: Pick<PreparedSend, "recipient" | "digest">): {
+function sameTarget(
+  prepared: Pick<PreparedSend, "recipient" | "digest" | "options">,
+): {
   recipient: ContactCandidate;
   digest: { sha256: string };
+  options: BriefOptions;
 } {
-  return { recipient: prepared.recipient, digest: prepared.digest };
+  return {
+    recipient: prepared.recipient,
+    digest: prepared.digest,
+    options: prepared.options,
+  };
 }
 
 export async function prepareSend(
@@ -301,6 +367,50 @@ export async function prepareSend(
     return { ok: false, reason: "invalid", refusal: validated.refusal };
   }
   const brief = validated.brief;
+
+  // The options, after the brief rules (their order and refusals are unchanged): the actions, then
+  // read once against the actions, then the template.
+  const options = input.options ?? DEFAULT_BRIEF_OPTIONS;
+  let actions: string[] = [];
+  if (input.actions !== undefined) {
+    const checked = validateActions(input.actions);
+    if (!checked.ok) {
+      return {
+        ok: false,
+        reason: "invalid_option",
+        refusal: {
+          rule: "actions",
+          actionRule: checked.refusal.rule,
+          ...(checked.refusal.item === undefined
+            ? {}
+            : { item: checked.refusal.item }),
+        },
+      };
+    }
+    actions = checked.actions;
+  }
+  if (options.readOnce && actions.length > 0) {
+    return {
+      ok: false,
+      reason: "invalid_option",
+      refusal: { rule: "read_once_actions" },
+    };
+  }
+  if (options.template !== null) {
+    // checkTemplate refuses an identifier outside the three (a value from outside the types).
+    const followed = checkTemplate(options.template, brief);
+    if (!followed.ok) {
+      return {
+        ok: false,
+        reason: "invalid_option",
+        refusal: {
+          rule: "template",
+          field: followed.refusal.field,
+          heading: followed.refusal.heading,
+        },
+      };
+    }
+  }
 
   // Nothing is sent when there is the slightest doubt: zero matches, several matches or too
   // many to list all refuse, before any write.
@@ -319,9 +429,12 @@ export async function prepareSend(
   return prepareResolved(
     deps,
     recipient,
-    { kind: "brief", brief },
+    actions.length > 0
+      ? { kind: "brief", brief, actions }
+      : { kind: "brief", brief },
     input.idempotencyKey,
     null,
+    { options },
   );
 }
 
@@ -335,7 +448,9 @@ export async function prepareResolved(
   content: MessageContent,
   idempotencyKey: string | undefined,
   replyTo: ReplyLink | null,
+  extra: { options?: BriefOptions } = {},
 ): Promise<{ ok: true; prepared: PreparedSend } | typeof CONFLICT> {
+  const options = extra.options ?? DEFAULT_BRIEF_OPTIONS;
   const canonical = canonicalContent(content);
   const digest = await briefDigest(canonical);
   const now = deps.now?.() ?? Date.now();
@@ -356,8 +471,16 @@ export async function prepareResolved(
     recipient.userId,
     digest.sha256,
     now,
+    options,
   );
-  const dayKey = `auto:${hex(await sha256(`${recipient.userId}|${digest.sha256}`))}:${day}`;
+  // G19: the key material of a send with default options is the phase-3 one byte for byte; a
+  // read-once or templated send adds the suffix, so the same text with other options is another
+  // message. Actions are in the canonical text, hence in the digest already.
+  const optionSuffix =
+    options.readOnce || options.template !== null
+      ? `|o:${options.readOnce ? 1 : 0}:${options.template ?? "-"}`
+      : "";
+  const dayKey = `auto:${hex(await sha256(`${recipient.userId}|${digest.sha256}${optionSuffix}`))}:${day}`;
   const autoKey = generation === 0 ? dayKey : `${dayKey}:g${generation}`;
   const messageId = `msg_${base64Url(await sha256(`relay/msg/v1|${deps.senderId}|${autoKey}`)).slice(0, 22)}`;
   const idemKey = idempotencyKey ?? autoKey;
@@ -371,6 +494,7 @@ export async function prepareResolved(
     digest,
     messageId,
     idemKey,
+    options,
     existing: null,
   };
   const target = sameTarget(prepared);
@@ -491,8 +615,18 @@ export async function commitSend(
   // The message row. A held send inserts it only while its pending request is open, for the same
   // user, recipient and text: the confirmation and the insert cannot disagree (T-04-06, T-04-07).
   const messageColumns = `id, sender_id, recipient_id, idem_key, state, content_sha256, size_chars,
-            size_bytes, canon_v, ciphertext, created_at, expires_at, reply_to_id, thread_id`;
+            size_bytes, canon_v, ciphertext, created_at, expires_at, reply_to_id, thread_id,
+            read_once, template, action_count, list_send_id`;
   const canonV = canonVersionOf(prepared.content);
+  // The option columns (G19, G20): read once and the template from the validated options, the
+  // number of actions from the content, the list send from the caller.
+  const readOnce = prepared.options.readOnce ? 1 : 0;
+  const template = prepared.options.template;
+  const actionCount =
+    prepared.content.kind === "brief"
+      ? (prepared.content.actions?.length ?? 0)
+      : 0;
+  const listSendId = options.listSendId ?? null;
   const replyTo = prepared.replyTo;
   // A reply is inserted only while its parent is still an open message from the recipient to the
   // replier, inside the same statement: a recall that committed first leaves no reply (T-08-07).
@@ -515,10 +649,12 @@ export async function commitSend(
     ? deps.db
         .prepare(
           `INSERT OR IGNORE INTO message (${messageColumns})
-           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?14, ?15
+           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?14, ?15,
+                  ?16, ?17, ?18, ?19
             WHERE EXISTS (SELECT 1 FROM pending_send
                            WHERE id = ?12 AND user_id = ?2 AND recipient_id = ?3
                              AND content_sha256 = ?5 AND status = 'pending'
+                             AND read_once = ?16 AND template IS ?17
                              AND expires_at > ?10)
               AND ${activePair}
               AND ${waitingBelowCap("?13")}
@@ -540,11 +676,16 @@ export async function commitSend(
           LIMITS.waitingPerRecipient,
           replyTo?.parentId ?? null,
           replyTo?.threadId ?? null,
+          readOnce,
+          template,
+          actionCount,
+          listSendId,
         )
     : deps.db
         .prepare(
           `INSERT OR IGNORE INTO message (${messageColumns})
-           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?13, ?14
+           SELECT ?1, ?2, ?3, ?4, 'delivered', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?13, ?14,
+                  ?15, ?16, ?17, ?18
             WHERE ${activePair}
               AND ${waitingBelowCap("?12")}
               ${parentOpen("?13")}`,
@@ -564,6 +705,10 @@ export async function commitSend(
           LIMITS.waitingPerRecipient,
           replyTo?.parentId ?? null,
           replyTo?.threadId ?? null,
+          readOnce,
+          template,
+          actionCount,
+          listSendId,
         );
 
   // One transaction: the message, the wrap of its key and its ledger row land together or not at

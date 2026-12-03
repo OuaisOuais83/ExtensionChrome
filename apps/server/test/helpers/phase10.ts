@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import {
   BRIEF_TEMPLATES,
   type Brief,
-  TEMPLATE_FIELDS,
+  type TEMPLATE_FIELDS,
   type TemplateId,
 } from "@relay/shared";
 import { holdSend } from "../../src/core/policy/egress.ts";

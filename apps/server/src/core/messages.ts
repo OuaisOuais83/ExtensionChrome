@@ -3,12 +3,15 @@
 // so the pages built on it are no oracle (D12). The decision is one conditional UPDATE. The
 // encrypted payload is opened only by readAccepted, and only for the page that proves its hash.
 import {
+  BRIEF_ACTIONS_CANON_VERSION,
   briefDigest,
   CANON_VERSION,
   canonicalContent,
+  isTemplateId,
   type MessageContent,
   REPLY_CANON_VERSION,
   SKILL_CANON_VERSION,
+  type TemplateId,
 } from "@relay/shared";
 import { z } from "zod";
 import { type Keyring, type KeyWrap, open } from "../vault/vault.ts";
@@ -51,6 +54,11 @@ export interface MessageMeta {
   // The message is a skill (canon_v 3, plan 09-06): its pages are the skill pages, and only an
   // install on the web accepts it. false for a brief and a reply.
   isSkill: boolean;
+  // The options of a brief (plan 10-03): sent to be read once, the template it follows (null for
+  // none), and how many actions it carries (0 for a brief without actions, a reply and a skill).
+  readOnce: boolean;
+  template: TemplateId | null;
+  actionCount: number;
 }
 
 // `unavailable` is now only the open message that lost its bytes with no closed state (should not
@@ -85,6 +93,9 @@ interface ViewRow {
   thread_id: string | null;
   parent_created_at: number | null;
   canon_v: number;
+  read_once: number;
+  template: string | null;
+  action_count: number;
 }
 
 // The recipient is part of the WHERE. The payload column is only tested for presence here.
@@ -100,7 +111,8 @@ export async function getRecipientView(
               m.size_chars, m.size_bytes, m.created_at, m.expires_at, m.accepted_at,
               m.refused_at, m.read_at, m.recalled_at, u."email" AS sender_email,
               u."name" AS sender_name, c.created_at AS contact_since, c.status AS contact_status,
-              m.reply_to_id, m.thread_id, p.created_at AS parent_created_at, m.canon_v
+              m.reply_to_id, m.thread_id, p.created_at AS parent_created_at, m.canon_v,
+              m.read_once, m.template, m.action_count
          FROM message m
          JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN contact c ON c.owner_id = m.recipient_id AND c.contact_user_id = m.sender_id
@@ -156,6 +168,9 @@ export async function getRecipientView(
       threadId: row.thread_id,
       parentCreatedAt: row.parent_created_at,
       isSkill: row.canon_v === SKILL_CANON_VERSION,
+      readOnce: row.read_once === 1,
+      template: isTemplateId(row.template) ? row.template : null,
+      actionCount: row.action_count,
     },
   };
 }
@@ -252,6 +267,18 @@ const SealedBriefSchema = z.strictObject({
   openQuestions: z.string(),
 });
 
+// A brief with actions (canon_v 4, plan 10-03): the six fields and 1 to 10 actions.
+const SealedBriefActionsSchema = z.strictObject({
+  v: z.literal(BRIEF_ACTIONS_CANON_VERSION),
+  title: z.string(),
+  objective: z.string(),
+  context: z.string(),
+  decisions: z.string(),
+  constraints: z.string(),
+  openQuestions: z.string(),
+  actions: z.array(z.string()).min(1).max(10),
+});
+
 function toBytes(value: unknown): Uint8Array {
   return new Uint8Array(value as ArrayBuffer | number[]);
 }
@@ -281,7 +308,8 @@ export type OpenedMessage =
 
 // Opens the sealed content (a brief, a reply or a skill) and recomputes its SHA-256. The kind is
 // decided from the stored (canon_v, reply link) pair BEFORE anything is parsed: 1 and no link is a
-// brief, 2 and a link a reply, 3 and no link a skill, anything else fails closed. A reply is read
+// brief, 2 and a link a reply, 3 and no link a skill, 4 and no link a brief with actions (plan
+// 10-03), anything else fails closed. A reply is read
 // only when its sealed replyTo is the stored reply_to_id. The caller compares the digest with the
 // stored receipt hash before rendering anything. Any failure is { ok: false }: the callers show
 // a page that carries nothing from the message.
@@ -313,7 +341,9 @@ export async function readAccepted(
           ? "reply"
           : stored.canon_v === SKILL_CANON_VERSION && !hasLink
             ? "skill"
-            : null;
+            : stored.canon_v === BRIEF_ACTIONS_CANON_VERSION && !hasLink
+              ? "brief_actions"
+              : null;
     if (kind === null) {
       return { ok: false };
     }
@@ -334,6 +364,13 @@ export async function readAccepted(
     if (kind === "brief") {
       const { v: _version, ...brief } = SealedBriefSchema.parse(parsed);
       content = { kind: "brief", brief };
+    } else if (kind === "brief_actions") {
+      const {
+        v: _version,
+        actions,
+        ...brief
+      } = SealedBriefActionsSchema.parse(parsed);
+      content = { kind: "brief", brief, actions };
     } else if (kind === "skill") {
       content = {
         kind: "skill",

@@ -24,6 +24,7 @@ import {
   REPLY_PART_LABEL,
 } from "../src/read/content-parts.ts";
 import { countRows, sha256Hex } from "./helpers/phase3.ts";
+import { ringOf } from "./helpers/phase8.ts";
 import {
   briefPair,
   committedBrief,
@@ -33,7 +34,6 @@ import {
   templatedBrief,
   withActions,
 } from "./helpers/phase10.ts";
-import { ringOf } from "./helpers/phase8.ts";
 
 const encoder = new TextEncoder();
 const LABELS = {
@@ -294,7 +294,12 @@ describe("prepare and commit", () => {
     const { a, b } = await briefPair("bo-meta");
     const { brief, actions } = withActions(plainBrief("bo-meta"), ["a", "b"]);
     const sent = await committedBrief(a, b, { brief, actions });
-    const view = await getRecipientView(env.DB, sent.messageId, b.id, Date.now());
+    const view = await getRecipientView(
+      env.DB,
+      sent.messageId,
+      b.id,
+      Date.now(),
+    );
     if (view.kind === "not_found" || view.kind === "unavailable") {
       throw new Error(`view ${view.kind}`);
     }

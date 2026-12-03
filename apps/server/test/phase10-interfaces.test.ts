@@ -28,7 +28,9 @@ import {
 } from "../src/core/policy/egress.ts";
 import { CAP_NUMBER, LIMITS } from "../src/core/policy/limits.ts";
 import {
+  type BriefOptions,
   commitSend,
+  DEFAULT_BRIEF_OPTIONS,
   type PreparedSend,
   prepareResolved,
   type ReplyLink,
@@ -1309,5 +1311,24 @@ describe("the caps of lists and versions (plan 10-02, decisions G13 and G30)", (
       "limite_envois_heure",
       "limite_envois_jour",
     ]);
+  });
+});
+
+describe("the options of a brief through the send core (plan 10-03, decisions G1 and G19)", () => {
+  it("exports the defaults and carries them on a prepared send, a reply and a skill alike", async () => {
+    const options: BriefOptions = DEFAULT_BRIEF_OPTIONS;
+    expect(options).toEqual({ readOnce: false, template: null });
+    const { a, b } = await readerPair("p10-opt-seam");
+    const prepared = await prepareResolved(
+      { db: env.DB, ring: await ringOf(), senderId: a.id },
+      await candidateOf(a, b),
+      { kind: "skill", skill: { text: "---\nname: x\n---\nCorps\n" } },
+      undefined,
+      null,
+    );
+    if (!prepared.ok) {
+      throw new Error("refused");
+    }
+    expect(prepared.prepared.options).toEqual(DEFAULT_BRIEF_OPTIONS);
   });
 });
