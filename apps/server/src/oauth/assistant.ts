@@ -12,7 +12,7 @@
 // GPT its author controls. So Claude and the fixed ChatGPT callback are exact strings, the ChatGPT
 // callback-id family is one anchored pattern, and any variant (query, fragment, trailing slash,
 // other case, explicit port, other path) is « other ». « claude.ai.evil.example »,
-// « evilchatgpt.com » and « mistral.ai.example » are « other ».
+// « evilchatgpt.com », « mistral.ai.example » and « console.mistral.ai » are « other ».
 //
 // Erasable TypeScript only (no enum keyword, namespace or parameter property).
 
@@ -54,10 +54,12 @@ const CHATGPT_CALLBACK =
 const CHATGPT_CALLBACK_ID =
   /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]+$/;
 
-const MISTRAL_HOST = "mistral.ai";
+// Le Chat: only the exact host chat.mistral.ai (phase-11 review F2: a *.mistral.ai suffix would
+// name Le Chat for any Mistral subdomain). The real callback path is not documented (owner check
+// G29), so any path on that host counts, on a plain https URI (no credentials, no explicit port,
+// no fragment).
+const LECHAT_HOST = "chat.mistral.ai";
 
-// Le Chat: the real callback path is not documented (owner check G29), so the host decides, on a
-// plain https URI (no credentials, no explicit port, no fragment).
 function isLeChat(redirectUri: string): boolean {
   let url: URL;
   try {
@@ -65,18 +67,15 @@ function isLeChat(redirectUri: string): boolean {
   } catch {
     return false;
   }
-  if (
-    url.protocol !== "https:" ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.port !== "" ||
-    url.hash !== "" ||
-    redirectUri.includes("#")
-  ) {
-    return false;
-  }
-  const host = url.hostname;
-  return host === MISTRAL_HOST || host.endsWith(`.${MISTRAL_HOST}`);
+  return (
+    url.protocol === "https:" &&
+    url.hostname === LECHAT_HOST &&
+    url.username === "" &&
+    url.password === "" &&
+    url.port === "" &&
+    url.hash === "" &&
+    !redirectUri.includes("#")
+  );
 }
 
 // Loopback decides first: the library flags it from the redirect URI, and a local application is
