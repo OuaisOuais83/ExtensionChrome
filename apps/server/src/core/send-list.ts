@@ -44,7 +44,7 @@ function newListId(): string {
 
 // The contact row `c` (an owner's row) is a member that can receive: its own row is active and so is
 // the other person's row back to the owner. Both directed rows, as the send core checks them.
-const MUTUAL_ACTIVE = `c.status = 'active'
+export const MUTUAL_ACTIVE = `c.status = 'active'
   AND EXISTS (
     SELECT 1 FROM contact r
      WHERE r.owner_id = c.contact_user_id AND r.contact_user_id = c.owner_id

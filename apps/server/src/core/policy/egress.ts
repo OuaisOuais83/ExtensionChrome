@@ -31,6 +31,7 @@ import {
   readNotification,
 } from "../notify.ts";
 import { expireUnconfirmedClaims, purgeClosedMessages } from "../retention.ts";
+import { MUTUAL_ACTIVE } from "../send-list.ts";
 import type { BriefOptions, PreparedSend } from "../send-message.ts";
 import {
   admitBucket,
@@ -199,12 +200,29 @@ export interface InvitationHoldInput {
   digest: BriefDigest;
 }
 
-export type HoldTarget = PreparedSend | InvitationHoldInput;
+// A held send to a send list (plan 10-09, decisions F6, G16): the list is named by its id, never by
+// its members; the members are resolved when the human looks at the confirmation page and again when
+// they confirm. The row has the list and neither a recipient nor an invitee (exactly one of the
+// three), and the content and options of an ordinary brief.
+export interface ListHoldInput {
+  senderId: string;
+  listId: string;
+  content: MessageContent;
+  canonical: string;
+  digest: BriefDigest;
+  options: BriefOptions;
+}
+
+export type HoldTarget = PreparedSend | InvitationHoldInput | ListHoldInput;
 
 export function isInvitationHold(
   target: HoldTarget,
 ): target is InvitationHoldInput {
   return "inviteeHmac" in target;
+}
+
+export function isListHold(target: HoldTarget): target is ListHoldInput {
+  return "listId" in target;
 }
 
 // The version of the sealed envelope of a held invitation: { v, address, brief }.
@@ -315,6 +333,22 @@ async function findOpenIdentical(
   template: string | null;
   supersedes_id: string | null;
 } | null> {
+  if (isListHold(target)) {
+    return db
+      .prepare(
+        `SELECT id, expires_at, read_once, template, supersedes_id FROM pending_send
+          WHERE user_id = ?1 AND list_id = ?2 AND content_sha256 = ?3
+            AND status = 'pending' AND expires_at > ?4`,
+      )
+      .bind(target.senderId, target.listId, target.digest.sha256, now)
+      .first<{
+        id: string;
+        expires_at: number;
+        read_once: number;
+        template: string | null;
+        supersedes_id: string | null;
+      }>();
+  }
   if (isInvitationHold(target)) {
     return db
       .prepare(
@@ -371,7 +405,8 @@ function sameOptions(
   return (
     (open.read_once === 1) === target.options.readOnce &&
     (open.template ?? null) === target.options.template &&
-    (open.supersedes_id ?? null) === (target.version?.previousId ?? null)
+    (open.supersedes_id ?? null) ===
+      (isListHold(target) ? null : (target.version?.previousId ?? null))
   );
 }
 
@@ -394,6 +429,7 @@ export async function holdSend(
   // The reply shape exists only for a contact: an address that is no contact is nobody's sender.
   const sameSender =
     !isInvitationHold(prepared) &&
+    !isListHold(prepared) &&
     sourceSenderId !== null &&
     sourceSenderId === prepared.recipient.userId;
 
@@ -453,7 +489,9 @@ export async function holdSend(
     // A key chosen by the caller is kept so that the confirmed send is the same send; a key
     // derived from the content ("auto:...") is derived again at confirmation.
     const idemKey =
-      isInvitationHold(prepared) || prepared.idemKey.startsWith("auto:")
+      isInvitationHold(prepared) ||
+      isListHold(prepared) ||
+      prepared.idemKey.startsWith("auto:")
         ? null
         : prepared.idemKey;
     // The request and its notification are one batch: the notification statement only writes its
@@ -463,17 +501,21 @@ export async function holdSend(
         `INSERT OR IGNORE INTO pending_send
            (id, user_id, recipient_id, recipient_contact_id, content_sha256, size_chars, idem_key,
             ciphertext, wrap_ref, wrap, created_at, expires_at, status, source_sender_id,
-            invitee_hmac, reply_to_id, canon_v, read_once, template, supersedes_id)
+            invitee_hmac, reply_to_id, canon_v, read_once, template, supersedes_id, list_id)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?15, ?16, ?17,
-                ?18, ?19, ?20
+                ?18, ?19, ?20, ?21
           WHERE (SELECT COUNT(*) FROM pending_send
                   WHERE user_id = ?2 AND status = 'pending' AND expires_at > ?11) < ?14`,
       )
       .bind(
         pendingId,
         prepared.senderId,
-        isInvitationHold(prepared) ? null : prepared.recipient.userId,
-        isInvitationHold(prepared) ? null : prepared.recipient.contactId,
+        isInvitationHold(prepared) || isListHold(prepared)
+          ? null
+          : prepared.recipient.userId,
+        isInvitationHold(prepared) || isListHold(prepared)
+          ? null
+          : prepared.recipient.contactId,
         prepared.digest.sha256,
         prepared.digest.sizeChars,
         idemKey,
@@ -485,7 +527,7 @@ export async function holdSend(
         sourceSenderId,
         LIMITS.openPendings,
         invitation ? invitation.inviteeHmac : null,
-        isInvitationHold(prepared)
+        isInvitationHold(prepared) || isListHold(prepared)
           ? null
           : (prepared.replyTo?.parentId ?? null),
         // The version of the held payload (plan 09-03, T-09-13): 1 brief or invitation, 2 reply,
@@ -498,9 +540,11 @@ export async function holdSend(
         !isInvitationHold(prepared) && prepared.options.readOnce ? 1 : 0,
         isInvitationHold(prepared) ? null : prepared.options.template,
         // The version a held new version replaces (plan 10-06); null for every other request.
-        isInvitationHold(prepared)
+        isInvitationHold(prepared) || isListHold(prepared)
           ? null
           : (prepared.version?.previousId ?? null),
+        // The list a held list send targets (plan 10-09); null for every other request.
+        isListHold(prepared) ? prepared.listId : null,
       );
     const [inserted] = await db.batch([
       insert,
@@ -681,8 +725,9 @@ export async function cancelPending(
 // the exact typed address: its sealed envelope is opened here, and only its address is kept.
 export interface OpenPending {
   id: string;
-  // « version » (plan 10-06): a held new version of a brief already sent.
-  kind: "contact" | "invitation" | "reply" | "skill" | "version";
+  // « version » (plan 10-06): a held new version of a brief already sent. « list » (plan 10-09): a
+  // held send to a send list, which has no recipient e-mail (the page titles it with the count).
+  kind: "contact" | "invitation" | "reply" | "skill" | "version" | "list";
   // The verified e-mail of a contact request; the typed address of a held invitation, or null when
   // its envelope cannot be opened (the row stays listed so that the person can still close it).
   recipientEmail: string | null;
@@ -691,6 +736,8 @@ export interface OpenPending {
   expiresAt: number;
   // The number of a held version once sent (kind « version » only).
   versionNo?: number;
+  // The members who would receive a held list send now (kind « list » only): a count, never a name.
+  memberCount?: number;
 }
 
 // The user's open requests, most recent first. Stale ones are closed (and purged) first, so the
@@ -707,7 +754,10 @@ export async function listOpenPendings(
       `SELECT p.id AS id, u."email" AS recipient_email, p.size_chars AS size_chars,
               p.created_at AS created_at, p.expires_at AS expires_at,
               p.invitee_hmac AS invitee_hmac, p.reply_to_id AS reply_to_id,
-              p.canon_v AS canon_v, p.supersedes_id AS supersedes_id,
+              p.canon_v AS canon_v, p.supersedes_id AS supersedes_id, p.list_id AS list_id,
+              (SELECT count(*) FROM send_list_member m
+                 JOIN contact c ON c.id = m.contact_id AND c.owner_id = p.user_id
+                WHERE m.list_id = p.list_id AND ${MUTUAL_ACTIVE}) AS member_count,
               (SELECT coalesce(MAX(t.version_no), 1) FROM message t
                 WHERE t.version_of = coalesce(vm.version_of, vm."id")
                   AND t.sender_id = p.user_id) AS version_top,
@@ -730,6 +780,8 @@ export async function listOpenPendings(
       reply_to_id: string | null;
       canon_v: number | null;
       supersedes_id: string | null;
+      list_id: string | null;
+      member_count: number;
       version_top: number | null;
       ciphertext: unknown;
       wrap_ref: string | null;
@@ -756,13 +808,15 @@ export async function listOpenPendings(
       kind:
         row.invitee_hmac !== null
           ? "invitation"
-          : row.canon_v === SKILL_CANON_VERSION
-            ? "skill"
-            : row.reply_to_id !== null
-              ? "reply"
-              : row.supersedes_id !== null
-                ? "version"
-                : "contact",
+          : row.list_id !== null
+            ? "list"
+            : row.canon_v === SKILL_CANON_VERSION
+              ? "skill"
+              : row.reply_to_id !== null
+                ? "reply"
+                : row.supersedes_id !== null
+                  ? "version"
+                  : "contact",
       recipientEmail,
       sizeChars: row.size_chars,
       createdAt: row.created_at,
@@ -770,6 +824,7 @@ export async function listOpenPendings(
       ...(row.supersedes_id === null || row.invitee_hmac !== null
         ? {}
         : { versionNo: (row.version_top ?? 1) + 1 }),
+      ...(row.list_id === null ? {} : { memberCount: row.member_count }),
     });
   }
   return rows;
@@ -970,6 +1025,25 @@ export type PendingView =
       decidedAt: number | null;
       // When the confirmed message left (its creation time), otherwise null.
       sentAt: number | null;
+      // Set for a held list send (plan 10-09): how many members got a message and how many did not
+      // (null while the result was never recorded). No member and no address is stored.
+      list: { sentCount: number | null; notSentCount: number | null } | null;
+    }
+  // An open held list send (plan 10-09): the owner's list (its name is the owner's own label, null if
+  // the list is gone), the content and its options; the members are resolved by the page, never
+  // stored. The sealed text is proven against its hash like any request's.
+  | {
+      kind: "list";
+      id: string;
+      listId: string;
+      listName: string | null;
+      sourceSenderEmail: string | null;
+      createdAt: number;
+      expiresAt: number;
+      sizeChars: number;
+      sha256: string;
+      content: MessageContent;
+      options: BriefOptions;
     }
   | {
       kind: "pending";
@@ -1054,6 +1128,10 @@ interface PendingViewRow {
   supersedes_id: string | null;
   previous_created_at: number | null;
   version_top: number | null;
+  list_id: string | null;
+  list_name: string | null;
+  sent_count: number | null;
+  not_sent_count: number | null;
 }
 
 // One prepared statement, the owner in the WHERE. An open request past its validity is reported
@@ -1081,10 +1159,13 @@ export async function getPendingView(
               ps."email" AS parent_sender_email, pm.created_at AS parent_received_at,
               p.read_once AS read_once, p.template AS template, p.supersedes_id AS supersedes_id,
               vm.created_at AS previous_created_at,
+              p.list_id AS list_id, sl."name" AS list_name,
+              p.sent_count AS sent_count, p.not_sent_count AS not_sent_count,
               (SELECT coalesce(MAX(t.version_no), 1) FROM message t
                 WHERE t.version_of = coalesce(vm.version_of, vm."id")
                   AND t.sender_id = p.user_id) AS version_top
          FROM pending_send p
+         LEFT JOIN send_list sl ON sl."id" = p.list_id AND sl.owner_id = p.user_id
          LEFT JOIN message vm ON vm."id" = p.supersedes_id AND vm.sender_id = p.user_id
          LEFT JOIN "user" r ON r."id" = p.recipient_id
          LEFT JOIN contact ct ON ct.id = p.recipient_contact_id AND ct.owner_id = p.user_id
@@ -1111,6 +1192,10 @@ export async function getPendingView(
     expiresAt: row.expires_at,
     decidedAt,
     sentAt: status === "confirmed" ? row.sent_at : null,
+    list:
+      row.list_id === null
+        ? null
+        : { sentCount: row.sent_count, notSentCount: row.not_sent_count },
   });
   if (row.status === "confirmed" || row.status === "refused") {
     return decided(row.status, row.decided_at);
@@ -1160,6 +1245,24 @@ export async function getPendingView(
       sizeChars: row.size_chars,
       sha256: row.content_sha256,
       brief: opened.content.brief,
+    };
+  }
+  if (row.list_id !== null) {
+    return {
+      kind: "list",
+      id: row.id,
+      listId: row.list_id,
+      listName: row.list_name,
+      sourceSenderEmail: row.source_email,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      sizeChars: row.size_chars,
+      sha256: row.content_sha256,
+      content: opened.content,
+      options: {
+        readOnce: row.read_once === 1,
+        template: isTemplateId(row.template) ? row.template : null,
+      },
     };
   }
   if (

@@ -29,6 +29,7 @@ import {
   type HeldRequest,
   type HoldCause,
   holdSend,
+  type ListHoldInput,
   logHoldRefusal,
   readTaint,
 } from "../core/policy/egress.ts";
@@ -80,7 +81,20 @@ export interface EgressReady {
   ring: Keyring;
 }
 
-export type EgressPrepare = { refusal: ToolStep } | { ready: EgressReady };
+// A send to a send list that is ready to be held (plan 10-09, decisions F6, G16): validated, the list
+// resolved, nothing written. It has no PreparedSend: no recipient exists until the human confirms, so
+// there is nothing to replay and nothing to commit from a model call.
+export interface ListEgressReady {
+  list: ListHoldInput;
+  ring: Keyring;
+  // The members who would receive it now: for the held answer only, never a name.
+  memberCount: number;
+}
+
+export type EgressPrepare =
+  | { refusal: ToolStep }
+  | { ready: EgressReady }
+  | { list: ListEgressReady };
 
 type ToolArgs<Schema extends z.ZodType | undefined> = Schema extends z.ZodType
   ? z.output<Schema>
@@ -149,6 +163,13 @@ export interface EgressToolDefinition<Schema extends z.ZodType | undefined>
   ) => Promise<CallToolResult>;
   // Not tainted and not always held: the send commits.
   commit: (ready: EgressReady, ctx: RelayToolContext) => Promise<ToolStep>;
+  // The answer to a held list send (plan 10-09): only a tool declared holdPolicy "always" has one, and
+  // only a tool that has one may return { list } from prepare.
+  heldList?: (
+    ready: ListEgressReady,
+    hold: HeldRequest,
+    ctx: RelayToolContext,
+  ) => Promise<CallToolResult>;
 }
 
 export type RelayToolDefinition<Schema extends z.ZodType | undefined> =
@@ -244,6 +265,49 @@ export function announceHeldSend(
 // send is held server-side and only the human, on the web, can release it; a tool declared
 // holdPolicy "always" is held on every call, tainted or not (quick task M1). A taint that cannot be
 // read fails closed: nothing is committed.
+// A list send is never replayed (a repeat lands on the identical open request by the dedupe index of
+// holdSend), never committed from a model call and always held, whatever the taint (decision F6): a
+// fan-out multiplies any exfiltration, so only the web confirmation, which shows every member's
+// verified address, can release it (G16). The taint is still read: a failure answers taint_failed and
+// nothing is held (fail closed, like every egress). A tool that returns a list without a heldList step
+// or without holdPolicy "always" answers its failure text, and nothing is held.
+async function runListEgress<Schema extends z.ZodType | undefined>(
+  def: EgressToolDefinition<Schema>,
+  ready: ListEgressReady,
+  ctx: RelayToolContext,
+): Promise<ToolStep> {
+  const { heldList } = def;
+  if (heldList === undefined || def.holdPolicy !== "always") {
+    def.onFailure?.();
+    return { result: failure(def.failureText), outcome: "failed" };
+  }
+  const now = Date.now();
+  let taint: Awaited<ReturnType<typeof readTaint>>;
+  try {
+    taint = await readTaint(ctx.env.DB, ready.list.senderId, now);
+  } catch {
+    def.onFailure?.();
+    return { result: failure(def.failureText), outcome: "taint_failed" };
+  }
+  const cause: HoldCause = taint.cause ?? "always";
+  const hold = await holdSend(
+    ctx.env.DB,
+    ready.ring,
+    ready.list,
+    taint.sourceSenderId,
+    now,
+  );
+  if (hold.kind === "refused") {
+    logHoldRefusal(hold);
+    return { result: failure(holdRefusalText(hold)), outcome: "limited" };
+  }
+  announceHeldSend(ctx, hold);
+  return {
+    result: await heldList(ready, { ...hold, cause }, ctx),
+    outcome: hold.existing ? "held_existing" : "held",
+  };
+}
+
 async function runEgress<Schema extends z.ZodType | undefined>(
   def: EgressToolDefinition<Schema>,
   args: ToolArgs<Schema>,
@@ -252,6 +316,9 @@ async function runEgress<Schema extends z.ZodType | undefined>(
   const step = await def.prepare(args, ctx);
   if ("refusal" in step) {
     return step.refusal;
+  }
+  if ("list" in step) {
+    return runListEgress(def, step.list, ctx);
   }
   const { ready } = step;
   if (ready.prepared.existing) {

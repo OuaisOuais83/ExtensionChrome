@@ -1015,6 +1015,9 @@ export async function confirmerGet(c: Ctx): Promise<Response> {
       return unreadable(c);
     case "decided":
       return decidedPage(c, view);
+    case "list":
+      // The list variant (plan 10-09, second half): not shown yet by this commit.
+      return notFound(c, id, user.email);
     case "pending":
     case "invitation":
       return renderPage(
@@ -1162,6 +1165,9 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
     return logged("content_mismatch", await unreadable(c));
   }
   const target = `/confirmer/${id}`;
+  if (view.kind === "list") {
+    return logged("not_found", await notFound(c, id, email));
+  }
   if (view.kind === "invitation") {
     return confirmInvitation(c, { id, view, userId, email, ring, target });
   }

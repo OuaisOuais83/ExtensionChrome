@@ -33,6 +33,10 @@
 --      pattern of 0010, 0014 and 0016. The rebuild is replayed on a populated scratch copy in
 --      phase10-interfaces.test.ts to prove rows, indexes, foreign keys and STRICT survive.
 --
+-- Plan 10-09 (W4) adds two columns to the rebuilt table before it ever reaches production (0017 is
+-- local until the phase ships): sent_count and not_sent_count, the counts of a confirmed list send, so
+-- that the reloaded result can say how many members received nothing without keeping any member.
+--
 -- No notification kind is added (G35), so notification is not rebuilt.
 
 PRAGMA defer_foreign_keys = true;
@@ -119,6 +123,10 @@ CREATE TABLE pending_send_v2 (
     CHECK (supersedes_id IS NULL OR (length(supersedes_id) = 26 AND substr(supersedes_id, 1, 4) = 'msg_')),
   read_once INTEGER NOT NULL DEFAULT 0 CHECK (read_once IN (0, 1)),
   template TEXT CHECK (template IS NULL OR template IN ('passation', 'freelance', 'integration')),
+  -- The outcome of a confirmed list send (plan 10-09, W4): how many members got a message and how many
+  -- did not. Counts only: no member, no address, no list name. NULL until the fan-out has ended.
+  sent_count INTEGER CHECK (sent_count IS NULL OR sent_count >= 0),
+  not_sent_count INTEGER CHECK (not_sent_count IS NULL OR not_sent_count >= 0),
   CHECK (((recipient_id IS NOT NULL) + (invitee_hmac IS NOT NULL) + (list_id IS NOT NULL)) = 1),
   CHECK ((recipient_id IS NULL) = (recipient_contact_id IS NULL))
 ) STRICT;

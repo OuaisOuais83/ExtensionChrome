@@ -1043,3 +1043,52 @@ export const VERSION_CONFLICT_TEXT =
 
 export const VERSION_FAILED_TEXT =
   "L'envoi de la version a échoué de notre côté : rien n'a été envoyé.";
+
+// The answers of send_to_list (plan 10-09, 10-UI-SPEC « Model-facing text »). Server-authored facts
+// only: the count of members, the web link and the time, never a member's address or name and never
+// the name of the list (decision F5, threats T-10-40 and T-10-45). ASCII spaces, no markdown, no
+// imperative, plain URLs. Every list send is held, so there is no receipt: the held answer and the
+// refusals are all the tool says.
+export const LIST_HOLD_REASON_LINE =
+  "Raison : chaque envoi à une liste est confirmé par l'utilisateur sur une page web avant de partir.";
+
+export interface ListHeldInput {
+  memberCount: number;
+  // PUBLIC_BASE_URL without a trailing slash.
+  base: string;
+  pendingId: string;
+  expiresAtHHMM: string;
+  // fmtDuration of the taint window, computed by the caller (the reason of a hold after a read).
+  taintWindow: string;
+  // An identical request was already open.
+  existing?: boolean;
+  // Why the send was held: "skill" and "read" word the reason after the taint, "always" (or none)
+  // is the reason of every list send.
+  cause?: "read" | "skill" | "always";
+}
+
+// The held-list answer. Not an error; the first words say that nothing was sent.
+export function listHeldLines(input: ListHeldInput): string[] {
+  const members = input.memberCount === 1 ? "membre" : "membres";
+  const reason =
+    input.cause === "skill"
+      ? SKILL_HOLD_REASON_LINE
+      : input.cause === "read"
+        ? `Raison : un message reçu a été lu dans les dernières ${input.taintWindow}. Après une lecture, chaque envoi est confirmé par l'utilisateur sur une page web.`
+        : LIST_HOLD_REASON_LINE;
+  return [
+    `Envoi à une liste de ${input.memberCount} ${members} en attente de confirmation. Rien n'est parti.`,
+    ...(input.existing ? ["Une demande identique était déjà ouverte."] : []),
+    reason,
+    `Confirmation sur la page ${input.base}/confirmer/${input.pendingId} avant ${input.expiresAtHHMM} UTC.`,
+  ];
+}
+
+// One sentence for a list that is unknown, another person's, or without a member who could receive
+// the brief: it names no list and says nothing of which case it is.
+export function listUnusableText(base: string): string {
+  return `Aucune liste de ce nom n'est utilisable : rien n'a été envoyé. Les listes se gèrent sur la page ${base}/listes.`;
+}
+
+export const SEND_TO_LIST_FAILED_TEXT =
+  "L'envoi à la liste a échoué de notre côté : rien n'a été envoyé.";

@@ -542,6 +542,120 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Envoyer un brief à une liste"
+    },
+    "description": "Envoie un brief à chacun des membres d'une liste d'envoi de l'utilisateur, désignée par son nom : un message séparé par membre. Chaque envoi à une liste attend la confirmation de l'utilisateur sur une page web, qui montre les destinataires.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "actions": {
+          "description": "Actions à suivre, une par élément, 10 au plus, 300 caractères chacune. Le destinataire peut les cocher sur le site et choisit seul s'il partage l'avancement.",
+          "items": {
+            "maxLength": 600,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "constraints": {
+          "maxLength": 6000,
+          "type": "string"
+        },
+        "context": {
+          "maxLength": 24000,
+          "type": "string"
+        },
+        "decisions": {
+          "maxLength": 8000,
+          "type": "string"
+        },
+        "list": {
+          "description": "Nom de la liste d'envoi de l'utilisateur, tel qu'il l'a écrit.",
+          "maxLength": 60,
+          "minLength": 2,
+          "type": "string"
+        },
+        "objective": {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        "open_questions": {
+          "maxLength": 6000,
+          "type": "string"
+        },
+        "read_once": {
+          "description": "Brief à lecture unique : son texte est effacé après la première lecture par le destinataire, sur le site ou par son Claude. L'expéditeur ne peut pas le relire.",
+          "type": "boolean"
+        },
+        "template": {
+          "description": "Identifiant d'un modèle de brief : passation, freelance ou integration. Les rubriques du modèle doivent ouvrir une ligne de chaque champ.",
+          "enum": ["passation", "freelance", "integration"],
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 240,
+          "type": "string"
+        }
+      },
+      "required": [
+        "list",
+        "title",
+        "objective",
+        "context",
+        "decisions",
+        "constraints",
+        "open_questions"
+      ],
+      "type": "object"
+    },
+    "name": "send_to_list",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirmationUrl": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "memberCount": {
+          "type": "number"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "sizeChars": {
+          "type": "number"
+        },
+        "status": {
+          "const": "pending",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "memberCount",
+        "sizeChars",
+        "sizeBytes",
+        "sha256",
+        "confirmationUrl",
+        "expiresAt"
+      ],
+      "type": "object"
+    },
+    "title": "Envoyer un brief à une liste"
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,

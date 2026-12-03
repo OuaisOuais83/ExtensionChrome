@@ -23,6 +23,13 @@ const COPY = {
   skillTag: "Skill",
   // A held new version of a brief (plan 10-06, UI-SPEC D166): the same plain tag, with its number.
   versionTag: (n: number) => `Version ${n}`,
+  // A held send to a send list (plan 10-09, UI-SPEC D166): the same plain tag, and the title is the
+  // count of members (never the list name, never an address).
+  listTag: "Liste",
+  listTitle: (n: number) =>
+    `Liste (${fmtInt(n)} ${plural(n, "membre", "membres")})`,
+  listFor: (n: number) =>
+    `vers une liste de ${fmtInt(n)} ${plural(n, "membre", "membres")}`,
   preparedOn: "Préparé le",
   validUntil: "Valable jusqu'au",
   action: "Examiner l'envoi",
@@ -60,9 +67,12 @@ function isFlashKey(value: string | undefined): value is FlashKey {
 
 // The plain tag after the status tag: the kind of a held request that is not a plain brief.
 function kindTag(row: {
-  kind: "contact" | "invitation" | "reply" | "skill" | "version";
+  kind: "contact" | "invitation" | "reply" | "skill" | "version" | "list";
   versionNo?: number;
 }): string | null {
+  if (row.kind === "list") {
+    return COPY.listTag;
+  }
   if (row.kind === "skill") {
     return COPY.skillTag;
   }
@@ -73,6 +83,29 @@ function kindTag(row: {
     return COPY.versionTag(row.versionNo ?? 2);
   }
   return null;
+}
+
+// The title of a row: the verified e-mail of a contact request, the count of members of a list, the
+// typed address of a held invitation.
+function rowTitle(row: {
+  kind: string;
+  recipientEmail: string | null;
+  memberCount?: number;
+}): string {
+  if (row.kind === "list") {
+    return COPY.listTitle(row.memberCount ?? 0);
+  }
+  return row.recipientEmail ?? COPY.invitationUnreadable;
+}
+
+function rowFor(row: {
+  kind: string;
+  recipientEmail: string | null;
+  memberCount?: number;
+}): string {
+  return row.kind === "list"
+    ? COPY.listFor(row.memberCount ?? 0)
+    : `vers ${rowTitle(row)}`;
 }
 
 function characters(count: number): string {
@@ -119,7 +152,7 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
               {rows.map((row) => (
                 <ListRow
                   headingLevel={2}
-                  title={row.recipientEmail ?? COPY.invitationUnreadable}
+                  title={rowTitle(row)}
                   tag={
                     kindTag(row) !== null ? (
                       <div>
@@ -152,10 +185,7 @@ export async function envoisEnAttenteGet(c: Ctx): Promise<Response> {
                   action={
                     <Button variant="secondary" href={`/confirmer/${row.id}`}>
                       {COPY.action}
-                      <span class="sr-only">
-                        {" "}
-                        vers {row.recipientEmail ?? COPY.invitationUnreadable}
-                      </span>
+                      <span class="sr-only"> {rowFor(row)}</span>
                     </Button>
                   }
                 />

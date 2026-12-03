@@ -839,6 +839,17 @@ describe("migration 0017_brief_comfort: the rebuilt pending_send", () => {
     expect(columns.get("recipient_id")?.notnull).toBe(0);
     expect(columns.get("recipient_contact_id")?.notnull).toBe(0);
     expect(columns.get("invitee_hmac")?.notnull).toBe(0);
+    // Plan 10-09 (W4): the counts of a confirmed list send, nullable, never negative.
+    for (const name of ["sent_count", "not_sent_count"]) {
+      expect(columns.get(name), name).toEqual({
+        type: "INTEGER",
+        notnull: 0,
+        dflt: null,
+      });
+      expect(
+        sql.includes(`${name} INTEGER CHECK (${name} IS NULL OR ${name} >= 0)`),
+      ).toBe(true);
+    }
   });
 
   it("has the four indexes under their names and the foreign keys of 0014", async () => {
