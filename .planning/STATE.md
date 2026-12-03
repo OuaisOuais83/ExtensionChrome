@@ -6,10 +6,10 @@ current_phase: 11
 current_phase_name: Autres IA
 status: verifying
 stopped_at: Completed 11-07-PLAN.md
-last_updated: "2026-12-03T07:36:28.410Z"
+last_updated: "2026-12-03T08:19:31.189Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 11 execution started
-state_head: 994be2d4120babb34e33b1670a2b2ea48e90b7da
+state_head: 8c9fe2c75b8ec604e5a7a2f6e0f2600a4a068835
 progress:
   total_phases: 11
   completed_phases: 0
@@ -186,6 +186,7 @@ Recent decisions affecting current work:
 - [Phase 11]: Quick p11r F2: Le Chat seulement pour l'hôte exact chat.mistral.ai (tout chemin https, sans identifiants, port ni fragment) ; la règle de suffixe *.mistral.ai est retirée ; chemin réel = vérification du propriétaire G29.
 - [Phase 11]: Quick p11r F3: tout accès stocke désormais assistant dans ses métadonnées, Claude compris (tracer.flow.test.ts admet la clé). Accès hébergé sans type : Claude seulement si le domaine stocké est exactement claude.ai ou claude.com, sinon « Accès antérieur, destination non vérifiée » ; les mots vus par le modèle restent ceux de Claude.
 - [Phase 11]: Quick p11r F4: le rafraîchissement lit authorizedAt avec un schéma tolérant (GrantAgeSchema) ; révocation seulement sur preuve d'âge ; props illisibles = 503 temporarily_unavailable sans révocation (issue refused_unreadable_props). Ne jamais revenir sous 994be2d (WINDOWS #124).
+- [Phase quick]: Quick no-transform : toute réponse text/html des deux hôtes (app et apex) porte no-transform dans Cache-Control (« no-store, no-transform », « no-cache, no-transform »), ajouté une seule fois à la sortie du Worker (src/no-transform.ts, appelé par src/index.ts) pour empêcher le bord Cloudflare d'injecter la balise Web Analytics tierce (rum=off, source non identifiée). L'orchestrateur a aussi désactivé le réglage email_obfuscation de la zone (il réécrirait les adresses e-mail en un script bloqué). JSON, assets, MCP, OAuth, .zip et .md inchangés. Le smoke public exige no-transform sur une page app et sur l'apex.
 
 ### Pending Todos
 
