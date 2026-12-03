@@ -36,8 +36,9 @@ export const GrantMetadataSchema = z.strictObject({
   client: z.string().min(1).max(CLIENT_NAME_MAX),
   domain: z.string().min(1).max(253).optional(),
   surface: z.enum(["hosted", "local"]),
-  // Phase 11 (G3): same optional label as the props. Absent = written before phase 11 (the page
-  // falls back to the two surface lines of today).
+  // Phase 11 (G3): same optional label as the props, written for every kind (Claude's included
+  // since the phase-11 review, F3). Absent = written before phase 11: a local grant keeps today's
+  // line, a hosted one reads as Claude only from a Claude domain (src/oauth/grants.ts).
   assistant: z.enum(ASSISTANT_KINDS).optional(),
 });
 

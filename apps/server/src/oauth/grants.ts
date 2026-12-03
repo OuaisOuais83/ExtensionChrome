@@ -203,15 +203,34 @@ export interface ConnectedClaude {
   // name is declared by the client and never verified, whatever kind its redirect URI gives
   // (phase-11 review F1). The page says so on the row.
   declaredName: boolean;
-  // The assistant the grant was given to (phase 11, G3). The metadata of a Claude grant never
-  // stores the kind, so a hosted grant without one reads as « claude »; a local grant without
-  // one was written before phase 11 (new local grants store « local ») and keeps today's line
-  // (null). The name only labels the row, it decides nothing.
-  assistant: AssistantKind | null;
+  // The assistant the grant was given to (phase 11, G3). From the phase-11 review (F3) on, every
+  // grant stores its kind, Claude's included. A grant without one was written before phase 11:
+  // a local one keeps today's line (null); a hosted one reads as « claude » only when its stored
+  // domain (the CIMD host) is exactly claude.ai or claude.com, else « legacy-unverified » (its
+  // destination was never recorded). The name only labels the row, it decides nothing; the
+  // model-facing words of a grant without a kind stay Claude's (props, src/mcp/handler.ts).
+  assistant: AssistantKind | "legacy-unverified" | null;
   // Epoch milliseconds from the D1 mirror.
   createdAt: number;
   // Last token refresh; null when the Claude never refreshed since the connection.
   lastSeenAt: number | null;
+}
+
+// The CIMD hosts of Claude's client metadata document. Exact strings: the stored domain is the
+// hostname the library verified, so a look-alike never matches.
+const CLAUDE_DOMAINS: ReadonlySet<string> = new Set([
+  "claude.ai",
+  "claude.com",
+]);
+
+// A hosted grant written before phase 11 stored no kind and no redirect URI: only a domain of
+// Claude proves it was a Claude grant (phase-11 review F3).
+function legacyHostedKind(
+  domain: string | undefined,
+): "claude" | "legacy-unverified" {
+  return domain !== undefined && CLAUDE_DOMAINS.has(domain)
+    ? "claude"
+    : "legacy-unverified";
 }
 
 interface MirrorRow {
@@ -259,14 +278,17 @@ async function activeClaudes(
     }
     const label = GrantMetadataSchema.safeParse(grant.metadata);
     const surface = label.success ? label.data.surface : "hosted";
+    const stored = label.success ? label.data.assistant : undefined;
     claudes.push({
       grantId: grant.id,
       client: label.success ? label.data.client : "Application",
       surface,
       declaredName: !grant.clientId.startsWith("https://"),
       assistant:
-        (label.success ? label.data.assistant : undefined) ??
-        (surface === "hosted" ? "claude" : null),
+        stored ??
+        (surface === "local"
+          ? null
+          : legacyHostedKind(label.success ? label.data.domain : undefined)),
       createdAt: row.created_at,
       lastSeenAt: row.last_seen_at === row.created_at ? null : row.last_seen_at,
     });

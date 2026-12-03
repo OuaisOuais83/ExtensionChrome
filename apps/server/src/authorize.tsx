@@ -427,17 +427,15 @@ export async function authorizePost(c: AuthorizeContext): Promise<Response> {
     // The same kind feeds the page copy, the grant metadata and the props (G1, G3): a label from
     // the full verified redirect URI, never a permission.
     const assistant = assistantOf(details);
-    // The metadata of a Claude grant stays byte-identical to what 58b2066 wrote (an absent kind
-    // reads as Claude's own words and surface lines, and tracer.flow.test.ts pins the metadata
-    // keys to v, client, domain, surface): only the other kinds add the key. The props always
-    // carry the kind.
-    const metadataKind = assistant === "claude" ? undefined : assistant;
+    // Every grant stores its kind in the metadata, Claude's included (phase-11 review F3): a
+    // hosted grant without one can then only be a grant written before phase 11, which the
+    // connected-assistants page no longer reads as Claude unless its domain is Claude's.
     // The user's earlier grants are kept: replacing them would sign out their other Claude
     // installations (research Pitfall 9).
     const { redirectTo } = await oauth.completeAuthorization({
       request: approved.request,
       userId: user.id,
-      metadata: grantMetadataFor(details, metadataKind),
+      metadata: grantMetadataFor(details, assistant),
       scope: approved.request.scope,
       props: AccountPropsSchema.parse({
         userId: user.id,

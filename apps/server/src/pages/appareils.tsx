@@ -55,6 +55,9 @@ const COPY = {
     other: "Autre assistant",
   },
   legacyLocal: "Claude Code, sur un ordinateur",
+  // A hosted grant written before phase 11 whose destination cannot be proved to be Claude
+  // (phase-11 review F3): neutral, and it says the destination is not verified.
+  legacyUnverified: "Accès antérieur, destination non vérifiée",
   // The name an application declares is never verified (same wording as the consent page): shown
   // on every DCR row whatever its kind, and on every « other » row (phase-11 review F1).
   declaredName: "Nom déclaré par l'application, non vérifié",
@@ -97,12 +100,17 @@ function Moment(props: { at: number; withTime: boolean }) {
   );
 }
 
-// The surface line of a row: from the stored kind, else today's line of a grant written before
-// phase 11 (a local one without a kind; a hosted one reads as Claude, see grants.ts).
+// The surface line of a row: from the stored kind, else the line of a grant written before
+// phase 11 (a local one without a kind keeps today's line; a hosted one reads as Claude only from
+// a Claude domain, else the neutral « non vérifiée » line, see grants.ts).
 function surfaceLine(claude: ConnectedClaude): string {
-  return claude.assistant === null
-    ? COPY.legacyLocal
-    : COPY.kindLines[claude.assistant];
+  if (claude.assistant === null) {
+    return COPY.legacyLocal;
+  }
+  if (claude.assistant === "legacy-unverified") {
+    return COPY.legacyUnverified;
+  }
+  return COPY.kindLines[claude.assistant];
 }
 
 function connectedLine(claude: ConnectedClaude) {
