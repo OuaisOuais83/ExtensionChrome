@@ -218,6 +218,9 @@ export interface ListedMessage {
   replyTo?: { parentId: string; parentCreatedAt: number | null } | null;
   // The message is a skill (plan 09-07): optional, like replyTo, so a brief row is the row of phase 8.
   isSkill?: boolean;
+  // The options of a brief (plan 10-04, G26): optional too, a plain brief row stays the phase-9 row.
+  template?: TemplateId | null;
+  actionCount?: number;
 }
 
 function stateText(row: ListedMessage): string {
@@ -296,12 +299,21 @@ export function listInboxText(input: {
         : ` ${replyReceivedSentence(row.replyTo)}`;
     // The mark closes the line, after « État : … », one space apart; nothing else of the row moves.
     const skill = row.isSkill === true ? ` ${SKILL_INBOX_SENTENCE}` : "";
+    // The option sentences close the row's facts, after the thread and the skill sentence and before
+    // the signalled one (plan 10-04): the label of a template is server text, the number a count.
+    const options =
+      (row.template === undefined || row.template === null
+        ? ""
+        : ` ${receiptTemplateLine(row.template)}`) +
+      (row.actionCount === undefined || row.actionCount < 1
+        ? ""
+        : ` ${containsActionsSentence(row.actionCount)}`);
     const signalled =
       row.remindedAt === null
         ? ""
         : ` ${alreadySignalledSentence(row.remindedAt)}`;
     lines.push(
-      `${index + 1}. Identifiant : ${row.id}. De : ${row.senderEmail} (adresse vérifiée).${nameSentence} Reçu le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${stateText(row)}.${thread}${skill}${signalled}`,
+      `${index + 1}. Identifiant : ${row.id}. De : ${row.senderEmail} (adresse vérifiée).${nameSentence} Reçu le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${stateText(row)}.${thread}${skill}${options}${signalled}`,
     );
   });
   if (input.rows.some((row) => row.state === "delivered")) {
@@ -872,6 +884,11 @@ export const RECEIPT_READ_ONCE_LINE =
 
 export function receiptTemplateLine(id: TemplateId): string {
   return `Modèle : ${BRIEF_TEMPLATES[id].label}.`;
+}
+
+// The list_inbox sentence of a brief that carries actions.
+export function containsActionsSentence(count: number): string {
+  return `Contient ${count} ${count === 1 ? "action" : "actions"} à suivre.`;
 }
 
 export function receiptActionsLine(count: number): string {

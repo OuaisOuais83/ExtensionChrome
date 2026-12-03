@@ -60,6 +60,7 @@ import {
 import { ThreadList } from "../ui/thread-list.tsx";
 import { keyringFromEnv } from "../vault/vault.ts";
 import { Moment, redirect, requireUser } from "./contacts.tsx";
+import { optionFactItems, ReadOnceDecisionAlert } from "./option-facts.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 
@@ -343,6 +344,10 @@ function DecisionPage(props: {
                     },
                   ]),
               { term: COPY.size, detail: characters(meta.sizeChars) },
+              ...optionFactItems(
+                { template: meta.template, actionCount: meta.actionCount },
+                "count",
+              ),
               {
                 term: COPY.readableUntil,
                 detail: <Moment at={meta.expiresAt} />,
@@ -350,6 +355,12 @@ function DecisionPage(props: {
             ]}
           />
         </Card>
+        {meta.readOnce ? (
+          <ReadOnceDecisionAlert
+            productName={productName}
+            senderEmail={meta.senderEmail}
+          />
+        ) : null}
         <p>{fr(COPY.noPreview)}</p>
         <section class="consequences">
           <h2>{COPY.consequences}</h2>
@@ -580,6 +591,11 @@ function ReadingPage(props: {
                     detail: <Moment at={meta.readAt} withTime />,
                   },
                 ]),
+            // D157: the template of the brief; the actions are a part of the block below.
+            ...optionFactItems(
+              { template: meta.template, actionCount: 0 },
+              "count",
+            ),
             {
               term: COPY.readableUntil,
               detail: <Moment at={meta.expiresAt} />,

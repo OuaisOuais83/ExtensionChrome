@@ -9,7 +9,7 @@
 // the handler only reports the ids it listed (ToolStep.signalled) and so stays read-only.
 
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
-import { SKILL_CANON_VERSION } from "@relay/shared";
+import { isTemplateId, SKILL_CANON_VERSION } from "@relay/shared";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
 import { markTainted } from "../../core/policy/egress.ts";
@@ -64,6 +64,10 @@ const RowSchema = z.strictObject({
   parent_created_at: z.number().int().positive().nullable(),
   // 3 for a skill (plan 09-07): only the kind reaches the text, as a fixed sentence.
   canon_v: z.number().int().positive(),
+  // The options of a brief (plan 10-04): the template identifier (mapped to its label, a value
+  // outside the three is ignored) and the number of actions; never the actions themselves.
+  template: z.string().nullable(),
+  action_count: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
 });
 
@@ -105,7 +109,7 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
     .prepare(
       `SELECT m."id" AS id, u."email" AS sender_email, u."name" AS sender_name,
               m.created_at, m.size_chars, m.state, m.reminded_at, m.reply_to_id,
-              p.created_at AS parent_created_at, m.canon_v, COUNT(*) OVER () AS total
+              p.created_at AS parent_created_at, m.canon_v, m.template, m.action_count, COUNT(*) OVER () AS total
          FROM message m JOIN "user" u ON u."id" = m.sender_id
          LEFT JOIN message p ON p."id" = m.reply_to_id
                             AND p.sender_id = m.recipient_id AND p.recipient_id = m.sender_id
@@ -143,6 +147,8 @@ export async function listInboxStep(deps: ListInboxDeps): Promise<ToolStep> {
               parentCreatedAt: row.parent_created_at,
             },
       isSkill: row.canon_v === SKILL_CANON_VERSION,
+      template: isTemplateId(row.template) ? row.template : null,
+      actionCount: row.action_count,
     });
   }
   // The user's own switch: the listing says so on its first line. A preference that cannot be read

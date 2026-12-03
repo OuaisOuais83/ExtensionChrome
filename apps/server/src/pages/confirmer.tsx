@@ -79,6 +79,7 @@ import {
 } from "../ui/page.tsx";
 import { type Keyring, keyringFromEnv } from "../vault/vault.ts";
 import { Moment, redirect, requireUser } from "./contacts.tsx";
+import { optionFactItems } from "./option-facts.tsx";
 
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 type PendingDecision = NonNullable<LogEvent["pendingDecision"]>;
@@ -118,6 +119,12 @@ const COPY = {
     lead: (count: number) =>
       `Ce texte contient ${fmtInt(count)} ${plural(count, "caractère invisible", "caractères invisibles")}.`,
     body: "Certains peuvent changer le sens de lecture du texte. Ils sont signalés par des repères comme [U+202E] dans le texte ci-dessous. Le texte envoyé sera identique à l'original, sans ces repères.",
+  },
+  // D163 (plan 10-04): the read-once notice, before the send.
+  readOnce: {
+    lead: "Lecture unique.",
+    body: (product: string) =>
+      `Après sa première lecture, le texte sera effacé de ${product}. Vous ne pourrez pas le relire non plus.`,
   },
   textHeading: "Texte qui serait envoyé",
   textLine:
@@ -599,6 +606,21 @@ function PendingPage(props: {
     0,
   );
   const size = isSkill ? octets(skillBytes) : characters(view.sizeChars);
+  // The options of a held brief (plan 10-04, D163): nothing for a reply, a skill or an invitation,
+  // and nothing for a brief without options, whose page stays the one of phase 9.
+  const options =
+    contact !== null && content.kind === "brief" ? contact.options : null;
+  const optionRows =
+    options === null
+      ? []
+      : optionFactItems(
+          {
+            template: options.template,
+            actionCount:
+              content.kind === "brief" ? (content.actions?.length ?? 0) : 0,
+          },
+          "bare",
+        );
   // A brief or invitation held for an installed skill that no read explains: the lead, the line above
   // the text and the « pourquoi » body name the skill, never a read that did not happen.
   const noRead =
@@ -733,9 +755,15 @@ function PendingPage(props: {
                       },
                     ]
                 : [{ term: COPY.size, detail: size }]),
+              ...optionRows,
             ]}
           />
         </Card>
+        {options?.readOnce ? (
+          <Alert kind="info" lead={fr(COPY.readOnce.lead)}>
+            {fr(COPY.readOnce.body(productName))}
+          </Alert>
+        ) : null}
         {invitation ? (
           <Alert kind="warn" lead={fr(COPY.invitation.warning.lead)}>
             {fr(COPY.invitation.warning.body)}
