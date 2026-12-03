@@ -452,6 +452,10 @@ describe("the bucket primitive", () => {
       pushSubscriptionsPerUser: 10,
       pushSubscribesPerHour: 10,
       pushTestsPerHour: 5,
+      // phase 10 (decisions G13, G30): send lists and version chains
+      listsPerUser: 20,
+      listMembers: 10,
+      versionsPerChain: 20,
     });
   });
 });

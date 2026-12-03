@@ -26,7 +26,7 @@ import {
   listOpenPendings,
   openPending,
 } from "../src/core/policy/egress.ts";
-import { LIMITS } from "../src/core/policy/limits.ts";
+import { CAP_NUMBER, LIMITS } from "../src/core/policy/limits.ts";
 import {
   commitSend,
   type PreparedSend,
@@ -1284,5 +1284,30 @@ describe("migration 0017_brief_comfort: the pending_send rebuild preserves a pop
         .bind(HEX32(314), owner.id, LS_ID(53), "5".repeat(64))
         .run(),
     ).rejects.toThrow();
+  });
+});
+
+describe("the caps of lists and versions (plan 10-02, decisions G13 and G30)", () => {
+  it("adds listsPerUser, listMembers and versionsPerChain and leaves the send caps alone", () => {
+    expect(LIMITS.listsPerUser).toBe(20);
+    expect(LIMITS.listMembers).toBe(10);
+    expect(LIMITS.versionsPerChain).toBe(20);
+    expect(LIMITS.sendsPerHour).toBe(10);
+    expect(LIMITS.sendsPerDay).toBe(30);
+    expect(LIMITS.sendsPerRecipientPerDay).toBe(10);
+  });
+
+  it("sizes a full list so that it can be confirmed in one day", () => {
+    expect(LIMITS.listMembers).toBe(LIMITS.distinctRecipientsPerDay);
+  });
+
+  it("states no send code for the new caps", () => {
+    expect(Object.keys(CAP_NUMBER).sort()).toEqual([
+      "limite_destinataire",
+      "limite_destinataires_jour",
+      "limite_en_attente_destinataire",
+      "limite_envois_heure",
+      "limite_envois_jour",
+    ]);
   });
 });
