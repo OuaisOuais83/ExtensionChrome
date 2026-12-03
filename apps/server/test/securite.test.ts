@@ -163,6 +163,20 @@ const BRIEF_COMFORT = [
   "Une réponse perdue ne peut pas être relue : si la page se ferme, si la connexion coupe ou si la conversation de votre Claude s'interrompt après la lecture, le texte est déjà effacé et personne ne peut le relire. Choisissez le moment de la lecture.",
 ];
 
+// The section « Avec ChatGPT ou Le Chat » (plan 11-07, decisions G14 and F12, UI-SPEC D178), exact
+// text after fr(): the protections live on the server and are the same for every assistant, the
+// assistant's own approval prompt is one more layer the person may weaken, what the assistant does
+// with a read brief is its editor's matter, and the two assistants that are not supported with the
+// reason in one sentence each. The link text is a separate node of the section.
+const OTHER_ASSISTANTS_TITLE = "Avec ChatGPT ou Le Chat";
+const OTHER_ASSISTANTS_LINK = "Guides des autres assistants";
+const OTHER_ASSISTANTS = [
+  `${env.PRODUCT_NAME} marche aussi avec ChatGPT (plans Business, Enterprise et Edu) et avec Le Chat de Mistral. Les règles de cette page sont appliquées par le serveur de ${env.PRODUCT_NAME} et sont les mêmes quel que soit l'assistant : vous acceptez chaque message ici avant qu'il soit lu, l'assistant le reçoit encadré comme contenu non vérifié, et après une lecture tout envoi attend votre confirmation sur ce site.`,
+  `Chaque assistant demande aussi votre accord avant d'utiliser un outil. C'est une protection de plus, que vous pouvez affaiblir dans ses réglages ; celles de ${env.PRODUCT_NAME} ne dépendent pas de ces réglages.`,
+  "Ce que l'assistant fait d'un brief après l'avoir lu (mémoire, autres connecteurs, conservation) relève d'OpenAI ou de Mistral AI, comme pour Claude il relève d'Anthropic.",
+  "Microsoft Copilot et Google Gemini ne sont pas pris en charge : le premier n'accepte un connecteur que par l'administrateur d'une organisation Microsoft 365, le second réserve ses applications personnalisées aux États-Unis et à l'anglais.",
+];
+
 // A text node as nodesOf reads it: the product name replaced.
 function masked(text: string): string {
   return text.replaceAll(env.PRODUCT_NAME, "{PRODUCT_NAME}");
@@ -182,6 +196,7 @@ const H2_SEQUENCE = [
   INVITATIONS_TITLE,
   SKILLS_TITLE,
   BRIEF_COMFORT_TITLE,
+  OTHER_ASSISTANTS_TITLE,
   "Où sont vos données",
   "Notifications du navigateur",
   "Qui sommes-nous",
@@ -322,11 +337,14 @@ describe.each(["/securite", "/security"])("GET %s", (path) => {
       INVITATIONS_TITLE,
       SKILLS_TITLE,
       BRIEF_COMFORT_TITLE,
+      OTHER_ASSISTANTS_TITLE,
+      OTHER_ASSISTANTS_LINK,
       ...CONSERVATION,
       ...SUIVI,
       ...INVITATIONS.map(flatten).map(masked),
       ...SKILLS.map(flatten).map(masked),
       ...BRIEF_COMFORT.map(flatten).map(masked),
+      ...OTHER_ASSISTANTS.map(flatten).map(masked),
     ]);
     const actual = nodesOf(html).filter(
       (node) =>
@@ -788,11 +806,14 @@ describe.each(["/securite", "/security"])(
         INVITATIONS_TITLE,
         SKILLS_TITLE,
         BRIEF_COMFORT_TITLE,
+        OTHER_ASSISTANTS_TITLE,
+        OTHER_ASSISTANTS_LINK,
         ...CONSERVATION,
         ...SUIVI,
         ...INVITATIONS.map(flatten).map(masked),
         ...SKILLS.map(flatten).map(masked),
         ...BRIEF_COMFORT.map(flatten).map(masked),
+        ...OTHER_ASSISTANTS.map(flatten).map(masked),
       ]);
       const actual = nodesOf(html).filter(
         (node) =>
@@ -822,7 +843,7 @@ describe.each(["/securite", "/security"])(
       const part = sectionsHtml(
         html,
         BRIEF_COMFORT_TITLE,
-        "Où sont vos données",
+        OTHER_ASSISTANTS_TITLE,
       );
       return {
         html,
@@ -833,7 +854,7 @@ describe.each(["/securite", "/security"])(
       };
     }
 
-    it("is an h2 with an id, right after « Skills reçues » and before « Où sont vos données »", async () => {
+    it("is an h2 with an id, right after « Skills reçues » and before « Avec ChatGPT ou Le Chat »", async () => {
       const { html } = await getPage(path);
       expect(html).toContain(
         `<h2 id="versions-listes-actions">${BRIEF_COMFORT_TITLE}</h2>`,
@@ -846,6 +867,9 @@ describe.each(["/securite", "/security"])(
         BRIEF_COMFORT_TITLE,
       );
       expect(titles[titles.indexOf(BRIEF_COMFORT_TITLE) + 1]).toBe(
+        OTHER_ASSISTANTS_TITLE,
+      );
+      expect(titles[titles.indexOf(OTHER_ASSISTANTS_TITLE) + 1]).toBe(
         "Où sont vos données",
       );
     });
@@ -933,6 +957,110 @@ describe.each(["/securite", "/security"])(
     it("keeps the header comment of the source up to date with phase 10, and writes no number of actions in it", () => {
       expect(securiteSource).toContain("Phase 10 delivers");
       expect(securiteSource).toContain("ACTION_LIMITS.items.max");
+    });
+  },
+);
+
+// The section « Avec ChatGPT ou Le Chat » (plan 11-07, decisions G14 and F12, UI-SPEC D178, threat
+// T-11-27): the protections that live on the server and hold for every assistant, the one the
+// assistant adds and the person may weaken, what is left to the assistant's editor, and the two
+// assistants not supported. Present tense only; no promise; no end-to-end wording.
+describe.each(["/securite", "/security"])(
+  "the other-assistants section on %s",
+  (path) => {
+    async function otherSection(): Promise<{
+      html: string;
+      part: string;
+      flat: string;
+      paragraphs: string[];
+    }> {
+      const { html } = await getPage(path);
+      const part = sectionsHtml(
+        html,
+        OTHER_ASSISTANTS_TITLE,
+        "Où sont vos données",
+      );
+      const flat = flatten(decodeEntities(part));
+      return {
+        html,
+        part,
+        flat,
+        paragraphs: [...flat.matchAll(/<p>(.*?)<\/p>/gs)].map(
+          (match) => match[1] ?? "",
+        ),
+      };
+    }
+
+    it("is an h2 with the id autres-assistants, after « Versions, listes, actions et lecture unique » and before « Où sont vos données »", async () => {
+      const { html } = await getPage(path);
+      expect(html).toContain(
+        `<h2 id="autres-assistants">${OTHER_ASSISTANTS_TITLE}</h2>`,
+      );
+      expect(html.split('id="autres-assistants"')).toHaveLength(2);
+      const order = [
+        '<h2 id="versions-listes-actions">',
+        '<h2 id="autres-assistants">',
+        "<h2>Où sont vos données</h2>",
+      ].map((heading) => html.indexOf(heading));
+      expect(order.every((index) => index > -1)).toBe(true);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+    });
+
+    it("carries the four paragraphs exact, then the link to the guides of the other assistants", async () => {
+      const { paragraphs, part } = await otherSection();
+      expect(paragraphs.slice(0, 4)).toEqual(OTHER_ASSISTANTS);
+      expect(paragraphs).toHaveLength(5);
+      expect(paragraphs[4]).toBe(
+        `<a href="/assistants">${OTHER_ASSISTANTS_LINK}</a>`,
+      );
+      expect(part.split('href="/assistants"')).toHaveLength(2);
+      // fr() ran: a no-break space before the colon.
+      const { text } = await getPage(path);
+      expect(text).toContain("l'assistant\u00a0: vous acceptez");
+    });
+
+    it("says the protections are the server's and the same for every assistant, and that the assistant's prompt is one more layer", async () => {
+      const { flat } = await otherSection();
+      expect(flat).toContain(
+        "Les règles de cette page sont appliquées par le serveur de",
+      );
+      expect(flat).toContain("sont les mêmes quel que soit l'assistant");
+      expect(flat).toContain(
+        "l'assistant le reçoit encadré comme contenu non vérifié, et après une lecture tout envoi attend votre confirmation sur ce site",
+      );
+      expect(flat).toContain(
+        "C'est une protection de plus, que vous pouvez affaiblir dans ses réglages",
+      );
+      expect(flat).toContain("ne dépendent pas de ces réglages");
+    });
+
+    it("leaves what the assistant does with a read brief to its editor and names the two assistants not supported with a reason each", async () => {
+      const { flat } = await otherSection();
+      expect(flat).toContain(
+        "relève d'OpenAI ou de Mistral AI, comme pour Claude il relève d'Anthropic",
+      );
+      expect(flat).toContain(
+        "Microsoft Copilot et Google Gemini ne sont pas pris en charge",
+      );
+      expect(flat).toContain("administrateur d'une organisation Microsoft 365");
+      expect(flat).toContain("aux États-Unis et à l'anglais");
+    });
+
+    it("never says end-to-end, never promises, never calls the assistants safe, and uses no future tense", async () => {
+      const { flat } = await otherSection();
+      expect(flat.length).toBeGreaterThan(900);
+      expect(flat).not.toMatch(FORBIDDEN_WORDING);
+      expect(flat).not.toMatch(
+        /inviolable|sans risque|infaillible|garanti|à l'abri|a été prévenu|annule|empêche|protégé contre/i,
+      );
+      expect(flat).not.toMatch(
+        /(?<![\p{L}])(sûre?s?|sécuris\p{L}*|inoffensi\p{L}*|protég\p{L}*)(?![\p{L}])/iu,
+      );
+      expect(flat).not.toMatch(/\bsera\b|\bseront\b/);
+    });
+
+    it("keeps the header comment of the source up to date with phase 11", () => {
+      expect(securiteSource).toContain("Phase 11 delivers");
     });
   },
 );

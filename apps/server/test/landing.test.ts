@@ -1014,6 +1014,12 @@ function faqOf(html: string): {
 
 const DAYS = MESSAGE_TTL_MS / (24 * 3600 * 1000);
 
+// The answer of the item added by plan 11-07 (UI-SPEC D179): plain text of the paragraph, the link
+// text last.
+const OTHER_ASSISTANTS_QUESTION =
+  "Mon contact utilise ChatGPT ou Le Chat : ça marche ?";
+const OTHER_ASSISTANTS_ANSWER = `Oui, avec ChatGPT Business, Enterprise ou Edu sur le web, et avec Le Chat de Mistral. Les protections sont les mêmes, car elles sont sur le serveur de ${PRODUCT}. Copilot et Gemini ne sont pas encore pris en charge. Voir les guides`;
+
 function faqExpected(variant: Variant): [string, string][] {
   return [
     [
@@ -1022,6 +1028,7 @@ function faqExpected(variant: Variant): [string, string][] {
         ? `${PRODUCT} s'ajoute à Claude comme connecteur personnalisé. ${FREE_PLAN_SENTENCE} Le guide d'installation indique comment l'ajouter selon votre situation.`
         : `${PRODUCT} s'ajoute à Claude comme connecteur personnalisé. Le guide d'installation indique comment l'ajouter selon votre situation.`,
     ],
+    [OTHER_ASSISTANTS_QUESTION, OTHER_ASSISTANTS_ANSWER],
     [
       "La personne doit-elle avoir un compte ?",
       variant.invitationsOpen
@@ -1052,7 +1059,7 @@ function faqExpected(variant: Variant): [string, string][] {
 }
 
 describe("the questions (D110, UI-SPEC P55 § 6)", () => {
-  it("is the fifth section, with seven closed disclosures named by h3 questions and a chevron", async () => {
+  it("is the fifth section, with eight closed disclosures named by h3 questions and a chevron", async () => {
     const html = await render();
     const faq = sectionsOf(html)[5] ?? "";
     expect(
@@ -1066,7 +1073,7 @@ describe("the questions (D110, UI-SPEC P55 § 6)", () => {
       ),
     ).toBe(true);
     const items = faqOf(html);
-    expect(items).toHaveLength(7);
+    expect(items).toHaveLength(8);
     for (const item of items) {
       expect(item.closed).toBe(true);
       // Plain text, or text whose hyphenated inversions sit in a no-wrap span (review fix 8).
@@ -1115,6 +1122,30 @@ describe("the questions (D110, UI-SPEC P55 § 6)", () => {
     expect(shown.includes("[À CONFIRMER")).toBe(false);
   });
 
+  it("adds the question about ChatGPT and Le Chat right after the subscription one, with its link built from the configured app base (D179)", async () => {
+    const items = faqOf(await render());
+    expect(items[0]?.question).toBe(fr("Quel abonnement Claude faut-il ?"));
+    expect(items[1]?.question).toBe(fr(OTHER_ASSISTANTS_QUESTION));
+    expect(items[1]?.answer).toBe(fr(OTHER_ASSISTANTS_ANSWER));
+    expect(
+      items[1]?.answerHtml.includes(
+        `<a href="${BASE}/assistants">Voir les guides</a>`,
+      ),
+    ).toBe(true);
+    expect(items[1]?.answerHtml.split("<a ")).toHaveLength(2);
+    // Built from the configured base, never hard-coded.
+    const other = await jsx(LandingPage, {
+      productName: PRODUCT,
+      publicBaseUrl: "https://app.example.test",
+      invitationsOpen: false,
+    }).toString();
+    expect(
+      faqOf(String(other))[1]?.answerHtml.includes(
+        '<a href="https://app.example.test/assistants">Voir les guides</a>',
+      ),
+    ).toBe(true);
+  });
+
   it("lets the real route follow the invitations flag of the environment", async () => {
     const app = new Hono<{ Bindings: Env }>().get("/", landingGet);
     const closed = await app.request(
@@ -1123,14 +1154,14 @@ describe("the questions (D110, UI-SPEC P55 § 6)", () => {
       { ...env, INVITATIONS_ENABLED: "false" },
     );
     const closedItems = faqOf(await closed.text());
-    expect(closedItems[1]?.answer.startsWith("Oui, pour l'instant")).toBe(true);
+    expect(closedItems[2]?.answer.startsWith("Oui, pour l'instant")).toBe(true);
     const open = await app.request(
       "/",
       { headers: { Accept: "text/html" } },
       { ...env, INVITATIONS_ENABLED: "true" },
     );
     const openItems = faqOf(await open.text());
-    expect(openItems[1]?.answer.startsWith("Non. Si elle n'a pas")).toBe(true);
+    expect(openItems[2]?.answer.startsWith("Non. Si elle n'a pas")).toBe(true);
   });
 
   // Review fix 8 (2026-12-02): at 375 px « reste-t-il » broke into « reste-t- / il ». Geist has no
@@ -1159,10 +1190,10 @@ describe("the questions (D110, UI-SPEC P55 § 6)", () => {
   it("states the lifetime from MESSAGE_TTL_MS and the price as a test phase without a figure", async () => {
     const items = faqOf(await render());
     expect(Number.isInteger(DAYS)).toBe(true);
-    expect(items[4]?.answer.startsWith(`${DAYS} jours après l'envoi`)).toBe(
+    expect(items[5]?.answer.startsWith(`${DAYS} jours après l'envoi`)).toBe(
       true,
     );
-    expect(items[5]?.answer).toBe(
+    expect(items[6]?.answer).toBe(
       "Pendant la phase de test, l'envoi n'est pas facturé.",
     );
   });
@@ -1305,14 +1336,14 @@ describe("the questions and the closing section rules (D97, UI-SPEC « Landing s
 
 // The rules that hold on the whole page, in every variant and on the real route.
 function checkPage(html: string): void {
-  // Outline: one h1, five h2, thirteen h3, no skipped level.
+  // Outline: one h1, five h2, fourteen h3, no skipped level.
   const levels = [...html.matchAll(/<h([1-6])[ >]/g)].map((match) =>
     Number(match[1]),
   );
   expect(levels.filter((level) => level === 1)).toHaveLength(1);
   expect(levels.filter((level) => level === 2)).toHaveLength(5);
-  expect(levels.filter((level) => level === 3)).toHaveLength(13);
-  expect(levels).toHaveLength(19);
+  expect(levels.filter((level) => level === 3)).toHaveLength(14);
+  expect(levels).toHaveLength(20);
   let previous = 0;
   for (const level of levels) {
     expect(level - previous).toBeLessThanOrEqual(1);
@@ -1336,6 +1367,7 @@ function checkPage(html: string): void {
     `${BASE}/connexion`,
     `${BASE}/connexion?next=/installer`,
     `${BASE}/installer`,
+    `${BASE}/assistants`,
     `${BASE}/securite`,
   ]);
   const hrefs = [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map(
