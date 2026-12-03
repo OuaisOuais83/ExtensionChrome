@@ -24,8 +24,13 @@ import {
   countRows,
   insertContactPair,
 } from "./helpers/phase3.ts";
-import { pendingRows } from "./helpers/phase4.ts";
+import { acceptedMessage, pendingRows } from "./helpers/phase4.ts";
+import { recallOnWeb } from "./helpers/phase5.ts";
+import { sentReply } from "./helpers/phase8.ts";
+import { commitSkill } from "./helpers/phase9.ts";
 import {
+  committedBrief,
+  committedVersion,
   heldBrief,
   listOf,
   plainBrief,
@@ -645,5 +650,377 @@ describe("POST /briefs/nouveau: the refusals", () => {
     expect(html).toContain('href="/envois-en-attente"');
     expect(await pendingRows(duo.id)).toHaveLength(LIMITS.openPendings);
     expect(capture.text()).not.toContain("plafond-x");
+  });
+});
+
+function accept(b: ClaudeAccount, id: string) {
+  return post(`/messages/${id}/accepter`, {}, { cookie: b.cookie });
+}
+
+// The fields of the form that hold exactly what a brief and its actions say.
+function sameAs(
+  brief: ReturnType<typeof plainBrief>,
+  actions: readonly string[],
+  extra: Record<string, string> = {},
+): Record<string, string> {
+  return {
+    title: brief.title,
+    objective: brief.objective,
+    context: brief.context,
+    decisions: brief.decisions,
+    constraints: brief.constraints,
+    openQuestions: brief.openQuestions,
+    actions: actions.join("\n"),
+    ...extra,
+  };
+}
+
+describe("the composer of a new version", () => {
+  let lea: ClaudeAccount;
+  let paul: ClaudeAccount;
+  let open: { messageId: string };
+  const ACTIONS = ["Faire A", "Faire B"];
+  const SECRET = "SECRET-10-11-VERSION";
+
+  beforeAll(async () => {
+    lea = await accountWithClaude("p10-ver-a", "Léa Fondatrice");
+    paul = await accountWithClaude("p10-ver-b", "Paul Destinataire");
+    await insertContactPair(lea.id, paul.id);
+    open = await committedBrief(lea, paul, {
+      brief: plainBrief(SECRET),
+      actions: ACTIONS,
+    });
+    expect((await accept(paul, open.messageId)).status).toBeLessThan(400);
+  });
+
+  it("prefills the fields and the actions from the sender's text, shows the destination as a fact, offers no read once", async () => {
+    const shown = await page(
+      `/briefs/nouveau?version_de=${open.messageId}`,
+      lea.cookie,
+    );
+    expect(shown.response.status).toBe(200);
+    expect(h1Of(shown.html)).toBe("Nouvelle version d'un brief");
+    const text = strip(shown.html);
+    expect(text).toContain("Destinataire");
+    expect(text).toContain(paul.email);
+    expect(shown.html).toMatch(
+      new RegExp(`name="version_de"[^>]*value="${open.messageId}"`),
+    );
+    expect(shown.html).not.toContain('name="destinataire"');
+    expect(shown.html).not.toContain('name="read_once"');
+    expect(shown.html).not.toContain("Partir d&#39;un modèle");
+    const raw = decode(shown.html);
+    const brief = plainBrief(SECRET);
+    expect(raw).toContain(`value="${brief.title}"`);
+    expect(raw).toContain(`>${brief.objective}</textarea>`);
+    expect(raw).toContain(`>${brief.context}</textarea>`);
+    expect(raw).toContain(`>${ACTIONS.join("\n")}</textarea>`);
+    expect(shown.html.match(/class="btn btn--primary"/g)).toHaveLength(1);
+    expect(shown.html).not.toContain('name="modele"');
+  });
+
+  it("preselects the template of the previous brief, with its guidance", async () => {
+    const duo = await accountWithClaude("p10-ver-ta", "Léa Fondatrice");
+    const other = await accountWithClaude("p10-ver-tb", "Paul Destinataire");
+    await insertContactPair(duo.id, other.id);
+    const sent = await committedBrief(duo, other, {
+      brief: templatedBrief("passation", "t"),
+      options: { template: "passation" },
+    });
+    const shown = await page(
+      `/briefs/nouveau?version_de=${sent.messageId}`,
+      duo.cookie,
+    );
+    expect(shown.response.status).toBe(200);
+    expect(strip(shown.html)).toContain("Passation de dossier");
+    expect(shown.html).toMatch(/name="modele"[^>]*value="passation"/);
+    const guidance = BRIEF_TEMPLATES.passation.fields.objective.guidance;
+    expect(strip(shown.html)).toContain(decode(guidance ?? ""));
+  });
+
+  it("holds a changed version and redirects 303 to the confirmation of version 2, sending nothing", async () => {
+    const duo = await accountWithClaude("p10-ver-ca", "Léa Fondatrice");
+    const other = await accountWithClaude("p10-ver-cb", "Paul Destinataire");
+    await insertContactPair(duo.id, other.id);
+    const first = await committedBrief(duo, other, {
+      brief: plainBrief("v1"),
+      actions: ACTIONS,
+    });
+    const changed = {
+      ...plainBrief("v1"),
+      decisions: "Hébergement statique, finalement abandonné",
+    };
+    const capture = captureConsole();
+    let sent: Response;
+    try {
+      sent = await compose(
+        duo,
+        sameAs(changed, ["Faire A"], { version_de: first.messageId }),
+      );
+    } finally {
+      capture.restore();
+    }
+    expect(sent.status).toBe(303);
+    const location = sent.headers.get("Location") ?? "";
+    expect(location).toMatch(/^\/confirmer\/[0-9a-f]{32}$/);
+    const row = (await pendingRows(duo.id)).find((candidate) =>
+      location.endsWith(String(candidate.id)),
+    );
+    expect(row?.supersedes_id).toBe(first.messageId);
+    expect(row?.read_once).toBe(0);
+    expect(
+      await countRows("message", "version_of = ?1", [first.messageId]),
+    ).toBe(0);
+    expect(capture.text()).not.toContain("finalement abandonné");
+    const confirm = await page(location, duo.cookie);
+    expect(h1Of(confirm.html)).toBe("Confirmer cette nouvelle version ?");
+    expect(strip(confirm.html)).toContain("Ce qui change");
+    const done = await post(`${location}/envoyer`, {}, { cookie: duo.cookie });
+    expect(done.status).toBeLessThan(400);
+    const version = await env.DB.prepare(
+      "SELECT version_no, recipient_id FROM message WHERE version_of = ?1",
+    )
+      .bind(first.messageId)
+      .first<{ version_no: number; recipient_id: string }>();
+    expect(version).toEqual({ version_no: 2, recipient_id: other.id });
+  });
+
+  it("never reads read once from a version: a forged box changes nothing", async () => {
+    const duo = await accountWithClaude("p10-ver-fa", "Léa Fondatrice");
+    const other = await accountWithClaude("p10-ver-fb", "Paul Destinataire");
+    await insertContactPair(duo.id, other.id);
+    const first = await committedBrief(duo, other, { brief: plainBrief("f1") });
+    const sent = await compose(
+      duo,
+      sameAs({ ...plainBrief("f1"), constraints: "Livraison reportée" }, [], {
+        version_de: first.messageId,
+        read_once: "on",
+      }),
+    );
+    expect(sent.status).toBe(303);
+    const row = (await pendingRows(duo.id))[0];
+    expect(row?.read_once).toBe(0);
+  });
+
+  it("refuses an unchanged text with the sentence of the table, staying in version mode with the values kept", async () => {
+    const response = await compose(
+      lea,
+      sameAs(plainBrief(SECRET), ACTIONS, { version_de: open.messageId }),
+    );
+    expect(response.status).toBe(422);
+    const html = await response.text();
+    expect(h1Of(html)).toBe("Nouvelle version d'un brief");
+    expect(summaryOf(html)).toContain(
+      "Brief refusé : cette version est identique à la précédente.",
+    );
+    expect(decode(html)).toContain(
+      `>${plainBrief(SECRET).objective}</textarea>`,
+    );
+    expect(html).toContain('name="version_de"');
+    expect(await pendingRows(lea.id)).toHaveLength(0);
+  });
+
+  it("answers the 404 page, with nothing prefilled, for every message that cannot receive a version", async () => {
+    const duo = await accountWithClaude("p10-ver-na", "Léa Fondatrice");
+    const other = await accountWithClaude("p10-ver-nb", "Paul Destinataire");
+    await insertContactPair(duo.id, other.id);
+    const tag = "SECRET-10-11-N";
+    const once = await committedBrief(duo, other, {
+      brief: plainBrief(`${tag}-once`),
+      options: { readOnce: true },
+    });
+    const recalled = await committedBrief(duo, other, {
+      brief: plainBrief(`${tag}-recalled`),
+    });
+    expect((await recallOnWeb(duo, recalled.messageId)).status).toBeLessThan(
+      400,
+    );
+    const expired = await committedBrief(duo, other, {
+      brief: plainBrief(`${tag}-expired`),
+    });
+    await env.DB.prepare("UPDATE message SET expires_at = ?2 WHERE id = ?1")
+      .bind(expired.messageId, Date.now() - 1000)
+      .run();
+    const earlier = await committedBrief(duo, other, {
+      brief: plainBrief(`${tag}-earlier`),
+    });
+    // Messages waiting for an answer count against the sender: the recipient answers as it goes.
+    await accept(other, once.messageId);
+    await accept(other, earlier.messageId);
+    const later = await committedVersion(
+      duo,
+      earlier.messageId,
+      plainBrief(`${tag}-later`),
+    );
+    await accept(other, later.messageId);
+    const skill = await commitSkill(duo, other);
+    const parent = await acceptedMessage(other, duo);
+    const reply = await sentReply(duo, parent.id, `${tag}-reply`);
+    const received = parent.id;
+    const mine = await committedBrief(duo, other, {
+      brief: plainBrief(`${tag}-mine`),
+    });
+    await accept(other, mine.messageId);
+    const cases: [string, string, string][] = [
+      ["read once", once.messageId, duo.cookie],
+      ["recalled", recalled.messageId, duo.cookie],
+      ["expired", expired.messageId, duo.cookie],
+      [
+        "an earlier version with a newer one open",
+        earlier.messageId,
+        duo.cookie,
+      ],
+      ["a skill", skill.messageId, duo.cookie],
+      ["a reply", reply.messageId, duo.cookie],
+      ["a message received", received, duo.cookie],
+      ["the recipient of the brief", mine.messageId, other.cookie],
+      ["malformed", "msg_court", duo.cookie],
+      ["not an id", "n'importe quoi", duo.cookie],
+      ["unknown", `msg_${"A".repeat(22)}`, duo.cookie],
+    ];
+    for (const [label, id, cookie] of cases) {
+      const shown = await page(
+        `/briefs/nouveau?version_de=${encodeURIComponent(id)}`,
+        cookie,
+      );
+      expect(shown.response.status, label).toBe(404);
+      expect(shown.html, label).not.toContain(tag);
+      expect(shown.html, label).not.toContain('name="version_de"');
+    }
+    // The same through the POST: nothing is held.
+    const forged = await compose(
+      duo,
+      sameAs(plainBrief("p"), [], { version_de: once.messageId }),
+    );
+    expect(forged.status).toBe(404);
+    const open = (await pendingRows(duo.id)).filter(
+      (row) => row.status === "pending",
+    );
+    expect(open).toHaveLength(0);
+  });
+
+  it("says the brief can no longer receive a version when it closed after the page was shown, keeping the typed text", async () => {
+    const duo = await accountWithClaude("p10-ver-ra", "Léa Fondatrice");
+    const other = await accountWithClaude("p10-ver-rb", "Paul Destinataire");
+    await insertContactPair(duo.id, other.id);
+    const first = await committedBrief(duo, other, { brief: plainBrief("r1") });
+    const shown = await page(
+      `/briefs/nouveau?version_de=${first.messageId}`,
+      duo.cookie,
+    );
+    expect(shown.response.status).toBe(200);
+    expect((await recallOnWeb(duo, first.messageId)).status).toBeLessThan(400);
+    const response = await compose(
+      duo,
+      sameAs({ ...plainBrief("r1"), objective: "Nouvel objectif" }, [], {
+        version_de: first.messageId,
+      }),
+    );
+    expect(response.status).toBe(422);
+    const html = await response.text();
+    expect(summaryOf(html)).toContain(
+      "Brief refusé : ce brief ne peut plus recevoir de nouvelle version",
+    );
+    expect(decode(html)).toContain(">Nouvel objectif</textarea>");
+    expect(await pendingRows(duo.id)).toHaveLength(0);
+  });
+});
+
+describe("the entry links of the sender pages", () => {
+  const LINK =
+    '<a class="btn btn--link" href="/briefs/nouveau">Écrire un brief</a>';
+  let lea: ClaudeAccount;
+  let paul: ClaudeAccount;
+
+  beforeAll(async () => {
+    lea = await accountWithClaude("p10-lnk-a", "Léa Fondatrice");
+    paul = await accountWithClaude("p10-lnk-b", "Paul Destinataire");
+    await insertContactPair(lea.id, paul.id);
+  });
+
+  const versionLink = (id: string) =>
+    `<a class="btn btn--secondary" href="/briefs/nouveau?version_de=${id}">Envoyer une nouvelle version</a>`;
+
+  it("puts « Écrire un brief » once in the header of /envois, before the list, with or without messages", async () => {
+    const { html } = await page("/envois", lea.cookie);
+    expect(html.split(LINK)).toHaveLength(2);
+    const lonely = await accountWithClaude("p10-lnk-l", "Personne Seule");
+    expect(
+      (await page("/envois", lonely.cookie)).html.split(LINK),
+    ).toHaveLength(2);
+  });
+
+  it("offers « Envoyer une nouvelle version » on a delivered or accepted brief and on the latest version only", async () => {
+    const delivered = await committedBrief(lea, paul, {
+      brief: plainBrief("l1"),
+    });
+    const accepted = await committedBrief(lea, paul, {
+      brief: plainBrief("l2"),
+    });
+    await accept(paul, accepted.messageId);
+    for (const id of [delivered.messageId, accepted.messageId]) {
+      const { html } = await page(`/envois/${id}`, lea.cookie);
+      expect(html.split(versionLink(id)), id).toHaveLength(2);
+    }
+    // A version: offered on the latest, no more on the earlier one once a newer one is open.
+    const first = await committedBrief(lea, paul, { brief: plainBrief("l3") });
+    const second = await committedVersion(
+      lea,
+      first.messageId,
+      plainBrief("l3b"),
+    );
+    expect(
+      (await page(`/envois/${first.messageId}`, lea.cookie)).html,
+    ).not.toContain("Envoyer une nouvelle version");
+    expect(
+      (await page(`/envois/${second.messageId}`, lea.cookie)).html.split(
+        versionLink(second.messageId),
+      ),
+    ).toHaveLength(2);
+    // The text of the earlier version is erased once the newer one is accepted: still no button.
+    await accept(paul, second.messageId);
+    expect(
+      (await page(`/envois/${first.messageId}`, lea.cookie)).html,
+    ).not.toContain("Envoyer une nouvelle version");
+  });
+
+  it("offers nothing for a read-once brief, a reply, a skill, a recalled or an expired message", async () => {
+    const once = await committedBrief(lea, paul, {
+      brief: plainBrief("l4"),
+      options: { readOnce: true },
+    });
+    const recalled = await committedBrief(lea, paul, {
+      brief: plainBrief("l5"),
+    });
+    await recallOnWeb(lea, recalled.messageId);
+    const expired = await committedBrief(lea, paul, {
+      brief: plainBrief("l6"),
+    });
+    await env.DB.prepare("UPDATE message SET expires_at = ?2 WHERE id = ?1")
+      .bind(expired.messageId, Date.now() - 1000)
+      .run();
+    const skill = await commitSkill(lea, paul);
+    const parent = await acceptedMessage(paul, lea);
+    const reply = await sentReply(lea, parent.id, "Une réponse");
+    for (const id of [
+      once.messageId,
+      recalled.messageId,
+      expired.messageId,
+      skill.messageId,
+      reply.messageId,
+    ]) {
+      const shown = await page(`/envois/${id}`, lea.cookie);
+      expect(shown.response.status, id).toBe(200);
+      expect(shown.html, id).not.toContain("Envoyer une nouvelle version");
+      expect(shown.html, id).not.toContain("version_de");
+    }
+  });
+
+  it("shows the recipient no such button on the message page", async () => {
+    const sent = await committedBrief(lea, paul, { brief: plainBrief("l7") });
+    await accept(paul, sent.messageId);
+    const view = await page(`/messages/${sent.messageId}`, paul.cookie);
+    expect(view.html).not.toContain("version_de");
+    expect(view.html).not.toContain("Envoyer une nouvelle version");
   });
 });
