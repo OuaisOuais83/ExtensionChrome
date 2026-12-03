@@ -623,11 +623,8 @@ describe("confirm", () => {
     );
     // The count of the button is the number of items of the list (D168).
     expect(shown.text).toContain("Envoyer à 3 personnes");
-    const items =
-      /<ul class="member-list[^>]*>(.*?)<\/ul>|<ul[^>]*data-members[^>]*>(.*?)<\/ul>/s.exec(
-        shown.html,
-      );
-    const listHtml = items?.[1] ?? items?.[2] ?? "";
+    const listHtml =
+      /<ul[^>]*data-members[^>]*>(.*?)<\/ul>/s.exec(shown.html)?.[1] ?? "";
     expect((listHtml.match(/<li/g) ?? []).length).toBe(3);
     expect(shown.text).toContain("Annuler l'envoi");
     expect(shown.text).toContain("3 messages partent, un par membre");

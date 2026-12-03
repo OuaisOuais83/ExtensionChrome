@@ -72,6 +72,8 @@ const RowSchema = z
     // this earlier one's text. Only these two reach the text, as fixed sentences.
     versionNo: z.number().int().positive().nullable(),
     replaced: z.boolean(),
+    // Sent through a send list (plan 10-09): only the fixed sentence reaches the text.
+    viaList: z.boolean(),
   })
   .refine((row) => {
     switch (row.state) {

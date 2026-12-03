@@ -69,6 +69,9 @@ export interface SentRow {
   // did with this one; the text is gone (textErased).
   supersededAt: number | null;
   supersededByNo: number | null;
+  // The message was sent through a send list (plan 10-09): a fact of the sender's pages only. The list
+  // itself is never named: the row carries the id of the list send, which says nothing about it.
+  viaList: boolean;
 }
 
 interface SentDbRow {
@@ -95,6 +98,7 @@ interface SentDbRow {
   version_previous_id: string | null;
   superseded_at: number | null;
   superseded_by_no: number | null;
+  via_list: number;
 }
 
 // The contact row of the sender for the recipient, active only: an ended contact keeps its
@@ -104,6 +108,7 @@ const SENT_QUERY = `SELECT m."id" AS id, u."email" AS recipient_email, u."name" 
           m.size_chars, m.accepted_at, m.refused_at, m.read_at, m.recalled_at, m.expires_at,
           m.content_sha256, m.reply_to_id, p.created_at AS parent_created_at, m.canon_v,
           m.purged_at, m.read_once, m.version_no, m.superseded_at,
+          (m.list_send_id IS NOT NULL) AS via_list,
           ${previousVersionSelect("m", false)} AS version_previous_id,
           (SELECT s.version_no FROM message s
             WHERE m.superseded_at IS NOT NULL AND s.sender_id = m.sender_id
@@ -165,6 +170,7 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
     versionPreviousId: row.version_previous_id,
     supersededAt: row.superseded_at,
     supersededByNo: row.superseded_by_no,
+    viaList: row.via_list === 1,
   };
 }
 

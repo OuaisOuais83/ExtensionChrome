@@ -449,3 +449,113 @@ export async function admitAndCommit(
   }
   return { kind: "committed", result };
 }
+
+export type CapacityResult =
+  | { ok: true }
+  | { ok: false; code: CapCode; retryAt?: number };
+
+// A read-only estimate of whether the caps of one sender can admit one send to each of these
+// recipients now (plan 10-09, decision G17): the hour and day slots, the slot of each recipient, the
+// distinct recipients of the day and the messages that already wait for each recipient, in the order
+// admitSend checks them. It is NOT atomic with the commits that follow: a concurrent send can still take
+// the last slot, and it is the admission of each member (admitAndCommit) that decides, so a member can
+// still end « non envoyé (limite d'envoi) ». What it buys is that a list send that cannot be admitted
+// in full is refused as a whole before anything is claimed or sent (T-10-43).
+export async function sendCapacity(
+  db: D1Database,
+  senderId: string,
+  recipientIds: readonly string[],
+  now: number,
+): Promise<CapacityResult> {
+  const need = recipientIds.length;
+  if (need === 0) {
+    return { ok: true };
+  }
+  const dayStart = windowStart(now, "day");
+  const hourStart = windowStart(now, "hour");
+  const hourKey = `u:${senderId}:send:hour`;
+  const dayKey = `u:${senderId}:send:day`;
+  const recipientKeys = recipientIds.map((id) => `u:${senderId}:to:${id}:day`);
+  const dayKeys = [dayKey, ...recipientKeys];
+  const marks = (count: number, from: number): string =>
+    Array.from({ length: count }, (_, index) => `?${from + index}`).join(", ");
+  const [hour, days, fanout, waiting] = await db.batch<{
+    count?: number;
+    key?: string;
+    recipient?: string;
+    recipient_id?: string;
+    n?: number;
+  }>([
+    db
+      .prepare(
+        "SELECT count FROM rate_bucket WHERE key = ?1 AND window_start = ?2",
+      )
+      .bind(hourKey, hourStart),
+    db
+      .prepare(
+        `SELECT key, count FROM rate_bucket
+          WHERE window_start = ?1 AND key IN (${marks(dayKeys.length, 2)})`,
+      )
+      .bind(dayStart, ...dayKeys),
+    db
+      .prepare(
+        "SELECT recipient FROM send_fanout WHERE sender = ?1 AND day = ?2",
+      )
+      .bind(senderId, dayStart),
+    db
+      .prepare(
+        `SELECT recipient_id, count(*) AS n FROM message
+          WHERE sender_id = ?1 AND state = 'delivered' AND expires_at > ?2
+            AND recipient_id IN (${marks(need, 3)})
+          GROUP BY recipient_id`,
+      )
+      .bind(senderId, now, ...recipientIds),
+  ]);
+  const used = (hour?.results[0]?.count as number | undefined) ?? 0;
+  if (used + need > LIMITS.sendsPerHour) {
+    return {
+      ok: false,
+      code: "limite_envois_heure",
+      retryAt: nextWindowStart(now, "hour"),
+    };
+  }
+  const counts = new Map<string, number>();
+  for (const row of days?.results ?? []) {
+    counts.set(String(row.key), Number(row.count ?? 0));
+  }
+  if ((counts.get(dayKey) ?? 0) + need > LIMITS.sendsPerDay) {
+    return {
+      ok: false,
+      code: "limite_envois_jour",
+      retryAt: nextWindowStart(now, "day"),
+    };
+  }
+  if (
+    recipientKeys.some(
+      (key) => (counts.get(key) ?? 0) + 1 > LIMITS.sendsPerRecipientPerDay,
+    )
+  ) {
+    return {
+      ok: false,
+      code: "limite_destinataire",
+      retryAt: nextWindowStart(now, "day"),
+    };
+  }
+  const known = new Set((fanout?.results ?? []).map((row) => row.recipient));
+  const fresh = recipientIds.filter((id) => !known.has(id)).length;
+  if (known.size + fresh > LIMITS.distinctRecipientsPerDay) {
+    return {
+      ok: false,
+      code: "limite_destinataires_jour",
+      retryAt: nextWindowStart(now, "day"),
+    };
+  }
+  if (
+    (waiting?.results ?? []).some(
+      (row) => Number(row.n ?? 0) >= LIMITS.waitingPerRecipient,
+    )
+  ) {
+    return { ok: false, code: "limite_en_attente_destinataire" };
+  }
+  return { ok: true };
+}

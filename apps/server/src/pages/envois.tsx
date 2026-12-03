@@ -102,6 +102,11 @@ const COPY = {
   // A version of a brief (plan 10-07, UI-SPEC D152, D165): a plain tag after the state tag, the facts
   // of its page and the sentence of an earlier version whose text an accepted newer one erased.
   versionTag: (no: number) => `Version ${no}`,
+  // A message sent through a send list (plan 10-09, UI-SPEC D152, D165): a plain tag and a fact, never
+  // the name of the list.
+  listTag: "Liste",
+  listTerm: "Envoyé via une liste",
+  listFact: "Oui",
   replacedTag: "Remplacée",
   versionTerm: "Version",
   versionPrevious: "Version précédente",
@@ -578,7 +583,10 @@ function kindTag(row: SentRow): string {
   if (row.isSkill) {
     return COPY.skill.tag;
   }
-  return row.readOnce ? COPY.readOnceTag : COPY.replyTag;
+  if (row.readOnce) {
+    return COPY.readOnceTag;
+  }
+  return row.viaList ? COPY.listTag : COPY.replyTag;
 }
 
 function ListPage(props: {
@@ -651,6 +659,7 @@ function ListPage(props: {
                       row.replyToId === null &&
                       !row.isSkill &&
                       !row.readOnce &&
+                      !row.viaList &&
                       row.versionNo === null &&
                       row.supersededAt === null ? (
                         <StateTag state={row.state} />
@@ -842,6 +851,7 @@ function IdentityFacts(props: { row: SentRow }) {
             ),
           },
         ]),
+    ...(row.viaList ? [{ term: COPY.listTerm, detail: COPY.listFact }] : []),
     {
       term: copy.state,
       detail: (

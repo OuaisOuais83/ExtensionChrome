@@ -28,6 +28,12 @@ import {
   inviteKeys,
   isAcceptableAddress,
 } from "../core/invite/crypto.ts";
+import {
+  confirmListSend,
+  type ListConfirmResult,
+  listSendOutcomes,
+  type MemberStatus,
+} from "../core/list-send.ts";
 import { dispatchNotification } from "../core/notify.ts";
 import {
   cancelPending,
@@ -45,6 +51,11 @@ import {
 } from "../core/policy/limits.ts";
 import { dispatchArrivalPush } from "../core/push.ts";
 import { prepareReply } from "../core/reply.ts";
+import {
+  getListForOwner,
+  type ListMember,
+  membersDigest,
+} from "../core/send-list.ts";
 import { prepareSend } from "../core/send-message.ts";
 import { prepareSkill } from "../core/skill.ts";
 import {
@@ -90,6 +101,7 @@ type PendingDecision = NonNullable<LogEvent["pendingDecision"]>;
 type OpenView = Extract<PendingView, { kind: "pending" }>;
 type InvitationView = Extract<PendingView, { kind: "invitation" }>;
 type DecidedView = Extract<PendingView, { kind: "decided" }>;
+type ListOpenView = Extract<PendingView, { kind: "list" }>;
 
 // One static title for every variant: neither the recipient nor any text reaches <title>.
 const PAGE_TITLE = "Confirmer un envoi";
@@ -347,6 +359,58 @@ const COPY = {
       heading: "Ce brief ne peut plus partir",
       body: "Le brief que cette version remplace n'est plus disponible pour une nouvelle version (rappelé, refusé, expiré, ou remplacé par une version plus récente), ou ce destinataire n'est plus l'un de vos contacts. Rien n'est parti.",
       action: "Voir mes envois",
+    },
+  },
+  // The list variant (plan 10-09, UI-SPEC D161): a held send to a send list, with the verified address
+  // of each member who would receive it. Everything not listed here is the copy above.
+  list: {
+    heading: "Confirmer l'envoi à la liste ?",
+    lead: "Rien ne part tant que vous n'avez pas confirmé. Chaque membre reçoit son propre message et ne voit pas les autres.",
+    listFact: "Liste",
+    membersFact: "Membres qui le recevront",
+    membersHeading: "Qui le recevra",
+    noReceive: (k: number) =>
+      `${fmtInt(k)} ${plural(k, "membre", "membres")} de cette liste ${plural(k, "ne recevra", "ne recevront")} rien (contact terminé ou bloqué).`,
+    nobody:
+      "Aucun membre de cette liste ne peut recevoir ce brief pour le moment : vous pouvez annuler cet envoi.",
+    changed: {
+      lead: "La liste a changé depuis l'affichage de cette page.",
+      body: "Vérifiez les membres avant de confirmer.",
+    },
+    ifConfirm: (n: number) =>
+      n === 1
+        ? "Si vous confirmez : 1 message part, vers un seul membre, compté dans vos limites d'envoi."
+        : `Si vous confirmez : ${fmtInt(n)} messages partent, un par membre, chacun compté dans vos limites d'envoi.`,
+    decision: (size: string, n: number) =>
+      `Vous confirmez l'envoi de ce brief (${size}) à ${fmtInt(n)} ${plural(n, "personne", "personnes")}.`,
+    confirm: (n: number) =>
+      `Envoyer à ${fmtInt(n)} ${plural(n, "personne", "personnes")}`,
+    whyBody:
+      "Un envoi à une liste multiplie l'effet d'une erreur : chaque envoi à une liste attend votre confirmation sur cette page, qui montre qui le recevra. Aucun outil du service ne peut la donner à votre place.",
+    capSentence: (n: number) =>
+      `Vos limites d'envoi ne permettent pas d'envoyer à ${fmtInt(n)} ${plural(n, "personne", "personnes")} maintenant.`,
+    cannotLeave: {
+      heading: "Cet envoi ne peut plus partir",
+      body: "Aucun membre de cette liste ne peut recevoir ce brief, ou la liste n'existe plus. Rien n'est parti.",
+      action: "Voir mes listes",
+    },
+    result: {
+      heading: "Envoi à la liste terminé",
+      lead: "Chaque membre a reçu son propre message : personne ne voit les autres membres.",
+      status: {
+        sent: "envoyé",
+        already: "déjà envoyé",
+        limit: "non envoyé (limite d'envoi)",
+        ended: "non envoyé (contact terminé)",
+        failed: "non envoyé (erreur de notre côté)",
+      } satisfies Record<MemberStatus, string>,
+      notSent: (k: number) =>
+        `${fmtInt(k)} ${plural(k, "membre", "membres")} de cette liste ${plural(k, "n'a", "n'ont")} rien reçu de cet envoi.`,
+      reloaded:
+        "Après rechargement de cette page, seuls les membres qui ont reçu le message sont listés ; les autres sont comptés, sans plus de détail.",
+      notKept:
+        "Le détail des membres qui n'ont rien reçu n'a pas été conservé.",
+      action: "Voir vos envois",
     },
   },
   cannotLeave: {
@@ -989,6 +1053,258 @@ function PendingPage(props: {
   );
 }
 
+// 409: the list has no member who can receive the brief, or the list is gone. The request has been
+// closed and nothing left.
+function cannotLeaveList(c: Ctx): Promise<Response> {
+  const copy = COPY.list.cannotLeave;
+  return renderPage(
+    <PlainPage
+      productName={c.env.PRODUCT_NAME}
+      nav={SIGNED_IN}
+      heading={copy.heading}
+      action={{ label: copy.action, href: "/listes" }}
+    >
+      <p>{fr(copy.body)}</p>
+    </PlainPage>,
+    { status: 409 },
+  );
+}
+
+// The confirmation page of a held list send (D161): the members who would receive it, by their
+// verified addresses (plain text, one per item), the content in its box, one button whose count is the
+// number of items (D168). The members digest travels in a hidden field so that the confirmation can tell
+// that the members changed between this page and the click (T-10-41).
+function ListPage(props: {
+  productName: string;
+  view: ListOpenView;
+  viewerEmail: string;
+  action: string;
+  members: ListMember[];
+  digest: string;
+  refusal?: CapRefusal;
+  changed?: boolean;
+  notice?: InstallNotice;
+}) {
+  const { productName, view, viewerEmail, action, refusal, notice } = props;
+  const eligible = props.members.filter((member) => member.eligible);
+  const count = eligible.length;
+  const ended = props.members.length - count;
+  const parts = contentParts(view.content, {
+    brief: COPY.partLabels,
+    reply: REPLY_PART_LABEL,
+  });
+  const invisible = parts.reduce(
+    (total, part) => total + countInvisible(part.text),
+    0,
+  );
+  const size = characters(view.sizeChars);
+  const optionRows = optionFactItems(
+    {
+      template: view.options.template,
+      actionCount:
+        view.content.kind === "brief" ? (view.content.actions?.length ?? 0) : 0,
+    },
+    "bare",
+  );
+  return (
+    <Page title={PAGE_TITLE} productName={productName} shell="focus">
+      <div class="flow-page">
+        {refusal ? (
+          <Alert
+            kind="error"
+            id={CAP_ALERT_ID}
+            tabindex={-1}
+            autofocus
+            lead={fr(COPY.cap.lead)}
+          >
+            <p>{fr(refusal.sentence)}</p>
+            <p>{fr(refusal.closing)}</p>
+          </Alert>
+        ) : null}
+        {props.changed ? (
+          <Alert
+            kind="warn"
+            id={CAP_ALERT_ID}
+            tabindex={-1}
+            autofocus
+            lead={fr(COPY.list.changed.lead)}
+          >
+            {fr(COPY.list.changed.body)}
+          </Alert>
+        ) : null}
+        <h1>{fr(COPY.list.heading)}</h1>
+        <p>{fr(COPY.list.lead)}</p>
+        {notice === undefined ? null : (
+          <Alert kind="info">
+            <p>{fr(COPY.installed.notice)}</p>
+            {notice.toAuthor ? <p>{fr(COPY.installed.author)}</p> : null}
+            <p>
+              <a href="/skills">{COPY.installed.link}</a>
+            </p>
+          </Alert>
+        )}
+        <Card>
+          <DefinitionList
+            items={[
+              // The list name is the owner's own label: plain escaped text, on their page only.
+              ...(view.listName === null
+                ? []
+                : [{ term: COPY.list.listFact, detail: view.listName }]),
+              { term: COPY.list.membersFact, detail: fmtInt(count) },
+              {
+                term: COPY.preparedOn,
+                detail: <Moment at={view.createdAt} withTime />,
+              },
+              {
+                term: COPY.validUntil,
+                detail: <Moment at={view.expiresAt} withTime />,
+              },
+              { term: COPY.size, detail: size },
+              ...optionRows,
+            ]}
+          />
+        </Card>
+        <section class="flow-section">
+          <h2>{COPY.list.membersHeading}</h2>
+          {count === 0 ? (
+            <Alert kind="warn">{fr(COPY.list.nobody)}</Alert>
+          ) : (
+            <ul data-members="">
+              {eligible.map((member) => (
+                <li>{member.email}</li>
+              ))}
+            </ul>
+          )}
+          {ended === 0 ? null : <p>{fr(COPY.list.noReceive(ended))}</p>}
+        </section>
+        {view.options.readOnce ? (
+          <Alert kind="info" lead={fr(COPY.readOnce.lead)}>
+            {fr(COPY.readOnce.body(productName))}
+          </Alert>
+        ) : null}
+        {invisible === 0 ? null : (
+          <Alert kind="warn" lead={fr(COPY.invisible.lead(invisible))}>
+            {fr(COPY.invisible.body)}
+          </Alert>
+        )}
+        <section class="flow-section">
+          <h2>{COPY.textHeading}</h2>
+          <p>{fr(COPY.installed.textLine)}</p>
+          <UntrustedBlock author="self-claude" parts={parts} />
+        </section>
+        <Details summary={COPY.technical.summary}>
+          <CommandBlock
+            label={COPY.technical.label}
+            text={view.sha256}
+            hint={COPY.technical.hint}
+            copy={false}
+          />
+          <p>{fr(COPY.technical.sentence)}</p>
+        </Details>
+        <section class="consequences">
+          <h2>{COPY.consequencesHeading}</h2>
+          <ul class="scope-list">
+            {count === 0 ? null : <li>{fr(COPY.list.ifConfirm(count))}</li>}
+            <li>{fr(COPY.ifCancel)}</li>
+            <li>{fr(COPY.ifNothing(when(view.expiresAt)))}</li>
+          </ul>
+        </section>
+        {count === 0 ? null : (
+          <p class="verify">{fr(COPY.list.decision(size, count))}</p>
+        )}
+        <div class="actions actions--pair">
+          <form method="post" action={`${action}/annuler`}>
+            <Button variant="secondary">{COPY.cancel}</Button>
+          </form>
+          {count === 0 ? null : (
+            <form method="post" action={`${action}/envoyer`}>
+              <input type="hidden" name="members" value={props.digest} />
+              <Button variant="primary">{COPY.list.confirm(count)}</Button>
+            </form>
+          )}
+        </div>
+        <div class="account-line">
+          <p class="caption">{fr(COPY.account(viewerEmail))}</p>
+          <form method="post" action="/deconnexion">
+            <input type="hidden" name="next" value={action} />
+            <Button variant="link">{fr(COPY.switchAccount)}</Button>
+          </form>
+        </div>
+        <Details summary={COPY.why.summary}>
+          <p>{fr(COPY.list.whyBody)}</p>
+          <p>
+            <a href="/securite#limites">{COPY.why.link}</a>
+          </p>
+        </Details>
+        <p class="caption">{COPY.timezone}</p>
+      </div>
+    </Page>
+  );
+}
+
+// The result of a list send (D161): each member who received the message, or why one did not. Shown
+// right after the click, and again, reduced to the members who received it and the count of the others
+// (W4), when the page is reloaded.
+function ListResultPage(props: {
+  productName: string;
+  rows: { email: string; label: string }[];
+  notSent: number | null;
+  reloaded: boolean;
+}) {
+  const copy = COPY.list.result;
+  return (
+    <PlainPage
+      productName={props.productName}
+      nav={SIGNED_IN}
+      heading={copy.heading}
+      action={{ label: copy.action, href: "/envois" }}
+    >
+      <p>{fr(copy.lead)}</p>
+      {props.rows.length === 0 ? null : (
+        <ul data-members="">
+          {props.rows.map((row) => (
+            <li>
+              {row.email} : {row.label}
+            </li>
+          ))}
+        </ul>
+      )}
+      {props.reloaded ? (
+        props.notSent === null ? (
+          <p>{fr(copy.notKept)}</p>
+        ) : props.notSent > 0 ? (
+          <>
+            <p>{fr(copy.notSent(props.notSent))}</p>
+            <p class="caption">{fr(copy.reloaded)}</p>
+          </>
+        ) : null
+      ) : null}
+    </PlainPage>
+  );
+}
+
+// The decided view of a confirmed list send, reloadable: the members who received a message of this
+// send and the count of those who did not.
+async function listResultFromView(
+  c: Ctx,
+  id: string,
+  userId: string,
+  view: DecidedView,
+): Promise<Response> {
+  const received = await listSendOutcomes(c.env.DB, id, userId);
+  return renderPage(
+    <ListResultPage
+      productName={c.env.PRODUCT_NAME}
+      rows={received.map((row) => ({
+        email: row.email,
+        label: COPY.list.result.status.sent,
+      }))}
+      notSent={view.list?.notSentCount ?? null}
+      reloaded
+    />,
+  );
+}
+
 async function keyring(c: Ctx): Promise<Keyring | null> {
   return keyringFromEnv(c.env).catch(() => null);
 }
@@ -1014,10 +1330,28 @@ export async function confirmerGet(c: Ctx): Promise<Response> {
     case "unreadable":
       return unreadable(c);
     case "decided":
-      return decidedPage(c, view);
-    case "list":
-      // The list variant (plan 10-09, second half): not shown yet by this commit.
-      return notFound(c, id, user.email);
+      return view.status === "confirmed" && view.list !== null
+        ? listResultFromView(c, id, user.id, view)
+        : decidedPage(c, view);
+    case "list": {
+      const list = await getListForOwner(c.env.DB, user.id, view.listId);
+      const members = list?.members ?? [];
+      return renderPage(
+        <ListPage
+          productName={c.env.PRODUCT_NAME}
+          view={view}
+          viewerEmail={user.email}
+          action={path}
+          members={members}
+          digest={
+            await membersDigest(
+              members.filter((member) => member.eligible).map((m) => m.userId),
+            )
+          }
+          notice={await noticeOf(c, user.id, id)}
+        />,
+      );
+    }
     case "pending":
     case "invitation":
       return renderPage(
@@ -1166,7 +1500,7 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
   }
   const target = `/confirmer/${id}`;
   if (view.kind === "list") {
-    return logged("not_found", await notFound(c, id, email));
+    return confirmList(c, { id, view, userId, email, ring, target });
   }
   if (view.kind === "invitation") {
     return confirmInvitation(c, { id, view, userId, email, ring, target });
@@ -1277,6 +1611,141 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
     "recipient_invalid",
     await cannotLeave(c, view.content.kind, view.version !== null),
   );
+}
+
+// The confirmation of a held list send (plan 10-09, UI-SPEC D161, decision G17): the members are
+// resolved again and compared with the digest of the page, the caps are checked for every member, the
+// request is claimed, then one message per member leaves (core/list-send.ts). The answer to a send that
+// went through is the result page itself (200), never a redirect: it is the only place that says, member
+// by member, who received it and who did not.
+async function confirmList(
+  c: Ctx,
+  input: {
+    id: string;
+    view: ListOpenView;
+    userId: string;
+    email: string;
+    ring: Keyring;
+    target: string;
+  },
+): Promise<Response> {
+  const { id, view, userId, email, ring, target } = input;
+  const body = await c.req.parseBody();
+  const posted = typeof body.members === "string" ? body.members : "";
+  const result: ListConfirmResult = await confirmListSend(
+    { db: c.env.DB, ring, senderId: userId },
+    {
+      pendingId: id,
+      listId: view.listId,
+      content: view.content,
+      options: view.options,
+      sha256: view.sha256,
+      membersDigest: posted,
+    },
+  );
+  // The page of the open request again, with the members as they are now.
+  const again = async (
+    status: 409,
+    extra: { refusal?: CapRefusal; changed?: boolean },
+  ): Promise<Response> => {
+    const list = await getListForOwner(c.env.DB, userId, view.listId);
+    const members = list?.members ?? [];
+    return renderPage(
+      <ListPage
+        productName={c.env.PRODUCT_NAME}
+        view={view}
+        viewerEmail={email}
+        action={target}
+        members={members}
+        digest={
+          await membersDigest(
+            members.filter((member) => member.eligible).map((m) => m.userId),
+          )
+        }
+        notice={await noticeOf(c, userId, id)}
+        {...extra}
+      />,
+      { status },
+    );
+  };
+  switch (result.kind) {
+    case "changed":
+      return logged("refused_cap", await again(409, { changed: true }));
+    case "empty":
+      await markRecipientInvalid(c.env.DB, id, userId, Date.now());
+      return logged("recipient_invalid", await cannotLeaveList(c));
+    case "mismatch":
+      return logged("content_mismatch", await unreadable(c));
+    case "capacity":
+      return logged(
+        "refused_cap",
+        await again(409, {
+          refusal: {
+            sentence: `${COPY.list.capSentence(result.memberCount)} ${COPY.cap.sentence[result.code](fmtInt(CAP_NUMBER[result.code]))}`,
+            closing: capClosing(
+              {
+                code: result.code,
+                ...(result.retryAt === undefined
+                  ? {}
+                  : { retryAt: result.retryAt }),
+              },
+              Date.now(),
+              view.expiresAt,
+            ),
+          },
+        }),
+      );
+    case "closed": {
+      // Another confirmation claimed the request first: its decided result is shown, nothing is sent here.
+      const fresh = await getPendingView(
+        c.env.DB,
+        ring,
+        id,
+        userId,
+        Date.now(),
+      );
+      if (fresh.kind === "decided") {
+        return fresh.status === "confirmed" && fresh.list !== null
+          ? logged(
+              "already_decided",
+              await listResultFromView(c, id, userId, fresh),
+            )
+          : alreadyDecided(id, fresh);
+      }
+      return logged("already_decided", redirect(BACK.handled, 303));
+    }
+    case "done": {
+      for (const outcome of result.outcomes) {
+        if (outcome.status !== "sent") {
+          continue;
+        }
+        if (outcome.notification?.state === "pending") {
+          c.executionCtx.waitUntil(
+            dispatchNotification(c.env, outcome.notification.id),
+          );
+        }
+        if (outcome.messageId !== undefined) {
+          c.executionCtx.waitUntil(
+            dispatchArrivalPush(c.env, outcome.messageId),
+          );
+        }
+      }
+      return logged(
+        "confirmed",
+        await renderPage(
+          <ListResultPage
+            productName={c.env.PRODUCT_NAME}
+            rows={result.outcomes.map((outcome) => ({
+              email: outcome.email,
+              label: COPY.list.result.status[outcome.status],
+            }))}
+            notSent={null}
+            reloaded={false}
+          />,
+        ),
+      );
+    }
+  }
 }
 
 // The closing sentence of a refusal by the 24-hour cap of invitations: the instant the next
