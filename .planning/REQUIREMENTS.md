@@ -29,8 +29,8 @@ Jalon 2 : HopBrief devient un échange à double sens utilisable au quotidien pa
 
 ### Autres IA
 
-- [ ] **MULTI-01**: Un relevé de recherche documente, pour ChatGPT, Le Chat, Copilot et Gemini : la prise en charge des serveurs MCP distants, l'installation, les plans requis, l'OAuth (CIMD, DCR, URI de redirection), les limites de taille, et le traitement du contenu non fiable ; il conclut quelles surfaces HopBrief prend en charge
-- [ ] **MULTI-02**: Un destinataire qui utilise une autre IA prise en charge reçoit et lit un brief envoyé depuis Claude, et peut en envoyer un vers un utilisateur de Claude, avec la même porte d'acceptation, la même enveloppe non fiable et la même garde de sortie
+- [x] **MULTI-01**: Un relevé de recherche documente, pour ChatGPT, Le Chat, Copilot et Gemini : la prise en charge des serveurs MCP distants, l'installation, les plans requis, l'OAuth (CIMD, DCR, URI de redirection), les limites de taille, et le traitement du contenu non fiable ; il conclut quelles surfaces HopBrief prend en charge
+- [x] **MULTI-02**: Un destinataire qui utilise une autre IA prise en charge reçoit et lit un brief envoyé depuis Claude, et peut en envoyer un vers un utilisateur de Claude, avec la même porte d'acceptation, la même enveloppe non fiable et la même garde de sortie
 
 ### Espace équipe
 
@@ -123,8 +123,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | BRIEF-03 | Phase 10 | Complete |
 | BRIEF-04 | Phase 10 | Complete |
 | BRIEF-05 | Phase 10 | Complete |
-| MULTI-01 | Phase 11 | Pending |
-| MULTI-02 | Phase 11 | Pending |
+| MULTI-01 | Phase 11 | Complete |
+| MULTI-02 | Phase 11 | Complete |
 | TEAM-01 | Phase 12 | Pending |
 | TEAM-02 | Phase 12 | Pending |
 | TEAM-05 | Phase 12 | Pending |

@@ -4,17 +4,17 @@ milestone: v2.0
 milestone_name: Jalon 2
 current_phase: 11
 current_phase_name: Autres IA
-status: executing
-stopped_at: Completed 11-06-PLAN.md
-last_updated: "2026-12-03T07:05:55.074Z"
+status: verifying
+stopped_at: Completed 11-07-PLAN.md
+last_updated: "2026-12-03T07:21:50.848Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 11 execution started
-state_head: bdfcbaaf6d572d99809afeaa074853f2b7077429
+state_head: 349c2e89fe591b3e4782f50cb47845c91a1a6413
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 37
-  completed_plans: 36
+  completed_plans: 37
   percent: 0
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 Phase: 11 (Autres IA) — EXECUTING
 Plan: 7 of 7
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-03 — Phase 11 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -94,6 +94,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 11 P04 | 13 min | 2 tasks | 11 files |
 | Phase 11 P05 | 29 min | 2 tasks | 10 files |
 | Phase 11 P06 | 33 min | 2 tasks | 7 files |
+| Phase 11 P07 | 33min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -179,6 +180,8 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-04: hosted grant without stored kind reads as claude, local without kind keeps the legacy line; unverified-name line added for other rows; ConnectedClaude type name kept
 - [Phase 11]: 11-05: D176 section sits between the organisation disclosure and « Être prévenu » (B2); guide step labels are the contract sentences with [À CONFIRMER] on unverified labels; D177 words live once in assistants.tsx
 - [Phase 11]: 11-06: no production change; chatgpt and lechat replay the whole corpus, other a deterministic subset (every 4th, markdown-exfil, worm, acceptance-tool entries); policy-blind source proof and Origin pinned for every kind
+- [Phase 11]: /mcp allows exactly https://claude.ai, https://claude.com, https://chatgpt.com and https://chat.mistral.ai as extra browser Origins (exact strings, nothing broader); every other Origin keeps the 403. /mcp is bearer-token only (no cookies), so an Origin check adds no CSRF protection there, while a wrong 403 would silently cut a supported assistant; web pages same-origin POST checks untouched; owner check row in WINDOWS.md
+- [Phase 11]: 11-07: G12 vocabulary sentence stays on the hub and guides, not repeated on /securite (D178 gives four paragraphs and the link)
 
 ### Pending Todos
 
@@ -212,8 +215,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T07:05:54.538Z
-Stopped at: Completed 11-06-PLAN.md
+Last session: 2026-12-03T07:21:50.312Z
+Stopped at: Completed 11-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
