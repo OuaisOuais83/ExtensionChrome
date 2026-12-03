@@ -5,16 +5,16 @@ milestone_name: Jalon 2
 current_phase: 11
 current_phase_name: Autres IA
 status: executing
-stopped_at: Completed 10-12-PLAN.md
-last_updated: "2026-12-03T04:58:25.857Z"
+stopped_at: Completed 11-01-PLAN.md
+last_updated: "2026-12-03T05:12:02.744Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 11 execution started
-state_head: bfc3a0b2792b26dd48f54e8f68a3f0f24c710627
+state_head: ca599a6244fefedd83be88aa406d451ebc6ea966
 progress:
   total_phases: 11
   completed_phases: 0
   total_plans: 37
-  completed_plans: 30
+  completed_plans: 31
   percent: 0
 ---
 
@@ -30,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 11 (Autres IA) — EXECUTING
-Plan: 1 of 7
-Status: Executing Phase 11
+Plan: 2 of 7
+Status: Ready to execute
 Last activity: 2026-12-03 — Phase 11 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -88,6 +88,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 10 P10 | 25min | 2 tasks | 9 files |
 | Phase 10 P11 | 15min | 2 tasks | 9 files |
 | Phase 10 P12 | 21min | 2 tasks | 11 files |
+| Phase 11 P01 | 12min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -166,6 +167,8 @@ Recent decisions affecting current work:
 - [Phase 10]: Phase 10 déployée (commit c5b4cfa, version 5fbcdab4) : migration distante 0017 appliquée sur une base sans demande retenue ni message (bookmark time-travel 00000095-00000000-00005136-04c0d168a9e61ed376c1abc951237eec pris avant) ; versions, listes, actions, lecture unique, modèles et composeur web en production ; SMOKE PUBLIC OK. — Vérification human_needed 5/5 ; revue de sécurité indépendante : 1 MEDIUM et 2 LOW corrigés avant déploiement, contre-vérification sans nouveau défaut.
 - [Phase 11]: Recherche MULTI-01 faite (`phases/11-autres-ia/MULTI-RESEARCH.md`, sources officielles du 2026-12-03) : surfaces retenues ChatGPT (Business, Enterprise, Edu ; web) et Le Chat (Mistral Vibe Work) ; non retenues Copilot (aucun chemin en libre-service : administrateur de locataire ou créateur Copilot Studio, licences) et Gemini (applications personnalisées réservées aux États-Unis et à l'anglais ; Enterprise = client statique par administrateur). ChatGPT Pro exclu (connecteurs en lecture seule ; open_message est une écriture), Plus non documenté. — Options recommandées retenues (consigne « finis tout »).
 - [Phase 11]: Planifiée en 7 plans séquentiels : conformité Claude (oauth-conformance.test.ts) et goldens d'outils octet pour octet inchangés ; aucune liste blanche d'URI de redirection à étendre (CIMD/DCR déclarent les leurs), wrangler.jsonc inchangé, aucune migration ; type d'assistant déduit de l'hôte de redirection vérifié (jamais du nom déclaré), simple libellé jamais lu par la politique ; portée par défaut mcp:tools pour une demande sans portée ; « Claudes connectés » devient « Assistants connectés » ; guides /assistants/chatgpt et /assistants/le-chat ; garde de sortie et confirmation web inchangées quel que soit l'assistant.
+- [Phase 11]: [11-01] assistantOf: loopback first, then exact claude.ai or claude.com, exact chatgpt.com, mistral.ai or *.mistral.ai, else other; the stored kind never says legacy
+- [Phase 11]: [11-01] Today a token with an empty scope is served in full at /mcp (observed, pinned): 11-02 must edit that pin and decide on refusing empty-scope tokens
 
 ### Pending Todos
 
@@ -199,8 +202,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T03:53:45.965Z
-Stopped at: Completed 10-12-PLAN.md
+Last session: 2026-12-03T05:12:02.234Z
+Stopped at: Completed 11-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
