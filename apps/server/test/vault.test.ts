@@ -8,11 +8,19 @@ import {
 import { env } from "cloudflare:workers";
 import { briefDigest } from "@relay/shared";
 import { beforeEach, describe, expect, it } from "vitest";
-import { sendMessage } from "../src/core/send-message.ts";
+import { prepareListSend } from "../src/core/list-send.ts";
+import { holdSend, openPending } from "../src/core/policy/egress.ts";
+import {
+  commitSend,
+  DEFAULT_BRIEF_OPTIONS,
+  prepareSend,
+  sendMessage,
+} from "../src/core/send-message.ts";
 import {
   installSubject,
   openInstalledCopy,
 } from "../src/core/skill-install.ts";
+import { prepareVersion } from "../src/core/version.ts";
 import worker from "../src/index.ts";
 import { rewrapPending, runVaultMaintenance } from "../src/vault/rewrap.ts";
 import {
@@ -25,6 +33,7 @@ import {
 } from "../src/vault/vault.ts";
 import { captureConsole } from "./helpers/oauth-flow.ts";
 import { insertContactPair, sampleBrief } from "./helpers/phase3.ts";
+import { listOf, plainBrief } from "./helpers/phase10.ts";
 import { freshEmail } from "./helpers/signin.ts";
 
 function newKey(): string {
@@ -122,7 +131,11 @@ async function ciphertextOf(id: string): Promise<string> {
   return [...bytes(row?.ciphertext)].join(",");
 }
 
-async function opens(ring: Keyring, id: string): Promise<boolean> {
+async function opens(
+  ring: Keyring,
+  id: string,
+  needle = "VAULT-ROTATION",
+): Promise<boolean> {
   const row = await env.DB.prepare(
     "SELECT ciphertext FROM message WHERE id = ?1",
   )
@@ -135,7 +148,7 @@ async function opens(ring: Keyring, id: string): Promise<boolean> {
       bytes(row?.ciphertext),
       await wrapsOf(id),
     );
-    return clear.includes("VAULT-ROTATION");
+    return clear.includes(needle);
   } catch {
     return false;
   }
@@ -143,6 +156,7 @@ async function opens(ring: Keyring, id: string): Promise<boolean> {
 
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM message").run();
+  await env.DB.prepare("DELETE FROM pending_send").run();
 });
 
 describe("rewrapKey", () => {
@@ -510,5 +524,174 @@ describe("rewrap of the installed copies", () => {
     expect(row?.wrap).toBeNull();
     expect(row?.wrap_ref).toBeNull();
     expect(row?.ciphertext).toBeNull();
+  });
+});
+
+// Phase 10 (plan 10-12, decision G29, threat T-10-56): the content the phase adds sits under the same
+// wraps as the rest, so the job that rotates the key moves it too and no old key is left behind. A
+// brief with actions (canonical version 4), a new version and a held list request all open under the
+// new key once the old one is gone.
+describe("rewrap of the content of phase 10", () => {
+  const TAG = "VAULT-ROTATION-P10";
+
+  it("moves a brief with actions, a version and a held list request to the current key, and each opens once the old key is gone", async () => {
+    const ring1 = await ringOf("k1", "k1");
+    const owner = await plainUser("vault-p10-o");
+    const member = await plainUser("vault-p10-m");
+    const other = await plainUser("vault-p10-n");
+    await insertContactPair(owner.id, member.id);
+    const deps = { db: env.DB, ring: ring1, senderId: owner.id };
+
+    // 1. A brief with actions (canon_v 4), sent through the real core.
+    const sent = await prepareSend(deps, {
+      to: member.email,
+      brief: plainBrief(TAG),
+      actions: ["Relire le contrat", "Appeler le client"],
+      options: DEFAULT_BRIEF_OPTIONS,
+    });
+    if (!sent.ok) {
+      throw new Error(`prepareSend refused: ${sent.reason}`);
+    }
+    expect((await commitSend(deps, sent.prepared)).ok).toBe(true);
+    const briefId = sent.prepared.messageId;
+
+    // 2. A new version of it.
+    const version = await prepareVersion(deps, {
+      previousId: briefId,
+      brief: { ...plainBrief(TAG), context: `Contexte revu ${TAG}` },
+      actions: ["Relire le contrat", "Appeler le client", "Prévenir Paul"],
+    });
+    if (!version.ok) {
+      throw new Error(`prepareVersion refused: ${version.reason}`);
+    }
+    expect((await commitSend(deps, version.prepared)).ok).toBe(true);
+    const versionId = version.prepared.messageId;
+    const stored = await env.DB.prepare(
+      "SELECT id, canon_v, version_of FROM message WHERE id IN (?1, ?2) ORDER BY id",
+    )
+      .bind(briefId, versionId)
+      .all<{ id: string; canon_v: number; version_of: string | null }>();
+    expect(stored.results.map((row) => row.canon_v)).toEqual([4, 4]);
+    expect(
+      stored.results.find((row) => row.id === versionId)?.version_of,
+    ).not.toBeNull();
+
+    // 3. A held list request: its sealed text and its wrap sit on the request.
+    await insertContactPair(owner.id, other.id);
+    await listOf(owner, [member, other], "équipe rotation");
+    const listPrepared = await prepareListSend(deps, {
+      listName: "équipe rotation",
+      brief: plainBrief(TAG),
+      actions: ["Une action de liste"],
+      options: DEFAULT_BRIEF_OPTIONS,
+    });
+    if (!listPrepared.ok) {
+      throw new Error(`prepareListSend refused: ${listPrepared.reason}`);
+    }
+    const held = await holdSend(
+      env.DB,
+      ring1,
+      listPrepared.list,
+      null,
+      Date.now(),
+    );
+    if (held.kind !== "held") {
+      throw new Error(`not held: ${held.code}`);
+    }
+    const heldRow = async () =>
+      env.DB.prepare(
+        `SELECT id, ciphertext, wrap_ref, wrap, canon_v, list_id FROM pending_send WHERE id = ?1`,
+      )
+        .bind(held.pendingId)
+        .first<{
+          id: string;
+          ciphertext: unknown;
+          wrap_ref: string;
+          wrap: unknown;
+          canon_v: number;
+          list_id: string;
+        }>();
+    const before = await heldRow();
+    expect(before?.wrap_ref).toBe("k1");
+    const heldCiphertext = [...bytes(before?.ciphertext)].join(",");
+
+    // Rotation: the new key joins, the job runs.
+    const ring2 = await ringOf("k2", "k1", "k2");
+    expect(await rewrapPending(env.DB, ring2, 10)).toEqual({
+      rewrapped: 3,
+      orphaned: 0,
+      remaining: 0,
+    });
+    for (const id of [briefId, versionId]) {
+      const wraps = await wrapsOf(id);
+      expect(wraps).toHaveLength(1);
+      expect(wraps[0]?.keyRef).toBe("k2");
+    }
+    const after = await heldRow();
+    expect(after?.wrap_ref).toBe("k2");
+    // Only the wrap moved: the sealed text is the same bytes.
+    expect([...bytes(after?.ciphertext)].join(",")).toBe(heldCiphertext);
+
+    // The old key leaves the ring: all three still open.
+    const ring3 = await ringOf("k2", "k2");
+    expect(await opens(ring3, briefId, TAG)).toBe(true);
+    expect(await opens(ring3, versionId, TAG)).toBe(true);
+    const reopened = await openPending(ring3, {
+      id: String(after?.id),
+      ciphertext: after?.ciphertext as ArrayBuffer,
+      wrapRef: String(after?.wrap_ref),
+      wrap: after?.wrap as ArrayBuffer,
+      canonV: after?.canon_v ?? null,
+    });
+    expect(reopened.ok).toBe(true);
+    if (reopened.ok) {
+      expect(reopened.canonical).toContain(TAG);
+      expect(reopened.canonical).toContain("Une action de liste");
+    }
+    // A second run has nothing left to do.
+    expect(await rewrapPending(env.DB, ring3, 10)).toEqual({
+      rewrapped: 0,
+      orphaned: 0,
+      remaining: 0,
+    });
+  });
+
+  it("counts a held request under a key the ring no longer holds as orphaned, and leaves a decided one alone", async () => {
+    const ring1 = await ringOf("k1", "k1");
+    const owner = await plainUser("vault-p10-so");
+    const member = await plainUser("vault-p10-sm");
+    await listOf(owner, [member], "équipe orpheline");
+    const deps = { db: env.DB, ring: ring1, senderId: owner.id };
+    const prepared = await prepareListSend(deps, {
+      listName: "équipe orpheline",
+      brief: plainBrief(TAG),
+      options: DEFAULT_BRIEF_OPTIONS,
+    });
+    if (!prepared.ok) {
+      throw new Error(`prepareListSend refused: ${prepared.reason}`);
+    }
+    const held = await holdSend(env.DB, ring1, prepared.list, null, Date.now());
+    if (held.kind !== "held") {
+      throw new Error(`not held: ${held.code}`);
+    }
+    const ring2only = await ringOf("k2", "k2");
+    const orphan = await rewrapPending(env.DB, ring2only, 10);
+    expect(orphan.rewrapped).toBe(0);
+    expect(orphan.orphaned).toBe(1);
+    expect(orphan.remaining).toBe(1);
+
+    // Decided: no wrap, not counted.
+    await env.DB.prepare(
+      `UPDATE pending_send SET status = 'refused', decided_at = ?2, ciphertext = NULL, wrap = NULL,
+              wrap_ref = NULL WHERE id = ?1`,
+    )
+      .bind(held.pendingId, Date.now())
+      .run();
+    const ring2 = await ringOf("k2", "k1", "k2");
+    expect(await rewrapPending(env.DB, ring2, 10)).toEqual({
+      rewrapped: 0,
+      orphaned: 0,
+      remaining: 0,
+    });
   });
 });
