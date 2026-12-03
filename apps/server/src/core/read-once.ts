@@ -30,8 +30,10 @@ export interface ConsumeOptions {
   surface: "tool" | "web";
   // What the caller will return, built from the opened content BEFORE anything is erased. A null
   // answer means the content cannot be handed over whole by this surface: nothing is erased and
-  // the result is « not_displayable » (B6: a read-once text is never lost half read).
-  render?: (opened: Opened) => string | null;
+  // the result is « not_displayable » (B6: a read-once text is never lost half read). It may be
+  // asynchronous (the web page reads its thread and renders its HTML here, finding 3 of
+  // 2026-12-03): it is awaited, and a render that throws or rejects erases nothing either.
+  render?: (opened: Opened) => string | null | Promise<string | null>;
 }
 
 export type ConsumeResult =
@@ -88,7 +90,7 @@ export async function consumeReadOnce(
   }
   let rendered: string | null = null;
   if (options.render !== undefined) {
-    rendered = options.render(opened);
+    rendered = await options.render(opened);
     if (rendered === null) {
       return { ok: false, reason: "not_displayable" };
     }

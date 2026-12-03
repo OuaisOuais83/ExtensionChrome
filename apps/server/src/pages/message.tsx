@@ -1776,25 +1776,34 @@ export async function messageReadOncePost(c: Ctx): Promise<Response> {
   if (ring === null) {
     return corrupted(c);
   }
+  // The whole page (its thread, its HTML) is built inside the render hook, before the batch that
+  // erases (finding 3 of 2026-12-03): a failure while building throws out of consumeReadOnce with
+  // the text still unread and intact on the server, never after the only copy was destroyed.
+  const built: { page?: Response } = {};
   const result = await consumeReadOnce(c.env.DB, ring, id, user.id, now, {
     surface: "web",
+    render: async (opened) => {
+      const thread = await threadFor(c.env.DB, id, user.id, now);
+      const page = await renderPage(
+        <ReadingPage
+          productName={c.env.PRODUCT_NAME}
+          meta={view.meta}
+          opened={opened}
+          flash={undefined}
+          thread={thread}
+          readOnceNow
+        />,
+        // Never cached: the page holds the only copy a reader will ever get (P6, T-10-21).
+        { headers: new Headers({ "Cache-Control": "no-store" }) },
+      );
+      built.page = page;
+      return await page.clone().text();
+    },
   });
-  if (!result.ok) {
+  if (!result.ok || built.page === undefined) {
     return redirect(path, 303);
   }
-  const thread = await threadFor(c.env.DB, id, user.id, now);
-  return renderPage(
-    <ReadingPage
-      productName={c.env.PRODUCT_NAME}
-      meta={view.meta}
-      opened={result.opened}
-      flash={undefined}
-      thread={thread}
-      readOnceNow
-    />,
-    // Never cached: the page holds the only copy a reader will ever get (P6, T-10-21).
-    { headers: new Headers({ "Cache-Control": "no-store" }) },
-  );
+  return built.page;
 }
 
 // The ticks and the consent of the actions of a brief (plan 10-10, F8, G20, UI-SPEC P92): two
