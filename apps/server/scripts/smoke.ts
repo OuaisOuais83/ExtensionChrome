@@ -90,6 +90,37 @@ function baseFromConfig(): string {
   return base.replace(/\/+$/, "");
 }
 
+// The apex of the public site (SITE_BASE_URL), the second host that carries HTML.
+function siteBaseFromConfig(): string {
+  const path = resolve(SCRIPT_DIR, "../wrangler.jsonc");
+  const config = JSON.parse(stripJsonc(readFileSync(path, "utf8")));
+  const base = config?.vars?.SITE_BASE_URL;
+  if (typeof base !== "string" || base === "") {
+    fail("wrangler.jsonc has no vars.SITE_BASE_URL");
+  }
+  return base.replace(/\/+$/, "");
+}
+
+// Every HTML answer must ask the edge not to transform it (quick 2026-12-03-no-transform):
+// Cloudflare's edge injected a third-party analytics beacon into HTML otherwise. The directive
+// sits next to the page's own ones, so only its presence is asserted, never the whole value.
+function assertNoTransform(response: Response, label: string): void {
+  const cache = response.headers.get("cache-control") ?? "";
+  if (!/(^|[\s,])no-transform(\s*(,|;|$))/i.test(cache)) {
+    fail(`${label} Cache-Control carries no no-transform`);
+  }
+}
+
+// No script element and no trace of the injected beacon in an HTML body.
+function assertNoThirdPartyScript(html: string, label: string): void {
+  if (html.includes("<script")) {
+    fail(`${label} carries a script element`);
+  }
+  if (html.includes("cloudflareinsights") || html.includes("data-cf-beacon")) {
+    fail(`${label} carries the edge analytics beacon`);
+  }
+}
+
 function isLocalBase(base: string): boolean {
   const { hostname } = new URL(base);
   return hostname === "localhost" || hostname === "127.0.0.1";
@@ -666,14 +697,35 @@ async function main(): Promise<void> {
       if (!html.includes('href="/assets/relay.css"')) {
         fail(`${path} does not link /assets/relay.css`);
       }
-      if (path === "/assistants" && html.includes("<script")) {
-        fail("/assistants carries a script element");
+      assertNoTransform(response, path);
+      if (path === "/assistants") {
+        assertNoThirdPartyScript(html, "/assistants");
       }
       if (path !== "/assistants" && !html.includes("/assets/copier.js")) {
         fail(`${path} lacks the copy script`);
       }
     }
   });
+
+  // 3a-bis. The apex page (the landing of the public site): no-transform, and no script element
+  // at all. Only a deployed base can answer on the apex host: a local `wrangler dev` has no
+  // site host, so the step is skipped there with a visible line.
+  if (isLocalBase(base)) {
+    console.log("skip apex-no-transform (local base has no apex host)");
+  } else {
+    await step("apex-no-transform", async () => {
+      const apex = siteBaseFromConfig();
+      const response = await fetch(`${apex}/`, {
+        redirect: "manual",
+        headers: { Accept: "text/html" },
+      });
+      if (response.status !== 200) {
+        fail(`apex / answered ${response.status}`);
+      }
+      assertNoTransform(response, "apex /");
+      assertNoThirdPartyScript(await response.text(), "apex /");
+    });
+  }
 
   // 3b. Public mode: an anonymous /authorize for the registered client is sent to the sign-in
   // page, carrying the way back. No account, no mailbox.
