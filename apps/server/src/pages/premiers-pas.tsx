@@ -23,6 +23,10 @@ import {
   Steps,
 } from "../ui/components.tsx";
 import { fmtDay, fr, Page, renderPage, renderStatus } from "../ui/page.tsx";
+import {
+  OTHER_ASSISTANTS_LINK,
+  otherAssistantsEntryText,
+} from "./assistants.tsx";
 import { requireUser } from "./contacts.tsx";
 import {
   ApprovalDetails,
@@ -200,6 +204,10 @@ function WaitingPage(props: GuideProps) {
           <InAppDetails />
         </>
       )}
+      <p>
+        {otherAssistantsEntryText(env.PRODUCT_NAME)}{" "}
+        <a href="/assistants">{OTHER_ASSISTANTS_LINK}</a>
+      </p>
     </GuideShell>
   );
 }
@@ -269,6 +277,10 @@ function ReleasedPage(props: GuideProps) {
           <InAppDetails />
         </>
       )}
+      <p>
+        {otherAssistantsEntryText(env.PRODUCT_NAME)}{" "}
+        <a href="/assistants">{OTHER_ASSISTANTS_LINK}</a>
+      </p>
     </GuideShell>
   );
 }

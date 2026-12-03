@@ -364,6 +364,20 @@ export function AssistantGuidePage(props: AssistantGuideProps) {
   );
 }
 
+// The entry paragraph of the invited person's first steps and of the invitation landing (D177), the
+// same words on both pages: one sentence and one link, placed after the existing guidance. Each page
+// renders its own paragraph with the link to /assistants; the words live here, once.
+const OTHER_ASSISTANTS_ENTRY = {
+  text: "Votre assistant n'est pas Claude ? {PRODUCT_NAME} marche aussi avec ChatGPT et Le Chat.",
+  link: "Voir les autres assistants",
+} as const;
+
+export function otherAssistantsEntryText(productName: string): string {
+  return fr(fill(OTHER_ASSISTANTS_ENTRY.text, productName));
+}
+
+export const OTHER_ASSISTANTS_LINK = OTHER_ASSISTANTS_ENTRY.link;
+
 type Ctx = Context<{ Bindings: AuthorizeBindings }>;
 
 // A broken session lookup reads as signed out: these pages are public and never fail on it.

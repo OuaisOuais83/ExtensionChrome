@@ -133,6 +133,11 @@ const COPY = {
   orgSummary: "Votre Claude fait partie d'une organisation ?",
   orgBody:
     "Seul le propriétaire de l'organisation peut ajouter un connecteur personnalisé. Envoyez-lui cette page.",
+  // Phase 11 (plan 11-05, D176, G13): the entry to the guides of the other assistants.
+  otherHeading: "Vous utilisez ChatGPT ou Le Chat ?",
+  otherBody:
+    "{PRODUCT_NAME} marche aussi avec ChatGPT (Business, Enterprise, Edu) et avec Le Chat de Mistral.",
+  otherLink: "Voir les guides des autres assistants",
 } as const;
 
 // Phase 04.1 (UI-SPEC P50, D82, D83, D89): the last section of the guide. The phrase is text to
@@ -406,6 +411,13 @@ export function InstallerPage(props: InstallerPageProps) {
         <Details summary={fr(COPY.orgSummary)}>
           <p>{fr(COPY.orgBody)}</p>
         </Details>
+        <section class="flow-section">
+          <h2>{fr(COPY.otherHeading)}</h2>
+          <p>{fr(fill(COPY.otherBody, values))}</p>
+          <p>
+            <a href="/assistants">{COPY.otherLink}</a>
+          </p>
+        </section>
         <section class="flow-section">
           <h2 id="etre-prevenu">{fr(NOTIFY.heading)}</h2>
           <p>{fr(NOTIFY.intro)}</p>

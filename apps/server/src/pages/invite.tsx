@@ -50,6 +50,10 @@ import {
   renderPage,
   renderStatus,
 } from "../ui/page.tsx";
+import {
+  OTHER_ASSISTANTS_LINK,
+  otherAssistantsEntryText,
+} from "./assistants.tsx";
 import { CodePage, googleEnabled, readForm } from "./connexion.tsx";
 import { Moment, redirect } from "./contacts.tsx";
 
@@ -331,6 +335,10 @@ function LandingPage(props: {
           <p class="caption">{fr(COPY.notice(kept))}</p>
           <p class="caption">
             <a href="/securite#invitations">{COPY.moreData}</a>
+          </p>
+          <p>
+            {otherAssistantsEntryText(productName)}{" "}
+            <a href="/assistants">{OTHER_ASSISTANTS_LINK}</a>
           </p>
         </section>
         <section class="consequences">
