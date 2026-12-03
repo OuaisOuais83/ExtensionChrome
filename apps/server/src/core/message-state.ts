@@ -51,11 +51,24 @@ export function effectiveState(
 
 // UI-SPEC D39: recallable while the message is delivered or accepted, no Claude has received its
 // text (read_at null) and its validity is not over.
+//
+// A version of a brief (version_no not null, plan 10-07) only while it is delivered: its acceptance
+// erased the text of the earlier versions, so recalling it afterwards would leave its recipient with
+// nothing, including an earlier version their Claude had read (quick fix 2026-12-03, finding 1).
+// The twin of the WHERE of recallMessage.
 export function isRecallable(
-  row: { state: string; read_at: number | null; expires_at: number },
+  row: {
+    state: string;
+    read_at: number | null;
+    expires_at: number;
+    version_no: number | null;
+  },
   now: number,
 ): boolean {
   const state = effectiveState(row, now);
+  if (row.version_no !== null) {
+    return state === "delivered" && row.read_at === null;
+  }
   return (
     (state === "delivered" || state === "accepted") && row.read_at === null
   );

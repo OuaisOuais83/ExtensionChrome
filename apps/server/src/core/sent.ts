@@ -377,6 +377,10 @@ export interface RecallResult {
 //
 // An earlier version whose text an acceptance erased (superseded_at, plan 10-07) is never recalled
 // either: there is nothing left to take back, and its state must keep telling what the recipient did.
+// A version (version_no not null) is recalled only while it is delivered (quick fix 2026-12-03,
+// finding 1): its acceptance erased the earlier versions, so a recall after it would leave the
+// recipient with nothing, including a version their Claude had read and that the sender could no
+// longer recall. Its acceptance is the point of no return, as the read is for a root brief.
 //
 // A skill (canon_v 3) is never recalled here (decision S15, threat T-09-36, plan 09-07): its erasure
 // goes with the bookkeeping of its install and the notice to its recipient, which only the skill
@@ -401,7 +405,8 @@ export async function recallMessage(
           WHERE id = ?1 AND sender_id = ?2 AND state IN ('delivered', 'accepted')
             AND read_at IS NULL AND expires_at > ?3
             AND canon_v <> 3
-            AND superseded_at IS NULL`,
+            AND superseded_at IS NULL
+            AND (version_no IS NULL OR state = 'delivered')`,
       )
       .bind(id, senderId, now),
     db
@@ -423,14 +428,22 @@ export async function recallMessage(
   // Nothing changed: one read says why, for the log and for the page that answers.
   const row = await db
     .prepare(
-      "SELECT state, read_at FROM message WHERE id = ?1 AND sender_id = ?2",
+      "SELECT state, read_at, version_no FROM message WHERE id = ?1 AND sender_id = ?2",
     )
     .bind(id, senderId)
-    .first<{ state: string; read_at: number | null }>();
+    .first<{
+      state: string;
+      read_at: number | null;
+      version_no: number | null;
+    }>();
   if (!row) {
     return { changed: false, outcome: "not_found" };
   }
-  if (row.read_at !== null || row.state === "read") {
+  if (
+    row.read_at !== null ||
+    row.state === "read" ||
+    (row.version_no !== null && row.state === "accepted")
+  ) {
     return { changed: false, outcome: "too_late" };
   }
   return { changed: false, outcome: "already_closed" };

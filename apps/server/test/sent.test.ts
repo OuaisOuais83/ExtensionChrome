@@ -58,16 +58,47 @@ describe("isRecallable", () => {
   it("allows a delivered or accepted message nobody has read, while it is valid", () => {
     expect(
       isRecallable(
-        { state: "delivered", read_at: null, expires_at: FUTURE },
+        {
+          state: "delivered",
+          read_at: null,
+          expires_at: FUTURE,
+          version_no: null,
+        },
         NOW,
       ),
     ).toBe(true);
     expect(
       isRecallable(
-        { state: "accepted", read_at: null, expires_at: FUTURE },
+        {
+          state: "accepted",
+          read_at: null,
+          expires_at: FUTURE,
+          version_no: null,
+        },
         NOW,
       ),
     ).toBe(true);
+  });
+
+  // Quick fix 2026-12-03 (finding 1): a version is recallable only before its acceptance.
+  it("allows a version only while it is delivered", () => {
+    expect(
+      isRecallable(
+        {
+          state: "delivered",
+          read_at: null,
+          expires_at: FUTURE,
+          version_no: 2,
+        },
+        NOW,
+      ),
+    ).toBe(true);
+    expect(
+      isRecallable(
+        { state: "accepted", read_at: null, expires_at: FUTURE, version_no: 2 },
+        NOW,
+      ),
+    ).toBe(false);
   });
 
   it("refuses every other case", () => {
@@ -85,7 +116,10 @@ describe("isRecallable", () => {
       { state: "expired", read_at: null, expires_at: FUTURE },
     ];
     for (const row of cases) {
-      expect(isRecallable(row, NOW), JSON.stringify(row)).toBe(false);
+      expect(
+        isRecallable({ ...row, version_no: null }, NOW),
+        JSON.stringify(row),
+      ).toBe(false);
     }
   });
 });

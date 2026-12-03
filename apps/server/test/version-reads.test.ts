@@ -15,7 +15,6 @@ import { claimReminder } from "../src/core/reminders.ts";
 import { recallMessage } from "../src/core/sent.ts";
 import { openMessageStep } from "../src/mcp/tools/open-message.ts";
 import {
-  NOT_FOUND_TEXT,
   supersededText,
   versionHeaderLine,
   versionInboxSentence,
@@ -334,7 +333,10 @@ describe("fallback", () => {
     }
   });
 
-  it("a newer version accepted then recalled leaves the earlier text gone: the erasure is at acceptance", async () => {
+  // Quick fix 2026-12-03 (finding 1): the acceptance of a version is its point of no return. The
+  // earlier text is gone at acceptance, so the accepted version can no longer be recalled: the
+  // recipient always keeps the one text the acceptance left them.
+  it("a newer version, once accepted, can no longer be recalled: the erasure is at acceptance and the accepted text stays", async () => {
     const pair = await briefPair("v7-gone");
     const first = await acceptedMessage(
       pair.a,
@@ -345,7 +347,7 @@ describe("fallback", () => {
     expect(await accept(pair.b, second)).toBe(303);
     expect(
       (await recallMessage(env.DB, second, pair.a.id, Date.now())).outcome,
-    ).toBe("recalled");
+    ).toBe("too_late");
 
     expect((await row(first.id))?.ciphertext).toBeNull();
     expect(await keyCount(first.id)).toBe(0);
@@ -353,8 +355,8 @@ describe("fallback", () => {
     expect(textOf(step)).not.toContain("V7-GONE-ONE");
     expect(step.outcome).not.toBe("ok");
     const second_ = await openMessageStep(deps(pair.b), { id: second });
-    expect(second_.outcome).toBe("not_found");
-    expect(textOf(second_)).toBe(NOT_FOUND_TEXT);
+    expect(second_.outcome).toBe("ok");
+    expect(textOf(second_)).toContain("V7-GONE-TWO");
   });
 
   it("the sender cannot recall an earlier version whose text was erased by an acceptance", async () => {

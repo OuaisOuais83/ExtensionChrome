@@ -951,7 +951,9 @@ function ReadingPage(props: {
                 : COPY.erasedOn(productName, fmtDay(meta.expiresAt)),
             )}
           </p>
-          {once || meta.readAt !== null ? null : <p>{fr(COPY.recallable)}</p>}
+          {once || meta.readAt !== null || meta.versionNo !== null ? null : (
+            <p>{fr(COPY.recallable)}</p>
+          )}
           <CopyField
             id="copie"
             label={

@@ -34,8 +34,7 @@ describe("recall of a version (finding 1)", () => {
     const v1 = await committedBrief(a, b, { brief: plainBrief("RV-ONE") });
     const t0 = Date.now();
     expect(
-      (await decideMessage(env.DB, v1.messageId, b.id, "accepted", t0))
-        .changed,
+      (await decideMessage(env.DB, v1.messageId, b.id, "accepted", t0)).changed,
     ).toBe(true);
     expect(await markTransmitted(env.DB, v1.messageId, b.id, t0 + 1)).toBe(
       true,
@@ -47,8 +46,7 @@ describe("recall of a version (finding 1)", () => {
     const v2 = await committedVersion(a, v1.messageId, plainBrief("RV-TWO"));
     const t1 = Date.now();
     expect(
-      (await decideMessage(env.DB, v2.messageId, b.id, "accepted", t1))
-        .changed,
+      (await decideMessage(env.DB, v2.messageId, b.id, "accepted", t1)).changed,
     ).toBe(true);
     // The acceptance erased version 1; version 2 is accepted, unread.
     const sent = await getSentView(env.DB, v2.messageId, a.id, t1 + 1);
