@@ -27,6 +27,8 @@ const LINK_TOKEN = "0123456789abcdef0123456789abcdef01234567";
 const INVITATION_ID = "fedcba9876543210fedcba9876543210";
 // Phase 9: an installed received skill, sk_ and 22 base64url characters.
 const SKILL_INSTALL_ID = "sk_xxxxxxxxxxxxxxxxxxxxxx";
+// Phase 10: a send list, ls_ and 22 base64url characters.
+const LIST_ID = "ls_xxxxxxxxxxxxxxxxxxxxxx";
 
 const SAMPLE_PATHS: Record<string, string> = {
   "/": "/",
@@ -88,6 +90,10 @@ const SAMPLE_PATHS: Record<string, string> = {
   "/skills/envoyer": "/skills/envoyer",
   "/skills/:id": `/skills/${SKILL_INSTALL_ID}`,
   "/skills/:id/:action": `/skills/${SKILL_INSTALL_ID}/telecharger`,
+  "/listes": "/listes",
+  "/listes/:id": `/listes/${LIST_ID}`,
+  "/listes/:id/:action": `/listes/${LIST_ID}/membres`,
+  "/briefs/nouveau": "/briefs/nouveau",
 };
 
 describe("GET / on the Worker", () => {
@@ -1286,5 +1292,186 @@ describe("logEvent phase-9 skill fields (plan 09-01)", () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]).not.toContain(id);
     expect(captured[0]).toContain("/skills/:id/:action");
+  });
+});
+
+describe("logEvent phase-10 seam (plan 10-01)", () => {
+  it("accepts sendKind version beside the other kinds and the three new send outcomes", () => {
+    const accepted: Array<Parameters<typeof logEvent>[0]> = [
+      { event: "message_send", sendKind: "version", sendOutcome: "sent" },
+      { event: "message_send", sendKind: "version", sendOutcome: "duplicate" },
+      {
+        event: "message_send",
+        sendKind: "version",
+        sendOutcome: "refused_version_unavailable",
+      },
+      {
+        event: "message_send",
+        sendKind: "version",
+        sendOutcome: "refused_version_identical",
+      },
+      {
+        event: "message_send",
+        sendKind: "brief",
+        sendOutcome: "refused_option",
+      },
+    ];
+    for (const event of accepted) {
+      captured.length = 0;
+      logEvent(event);
+      expect(captured, JSON.stringify(event)).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string)).toEqual(event);
+    }
+  });
+
+  it("accepts toolOutcome superseded", () => {
+    const event = { event: "tool_outcome", toolOutcome: "superseded" } as const;
+    logEvent(event);
+    expect(JSON.parse(captured[0] as string)).toEqual(event);
+  });
+
+  it("accepts the four events with their closed outcomes and integer counts", () => {
+    const accepted: Array<Parameters<typeof logEvent>[0]> = [
+      ...(
+        [
+          "created",
+          "renamed",
+          "members_set",
+          "deleted",
+          "refused_cap",
+          "refused_name",
+          "refused_member",
+        ] as const
+      ).map((listOutcome) => ({ event: "list_change" as const, listOutcome })),
+      ...(
+        [
+          "held",
+          "confirmed",
+          "partial",
+          "refused_changed",
+          "refused_capacity",
+          "refused_empty",
+          "refused_unknown",
+        ] as const
+      ).map((listSendOutcome) => ({
+        event: "list_send" as const,
+        listSendOutcome,
+      })),
+      {
+        event: "list_send",
+        listSendOutcome: "partial",
+        memberCount: 4,
+        sentCount: 3,
+      },
+      { event: "list_send", listSendOutcome: "held", memberCount: 0 },
+      { event: "read_once", readOnceOutcome: "consumed", surface: "tool" },
+      { event: "read_once", readOnceOutcome: "already_read", surface: "web" },
+      { event: "action_progress", progressOutcome: "marked" },
+      { event: "action_progress", progressOutcome: "shared" },
+      { event: "action_progress", progressOutcome: "unshared" },
+    ];
+    for (const event of accepted) {
+      captured.length = 0;
+      logEvent(event);
+      expect(captured, JSON.stringify(event)).toHaveLength(1);
+      expect(JSON.parse(captured[0] as string)).toEqual(event);
+    }
+  });
+
+  it("rejects an outcome outside the closed enums and a non-integer or negative count", () => {
+    for (const bad of [
+      { event: "list_change", listOutcome: "listed" },
+      { event: "list_send", listSendOutcome: "sent" },
+      { event: "read_once", readOnceOutcome: "erased" },
+      { event: "action_progress", progressOutcome: "ticked" },
+      { event: "list_send", listSendOutcome: "held", memberCount: -1 },
+      { event: "list_send", listSendOutcome: "held", memberCount: 1.5 },
+      { event: "list_send", listSendOutcome: "held", sentCount: "3" },
+      { event: "message_send", sendKind: "versions" },
+      { event: "message_send", sendOutcome: "refused_version" },
+      { event: "tool_outcome", toolOutcome: "superseded_by" },
+    ]) {
+      captured.length = 0;
+      logEvent(bad as never);
+      expect(captured, JSON.stringify(bad)).toEqual([
+        '{"event":"log_rejected"}',
+      ]);
+    }
+  });
+
+  it("prints only log_rejected when a list name, a template id or an action text rides in any field", () => {
+    const canary = "CANARY-10";
+    const extras: Array<Record<string, unknown>> = [
+      { listName: canary },
+      { name: canary },
+      { template: "passation" },
+      { templateId: "freelance" },
+      { action: canary },
+      { actions: [canary] },
+      { member: "membre@exemple.test" },
+      { listId: LIST_ID },
+      { listOutcome: canary },
+      { surface: "passation" },
+    ];
+    for (const extra of extras) {
+      captured.length = 0;
+      logEvent({
+        event: "list_change",
+        listOutcome: "created",
+        ...extra,
+      } as never);
+      expect(captured, JSON.stringify(extra)).toEqual([
+        '{"event":"log_rejected"}',
+      ]);
+    }
+    expect(captured.join("\n")).not.toContain(canary);
+  });
+
+  it("maps the list and composer routes to their four templates and keeps the look-alikes in 'other'", () => {
+    expect(routeTemplate("/listes")).toBe("/listes");
+    expect(routeTemplate("/briefs/nouveau")).toBe("/briefs/nouveau");
+    expect(routeTemplate(`/listes/${LIST_ID}`)).toBe("/listes/:id");
+    expect(routeTemplate(`/listes/${LIST_ID}/membres`)).toBe(
+      "/listes/:id/:action",
+    );
+    expect(routeTemplate(`/listes/${LIST_ID}/supprimer`)).toBe(
+      "/listes/:id/:action",
+    );
+    for (const path of [
+      "/listes/",
+      "/listes/x",
+      "/listes/ls_short",
+      `/listes/${LIST_ID}/a/b`,
+      "/listes/msg_AbCdEfGhIjKlMnOpQrStUv",
+      "/briefs",
+      "/briefs/",
+      "/briefs/nouveau/x",
+      "/briefs/autre",
+    ]) {
+      expect(routeTemplate(path), path).toBe("other");
+    }
+    for (const template of [
+      "/listes",
+      "/listes/:id",
+      "/listes/:id/:action",
+      "/briefs/nouveau",
+    ]) {
+      expect(ROUTE_TEMPLATES).toContain(template);
+    }
+    expect(ROUTE_TEMPLATES.at(-1)).toBe("other");
+  });
+
+  it("never lets a list id reach an http_request line", () => {
+    const id = "ls_AbCdEfGhIjKlMnOpQrStUv";
+    logEvent({
+      event: "http_request",
+      method: "POST",
+      route: routeTemplate(`/listes/${id}/membres`),
+      status: 303,
+      ms: 1,
+    });
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).not.toContain(id);
+    expect(captured[0]).toContain("/listes/:id/:action");
   });
 });
