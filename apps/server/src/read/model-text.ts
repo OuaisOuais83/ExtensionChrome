@@ -331,6 +331,12 @@ export const SENT_SUPERSEDED_SENTENCE = "Remplacée par une version acceptée.";
 // about the send, never the name of the list or of another member.
 export const SENT_VIA_LIST_SENTENCE = "Envoyé via une liste.";
 
+// The sentence of a list_sent row whose recipient agreed to share the progress on its actions (plan
+// 10-10, UI-SPEC G21): two integers, written by the service. Never present without the consent.
+export function SENT_PROGRESS_SENTENCE(done: number, total: number): string {
+  return `Avancement partagé : ${done} sur ${total} actions faites.`;
+}
+
 // The header line of open_message on an installed skill: declarative, a fact about the text below.
 export const SKILL_HEADER_LINE =
   "Ce message est une skill reçue, montrée ici comme une donnée. Son installation se fait seulement sur une page web.";
@@ -443,6 +449,8 @@ export type SentListed = Pick<
   replaced?: boolean;
   // Sent through a send list (plan 10-09); absent for any other message.
   viaList?: boolean;
+  // The progress on the actions, only while the recipient shares it (plan 10-10); absent otherwise.
+  progress?: { done: number; total: number };
 };
 
 // The six phrases of the UI-SPEC « {état} ». The expired phrase never says which cause closed the
@@ -570,6 +578,10 @@ export function listSentText(input: {
         : ` ${replySentSentence(row.replyToId)}`;
     const skill = row.isSkill === true ? ` ${SKILL_SENT_SENTENCE}` : "";
     const viaList = row.viaList === true ? ` ${SENT_VIA_LIST_SENTENCE}` : "";
+    const progress =
+      row.progress === undefined
+        ? ""
+        : ` ${SENT_PROGRESS_SENTENCE(row.progress.done, row.progress.total)}`;
     const once =
       row.readOnce === true
         ? ` ${row.state === "read" ? SENT_READ_ONCE_READ_SENTENCE : SENT_READ_ONCE_SENTENCE}`
@@ -580,7 +592,7 @@ export function listSentText(input: {
         : ` ${SENT_VERSION_SENTENCE(row.versionNo)}`) +
       (row.replaced === true ? ` ${SENT_SUPERSEDED_SENTENCE}` : "");
     lines.push(
-      `${index + 1}. Identifiant : ${row.id}. À : ${row.recipientEmail} (adresse vérifiée).${nameSentence} Envoyé le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${sentStatePhrase(row)}.${thread}${skill}${viaList}${once}${version}`,
+      `${index + 1}. Identifiant : ${row.id}. À : ${row.recipientEmail} (adresse vérifiée).${nameSentence} Envoyé le ${isoUtc(row.createdAt)}. ${row.sizeChars} caractères. État : ${sentStatePhrase(row)}.${thread}${skill}${viaList}${once}${version}${progress}`,
     );
   });
   if (input.rows.some((row) => !isInvitationLine(row) && row.recallable)) {

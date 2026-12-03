@@ -72,6 +72,7 @@ import {
   replyNotAcceptedText,
   replySentText,
   SEND_TO_LIST_FAILED_TEXT,
+  SENT_PROGRESS_SENTENCE,
   SENT_READ_ONCE_READ_SENTENCE,
   SENT_READ_ONCE_SENTENCE,
   SENT_SUPERSEDED_SENTENCE,
@@ -1632,5 +1633,60 @@ describe("send_to_list texts (plan 10-09)", () => {
     expect(SEND_TO_LIST_FAILED_TEXT).toBe(
       "L'envoi à la liste a échoué de notre côté : rien n'a été envoyé.",
     );
+  });
+});
+
+describe("the progress sentence of list_sent (plan 10-10)", () => {
+  const row = {
+    id: "msg_AAAAAAAAAAAAAAAAAAAAAA",
+    recipientEmail: HOSTILE_EMAILS[0] as string,
+    recipientName: null,
+    recipientActive: true,
+    state: "accepted" as const,
+    createdAt: NOW - 10_000,
+    sizeChars: 120,
+    acceptedAt: NOW - 5000,
+    refusedAt: null,
+    readAt: null,
+    recalledAt: null,
+    expiresAt: NOW + 86_400_000,
+    recallable: false,
+  };
+
+  it("is a fixed sentence of two integers that passes the rules", () => {
+    expect(SENT_PROGRESS_SENTENCE(2, 3)).toBe(
+      "Avancement partagé : 2 sur 3 actions faites.",
+    );
+    passes(SENT_PROGRESS_SENTENCE(0, 10));
+    const text = listSentText({
+      total: 1,
+      rows: [{ ...row, progress: { done: 2, total: 3 } }],
+      more: false,
+      base: BASE,
+    });
+    passes(text);
+    expect(
+      text
+        .split("\n")[1]
+        ?.endsWith(" Avancement partagé : 2 sur 3 actions faites."),
+    ).toBe(true);
+  });
+
+  it("adds nothing to a row without progress, byte for byte", () => {
+    const plain = listSentText({
+      total: 1,
+      rows: [row],
+      more: false,
+      base: BASE,
+    });
+    expect(plain).not.toContain("Avancement");
+    expect(
+      listSentText({
+        total: 1,
+        rows: [{ ...row, progress: undefined }],
+        more: false,
+        base: BASE,
+      }),
+    ).toBe(plain);
   });
 });

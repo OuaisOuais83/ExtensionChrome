@@ -11,6 +11,10 @@
 import type { Context } from "hono";
 import { isSameOriginPost } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import {
+  progressForSender,
+  type SenderProgress,
+} from "../core/action-progress.ts";
 import { SENDER_WORDS } from "../core/invite/state.ts";
 import { MESSAGE_ID_PATTERN, type SentState } from "../core/message-state.ts";
 import { type OpenedMessage, readAccepted } from "../core/messages.ts";
@@ -42,6 +46,7 @@ import {
   JumpLinks,
   ListRow,
   MetaTail,
+  markInvisible,
   SkillManifest,
   SkillSource,
   Tag,
@@ -107,6 +112,16 @@ const COPY = {
   listTag: "Liste",
   listTerm: "Envoyé via une liste",
   listFact: "Oui",
+  // The progress on the actions of a brief (plan 10-10, UI-SPEC D165, G21): one sentence until the
+  // recipient chooses to share it, then the count, the date and each action.
+  actionsHeading: "Actions à suivre",
+  actionsNotShared: (email: string) =>
+    `${email} n'a pas choisi de partager l'avancement.`,
+  actionsCount: (done: number, total: number) => `${done} sur ${total} faites`,
+  actionsUpdated: (day: string, time: string) =>
+    ` (mise à jour le ${day} à ${time})`,
+  actionDone: "faite",
+  actionTodo: "à faire",
   replacedTag: "Remplacée",
   versionTerm: "Version",
   versionPrevious: "Version précédente",
@@ -1040,6 +1055,59 @@ function HashSection(props: { row: SentRow }) {
   );
 }
 
+// The actions of a brief and how far the recipient is (plan 10-10, UI-SPEC D165, G21). Without the
+// recipient's consent the section is one sentence: no count, no date, no state of any action. With
+// it, the count, the date of the last change and each action « faite » or « à faire », with the text
+// while the sender's text is still shown and the number only once it was erased.
+function ActionsSection(props: {
+  row: SentRow;
+  progress: SenderProgress | null;
+  // The actions as sent, while the text of the message is shown; empty once it was erased.
+  texts: readonly string[];
+}) {
+  const { row, progress, texts } = props;
+  return (
+    <section class="flow-section">
+      <h2 id="actions">{COPY.actionsHeading}</h2>
+      {progress === null ? (
+        <p>{fr(COPY.actionsNotShared(row.recipientEmail))}</p>
+      ) : (
+        <>
+          <p>
+            {fr(
+              COPY.actionsCount(progress.done.length, progress.total) +
+                (progress.updatedAt === null
+                  ? ""
+                  : COPY.actionsUpdated(
+                      fmtDay(progress.updatedAt),
+                      fmtTime(progress.updatedAt),
+                    )),
+            )}
+          </p>
+          <ol>
+            {Array.from({ length: progress.total }, (_, index) => {
+              const position = index + 1;
+              const text =
+                texts.length === progress.total ? texts[index] : null;
+              const state = progress.done.includes(position)
+                ? COPY.actionDone
+                : COPY.actionTodo;
+              return (
+                <li>
+                  {text === null || text === undefined
+                    ? `Action ${position}`
+                    : [`${position}. `, ...markInvisible(text)]}
+                  {fr(` : ${state}`)}
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}
+
 function DetailPage(props: {
   productName: string;
   row: SentRow;
@@ -1048,9 +1116,17 @@ function DetailPage(props: {
   opened: Opened | null;
   // The messages of the thread the sender sent or received, oldest first (empty when none).
   thread: readonly ThreadItem[];
+  // The progress on the actions, null unless the recipient shares it (plan 10-10).
+  progress: SenderProgress | null;
 }) {
   const { row, productName, opened } = props;
   const copy = COPY.detail;
+  const actionTexts =
+    opened !== null &&
+    opened.content.kind === "brief" &&
+    opened.content.actions !== undefined
+      ? opened.content.actions
+      : [];
   const flash = isFlashKey(props.flash) ? COPY.flash[props.flash] : undefined;
   // A skill's manifest and text share one section; its page is short enough to need no jump links.
   const skillShown = row.isSkill && opened !== null;
@@ -1093,6 +1169,13 @@ function DetailPage(props: {
         ) : (
           <TextSection row={row} productName={productName} opened={opened} />
         )}
+        {row.actionCount > 0 && row.acceptedAt !== null ? (
+          <ActionsSection
+            row={row}
+            progress={props.progress}
+            texts={actionTexts}
+          />
+        ) : null}
         {skillShown || row.readOnce ? null : <HashSection row={row} />}
         <div class="actions">
           <Button variant="link" href="/envois">
@@ -1262,6 +1345,12 @@ export async function envoiGet(c: Ctx): Promise<Response> {
     }
   }
   const thread = await threadFor(c.env.DB, id, user.id, Date.now());
+  // The progress on the actions, read only through progressForSender: the recipient's consent is in
+  // its WHERE (T-10-46).
+  const progress =
+    row.actionCount > 0 && row.acceptedAt !== null
+      ? await progressForSender(c.env.DB, id, user.id)
+      : null;
   return renderPage(
     <DetailPage
       productName={productName}
@@ -1269,6 +1358,7 @@ export async function envoiGet(c: Ctx): Promise<Response> {
       flash={c.req.query("msg")}
       opened={opened}
       thread={thread}
+      progress={progress}
     />,
   );
 }

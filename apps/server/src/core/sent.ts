@@ -72,6 +72,9 @@ export interface SentRow {
   // The message was sent through a send list (plan 10-09): a fact of the sender's pages only. The list
   // itself is never named: the row carries the id of the list send, which says nothing about it.
   viaList: boolean;
+  // How many actions the brief carries (plan 10-10, 0 for any other message). Only the count: the
+  // progress on them is read through progressForSender, which holds the recipient's consent.
+  actionCount: number;
 }
 
 interface SentDbRow {
@@ -99,6 +102,7 @@ interface SentDbRow {
   superseded_at: number | null;
   superseded_by_no: number | null;
   via_list: number;
+  action_count: number;
 }
 
 // The contact row of the sender for the recipient, active only: an ended contact keeps its
@@ -107,7 +111,7 @@ const SENT_QUERY = `SELECT m."id" AS id, u."email" AS recipient_email, u."name" 
           (c.contact_user_id IS NOT NULL) AS recipient_active, m.state, m.created_at,
           m.size_chars, m.accepted_at, m.refused_at, m.read_at, m.recalled_at, m.expires_at,
           m.content_sha256, m.reply_to_id, p.created_at AS parent_created_at, m.canon_v,
-          m.purged_at, m.read_once, m.version_no, m.superseded_at,
+          m.purged_at, m.read_once, m.version_no, m.superseded_at, m.action_count,
           (m.list_send_id IS NOT NULL) AS via_list,
           ${previousVersionSelect("m", false)} AS version_previous_id,
           (SELECT s.version_no FROM message s
@@ -171,6 +175,7 @@ function toSentRow(row: SentDbRow, now: number): SentRow {
     supersededAt: row.superseded_at,
     supersededByNo: row.superseded_by_no,
     viaList: row.via_list === 1,
+    actionCount: row.action_count,
   };
 }
 

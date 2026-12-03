@@ -380,7 +380,10 @@ describe("sender", () => {
     expect(detail.text).not.toContain("faites");
     expect(detail.text).not.toContain("mise à jour");
     expect(detail.text).not.toContain(": faite");
-    expect(detail.html).not.toContain("<time");
+    const section = /id="actions".*?<\/section>/s.exec(detail.html)?.[0] ?? "";
+    expect(section).toContain("n&#39;a pas choisi");
+    expect(section).not.toContain("<time");
+    expect(section).not.toContain("<ol");
     const listed = await callTool(a.token, "list_sent", {});
     expect(sentLine(listed.text, id)).not.toContain("Avancement");
     expect(listed.text).not.toContain("actions faites");

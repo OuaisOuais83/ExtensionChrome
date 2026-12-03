@@ -11,6 +11,7 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { resolveAccount } from "../../auth/account.ts";
+import { progressForSender } from "../../core/action-progress.ts";
 import { MESSAGE_ID_PATTERN } from "../../core/message-state.ts";
 import { listSent, type SentEntry, type SentRow } from "../../core/sent.ts";
 import {
@@ -74,6 +75,15 @@ const RowSchema = z
     replaced: z.boolean(),
     // Sent through a send list (plan 10-09): only the fixed sentence reaches the text.
     viaList: z.boolean(),
+    // The progress on the actions, present only while the recipient shares it (plan 10-10): two
+    // integers, never an action text.
+    progress: z
+      .strictObject({
+        done: z.number().int().nonnegative(),
+        total: z.number().int().positive().max(10),
+      })
+      .refine((value) => value.done <= value.total)
+      .optional(),
   })
   .refine((row) => {
     switch (row.state) {
@@ -131,9 +141,13 @@ function failure(text: string, outcome: ToolStep["outcome"]): ToolStep {
   };
 }
 
-function pick(row: SentRow): unknown {
+function pick(
+  row: SentRow,
+  progress: { done: number; total: number } | undefined,
+): unknown {
   // The receipt digest and the web-only facts about a skill (its text was erased, an install still holds
-  // it, the sender may withdraw it) are not part of the answer.
+  // it, the sender may withdraw it) are not part of the answer. The number of actions is not either:
+  // only the progress that the recipient shares is (plan 10-10).
   const {
     contentSha256: _digest,
     textErased: _erased,
@@ -142,17 +156,27 @@ function pick(row: SentRow): unknown {
     versionPreviousId: _previous,
     supersededAt,
     supersededByNo: _supersededBy,
+    actionCount: _actionCount,
     ...shown
   } = row;
-  return { ...shown, replaced: supersededAt !== null };
+  return {
+    ...shown,
+    replaced: supersededAt !== null,
+    ...(progress === undefined ? {} : { progress }),
+  };
 }
 
 // One entry of the list as the line the model reads, or nothing when it does not look like what
 // the server wrote. An invitation carries no link, no code and no invitation id: its message id and
 // its masked hint are all that names it.
-function lineOf(entry: SentEntry): SentLine[] {
+function lineOf(
+  entry: SentEntry,
+  progress: ReadonlyMap<string, { done: number; total: number }>,
+): SentLine[] {
   if (entry.kind === "message") {
-    const parsed = RowSchema.safeParse(pick(entry.row));
+    const parsed = RowSchema.safeParse(
+      pick(entry.row, progress.get(entry.row.id)),
+    );
     return parsed.success ? [parsed.data] : [];
   }
   const { invitationId: _invitation, ...shown } = entry.row;
@@ -188,7 +212,23 @@ export async function listSentStep(deps: ListSentDeps): Promise<ToolStep> {
       .bind(userId)
       .first<{ n: number }>(),
   ]);
-  const rows = list.entries.flatMap(lineOf);
+  // The progress on the actions, read only through progressForSender: the recipient's consent is in
+  // its WHERE, so a row without consent has no entry here and says nothing (plan 10-10, T-10-46).
+  const progress = new Map<string, { done: number; total: number }>();
+  await Promise.all(
+    list.rows
+      .filter((row) => row.actionCount > 0 && row.acceptedAt !== null)
+      .map(async (row) => {
+        const shared = await progressForSender(db, row.id, userId);
+        if (shared !== null) {
+          progress.set(row.id, {
+            done: shared.done.length,
+            total: shared.total,
+          });
+        }
+      }),
+  );
+  const rows = list.entries.flatMap((entry) => lineOf(entry, progress));
   if (rows.length === 0) {
     return plain(EMPTY_SENT_TEXT);
   }
