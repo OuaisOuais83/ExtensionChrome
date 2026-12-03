@@ -14,6 +14,12 @@ import {
 import type { Context } from "hono";
 import { isSameOriginPost, readSession } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
+import {
+  markProgress,
+  progressForRecipient,
+  type RecipientProgress,
+  setConsent,
+} from "../core/action-progress.ts";
 import { openInClaudePhrase } from "../core/claude-link.ts";
 import {
   decideMessage,
@@ -180,6 +186,17 @@ const COPY = {
       kind: "info",
       text: "Ce message avait déjà été traité depuis un autre onglet ou un autre appareil.",
     },
+    // The actions of a brief (plan 10-10, D158): shown inside the actions section, where the
+    // anchor of the redirect lands.
+    "avancement-enregistre": {
+      kind: "success",
+      text: "Avancement enregistré.",
+    },
+    "avancement-partage": { kind: "success", text: "Avancement partagé." },
+    "avancement-arrete": {
+      kind: "info",
+      text: "Vous ne partagez plus l'avancement.",
+    },
   },
   notFound: {
     heading: "Ce message est introuvable",
@@ -274,6 +291,29 @@ const VERSION_COPY = {
     `La version précédente a été effacée de ${product} quand vous avez accepté celle-ci.`,
   threadOfVersion: "Fil de ce brief",
 } as const;
+
+// The actions of a brief (plan 10-10, UI-SPEC D158). Every sentence is written by the service; the
+// text of an action is third-party text and only ever appears through UntrustedInline.
+const ACTIONS_COPY = {
+  heading: "Actions à suivre",
+  lead: "Cochez ce qui est fait. Cette liste n'est visible que par vous, sauf si vous choisissez de partager l'avancement.",
+  legend: "Actions",
+  save: "Enregistrer",
+  consentHeading: (email: string) => `Partager l'avancement avec ${email} ?`,
+  notShared: (email: string) =>
+    `${email} ne voit rien de ce que vous cochez. Si vous partagez, cette personne verra quelles actions sont faites et la date de la dernière mise à jour. Vous pourrez arrêter à tout moment.`,
+  share: "Partager l'avancement",
+  shared: (email: string, day: string) =>
+    `Avancement partagé avec ${email} depuis le ${day}.`,
+  stop: "Ne plus partager",
+  jump: "Actions à suivre",
+} as const;
+
+const PROGRESS_FLASH: ReadonlySet<string> = new Set([
+  "avancement-enregistre",
+  "avancement-partage",
+  "avancement-arrete",
+]);
 
 // The skill variants (plan 09-06, UI-SPEC D138, P74, P84). Third-party text (the name, the
 // description, the lines of the file) only ever appears in an untrusted frame; every sentence here is
@@ -675,6 +715,76 @@ function SkillInstalledPage(props: {
   );
 }
 
+// The checklist of the actions of a brief and the consent block (plan 10-10, UI-SPEC D158). Two
+// same-origin POSTs, no script: the boxes are native, the label of each is the sender's text in an
+// untrusted frame behind its number. The sender sees nothing of this page unless the recipient
+// shares the progress (T-10-46).
+function ActionsSection(props: {
+  meta: MessageMeta;
+  actions: readonly string[];
+  progress: RecipientProgress;
+  flash: FlashKey | undefined;
+}) {
+  const { meta, actions, progress } = props;
+  const done = new Set(progress.done);
+  return (
+    <section class="flow-section">
+      <h2 id="actions">{ACTIONS_COPY.heading}</h2>
+      <Flash flash={props.flash} />
+      <p>{fr(ACTIONS_COPY.lead)}</p>
+      <form method="post" action={`/messages/${meta.id}/actions`}>
+        <fieldset class="choices">
+          <legend>{ACTIONS_COPY.legend}</legend>
+          {actions.map((text, index) => {
+            const position = index + 1;
+            const name = `action-${position}`;
+            return (
+              <label class="choice" for={name}>
+                <input
+                  id={name}
+                  type="checkbox"
+                  name={name}
+                  value="1"
+                  checked={done.has(position)}
+                />
+                <span class="choice-text">{`${position}.`}</span>
+                <UntrustedInline text={text} />
+              </label>
+            );
+          })}
+        </fieldset>
+        <div class="actions">
+          <Button variant="secondary">{ACTIONS_COPY.save}</Button>
+        </div>
+      </form>
+      <h3>{fr(ACTIONS_COPY.consentHeading(meta.senderEmail))}</h3>
+      {progress.sharedAt === null ? (
+        <>
+          <p>{fr(ACTIONS_COPY.notShared(meta.senderEmail))}</p>
+          <form method="post" action={`/messages/${meta.id}/avancement`}>
+            <Button variant="secondary" name="partager" value="1">
+              {ACTIONS_COPY.share}
+            </Button>
+          </form>
+        </>
+      ) : (
+        <>
+          <Alert kind="info">
+            {fr(
+              ACTIONS_COPY.shared(meta.senderEmail, fmtDay(progress.sharedAt)),
+            )}
+          </Alert>
+          <form method="post" action={`/messages/${meta.id}/avancement`}>
+            <Button variant="secondary" name="partager" value="0">
+              {ACTIONS_COPY.stop}
+            </Button>
+          </form>
+        </>
+      )}
+    </section>
+  );
+}
+
 function ReadingPage(props: {
   productName: string;
   meta: MessageMeta;
@@ -685,9 +795,24 @@ function ReadingPage(props: {
   // The answer of the single read of a read-once brief (plan 10-05): the first Alert says the text
   // is already erased, there is no download, no file to check and no « lire dans Claude » section.
   readOnceNow?: boolean;
+  // The ticks and the consent of the recipient for a brief with actions (plan 10-10, D158); null
+  // for every other message.
+  progress?: RecipientProgress | null;
 }) {
   const { productName, meta, opened } = props;
   const once = props.readOnceNow === true;
+  const actions =
+    opened.content.kind === "brief" ? (opened.content.actions ?? []) : [];
+  const progress =
+    props.progress !== undefined &&
+    props.progress !== null &&
+    actions.length === props.progress.total
+      ? props.progress
+      : null;
+  const progressFlash =
+    props.flash !== undefined && PROGRESS_FLASH.has(props.flash)
+      ? props.flash
+      : undefined;
   const parts = contentParts(opened.content, {
     brief: COPY.partLabels,
     reply: REPLY_PART_LABEL,
@@ -708,7 +833,7 @@ function ReadingPage(props: {
     >
       <div class="flow-page">
         <h1>{COPY.readingHeading}</h1>
-        <Flash flash={props.flash} />
+        <Flash flash={progressFlash === undefined ? props.flash : undefined} />
         {meta.newerVersionId === null ? null : (
           <NewerVersionNotice meta={meta} />
         )}
@@ -776,7 +901,19 @@ function ReadingPage(props: {
         {meta.versionNo === null ? null : (
           <p>{fr(VERSION_COPY.previousErased(productName))}</p>
         )}
-        <JumpLinks links={once ? READ_ONCE_COPY.jumpLinks : COPY.jumpLinks} />
+        <JumpLinks
+          links={
+            once
+              ? READ_ONCE_COPY.jumpLinks
+              : progress === null
+                ? COPY.jumpLinks
+                : [
+                    COPY.jumpLinks[0],
+                    { href: "#actions", label: ACTIONS_COPY.jump },
+                    ...COPY.jumpLinks.slice(1),
+                  ]
+          }
+        />
         {invisible === 0 ? null : (
           <Alert
             kind="warn"
@@ -795,6 +932,14 @@ function ReadingPage(props: {
             parts={parts}
           />
         </section>
+        {progress === null ? null : (
+          <ActionsSection
+            meta={meta}
+            actions={actions}
+            progress={progress}
+            flash={progressFlash}
+          />
+        )}
         <section class="flow-section">
           <h2 id="copier">
             {once ? READ_ONCE_COPY.copyHeading : COPY.copyHeading}
@@ -1358,6 +1503,11 @@ export async function messageGet(c: Ctx): Promise<Response> {
     return corrupted(c);
   }
   const thread = await threadFor(c.env.DB, id, user.id, Date.now());
+  // A brief with actions: the ticks and the consent of this reader, never anyone else's (D158).
+  const progress =
+    meta.actionCount > 0
+      ? await progressForRecipient(c.env.DB, id, user.id)
+      : null;
   return renderPage(
     <ReadingPage
       productName={productName}
@@ -1365,6 +1515,7 @@ export async function messageGet(c: Ctx): Promise<Response> {
       opened={opened}
       flash={flashOf(c)}
       thread={thread}
+      progress={progress}
     />,
   );
 }
@@ -1574,6 +1725,112 @@ export async function messageReadOncePost(c: Ctx): Promise<Response> {
     />,
     // Never cached: the page holds the only copy a reader will ever get (P6, T-10-21).
     { headers: new Headers({ "Cache-Control": "no-store" }) },
+  );
+}
+
+// The ticks and the consent of the actions of a brief (plan 10-10, F8, G20, UI-SPEC P92): two
+// same-origin POSTs behind the session, the recipient in the WHERE of the write. The sender, a
+// stranger, an unknown id, a message that is not accepted and a brief without actions all get the
+// 404 page of the message and nothing changes; a message that closed under the reader (expiry,
+// recall) goes back to its page, which says so.
+const MAX_PROGRESS_BODY_BYTES = 8192;
+
+async function progressContext(
+  c: Ctx,
+): Promise<
+  Response | { id: string; path: string; user: { id: string; email: string } }
+> {
+  if (!isSameOriginPost(c.req.raw, c.env)) {
+    return renderStatus(403, c.env.PRODUCT_NAME);
+  }
+  const id = c.req.param("id") ?? "";
+  const path = `/messages/${id}`;
+  const user = await requireUser(c, path);
+  if (user instanceof Response) {
+    return MESSAGE_ID.test(id) ? user : notFound(c, id, null);
+  }
+  if (!MESSAGE_ID.test(id)) {
+    return notFound(c, id, user.email);
+  }
+  return { id, path, user };
+}
+
+async function progressFormBody(c: Ctx): Promise<Record<string, unknown>> {
+  const declared = c.req.header("content-length");
+  if (declared !== undefined && Number(declared) > MAX_PROGRESS_BODY_BYTES) {
+    return {};
+  }
+  try {
+    return await c.req.parseBody();
+  } catch {
+    return {};
+  }
+}
+
+async function progressRefused(
+  c: Ctx,
+  id: string,
+  path: string,
+  user: { id: string; email: string },
+): Promise<Response> {
+  const view = await getRecipientView(c.env.DB, id, user.id, Date.now());
+  if (view.kind === "recalled" || view.kind === "expired") {
+    return redirect(path, 303);
+  }
+  return notFound(c, id, user.email);
+}
+
+export async function messageActionsPost(c: Ctx): Promise<Response> {
+  const context = await progressContext(c);
+  if (context instanceof Response) {
+    return context;
+  }
+  const { id, path, user } = context;
+  const body = await progressFormBody(c);
+  const positions: number[] = [];
+  for (const name of Object.keys(body)) {
+    const match = /^action-([0-9]{1,2})$/.exec(name);
+    if (match?.[1] !== undefined) {
+      positions.push(Number(match[1]));
+    }
+  }
+  const changed = await markProgress(
+    c.env.DB,
+    id,
+    user.id,
+    positions,
+    Date.now(),
+  );
+  if (!changed) {
+    return progressRefused(c, id, path, user);
+  }
+  logEvent({ event: "action_progress", progressOutcome: "marked" });
+  return redirect(`${path}?msg=avancement-enregistre#actions`, 303);
+}
+
+export async function messageProgressPost(c: Ctx): Promise<Response> {
+  const context = await progressContext(c);
+  if (context instanceof Response) {
+    return context;
+  }
+  const { id, path, user } = context;
+  const body = await progressFormBody(c);
+  const wanted = body.partager;
+  if (wanted !== "1" && wanted !== "0") {
+    return redirect(path, 303);
+  }
+  const share = wanted === "1";
+  const changed = await setConsent(c.env.DB, id, user.id, share, Date.now());
+  if (!changed) {
+    return progressRefused(c, id, path, user);
+  }
+  logEvent({
+    event: "action_progress",
+    progressOutcome: share ? "shared" : "unshared",
+  });
+  return redirect(
+    `${path}?msg=${share ? "avancement-partage" : "avancement-arrete"}#actions`,
+    303,
   );
 }
 

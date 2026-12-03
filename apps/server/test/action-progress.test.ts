@@ -6,15 +6,15 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import {
-  maskToPositions,
   markProgress,
+  maskToPositions,
   positionsToMask,
   progressForRecipient,
   progressForSender,
   setConsent,
 } from "../src/core/action-progress.ts";
-import { type ClaudeAccount, callTool, sampleBrief } from "./helpers/phase3.ts";
 import { captureConsole } from "./helpers/oauth-flow.ts";
+import { type ClaudeAccount, callTool, sampleBrief } from "./helpers/phase3.ts";
 import { acceptedMessage, readerPair } from "./helpers/phase4.ts";
 import { page, post } from "./helpers/signin.ts";
 
@@ -138,7 +138,9 @@ describe("recipient", () => {
     expect((await columns(id)).progress_shared_at).not.toBeNull();
     const fourth = await page(`${path}?msg=avancement-partage`, b.cookie);
     expect(fourth.text).toContain("Avancement partagé.");
-    expect(fourth.text).toContain(`Avancement partagé avec ${a.email} depuis le`);
+    expect(fourth.text).toContain(
+      `Avancement partagé avec ${a.email} depuis le`,
+    );
     expect(fourth.text).toContain("Ne plus partager");
     expect(fourth.text).not.toContain("ne voit rien de ce que vous cochez");
 
@@ -154,7 +156,9 @@ describe("recipient", () => {
     expect((await columns(id)).progress_shared_at).toBeNull();
     const fifth = await page(`${path}?msg=avancement-arrete`, b.cookie);
     expect(fifth.text).toContain("Vous ne partagez plus l'avancement.");
-    expect(fifth.text).toContain(`${a.email} ne voit rien de ce que vous cochez`);
+    expect(fifth.text).toContain(
+      `${a.email} ne voit rien de ce que vous cochez`,
+    );
   });
 
   it("bounds the ticks to the actions of the brief and ignores what is not a position", async () => {
@@ -167,7 +171,7 @@ describe("recipient", () => {
     );
     expect(response.status).toBe(303);
     expect((await columns(id)).actions_done).toBe(1);
-    expect(positionsToMask([1, 4, 0, -1, 2.5, 11, 10])).toBe(1 + 512);
+    expect(positionsToMask([1, 4, 0, -1, 2.5, 11, 10])).toBe(1 + 8 + 512);
     expect(maskToPositions(0b1011, 3)).toEqual([1, 2]);
   });
 

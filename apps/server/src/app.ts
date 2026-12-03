@@ -88,9 +88,11 @@ import {
 } from "./pages/listes.tsx";
 import {
   messageAcceptPost,
+  messageActionsPost,
   messageGet,
   messageInstallPost,
   messageOriginalGet,
+  messageProgressPost,
   messageReadOncePost,
   messageRefusePost,
 } from "./pages/message.tsx";
@@ -316,6 +318,10 @@ app.post("/messages/:id/refuser", messageRefusePost);
 app.post("/messages/:id/installer", messageInstallPost);
 // The single read of a read-once brief (plan 10-05): a same-origin POST, the only consumption.
 app.post("/messages/:id/lire", messageReadOncePost);
+// The actions of a brief (plan 10-10, F8, G20): the recipient ticks them and decides whether the
+// sender sees the progress, on the web only; same-origin POSTs, no tool reaches either.
+app.post("/messages/:id/actions", messageActionsPost);
+app.post("/messages/:id/avancement", messageProgressPost);
 // Outbound confirmation of a held send (plan 04-01, UI-SPEC D25). GET never changes state; the
 // two POSTs check the same origin first and take the user from the session only.
 app.get("/confirmer/:id", confirmerGet);
