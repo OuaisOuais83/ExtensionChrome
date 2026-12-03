@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 96
+open_count: 98
 waived_count: 1
 fixed_count: 11
-total_count: 108
-last_updated: 2026-12-03T06:03:12.854Z
+total_count: 110
+last_updated: 2026-12-03T06:32:04.481Z
 ---
 
 # Broken Windows Ledger
@@ -123,6 +123,8 @@ last_updated: 2026-12-03T06:03:12.854Z
 | 106 | 11 | unrun-verify | apps/server/src/oauth/assistant.ts |  | 11-01 OWNER CHECK PENDING (real callback host of Claude): assistantOf recognises exactly claude.ai and claude.com as Claude; confirm on a real account which host Anthropic's hosted surfaces use for https://<host>/api/mcp/auth_callback (the consent page shows it in the L'accès sera envoyé à row). If it is neither, the grant reads as other (neutral words, never a permission) and the rule needs the new exact host | open |  | 2026-12-03T05:10:47.018Z |  |
 | 107 | 11 | deviation | apps/server/src/pages/appareils.tsx |  | 11-04: a hosted grant with no stored kind (every Claude grant, since the metadata of a Claude grant never stores the kind) shows « Claude — claude.ai, Desktop ou mobile », the D172 line of kind claude, per the orchestrator carry-over (absent = claude), not byte-for-byte today's « claude.ai, Desktop ou mobile ». A local grant with no kind keeps today's « Claude Code, sur un ordinateur ». Owner to ratify. | open |  | 2026-12-03T06:03:12.748Z |  |
 | 108 | 11 | unrun-verify | apps/server/src/pages/appareils.tsx |  | 11-04 OWNER CHECK PENDING (visual): /appareils rows now carry longer surface lines in the tag (« Claude Code ou une autre application de votre ordinateur ») and, for an unknown application, a line « Nom déclaré par l'application, non vérifié »; confirm the rendering at 320 px and in both themes | open |  | 2026-12-03T06:03:12.854Z |  |
+| 109 | 11 | unrun-verify | apps/server/src/pages/assistants.tsx |  | 11-05 OWNER CHECK PENDING (labels): the [À CONFIRMER] markers of /assistants/chatgpt (steps 1 and 3) and /assistants/le-chat (Plans answer, steps 1 and 3) stay until a real ChatGPT Business workspace and a real Le Chat account show the exact interface labels (« Add custom MCP server », plugins page, « + Add Connector », « Custom MCP Connector », « Connect »); also confirm the labels of the confirmation settings quoted without marker (ChatGPT « before making changes » setting, Le Chat « Toujours autoriser ») and that ChatGPT Plus and the mobile apps are as stated (WINDOWS owner checks O1, O4, O5, O6) | open |  | 2026-12-03T06:32:04.410Z |  |
+| 110 | 11 | unrun-verify | apps/server/src/pages/assistants.tsx |  | 11-05 OWNER CHECK PENDING (visual): /assistants, /assistants/chatgpt, /assistants/le-chat (cards, definition list, five steps with the copy field, plain lists) and the new /installer section; confirm the rendering at 320 px and in both themes, and that the connector address wraps inside its copy field | open |  | 2026-12-03T06:32:04.481Z |  |
 
 ````json
 [
@@ -1527,6 +1529,32 @@ last_updated: 2026-12-03T06:03:12.854Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-03T06:03:12.854Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 109,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/pages/assistants.tsx",
+    "line": null,
+    "description": "11-05 OWNER CHECK PENDING (labels): the [À CONFIRMER] markers of /assistants/chatgpt (steps 1 and 3) and /assistants/le-chat (Plans answer, steps 1 and 3) stay until a real ChatGPT Business workspace and a real Le Chat account show the exact interface labels (« Add custom MCP server », plugins page, « + Add Connector », « Custom MCP Connector », « Connect »); also confirm the labels of the confirmation settings quoted without marker (ChatGPT « before making changes » setting, Le Chat « Toujours autoriser ») and that ChatGPT Plus and the mobile apps are as stated (WINDOWS owner checks O1, O4, O5, O6)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T06:32:04.410Z",
+    "resolved_at": null,
+    "milestone": "v2.0"
+  },
+  {
+    "id": 110,
+    "kind": "unrun-verify",
+    "phase": "11",
+    "file": "apps/server/src/pages/assistants.tsx",
+    "line": null,
+    "description": "11-05 OWNER CHECK PENDING (visual): /assistants, /assistants/chatgpt, /assistants/le-chat (cards, definition list, five steps with the copy field, plain lists) and the new /installer section; confirm the rendering at 320 px and in both themes, and that the connector address wraps inside its copy field",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-03T06:32:04.481Z",
     "resolved_at": null,
     "milestone": "v2.0"
   }
