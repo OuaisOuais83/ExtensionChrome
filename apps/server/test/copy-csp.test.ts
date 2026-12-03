@@ -614,6 +614,39 @@ function rows(): Row[] {
     ),
   );
 
+  // The web composer (plan 10-11): a form page, no copy button, the page policy, with contacts and
+  // lists, with a template prefilled, and for a person with neither.
+  add(
+    "/briefs/nouveau",
+    "with contacts and a list",
+    "page",
+    200,
+    get(
+      () => "/briefs/nouveau",
+      (w) => w.lists.owner,
+    ),
+  );
+  add(
+    "/briefs/nouveau",
+    "with a template",
+    "page",
+    200,
+    get(
+      () => "/briefs/nouveau?modele=passation",
+      (w) => w.lists.owner,
+    ),
+  );
+  add(
+    "/briefs/nouveau",
+    "no contact",
+    "page",
+    200,
+    get(
+      () => "/briefs/nouveau",
+      (w) => w.signedIn,
+    ),
+  );
+
   // The skill deposit (plan 09-05): a form page, no copy button, the page policy, with and without a
   // contact (W8: every new GET route has a row or an exclusion).
   add(
