@@ -7,6 +7,7 @@ import { SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BASE,
+  CLAUDE_CALLBACK,
   exchangeCode,
   mcpRpc,
   pkcePair,
@@ -26,6 +27,8 @@ import {
   grantBehind,
   grantMetadataOf,
   LECHAT_CALLBACK,
+  LOCAL_CALLBACK,
+  OTHER_CALLBACK,
   postedScopes,
   registerConfidentialClient,
   startAuthorizeRaw,
@@ -499,5 +502,131 @@ describe("the assistant kind is stored at consent (G1, G3)", () => {
       domain: "chatgpt.com",
       surface: "hosted",
     });
+  });
+});
+
+// UI-SPEC D170 (11-02): the page names what is being linked, from the verified redirect host
+// only. Declared client names never decide (T-11-01, T-11-06).
+describe("the consent page names the assistant being linked (D170)", () => {
+  async function pageFor(redirectUri: string, clientName: string) {
+    const { client } = await registerClient([redirectUri], clientName);
+    const { challenge } = await pkcePair();
+    const start = await startAuthorize({
+      clientId: client.client_id,
+      redirectUri,
+      challenge,
+      state: stateOf(),
+      scope: SCOPE,
+    });
+    expect(start.status).toBe(200);
+    return decode(start.html);
+  }
+
+  const REMOVAL = "Vous pourrez retirer cet accès à tout moment depuis";
+  const ROWS = [
+    {
+      label: "chatgpt.com",
+      uri: CHATGPT_CALLBACK,
+      h1: "Relier ChatGPT à votre compte",
+      with: "depuis vos conversations avec ChatGPT.",
+    },
+    {
+      label: "chat.mistral.ai",
+      uri: LECHAT_CALLBACK,
+      h1: "Relier Le Chat à votre compte",
+      with: "depuis vos conversations avec Le Chat.",
+    },
+    {
+      label: "any other https host",
+      uri: OTHER_CALLBACK,
+      h1: "Relier un assistant à votre compte",
+      with: "depuis vos conversations avec cet assistant.",
+    },
+    {
+      label: "claude.ai",
+      uri: CLAUDE_CALLBACK,
+      h1: "Relier un Claude à votre compte",
+      with: "depuis vos conversations avec Claude.",
+    },
+    {
+      label: "a loopback application",
+      uri: LOCAL_CALLBACK,
+      h1: "Relier un Claude à votre compte",
+      with: "depuis vos conversations avec Claude.",
+    },
+  ] as const;
+
+  for (const row of ROWS) {
+    it(`${row.label}: heading, scope line and removal line`, async () => {
+      const text = await pageFor(row.uri, "Client Example");
+      expect(text).toContain(`<h1>${row.h1}</h1>`);
+      expect(text).toContain(row.with);
+      expect(text).toContain(`${REMOVAL} « Assistants connectés ».`);
+      expect(text).not.toContain("Claudes connectés");
+      // Exactly one heading names the assistant: the others are not shown for this host.
+      const others = ROWS.map((other) => other.h1).filter(
+        (h1) => h1 !== row.h1,
+      );
+      for (const h1 of others) {
+        expect(text).not.toContain(`<h1>${h1}</h1>`);
+      }
+    });
+  }
+
+  it("a declared client name « ChatGPT » on another host still gets the generic heading, and the name stays unverified", async () => {
+    const text = await pageFor(OTHER_CALLBACK, "ChatGPT");
+    expect(text).toContain("<h1>Relier un assistant à votre compte</h1>");
+    expect(text).not.toContain("<h1>Relier ChatGPT à votre compte</h1>");
+    expect(text).toContain("nom déclaré par l'application, non vérifié");
+  });
+
+  it("a declared client name « Claude » on a ChatGPT host gets the ChatGPT heading", async () => {
+    const text = await pageFor(CHATGPT_CALLBACK, "Claude");
+    expect(text).toContain("<h1>Relier ChatGPT à votre compte</h1>");
+  });
+
+  it("the ChatGPT CIMD client gets the ChatGPT heading and its verified publisher", async () => {
+    chatgptCimdSpy(vi);
+    const { challenge } = await pkcePair();
+    const start = await startAuthorize({
+      clientId: CHATGPT_CIMD_ID,
+      redirectUri: CHATGPT_CALLBACK,
+      challenge,
+      state: stateOf(),
+      scope: SCOPE,
+    });
+    const text = decode(start.html);
+    expect(text).toContain("<h1>Relier ChatGPT à votre compte</h1>");
+    expect(text).toContain("publiée par chatgpt.com");
+    expect(text).not.toContain("nom déclaré par l'application, non vérifié");
+  });
+
+  it("the refused-account page keeps the heading of the assistant", async () => {
+    const { client } = await registerClient([CHATGPT_CALLBACK], "ChatGPT");
+    const { challenge } = await pkcePair();
+    const sessionA = await signInTestUser(freshEmail("account-a"));
+    const start = await startAuthorize(
+      {
+        clientId: client.client_id,
+        redirectUri: CHATGPT_CALLBACK,
+        challenge,
+        state: stateOf(),
+        scope: SCOPE,
+      },
+      { session: sessionA },
+    );
+    const consentCookies = start.cookie.slice(sessionA.length + 2);
+    const other = await signInTestUser(freshEmail("other-account"));
+    const refused = await submitConsent({
+      url: start.url,
+      cookie: `${other}; ${consentCookies}`,
+      handle: start.handle,
+      decision: "approve",
+      accountProof: start.accountProof,
+    });
+    expect(refused.status).toBe(400);
+    expect(decode(refused.html)).toContain(
+      "<h1>Relier ChatGPT à votre compte</h1>",
+    );
   });
 });
