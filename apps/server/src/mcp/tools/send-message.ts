@@ -29,6 +29,7 @@ import { dispatchNotification, readNotification } from "../../core/notify.ts";
 import {
   fmtDuration,
   holdSend,
+  logHoldRefusal,
   PENDING_TTL_MS,
   readTaint,
   TAINT_TTL_MS,
@@ -537,7 +538,7 @@ async function heldAddressStep(
   );
   if (hold.kind === "refused") {
     // A cap of the held sends, decided in D1: nothing was created and no slot is kept.
-    logEvent({ event: "rate_limit", limitCode: hold.code });
+    logHoldRefusal(hold);
     return refusal(holdRefusalText(hold), "limited");
   }
   announceHeldSend(ctx, hold);

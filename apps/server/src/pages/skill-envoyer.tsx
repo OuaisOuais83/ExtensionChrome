@@ -18,7 +18,7 @@ import { isSameOriginPost, type SessionUser } from "../auth/internal.ts";
 import type { AuthorizeBindings } from "../authorize.tsx";
 import { CONTACT_ID_PATTERN } from "../core/contacts.ts";
 import { dispatchNotification } from "../core/notify.ts";
-import { holdSend } from "../core/policy/egress.ts";
+import { holdSend, logHoldRefusal } from "../core/policy/egress.ts";
 import {
   listSkillRecipients,
   prepareSkill,
@@ -463,7 +463,7 @@ export async function skillEnvoyerPost(c: Ctx): Promise<Response> {
   // 6. Held for the person, always (E12): the tool's hold, within the same caps.
   const hold = await holdSend(c.env.DB, ring, send, null, Date.now());
   if (hold.kind === "refused") {
-    logEvent({ event: "rate_limit", limitCode: hold.code });
+    logHoldRefusal(hold);
     return refuse(
       409,
       {

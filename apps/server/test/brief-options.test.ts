@@ -10,11 +10,12 @@ import {
   canonicalBriefMarkdown,
   canonicalContent,
 } from "@relay/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getRecipientView, readAccepted } from "../src/core/messages.ts";
 import {
   getPendingView,
   holdSend,
+  logHoldRefusal,
   openPending,
 } from "../src/core/policy/egress.ts";
 import { admitAndCommit } from "../src/core/policy/limits.ts";
@@ -28,6 +29,7 @@ import {
   contentParts,
   REPLY_PART_LABEL,
 } from "../src/read/content-parts.ts";
+import { holdRefusalText } from "../src/read/model-text.ts";
 import { countRows, sha256Hex } from "./helpers/phase3.ts";
 import { ringOf } from "./helpers/phase8.ts";
 import {
@@ -610,5 +612,28 @@ describe("hold and confirm", () => {
     expect(await pendingOptionsRow(held.pendingId)).toMatchObject({
       status: "refused",
     });
+  });
+});
+
+describe("the options mismatch of a hold", () => {
+  it("is worded with a fixed sentence and logged as a closed enum, carrying nothing of the brief", () => {
+    const text = holdRefusalText({ kind: "refused", code: "options_differ" });
+    expect(text).toContain("Aucun message n'est parti");
+    expect(text).toContain("options_differentes");
+    expect(text).not.toMatch(/msg_|pnd_|@/u);
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      logHoldRefusal({ kind: "refused", code: "options_differ" });
+      logHoldRefusal({ kind: "refused", code: "limite_attentes" });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      { event: "message_send", sendOutcome: "refused_option" },
+      { event: "rate_limit", limitCode: "limite_attentes" },
+    ]);
   });
 });

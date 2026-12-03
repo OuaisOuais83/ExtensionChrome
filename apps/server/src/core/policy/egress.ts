@@ -6,12 +6,14 @@
 // tainted is held: its payload is sealed by the Vault under the subject "pnd_" + id and purged at
 // decision or expiry. Only the human, on /confirmer/:id, can release it.
 import {
+  BRIEF_ACTIONS_CANON_VERSION,
   type Brief,
   type BriefDigest,
   briefDigest,
   CANON_VERSION,
   canonicalContent,
   canonVersionOf,
+  isTemplateId,
   type MessageContent,
   REPLY_CANON_VERSION,
   SKILL_CANON_VERSION,
@@ -29,7 +31,7 @@ import {
   readNotification,
 } from "../notify.ts";
 import { expireUnconfirmedClaims, purgeClosedMessages } from "../retention.ts";
-import type { PreparedSend } from "../send-message.ts";
+import type { BriefOptions, PreparedSend } from "../send-message.ts";
 import {
   admitBucket,
   cleanupBuckets,
@@ -209,11 +211,26 @@ export function isInvitationHold(
 const INVITATION_ENVELOPE_V = 1;
 
 // A held request refused by a cap (owner decision O2): nothing was created and no slot is kept.
+//
+// « options_differ » (plan 10-03, W1) is not a cap: an identical request (same recipient, same
+// text) is already open with other options (read once, template). It is never merged with this
+// one, which would silently turn a read-once brief into a plain one (or the reverse): the caller
+// is told, with a fixed sentence, and nothing is created.
 export interface HoldRefused {
   kind: "refused";
-  code: "limite_attentes" | "limite_demandes_heure";
+  code: "limite_attentes" | "limite_demandes_heure" | "options_differ";
   // The start of the next window, for the hourly cap.
   retryAt?: number;
+}
+
+// The one log line of a refused hold: a cap is a rate_limit with its code, an options mismatch a
+// refused_option send. Closed enums only (decision F12).
+export function logHoldRefusal(refusal: HoldRefused): void {
+  if (refusal.code === "options_differ") {
+    logEvent({ event: "message_send", sendOutcome: "refused_option" });
+    return;
+  }
+  logEvent({ event: "rate_limit", limitCode: refusal.code });
 }
 
 export type HoldResult = HeldRequest | HoldRefused;
@@ -291,25 +308,57 @@ async function findOpenIdentical(
   db: D1Database,
   target: HoldTarget,
   now: number,
-): Promise<{ id: string; expires_at: number } | null> {
+): Promise<{
+  id: string;
+  expires_at: number;
+  read_once: number;
+  template: string | null;
+} | null> {
   if (isInvitationHold(target)) {
     return db
       .prepare(
-        `SELECT id, expires_at FROM pending_send
+        `SELECT id, expires_at, read_once, template FROM pending_send
           WHERE user_id = ?1 AND invitee_hmac = ?2 AND content_sha256 = ?3
             AND status = 'pending' AND expires_at > ?4`,
       )
       .bind(target.senderId, target.inviteeHmac, target.digest.sha256, now)
-      .first<{ id: string; expires_at: number }>();
+      .first<{
+        id: string;
+        expires_at: number;
+        read_once: number;
+        template: string | null;
+      }>();
   }
   return db
     .prepare(
-      `SELECT id, expires_at FROM pending_send
+      `SELECT id, expires_at, read_once, template FROM pending_send
         WHERE user_id = ?1 AND recipient_id = ?2 AND content_sha256 = ?3
           AND status = 'pending' AND expires_at > ?4`,
     )
     .bind(target.senderId, target.recipient.userId, target.digest.sha256, now)
-    .first<{ id: string; expires_at: number }>();
+    .first<{
+      id: string;
+      expires_at: number;
+      read_once: number;
+      template: string | null;
+    }>();
+}
+
+// An open request answers a new hold only when its options are the same ones (plan 10-03, W1): the
+// text alone is the dedupe key of the index, so two requests that differ only by their options
+// cannot coexist, and the second must be refused rather than merged. A held invitation carries no
+// option (an option applies only to a confirmed contact).
+function sameOptions(
+  open: { read_once: number; template: string | null },
+  target: HoldTarget,
+): boolean {
+  if (isInvitationHold(target)) {
+    return open.read_once === 0 && open.template === null;
+  }
+  return (
+    (open.read_once === 1) === target.options.readOnce &&
+    (open.template ?? null) === target.options.template
+  );
 }
 
 // Holds a prepared send for the human decision, within the caps of owner decision O2:
@@ -336,6 +385,9 @@ export async function holdSend(
 
   const identical = await findOpenIdentical(db, prepared, now);
   if (identical) {
+    if (!sameOptions(identical, prepared)) {
+      return { kind: "refused", code: "options_differ" };
+    }
     return {
       kind: "held",
       pendingId: identical.id,
@@ -397,8 +449,9 @@ export async function holdSend(
         `INSERT OR IGNORE INTO pending_send
            (id, user_id, recipient_id, recipient_contact_id, content_sha256, size_chars, idem_key,
             ciphertext, wrap_ref, wrap, created_at, expires_at, status, source_sender_id,
-            invitee_hmac, reply_to_id, canon_v)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?15, ?16, ?17
+            invitee_hmac, reply_to_id, canon_v, read_once, template)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?15, ?16, ?17,
+                ?18, ?19
           WHERE (SELECT COUNT(*) FROM pending_send
                   WHERE user_id = ?2 AND status = 'pending' AND expires_at > ?11) < ?14`,
       )
@@ -426,6 +479,10 @@ export async function holdSend(
         isInvitationHold(prepared)
           ? CANON_VERSION
           : canonVersionOf(prepared.content),
+        // The options of the brief (plan 10-03): read once and the template; a held invitation
+        // carries none.
+        !isInvitationHold(prepared) && prepared.options.readOnce ? 1 : 0,
+        isInvitationHold(prepared) ? null : prepared.options.template,
       );
     const [inserted] = await db.batch([
       insert,
@@ -458,6 +515,9 @@ export async function holdSend(
     await releaseBucket(db, bucketKey, hour);
     const twin = await findOpenIdentical(db, prepared, now);
     if (twin) {
+      if (!sameOptions(twin, prepared)) {
+        return { kind: "refused", code: "options_differ" };
+      }
       return {
         kind: "held",
         pendingId: twin.id,
@@ -710,6 +770,18 @@ const SealedPendingSchema = z.strictObject({
   openQuestions: z.string(),
 });
 
+// The payload of a held brief with actions (plan 10-03): the same shape the message seals.
+const SealedActionsSchema = z.strictObject({
+  v: z.literal(BRIEF_ACTIONS_CANON_VERSION),
+  title: z.string(),
+  objective: z.string(),
+  context: z.string(),
+  decisions: z.string(),
+  constraints: z.string(),
+  openQuestions: z.string(),
+  actions: z.array(z.string()).min(1).max(10),
+});
+
 // The payload of a held reply (plan 08-02): the same shape the message seals.
 const SealedReplySchema = z.strictObject({
   v: z.literal(REPLY_CANON_VERSION),
@@ -746,6 +818,11 @@ function pendingCanonAgrees(
   }
   if (canonV === REPLY_CANON_VERSION) {
     return replyToId !== null && !row.inviteeHmac;
+  }
+  // A brief with actions has no reply link and no invitee: an invitation carries no actions
+  // (plan 10-03, threat T-10-11).
+  if (canonV === BRIEF_ACTIONS_CANON_VERSION) {
+    return replyToId === null && !row.inviteeHmac;
   }
   return canonV === CANON_VERSION && replyToId === null;
 }
@@ -803,6 +880,13 @@ export async function openPending(
         kind: "skill",
         skill: { text: SealedSkillSchema.parse(parsed).text },
       };
+    } else if (canonV === BRIEF_ACTIONS_CANON_VERSION) {
+      const {
+        v: _version,
+        actions,
+        ...fields
+      } = SealedActionsSchema.parse(parsed);
+      content = { kind: "brief", brief: fields, actions };
     } else if (row.inviteeHmac) {
       const envelope = SealedInvitationSchema.parse(parsed);
       content = { kind: "brief", brief: envelope.brief };
@@ -875,6 +959,8 @@ export type PendingView =
       sizeChars: number;
       sha256: string;
       content: MessageContent;
+      // The options of a held brief (plan 10-03), read from the stored columns.
+      options: BriefOptions;
       // Set for a held reply: the message it answers, as the replier received it (null fields when
       // that message can no longer be read).
       reply: {
@@ -923,6 +1009,8 @@ interface PendingViewRow {
   canon_v: number | null;
   parent_sender_email: string | null;
   parent_received_at: number | null;
+  read_once: number;
+  template: string | null;
 }
 
 // One prepared statement, the owner in the WHERE. An open request past its validity is reported
@@ -947,7 +1035,8 @@ export async function getPendingView(
               r."email" AS recipient_email, r."name" AS recipient_name,
               ct.created_at AS contact_since, s."email" AS source_email,
               m.created_at AS sent_at, p.reply_to_id AS reply_to_id, p.canon_v AS canon_v,
-              ps."email" AS parent_sender_email, pm.created_at AS parent_received_at
+              ps."email" AS parent_sender_email, pm.created_at AS parent_received_at,
+              p.read_once AS read_once, p.template AS template
          FROM pending_send p
          LEFT JOIN "user" r ON r."id" = p.recipient_id
          LEFT JOIN contact ct ON ct.id = p.recipient_contact_id AND ct.owner_id = p.user_id
@@ -1051,6 +1140,10 @@ export async function getPendingView(
     sizeChars: row.size_chars,
     sha256: row.content_sha256,
     content: opened.content,
+    options: {
+      readOnce: row.read_once === 1,
+      template: isTemplateId(row.template) ? row.template : null,
+    },
     reply:
       row.reply_to_id === null
         ? null

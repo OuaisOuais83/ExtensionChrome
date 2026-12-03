@@ -1070,6 +1070,13 @@ export async function confirmerSendPost(c: Ctx): Promise<Response> {
         : await prepareSend(deps, {
             to: view.recipientContactId,
             brief: content.brief,
+            // The options come back from the held row and the actions from the sealed payload
+            // (plan 10-03, T-10-10): every rule of prepareSend runs again, the hash proof below
+            // covers the actions.
+            ...(content.actions === undefined
+              ? {}
+              : { actions: content.actions }),
+            options: view.options,
             idempotencyKey: view.idemKey ?? undefined,
           });
   if (!prepared.ok) {

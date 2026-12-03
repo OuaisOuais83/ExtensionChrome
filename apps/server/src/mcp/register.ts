@@ -29,6 +29,7 @@ import {
   type HeldRequest,
   type HoldCause,
   holdSend,
+  logHoldRefusal,
   readTaint,
 } from "../core/policy/egress.ts";
 import { admitCall } from "../core/policy/limits.ts";
@@ -277,7 +278,7 @@ async function runEgress<Schema extends z.ZodType | undefined>(
     if (hold.kind === "refused") {
       // A cap, decided in D1: nothing was created and no slot is kept. The text names no
       // recipient, title or brief text.
-      logEvent({ event: "rate_limit", limitCode: hold.code });
+      logHoldRefusal(hold);
       return { result: failure(holdRefusalText(hold)), outcome: "limited" };
     }
     announceHeldSend(ctx, hold);

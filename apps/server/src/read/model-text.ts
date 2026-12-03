@@ -743,6 +743,9 @@ export const SKILL_FAILED_TEXT =
 // The refusal of a held request by a cap (owner decision O2): a factual error, no name, no title,
 // no text of the brief. The hour is UTC.
 export function holdRefusalText(refusal: HoldRefused): string {
+  if (refusal.code === "options_differ") {
+    return `Envoi refusé (options_differentes) : une demande identique, avec d'autres options (lecture unique ou modèle), attend déjà la confirmation de l'utilisateur. Aucun message n'est parti. Elle figure dans la rubrique « Envois en attente » du site : l'annuler ou attendre son expiration permet d'en faire une nouvelle.`;
+  }
   if (refusal.code === "limite_attentes") {
     return `Envoi refusé (limite_attentes) : ${LIMITS.openPendings} envois attendent déjà la confirmation de l'utilisateur pour ce compte. Aucun message n'est parti. Ils figurent dans la rubrique « Envois en attente » du site.`;
   }
