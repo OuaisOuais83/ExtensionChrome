@@ -92,6 +92,13 @@ const COPY = {
   sentOn: "Envoyé le",
   // A reply (plan 08-04, UI-SPEC D120, D121): a plain tag after the state tag and one line.
   replyTag: "Réponse",
+  // A brief read once (plan 10-05, UI-SPEC D152, D165): a plain tag, and the sentences of its page.
+  readOnceTag: "Lecture unique",
+  readOnceReadTag: "Lu",
+  readOnceNotice:
+    "Brief à lecture unique : son texte n'est pas affiché, ni avant ni après sa lecture.",
+  readOnceReadOn: "Lu le",
+  readOnceErased: "texte effacé",
   replyTo: "En réponse au message reçu le",
   replyGone: "En réponse à un message qui n'est plus disponible",
   // The thread section (UI-SPEC D122): a reply sees the thread, a message sees its replies.
@@ -324,11 +331,20 @@ const SKILL_TAGS: Record<
   expired: { variant: "neutral", icon: "clock", label: "Expirée" },
 };
 
-function StateTag(props: { state: SentState; skill?: boolean }) {
+function StateTag(props: {
+  state: SentState;
+  skill?: boolean;
+  readOnce?: boolean;
+}) {
   const tag = (props.skill === true ? SKILL_TAGS : TAGS)[props.state];
+  // A read-once brief that was read says « Lu »: the read may have been on the web, not in Claude.
+  const label =
+    props.readOnce === true && props.state === "read"
+      ? COPY.readOnceReadTag
+      : tag.label;
   return (
     <Tag variant={tag.variant} icon={tag.icon}>
-      {tag.label}
+      {label}
     </Tag>
   );
 }
@@ -367,7 +383,7 @@ function dated(row: SentRow): { term: string; at: number; withTime: boolean } {
       };
     case "read":
       return {
-        term: COPY.detail.handedOn,
+        term: row.readOnce ? COPY.readOnceReadOn : COPY.detail.handedOn,
         at: row.readAt ?? row.createdAt,
         withTime: true,
       };
@@ -606,13 +622,23 @@ function ListPage(props: {
                     headingLevel={2}
                     title={row.recipientEmail}
                     tag={
-                      row.replyToId === null && !row.isSkill ? (
+                      row.replyToId === null &&
+                      !row.isSkill &&
+                      !row.readOnce ? (
                         <StateTag state={row.state} />
                       ) : (
                         <div>
-                          <StateTag state={row.state} skill={row.isSkill} />{" "}
+                          <StateTag
+                            state={row.state}
+                            skill={row.isSkill}
+                            readOnce={row.readOnce}
+                          />{" "}
                           <Tag>
-                            {row.isSkill ? COPY.skill.tag : COPY.replyTag}
+                            {row.isSkill
+                              ? COPY.skill.tag
+                              : row.readOnce
+                                ? COPY.readOnceTag
+                                : COPY.replyTag}
                           </Tag>
                         </div>
                       )
@@ -725,7 +751,8 @@ function RecallSection(props: { row: SentRow }) {
       </section>
     );
   }
-  if (row.state === "read") {
+  // A read-once brief that was read has no « transmis à Claude » story: its read is on the facts.
+  if (row.state === "read" && !row.readOnce) {
     return (
       <section class="flow-section">
         <h2 id="rappel">{copy.impossibleHeading}</h2>
@@ -775,7 +802,9 @@ function IdentityFacts(props: { row: SentRow }) {
     ...(skill ? [] : [{ term: copy.size, detail: characters(row.sizeChars) }]),
     {
       term: copy.state,
-      detail: <StateTag state={row.state} skill={skill} />,
+      detail: (
+        <StateTag state={row.state} skill={skill} readOnce={row.readOnce} />
+      ),
     },
     ...(row.state === "accepted" || row.state === "read"
       ? [
@@ -787,10 +816,20 @@ function IdentityFacts(props: { row: SentRow }) {
       : []),
     ...(row.state === "read" && !skill
       ? [
-          {
-            term: copy.handedOn,
-            detail: <Moment at={row.readAt ?? row.createdAt} withTime />,
-          },
+          row.readOnce
+            ? {
+                term: COPY.readOnceReadOn,
+                detail: (
+                  <>
+                    <Moment at={row.readAt ?? row.createdAt} withTime />
+                    {`, ${COPY.readOnceErased}`}
+                  </>
+                ),
+              }
+            : {
+                term: copy.handedOn,
+                detail: <Moment at={row.readAt ?? row.createdAt} withTime />,
+              },
         ]
       : []),
     ...(row.state === "refused"
@@ -975,8 +1014,12 @@ function DetailPage(props: {
         {opened === null || row.isSkill ? null : (
           <JumpLinks links={jumpLinks} />
         )}
-        <TextSection row={row} productName={productName} opened={opened} />
-        {skillShown ? null : <HashSection row={row} />}
+        {row.readOnce ? (
+          <Alert kind="info">{fr(COPY.readOnceNotice)}</Alert>
+        ) : (
+          <TextSection row={row} productName={productName} opened={opened} />
+        )}
+        {skillShown || row.readOnce ? null : <HashSection row={row} />}
         <div class="actions">
           <Button variant="link" href="/envois">
             {copy.back}
@@ -1086,6 +1129,10 @@ function InvitationDetailPage(props: {
 
 // Delivered, accepted and read messages show their text; every other state has none to show.
 function showsText(row: SentRow): boolean {
+  // The sender never sees the text of a read-once brief (plan 10-05, D165, T-10-22).
+  if (row.readOnce) {
+    return false;
+  }
   return (
     (row.state === "delivered" ||
       row.state === "accepted" ||

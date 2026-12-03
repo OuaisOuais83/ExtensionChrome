@@ -548,7 +548,9 @@ describe("read once: web", () => {
     expect(rowOf(inboxAfter.html, id)).not.toContain("Indisponible");
     const detailAfter = await page(`/envois/${id}`, a.cookie);
     expect(detailAfter.response.status).toBe(200);
-    expect(detailAfter.text).toMatch(/Lu le .+ à .+, texte effacé/);
+    expect(detailAfter.text.replace(/<[^>]+>/g, " ")).toMatch(
+      /Lu le\s+\S+.* à .+, texte effacé/,
+    );
     expect(detailAfter.html).not.toContain("CANARY-WEB-LISTS");
     expect(detailAfter.html).not.toContain("download");
     // Recall is refused after the read.

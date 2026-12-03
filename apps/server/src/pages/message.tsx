@@ -18,6 +18,7 @@ import {
   readAccepted,
 } from "../core/messages.ts";
 import { fmtDuration, TAINT_TTL_MS } from "../core/policy/egress.ts";
+import { consumeReadOnce } from "../core/read-once.ts";
 import {
   findPreviousInstall,
   getInstallByMessage,
@@ -50,6 +51,7 @@ import { OpenInClaude } from "../ui/open-in-claude.tsx";
 import {
   fmtDay,
   fmtInt,
+  fmtTime,
   fr,
   type NavState,
   Page,
@@ -206,6 +208,28 @@ const COPY = {
     body: "Son contenu ne correspond pas à l'empreinte enregistrée, donc rien n'est affiché. Demandez à l'expéditeur de vous le renvoyer.",
     action: "Retour aux messages",
   },
+} as const;
+
+// Read once (plan 10-05, UI-SPEC D159). The gate page holds no text; the reading answer of the POST
+// is the reading page with the first Alert; the consumed page says when it was read and nothing else.
+const READ_ONCE_COPY = {
+  heading: "Brief à lecture unique",
+  warnLead: "Une seule lecture possible.",
+  warnBody: (product: string) =>
+    `Dès que vous l'ouvrez ici ou que votre Claude le lit, son texte est effacé de ${product}. Choisissez le moment : un ordinateur, le temps de le lire en entier. Pensez à noter ce dont vous aurez besoin.`,
+  read: "Lire maintenant (une seule fois)",
+  readNowInfo: (product: string) =>
+    `Son texte vient d'être effacé de ${product}. Cette page ne pourra pas être rechargée.`,
+  copyHeading: "Copier le texte",
+  copyNow: "Copiez-le maintenant si vous souhaitez le garder.",
+  consumedHeading: "Brief à lecture unique, déjà lu",
+  consumedBody: (day: string, time: string, product: string) =>
+    `Lu le ${day} à ${time}. Son texte a été effacé de ${product}.`,
+  jumpLinks: [
+    { href: "#texte", label: "Texte du message" },
+    { href: "#copier", label: "Copier le texte" },
+    { href: "#verification", label: "Vérifier l'empreinte" },
+  ],
 } as const;
 
 // The skill variants (plan 09-06, UI-SPEC D138, P74, P84). Third-party text (the name, the
@@ -537,8 +561,12 @@ function ReadingPage(props: {
   flash: FlashKey | undefined;
   // The messages of the thread the reader sent or received, oldest first (empty when none).
   thread: readonly ThreadItem[];
+  // The answer of the single read of a read-once brief (plan 10-05): the first Alert says the text
+  // is already erased, there is no download, no file to check and no « lire dans Claude » section.
+  readOnceNow?: boolean;
 }) {
   const { productName, meta, opened } = props;
+  const once = props.readOnceNow === true;
   const parts = contentParts(opened.content, {
     brief: COPY.partLabels,
     reply: REPLY_PART_LABEL,
@@ -560,6 +588,11 @@ function ReadingPage(props: {
       <div class="flow-page">
         <h1>{COPY.readingHeading}</h1>
         <Flash flash={props.flash} />
+        {once ? (
+          <Alert kind="info">
+            {fr(READ_ONCE_COPY.readNowInfo(productName))}
+          </Alert>
+        ) : null}
         <DefinitionList
           items={[
             { term: COPY.from, detail: meta.senderEmail },
@@ -602,7 +635,7 @@ function ReadingPage(props: {
             },
           ]}
         />
-        <JumpLinks links={COPY.jumpLinks} />
+        <JumpLinks links={once ? READ_ONCE_COPY.jumpLinks : COPY.jumpLinks} />
         {invisible === 0 ? null : (
           <Alert
             kind="warn"
@@ -622,9 +655,17 @@ function ReadingPage(props: {
           />
         </section>
         <section class="flow-section">
-          <h2 id="copier">{COPY.copyHeading}</h2>
-          <p>{fr(COPY.erasedOn(productName, fmtDay(meta.expiresAt)))}</p>
-          {meta.readAt === null ? <p>{fr(COPY.recallable)}</p> : null}
+          <h2 id="copier">
+            {once ? READ_ONCE_COPY.copyHeading : COPY.copyHeading}
+          </h2>
+          <p>
+            {fr(
+              once
+                ? READ_ONCE_COPY.copyNow
+                : COPY.erasedOn(productName, fmtDay(meta.expiresAt)),
+            )}
+          </p>
+          {once || meta.readAt !== null ? null : <p>{fr(COPY.recallable)}</p>}
           <CopyField
             id="copie"
             label={
@@ -637,16 +678,18 @@ function ReadingPage(props: {
             copy
             copyWhat="le texte complet"
           />
-          <div class="actions">
-            <Button
-              variant="secondary"
-              href={`${hashes}/original.md`}
-              download
-              icon="download"
-            >
-              {COPY.download}
-            </Button>
-          </div>
+          {once ? null : (
+            <div class="actions">
+              <Button
+                variant="secondary"
+                href={`${hashes}/original.md`}
+                download
+                icon="download"
+              >
+                {COPY.download}
+              </Button>
+            </div>
+          )}
         </section>
         <section class="flow-section">
           <h2 id="verification">{COPY.verifyHeading}</h2>
@@ -673,23 +716,25 @@ function ReadingPage(props: {
           </p>
           <p>{COPY.fileSize(fmtInt(opened.sizeBytes))}</p>
           <p>{fr(COPY.senderNote)}</p>
-          <Details summary={COPY.selfCheck}>
-            <p>{fr(COPY.selfCheckBody)}</p>
-            <CommandBlock
-              label={COPY.macLinux}
-              text={`shasum -a 256 brief-${meta.id}.md`}
-              id="commande-mac-linux"
-              copy
-              copyWhat="la commande pour Mac ou Linux"
-            />
-            <CommandBlock
-              label={COPY.windows}
-              text={`certutil -hashfile brief-${meta.id}.md SHA256`}
-              id="commande-windows"
-              copy
-              copyWhat="la commande pour Windows"
-            />
-          </Details>
+          {once ? null : (
+            <Details summary={COPY.selfCheck}>
+              <p>{fr(COPY.selfCheckBody)}</p>
+              <CommandBlock
+                label={COPY.macLinux}
+                text={`shasum -a 256 brief-${meta.id}.md`}
+                id="commande-mac-linux"
+                copy
+                copyWhat="la commande pour Mac ou Linux"
+              />
+              <CommandBlock
+                label={COPY.windows}
+                text={`certutil -hashfile brief-${meta.id}.md SHA256`}
+                id="commande-windows"
+                copy
+                copyWhat="la commande pour Windows"
+              />
+            </Details>
+          )}
         </section>
         <ThreadList
           heading={
@@ -697,13 +742,116 @@ function ReadingPage(props: {
           }
           items={props.thread}
         />
-        <section class="flow-section">
-          <h2 id="claude">{COPY.claudeHeading}</h2>
-          <p>{fr(COPY.claudeBody(productName))}</p>
-          <Button variant="link" href="/installer">
-            {fr(COPY.claudeInstall)}
-          </Button>
-        </section>
+        {once ? null : (
+          <section class="flow-section">
+            <h2 id="claude">{COPY.claudeHeading}</h2>
+            <p>{fr(COPY.claudeBody(productName))}</p>
+            <Button variant="link" href="/installer">
+              {fr(COPY.claudeInstall)}
+            </Button>
+          </section>
+        )}
+        <Button variant="link" href="/messages">
+          {COPY.back}
+        </Button>
+      </div>
+    </Page>
+  );
+}
+
+// The gate of a read-once brief (UI-SPEC D159): the page of an accepted, unread read-once brief holds
+// no text and no link to the file. The Alert that states the consequence sits right before the one
+// primary button; the read itself is a same-origin POST (a GET, a preview or a prefetch never
+// consumes anything, T-10-21).
+function ReadOnceGatePage(props: {
+  productName: string;
+  meta: MessageMeta;
+  flash: FlashKey | undefined;
+}) {
+  const { productName, meta } = props;
+  return (
+    <Page
+      title={PAGE_TITLE}
+      productName={productName}
+      shell="app"
+      nav={SIGNED_IN}
+      activeNav="messages"
+    >
+      <div class="form-page">
+        <h1>{READ_ONCE_COPY.heading}</h1>
+        <Flash flash={props.flash} only="deja-traite" />
+        <DefinitionList
+          items={[
+            { term: COPY.from, detail: meta.senderEmail },
+            {
+              term: COPY.receivedOn,
+              detail: <Moment at={meta.createdAt} withTime />,
+            },
+            ...(meta.acceptedAt === null
+              ? []
+              : [
+                  {
+                    term: COPY.acceptedOn,
+                    detail: <Moment at={meta.acceptedAt} withTime />,
+                  },
+                ]),
+            ...optionFactItems(
+              { template: meta.template, actionCount: 0 },
+              "count",
+            ),
+            {
+              term: COPY.readableUntil,
+              detail: <Moment at={meta.expiresAt} />,
+            },
+          ]}
+        />
+        <Alert kind="warn" lead={fr(READ_ONCE_COPY.warnLead)}>
+          {fr(READ_ONCE_COPY.warnBody(productName))}
+        </Alert>
+        <form method="post" action={`/messages/${meta.id}/lire`}>
+          <Button variant="primary">{READ_ONCE_COPY.read}</Button>
+        </form>
+        <Button variant="link" href="/messages">
+          {COPY.back}
+        </Button>
+      </div>
+    </Page>
+  );
+}
+
+// A read-once brief that was read (UI-SPEC D159): when, and that its text is gone. The surface of
+// the read is not stored, so the sentence does not name it.
+function ConsumedPage(props: { productName: string; meta: MessageMeta }) {
+  const { productName, meta } = props;
+  const readAt = meta.readAt ?? meta.createdAt;
+  return (
+    <Page
+      title={PAGE_TITLE}
+      productName={productName}
+      shell="app"
+      nav={SIGNED_IN}
+      activeNav="messages"
+    >
+      <div class="form-page">
+        <h1>{READ_ONCE_COPY.consumedHeading}</h1>
+        <p>
+          {fr(
+            READ_ONCE_COPY.consumedBody(
+              fmtDay(readAt),
+              fmtTime(readAt),
+              productName,
+            ),
+          )}
+        </p>
+        <DefinitionList
+          items={[
+            { term: COPY.from, detail: meta.senderEmail },
+            {
+              term: COPY.receivedOn,
+              detail: <Moment at={meta.createdAt} withTime />,
+            },
+          ]}
+        />
         <Button variant="link" href="/messages">
           {COPY.back}
         </Button>
@@ -908,6 +1056,9 @@ export async function messageGet(c: Ctx): Promise<Response> {
   }
   const productName = c.env.PRODUCT_NAME;
   const { meta } = view;
+  if (view.kind === "consumed") {
+    return renderPage(<ConsumedPage productName={productName} meta={meta} />);
+  }
   if (view.kind === "delivered") {
     if (meta.isSkill) {
       return skillPreview(c, id, meta, user.id);
@@ -952,6 +1103,17 @@ export async function messageGet(c: Ctx): Promise<Response> {
       <SkillInstalledPage
         productName={productName}
         installId={install.id}
+        flash={flashOf(c)}
+      />,
+    );
+  }
+  // An accepted read-once brief shows no text on a GET: the page is the gate to its single read
+  // (plan 10-05, D159), whatever fetches it.
+  if (meta.readOnce) {
+    return renderPage(
+      <ReadOnceGatePage
+        productName={productName}
+        meta={meta}
         flash={flashOf(c)}
       />,
     );
@@ -1131,6 +1293,60 @@ export async function messageInstallPost(c: Ctx): Promise<Response> {
   return corrupted(c);
 }
 
+// The single read of a read-once brief on the web (UI-SPEC D159, P91): a same-origin POST behind the
+// session, never a GET. consumeReadOnce proves the text, then one batch erases it and marks the read;
+// the answer is the reading page, once, never cached. A second read, a read by Claude that came
+// first, a closed message and a plain brief all go back to the message page, which answers for them.
+export async function messageReadOncePost(c: Ctx): Promise<Response> {
+  if (!isSameOriginPost(c.req.raw, c.env)) {
+    return renderStatus(403, c.env.PRODUCT_NAME);
+  }
+  const id = c.req.param("id") ?? "";
+  const path = `/messages/${id}`;
+  const user = await requireUser(c, path);
+  if (user instanceof Response) {
+    return MESSAGE_ID.test(id) ? user : notFound(c, id, null);
+  }
+  if (!MESSAGE_ID.test(id)) {
+    return notFound(c, id, user.email);
+  }
+  const now = Date.now();
+  const view = await getRecipientView(c.env.DB, id, user.id, now);
+  if (view.kind === "not_found") {
+    return notFound(c, id, user.email);
+  }
+  if (
+    view.kind !== "accepted" ||
+    !view.meta.readOnce ||
+    view.meta.readAt !== null
+  ) {
+    return redirect(path, 303);
+  }
+  const ring = await keyringFromEnv(c.env).catch(() => null);
+  if (ring === null) {
+    return corrupted(c);
+  }
+  const result = await consumeReadOnce(c.env.DB, ring, id, user.id, now, {
+    surface: "web",
+  });
+  if (!result.ok) {
+    return redirect(path, 303);
+  }
+  const thread = await threadFor(c.env.DB, id, user.id, now);
+  return renderPage(
+    <ReadingPage
+      productName={c.env.PRODUCT_NAME}
+      meta={view.meta}
+      opened={result.opened}
+      flash={undefined}
+      thread={thread}
+      readOnceNow
+    />,
+    // Never cached: the page holds the only copy a reader will ever get (P6, T-10-21).
+    { headers: new Headers({ "Cache-Control": "no-store" }) },
+  );
+}
+
 async function sessionUser(c: Ctx) {
   try {
     return await readSession(c.env, c.req.raw);
@@ -1163,7 +1379,9 @@ export async function messageOriginalGet(c: Ctx): Promise<Response> {
   }
   // The file of the generic reading is never a way to read a skill: the installed copy and its
   // archive are on the skill page (S10).
-  if (view.kind !== "accepted" || view.meta.isSkill) {
+  // A read-once brief has no file, before or after its read (plan 10-05, D159, T-10-22): the 404
+  // page, the same as for a stranger.
+  if (view.kind !== "accepted" || view.meta.isSkill || view.meta.readOnce) {
     return notFound(c, id, user.email);
   }
   const ring = await keyringFromEnv(c.env).catch(() => null);

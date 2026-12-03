@@ -47,6 +47,11 @@ const COPY = {
   // A skill (plan 09-07, UI-SPEC D134, D148): a plain tag after the status tag, an action worded for a
   // skill, and the entry to the skills the person installed, always shown.
   skillTag: "Skill",
+  // A brief read once (plan 10-05, D152): a plain tag after the state tag. Once read, the state word
+  // says the text is gone (the web can have read it as well as Claude, so never « transmis »).
+  readOnceTag: "Lecture unique",
+  readOnceRead: "Lu, texte effacé",
+  readOnceReadAction: "Voir le message",
   skillsLink: "Vos skills reçues",
   skillAction: { decide: "Examiner la skill", other: "Voir la skill" },
   limit: "Les 50 messages les plus récents sont affichés.",
@@ -125,11 +130,26 @@ function characters(count: number): string {
 
 function MessageRow(props: { row: InboxRow }) {
   const { row } = props;
-  const tag = TAGS[row.tag];
   const isSkill = row.isSkill === true;
-  // The kind comes after the state: a reply, or a skill (a message is never both).
+  const isReadOnce = row.readOnce === true;
+  const base = TAGS[row.tag];
+  const tag =
+    isReadOnce && row.tag === "read"
+      ? {
+          ...base,
+          label: COPY.readOnceRead,
+          action: COPY.readOnceReadAction,
+        }
+      : base;
+  // The kind comes after the state: a reply, a skill or a read-once brief (a message is never two).
   const kind =
-    row.replyToId !== null ? COPY.replyTag : isSkill ? COPY.skillTag : null;
+    row.replyToId !== null
+      ? COPY.replyTag
+      : isSkill
+        ? COPY.skillTag
+        : isReadOnce
+          ? COPY.readOnceTag
+          : null;
   const action = isSkill
     ? row.tag === "decide"
       ? COPY.skillAction.decide
