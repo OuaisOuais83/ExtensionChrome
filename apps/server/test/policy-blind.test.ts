@@ -2,14 +2,16 @@
 // a label for wording, never a permission. Sources are read as text: no file under src/core, no
 // register.ts and no tool reads the kind except to hand it, as an argument, to a model-text function
 // built on assistantWords; none branches on it. Also pins the Origin behaviour of /mcp (G17).
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import registerSource from "../src/mcp/register.ts?raw";
 import { mcpRpc } from "./helpers/oauth-flow.ts";
 import { accountWithClaude, callTool } from "./helpers/phase3.ts";
 import {
   accountWithAssistant,
   accountWithConfidentialLeChat,
+  grantBehind,
 } from "./helpers/phase11.ts";
+import { post } from "./helpers/signin.ts";
 
 const coreSources = import.meta.glob("../src/core/**/*.ts", {
   query: "?raw",
@@ -152,17 +154,42 @@ describe("the policy sources never read the assistant", () => {
   });
 });
 
-// G17, pinned by 11-06: /mcp keeps its behaviour about the Origin header, whatever the assistant. An
-// absent Origin passes (server-to-server callers send none); a browser origin, even the one of an
-// assistant's own site, is refused 403 as a JSON-RPC error. An owner check (does ChatGPT or Le Chat
-// send an Origin?) may change this with a deliberate decision, never by accident.
-describe("the Origin of /mcp is unchanged for every assistant (G17)", () => {
+// G17, decided in 11-07: /mcp is authenticated by a bearer token (never by cookies), so an Origin
+// check adds no CSRF protection there, but a wrong 403 would silently break a supported assistant
+// whose web client may send its own Origin. Exactly four extra origins pass, whatever the assistant
+// of the grant: https://claude.ai, https://claude.com, https://chatgpt.com and
+// https://chat.mistral.ai. Everything else keeps the 403 as a JSON-RPC error, near misses included
+// (another scheme, a port, a sub-domain, a look-alike host, « null »). An absent Origin passes.
+// The owner check of WINDOWS.md confirms what the real assistants send.
+describe("the Origin of /mcp: four assistant origins pass, every other is refused (G17)", () => {
   const ping = {
     jsonrpc: "2.0",
     id: 2,
     method: "tools/call",
     params: { name: "ping", arguments: {} },
   };
+  const ALLOWED = [
+    "https://claude.ai",
+    "https://claude.com",
+    "https://chatgpt.com",
+    "https://chat.mistral.ai",
+  ];
+  const REFUSED = [
+    "https://evil.example",
+    "http://claude.ai",
+    "http://chatgpt.com",
+    "https://claude.ai:8443",
+    "https://chatgpt.com:444",
+    "https://www.chatgpt.com",
+    "https://api.chat.mistral.ai",
+    "https://mistral.ai",
+    "https://chat.openai.com",
+    "https://claude.ai.evil.example",
+    "https://evilchatgpt.com",
+    "https://claude.com/",
+    "https://chatgpt.com.evil.example",
+    "null",
+  ];
 
   async function accounts() {
     return [
@@ -173,8 +200,13 @@ describe("the Origin of /mcp is unchanged for every assistant (G17)", () => {
     ] as const;
   }
 
-  it("passes without Origin and refuses https://chatgpt.com, https://chat.mistral.ai and a stranger with 403", async () => {
-    for (const [kind, account] of await accounts()) {
+  let world: Awaited<ReturnType<typeof accounts>>;
+  beforeAll(async () => {
+    world = await accounts();
+  }, 120_000);
+
+  it("passes without Origin and with each of the four assistant origins, for every kind of grant", async () => {
+    for (const [kind, account] of world) {
       const without = await mcpRpc(account.token, ping, {
         protocolVersion: "2025-06-18",
       });
@@ -183,11 +215,24 @@ describe("the Origin of /mcp is unchanged for every assistant (G17)", () => {
       expect((await callTool(account.token, "ping", {})).isError, kind).toBe(
         false,
       );
-      for (const origin of [
-        "https://chatgpt.com",
-        "https://chat.mistral.ai",
-        "https://evil.example",
-      ]) {
+      for (const origin of ALLOWED) {
+        const answered = await mcpRpc(account.token, ping, {
+          protocolVersion: "2025-06-18",
+          headers: { Origin: origin },
+        });
+        expect(answered.status, `${kind} ${origin}`).toBe(200);
+        expect(answered.body?.error, `${kind} ${origin}`).toBeUndefined();
+        expect(
+          answered.body?.result?.structuredContent?.pong,
+          `${kind} ${origin}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("refuses every other origin with 403 as a JSON-RPC error, near misses included", async () => {
+    for (const [kind, account] of world) {
+      for (const origin of REFUSED) {
         const refused = await mcpRpc(account.token, ping, {
           protocolVersion: "2025-06-18",
           headers: { Origin: origin },
@@ -199,6 +244,21 @@ describe("the Origin of /mcp is unchanged for every assistant (G17)", () => {
         );
         expect(refused.body?.result, `${kind} ${origin}`).toBeUndefined();
       }
+    }
+  });
+
+  it("keeps the same-origin POST checks of the web pages untouched: a foreign Origin on a page POST still gets 403", async () => {
+    const account = world[1][1];
+    const grant = await grantBehind(account.token);
+    expect(grant).not.toBeNull();
+    // The path only needs a grant id of the shape; the origin check runs before any lookup.
+    for (const origin of ["https://chatgpt.com", "https://claude.ai"]) {
+      const refused = await post(
+        "/appareils/grant-not-looked-up/retirer",
+        {},
+        { cookie: account.cookie, headers: { Origin: origin } },
+      );
+      expect(refused.status, origin).toBe(403);
     }
   });
 });
