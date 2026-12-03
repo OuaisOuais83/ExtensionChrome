@@ -96,7 +96,11 @@ describe("seams of phase 11 (11-CONTEXT G30)", () => {
     expect(location.searchParams.get("iss")).toBe(BASE);
   });
 
-  it("a request with an empty scope still renders the consent page; today its approval ends in a token with an empty scope that /mcp still serves (the behaviour 11-02 changes)", async () => {
+  // changed by 11-02 (G4): a request that names nothing grantable now lists and grants mcp:tools.
+  // At 58b2066 the page listed no scope, the token carried scope "" and /mcp served it in full;
+  // /mcp still serves a token written that way (no enforcement change), which this file no longer
+  // creates but oauth-multi-client.test.ts pins from the new side.
+  it("a request with an empty scope renders the consent page with the mcp:tools line; its approval ends in a token with scope mcp:tools that /mcp serves", async () => {
     const { client } = await registerClient(
       [MISTRAL_CALLBACK],
       "Le Chat (test)",
@@ -111,13 +115,14 @@ describe("seams of phase 11 (11-CONTEXT G30)", () => {
     });
     expect(start.status).toBe(200);
     expect(start.handle).not.toBe("");
-    // The page lists no scope: a browser posts the form without any `scope` field.
-    expect(start.html).not.toContain('name="scope"');
+    // changed by 11-02 (G4): the page lists the default scope and posts it as a hidden field.
+    expect(start.html).toContain('name="scope" value="mcp:tools"');
     const form = new URLSearchParams({
       handle: start.handle,
       decision: "approve",
       account_proof: start.accountProof,
     });
+    form.append("scope", "mcp:tools");
     const approved = await SELF.fetch(start.url, {
       method: "POST",
       redirect: "manual",
@@ -140,9 +145,9 @@ describe("seams of phase 11 (11-CONTEXT G30)", () => {
       verifier,
       redirectUri: MISTRAL_CALLBACK,
     });
-    // Pinned as observed at 58b2066: the exchange succeeds and the token carries an empty scope.
+    // changed by 11-02 (G4): was "" at 58b2066, now the explicit default scope.
     expect(tokens.status).toBe(200);
-    expect(tokens.json.scope).toBe("");
+    expect(tokens.json.scope).toBe("mcp:tools");
     const accessToken = String(tokens.json.access_token);
     const ping = await mcpRpc(
       accessToken,
@@ -154,8 +159,8 @@ describe("seams of phase 11 (11-CONTEXT G30)", () => {
       },
       { protocolVersion: "2025-06-18" },
     );
-    // Observed, and not the 403 the plan expected: the resource server does not refuse an empty
-    // scope, so today a scope-less grant is served in full (11-02 grants mcp:tools explicitly).
+    // The resource server never refused an empty scope (58b2066 served such a token in full);
+    // 11-02 grants mcp:tools explicitly so the token an assistant gets is honest.
     expect(ping.status).toBe(200);
     expect(ping.body?.result?.structuredContent?.pong).toBe(true);
   });

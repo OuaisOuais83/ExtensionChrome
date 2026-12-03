@@ -28,6 +28,7 @@ import {
 } from "./auth/internal.ts";
 import { safeNext } from "./auth/next-url.ts";
 import { logEvent } from "./log.ts";
+import { assistantOf } from "./oauth/assistant.ts";
 import { Alert, Button, Card, DefinitionList } from "./ui/components.tsx";
 import { fr, Page, renderPage, renderStatus } from "./ui/page.tsx";
 
@@ -79,6 +80,18 @@ function intersectScopes(requested: readonly string[]): string[] {
   return requested.filter((scope) => GRANTABLE_SCOPES.includes(scope));
 }
 
+// The scopes the page offers: the grantable ones the client asked for, and when it asked for
+// nothing grantable (no scope parameter, an empty one, or names only we do not know: ChatGPT and
+// Le Chat may send any of these) the one scope a connector needs, « mcp:tools » (11-CONTEXT G4).
+// It is listed on the page and posted back as a hidden field, so the user sees what is granted
+// and the approval below hands the library an explicit scope (its approveConsent contract: « scope
+// is what the user approved »). « offline_access » is never defaulted, and a request that names
+// any grantable scope keeps today's intersection exactly (« offline_access » alone stays alone).
+function requestedScopes(details: ConsentDescription): string[] {
+  const requested = intersectScopes(details.scope);
+  return requested.length === 0 ? ["mcp:tools"] : requested;
+}
+
 function clientKindOf(clientId: string): "cimd" | "dcr" {
   return clientId.startsWith("https://") ? "cimd" : "dcr";
 }
@@ -103,7 +116,7 @@ export interface ConsentPageProps {
 // values wrap through the shared classes (overflow-wrap: anywhere), nothing is truncated.
 export function ConsentPage(props: ConsentPageProps) {
   const { details, user, productName } = props;
-  const scopes = intersectScopes(details.scope);
+  const scopes = requestedScopes(details);
   const hasName = user.name.trim() !== "";
   return (
     <Page title={fr(COPY.title)} productName={productName} shell="focus">
@@ -390,22 +403,32 @@ export async function authorizePost(c: AuthorizeContext): Promise<Response> {
       throw error;
     }
     const details = await oauth.describeConsent(approved.request);
+    // The same kind feeds the page copy, the grant metadata and the props (G1, G3): a label from
+    // the verified redirect host, never a permission.
+    const assistant = assistantOf(details);
+    // The metadata of a Claude grant stays byte-identical to what 58b2066 wrote (an absent kind
+    // reads as Claude's own words and surface lines, and tracer.flow.test.ts pins the metadata
+    // keys to v, client, domain, surface): only the other kinds add the key. The props always
+    // carry the kind.
+    const metadataKind = assistant === "claude" ? undefined : assistant;
     // The user's earlier grants are kept: replacing them would sign out their other Claude
     // installations (research Pitfall 9).
     const { redirectTo } = await oauth.completeAuthorization({
       request: approved.request,
       userId: user.id,
-      metadata: grantMetadataFor(details),
+      metadata: grantMetadataFor(details, metadataKind),
       scope: approved.request.scope,
       props: AccountPropsSchema.parse({
         userId: user.id,
         authorizedAt: new Date().toISOString(),
+        assistant,
       }),
     });
     logEvent({
       event: "authorize_decision",
       decision: "approve",
       clientKind: clientKindOf(approved.request.clientId),
+      assistant,
     });
     approved.headers.set("Location", redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });

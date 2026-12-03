@@ -193,7 +193,7 @@ describe("the grant schemas carry the kind and keep every grant written before p
     ).toBe(false);
   });
 
-  it("grantMetadataFor is unchanged: no assistant key until the call site adds it (11-02)", () => {
+  it("grantMetadataFor without the kind keeps the pre-phase shape; with the kind (11-02) it adds exactly that key", () => {
     const written = grantMetadataFor({
       clientId: "c",
       clientName: "Client Example",
@@ -208,5 +208,23 @@ describe("the grant schemas carry the kind and keep every grant written before p
       surface: "hosted",
     });
     expect("assistant" in written).toBe(false);
+    expect(
+      grantMetadataFor(
+        {
+          clientId: "c",
+          clientName: "Client Example",
+          redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
+          redirectHost: "chatgpt.com",
+          redirectIsLoopback: false,
+          scope: ["mcp:tools"],
+        },
+        "chatgpt",
+      ),
+    ).toEqual({
+      v: 1,
+      client: "Client Example",
+      surface: "hosted",
+      assistant: "chatgpt",
+    });
   });
 });

@@ -6,7 +6,7 @@
 // are read from the EU D1 `user` table when a tool runs.
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
-import { ASSISTANT_KINDS } from "../oauth/assistant.ts";
+import { ASSISTANT_KINDS, type AssistantKind } from "../oauth/assistant.ts";
 
 const encoder = new TextEncoder();
 
@@ -53,12 +53,18 @@ function cutClientName(name: string): string {
   return cut.trim() === "" ? "Application" : cut;
 }
 
-export function grantMetadataFor(details: ConsentDescription): GrantMetadata {
+// The kind is optional so a call without it still writes the shape of a grant given before
+// phase 11; the consent approval always passes it (11-02).
+export function grantMetadataFor(
+  details: ConsentDescription,
+  assistant?: AssistantKind,
+): GrantMetadata {
   return GrantMetadataSchema.parse({
     v: 1,
     client: cutClientName(details.clientName),
     ...(details.clientDomain ? { domain: details.clientDomain } : {}),
     surface: details.redirectIsLoopback ? "local" : "hosted",
+    ...(assistant === undefined ? {} : { assistant }),
   });
 }
 
