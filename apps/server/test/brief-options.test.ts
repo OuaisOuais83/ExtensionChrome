@@ -12,6 +12,11 @@ import {
 } from "@relay/shared";
 import { describe, expect, it } from "vitest";
 import { getRecipientView, readAccepted } from "../src/core/messages.ts";
+import {
+  getPendingView,
+  holdSend,
+  openPending,
+} from "../src/core/policy/egress.ts";
 import { admitAndCommit } from "../src/core/policy/limits.ts";
 import {
   commitSend,
@@ -28,12 +33,15 @@ import { ringOf } from "./helpers/phase8.ts";
 import {
   briefPair,
   committedBrief,
+  heldBrief,
   messageOptionsRow,
+  pendingOptionsRow,
   plainBrief,
   preparedBrief,
   templatedBrief,
   withActions,
 } from "./helpers/phase10.ts";
+import { post } from "./helpers/signin.ts";
 
 const encoder = new TextEncoder();
 const LABELS = {
@@ -335,6 +343,272 @@ describe("prepare and commit", () => {
       readOnce: true,
       template: "freelance",
       actionCount: 0,
+    });
+  });
+});
+
+interface HeldRow {
+  ciphertext: ArrayBuffer;
+  wrap_ref: string;
+  wrap: ArrayBuffer;
+}
+
+function heldPayload(pendingId: string): Promise<HeldRow | null> {
+  return env.DB.prepare(
+    "SELECT ciphertext, wrap_ref, wrap FROM pending_send WHERE id = ?1",
+  )
+    .bind(pendingId)
+    .first<HeldRow>();
+}
+
+describe("hold and confirm", () => {
+  it("holds a brief with actions as canon_v 4 and a templated read-once brief with its options", async () => {
+    const { a, b } = await briefPair("bo-hold");
+    const withList = await heldBrief(a, b, {
+      brief: plainBrief("bo-hold-4"),
+      actions: ["Une", "Deux"],
+    });
+    expect(await pendingOptionsRow(withList.pendingId)).toEqual({
+      read_once: 0,
+      template: null,
+      canon_v: 4,
+      status: "pending",
+    });
+    const once = await heldBrief(a, b, {
+      brief: templatedBrief("passation", "bo-hold-1"),
+      options: { readOnce: true, template: "passation" },
+    });
+    expect(await pendingOptionsRow(once.pendingId)).toEqual({
+      read_once: 1,
+      template: "passation",
+      canon_v: 1,
+      status: "pending",
+    });
+    // The identical request (same text, same options) is the one that is already open.
+    const again = await holdSend(
+      env.DB,
+      await ringOf(),
+      once.prepared,
+      null,
+      Date.now(),
+    );
+    expect(again).toMatchObject({
+      kind: "held",
+      existing: true,
+      pendingId: once.pendingId,
+    });
+  });
+
+  it("never merges an open request with another one whose options differ (W1)", async () => {
+    const { a, b } = await briefPair("bo-w1");
+    const brief = templatedBrief("freelance", "bo-w1");
+    const plain = await heldBrief(a, b, { brief });
+    const once = await preparedBrief(a, b, {
+      brief,
+      options: { readOnce: true },
+    });
+    const refused = await holdSend(
+      env.DB,
+      await ringOf(),
+      once,
+      null,
+      Date.now(),
+    );
+    expect(refused).toEqual({ kind: "refused", code: "options_differ" });
+    const templated = await preparedBrief(a, b, {
+      brief,
+      options: { template: "freelance" },
+    });
+    expect(
+      await holdSend(env.DB, await ringOf(), templated, null, Date.now()),
+    ).toEqual({ kind: "refused", code: "options_differ" });
+    // The open request keeps its options and no second row exists.
+    expect(await pendingOptionsRow(plain.pendingId)).toMatchObject({
+      read_once: 0,
+      template: null,
+      status: "pending",
+    });
+    const rows = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM pending_send WHERE user_id = ?1 AND status = 'pending'",
+    )
+      .bind(a.id)
+      .first<{ n: number }>();
+    expect(rows?.n).toBe(1);
+    // The other way round: a read-once request is not answered by the plain send.
+    const { a: a2, b: b2 } = await briefPair("bo-w1-rev");
+    const onceFirst = await heldBrief(a2, b2, {
+      brief: plainBrief("bo-w1-rev"),
+      options: { readOnce: true },
+    });
+    const plainSecond = await preparedBrief(a2, b2, {
+      brief: plainBrief("bo-w1-rev"),
+    });
+    expect(
+      await holdSend(env.DB, await ringOf(), plainSecond, null, Date.now()),
+    ).toEqual({ kind: "refused", code: "options_differ" });
+    expect(await pendingOptionsRow(onceFirst.pendingId)).toMatchObject({
+      read_once: 1,
+    });
+  });
+
+  it("opens a v4 payload only without a reply link and without an invitee", async () => {
+    const { a, b } = await briefPair("bo-open");
+    const held = await heldBrief(a, b, {
+      brief: plainBrief("bo-open"),
+      actions: ["Une"],
+    });
+    const row = await heldPayload(held.pendingId);
+    if (!row) {
+      throw new Error("no row");
+    }
+    const base = {
+      id: held.pendingId,
+      ciphertext: row.ciphertext,
+      wrapRef: row.wrap_ref,
+      wrap: row.wrap,
+    };
+    const ring = await ringOf();
+    const ok = await openPending(ring, { ...base, canonV: 4 });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.content).toEqual({
+        kind: "brief",
+        brief: plainBrief("bo-open"),
+        actions: ["Une"],
+      });
+      expect(ok.sha256).toBe(held.prepared.digest.sha256);
+    }
+    expect(
+      await openPending(ring, {
+        ...base,
+        canonV: 4,
+        replyToId: `msg_${"A".repeat(22)}`,
+      }),
+    ).toEqual({ ok: false });
+    expect(
+      await openPending(ring, {
+        ...base,
+        canonV: 4,
+        inviteeHmac: "f".repeat(64),
+      }),
+    ).toEqual({ ok: false });
+    // A v1 payload is not opened as v4, and a v4 payload is not opened as v1.
+    expect(await openPending(ring, { ...base, canonV: 1 })).toEqual({
+      ok: false,
+    });
+  });
+
+  it("gives the pending view its options and its actions", async () => {
+    const { a, b } = await briefPair("bo-view");
+    const held = await heldBrief(a, b, {
+      brief: templatedBrief("integration", "bo-view"),
+      options: { readOnce: true, template: "integration" },
+    });
+    const view = await getPendingView(
+      env.DB,
+      await ringOf(),
+      held.pendingId,
+      a.id,
+      Date.now(),
+    );
+    expect(view.kind).toBe("pending");
+    if (view.kind === "pending") {
+      expect(view.options).toEqual({ readOnce: true, template: "integration" });
+    }
+    const withList = await heldBrief(a, b, {
+      brief: plainBrief("bo-view-4"),
+      actions: ["Une", "Deux"],
+    });
+    const actionsView = await getPendingView(
+      env.DB,
+      await ringOf(),
+      withList.pendingId,
+      a.id,
+      Date.now(),
+    );
+    expect(actionsView.kind).toBe("pending");
+    if (actionsView.kind === "pending") {
+      expect(actionsView.options).toEqual({ readOnce: false, template: null });
+      expect(actionsView.content).toEqual({
+        kind: "brief",
+        brief: plainBrief("bo-view-4"),
+        actions: ["Une", "Deux"],
+      });
+    }
+  });
+
+  it("confirms a held templated read-once brief on the web with the same columns", async () => {
+    const { a, b } = await briefPair("bo-confirm");
+    const held = await heldBrief(a, b, {
+      brief: templatedBrief("passation", "bo-confirm"),
+      options: { readOnce: true, template: "passation" },
+    });
+    const confirmed = await post(
+      `/confirmer/${held.pendingId}/envoyer`,
+      {},
+      { cookie: a.cookie },
+    );
+    expect(confirmed.status).toBe(303);
+    expect(await messageOptionsRow(held.prepared.messageId)).toMatchObject({
+      read_once: 1,
+      template: "passation",
+      action_count: 0,
+      canon_v: 1,
+    });
+    expect(await pendingOptionsRow(held.pendingId)).toMatchObject({
+      status: "confirmed",
+    });
+  });
+
+  it("confirms a held v4 brief: canon_v 4 and the receipt hash equal to the pending hash", async () => {
+    const { a, b } = await briefPair("bo-confirm4");
+    const held = await heldBrief(a, b, {
+      brief: plainBrief("bo-confirm4"),
+      actions: ["Relancer", "Envoyer"],
+    });
+    const confirmed = await post(
+      `/confirmer/${held.pendingId}/envoyer`,
+      {},
+      { cookie: a.cookie },
+    );
+    expect(confirmed.status).toBe(303);
+    const stored = await env.DB.prepare(
+      "SELECT content_sha256, canon_v, action_count FROM message WHERE id = ?1",
+    )
+      .bind(held.prepared.messageId)
+      .first<{
+        content_sha256: string;
+        canon_v: number;
+        action_count: number;
+      }>();
+    expect(stored).toEqual({
+      content_sha256: held.prepared.digest.sha256,
+      canon_v: 4,
+      action_count: 2,
+    });
+  });
+
+  it("closes the request and sends nothing when the template column was tampered with", async () => {
+    const { a, b } = await briefPair("bo-tamper");
+    const held = await heldBrief(a, b, {
+      brief: templatedBrief("passation", "bo-tamper"),
+      options: { template: "passation" },
+    });
+    await env.DB.prepare(
+      "UPDATE pending_send SET template = 'freelance' WHERE id = ?1",
+    )
+      .bind(held.pendingId)
+      .run();
+    const before = await countRows("message");
+    const confirmed = await post(
+      `/confirmer/${held.pendingId}/envoyer`,
+      {},
+      { cookie: a.cookie },
+    );
+    expect(confirmed.status).toBe(409);
+    expect(await countRows("message")).toBe(before);
+    expect(await pendingOptionsRow(held.pendingId)).toMatchObject({
+      status: "refused",
     });
   });
 });
