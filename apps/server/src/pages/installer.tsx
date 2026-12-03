@@ -116,7 +116,7 @@ const COPY = {
     "Le service est en phase de test : depuis votre Claude relié, vous pouvez envoyer un brief à l'un de vos contacts, et lire ceux que vous avez acceptés sur le web. Après une lecture, vos envois attendent votre confirmation sur une page web.",
   freePlan: FREE_PLAN_SENTENCE,
   connected: "Un Claude est déjà relié à votre compte.",
-  connectedLink: "Voir les Claudes connectés",
+  connectedLink: "Voir les assistants connectés",
   signIn: "Se connecter",
   openButton: "Ouvrir Claude et préparer le connecteur",
   fallback:

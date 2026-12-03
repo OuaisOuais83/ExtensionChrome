@@ -217,7 +217,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     key: "appareils",
     href: "/appareils",
-    label: "Claudes connectés",
+    label: "Assistants connectés",
     when: "signedIn",
   },
   { key: "securite", href: "/securite", label: "Sécurité", when: "always" },
