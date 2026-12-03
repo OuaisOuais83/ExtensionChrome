@@ -9,6 +9,7 @@ import {
   type TemplateId,
 } from "@relay/shared";
 import { holdSend } from "../../src/core/policy/egress.ts";
+import { createList, setMembers } from "../../src/core/send-list.ts";
 import {
   type BriefOptions,
   commitSend,
@@ -17,7 +18,7 @@ import {
   prepareSend,
 } from "../../src/core/send-message.ts";
 import { prepareVersion, type VersionInput } from "../../src/core/version.ts";
-import type { ClaudeAccount } from "./phase3.ts";
+import { type ClaudeAccount, insertContactPair } from "./phase3.ts";
 import { readerPair } from "./phase4.ts";
 import { ringOf } from "./phase8.ts";
 
@@ -207,4 +208,44 @@ export function versionRow(id: string): Promise<{
   )
     .bind(id)
     .first();
+}
+
+// A send list of `owner` (plan 10-08): the contact pair with each member is made when the owner has no
+// contact row for them yet, then the list is created and its members set through the real core.
+// Returns the list id, its name and the contact id the owner holds for each member (by user id).
+// Throws on a refusal so that a suite never goes on with a list that did not form.
+export async function listOf(
+  owner: { id: string },
+  members: readonly { id: string }[],
+  name = "équipe marketing",
+): Promise<{
+  id: string;
+  name: string;
+  contactIds: Record<string, string>;
+}> {
+  const contactIds: Record<string, string> = {};
+  for (const member of members) {
+    const existing = await env.DB.prepare(
+      "SELECT id FROM contact WHERE owner_id = ?1 AND contact_user_id = ?2",
+    )
+      .bind(owner.id, member.id)
+      .first<{ id: string }>();
+    contactIds[member.id] =
+      existing?.id ?? (await insertContactPair(owner.id, member.id)).aToB;
+  }
+  const created = await createList(env.DB, owner.id, name, Date.now());
+  if (!created.ok) {
+    throw new Error(`createList refused: ${created.reason}`);
+  }
+  const set = await setMembers(
+    env.DB,
+    owner.id,
+    created.id,
+    Object.values(contactIds),
+    Date.now(),
+  );
+  if (!set.ok) {
+    throw new Error(`setMembers refused: ${set.reason}`);
+  }
+  return { id: created.id, name, contactIds };
 }
