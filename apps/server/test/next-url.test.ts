@@ -404,3 +404,42 @@ describe("safeNext and the withdrawal of a skill", () => {
     expect(safeNext(value)).toBe(FALLBACK);
   });
 });
+
+// Phase 10 (plan 10-08): the send lists page, one list and the web composer are destinations a
+// sign-in can lead back to: the exact path, no trailing slash, no query, no sub-page (the member,
+// rename and delete routes are POSTs or confirmation pages that come back to the list itself).
+describe("safeNext and the send lists and the composer", () => {
+  const LIST = "ls_AbCdEfGhIjKlMnOpQrStUv";
+
+  it.each(["/listes", `/listes/${LIST}`, "/briefs/nouveau"])(
+    "accepts %s exactly",
+    (value) => {
+      expect(safeNext(value)).toBe(value);
+    },
+  );
+
+  it.each([
+    "/listes/",
+    "/listes?x=1",
+    "/listes#x",
+    "/Listes",
+    "/listesx",
+    `/listes/${LIST}/`,
+    `/listes/${LIST}/membres`,
+    `/listes/${LIST}/renommer`,
+    `/listes/${LIST}/supprimer`,
+    `/listes/${LIST}?msg=creee`,
+    `/listes/${LIST}x`,
+    "/listes/ls_short",
+    `/listes/sk_${LIST.slice(3)}`,
+    `/listes/${LIST}/../x`,
+    `//evil.example/listes/${LIST}`,
+    "/briefs/nouveau/",
+    "/briefs/nouveau?modele=passation",
+    "/briefs",
+    "/briefs/",
+    "/briefs/nouveaux",
+  ])("falls back for %s", (value) => {
+    expect(safeNext(value)).toBe(FALLBACK);
+  });
+});

@@ -18,10 +18,12 @@ import {
   resolveListByName,
   setMembers,
 } from "../src/core/send-list.ts";
-import { captureConsole } from "./helpers/oauth-flow.ts";
+import { testOutbox } from "../src/email/sender.ts";
+import { BASE, captureConsole } from "./helpers/oauth-flow.ts";
 import { insertContactPair } from "./helpers/phase3.ts";
 import { type Person, person } from "./helpers/phase3-journey.ts";
 import { listOf } from "./helpers/phase10.ts";
+import { decode, h1Of, page, post } from "./helpers/signin.ts";
 
 const NAME = "équipe marketing";
 
@@ -446,6 +448,544 @@ describe("core", () => {
         ["abeille", 1, 1],
         ["zèbre", 2, 1],
       ]);
+    });
+  });
+});
+
+function strip(html: string): string {
+  return decode(html.replace(/<[^>]*>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// The member checkboxes of the page of a list: the contact id each carries and whether it is checked.
+function checkboxes(html: string): { contact: string; checked: boolean }[] {
+  return [
+    ...html.matchAll(
+      /<input id="membre-\d+" type="checkbox" name="membre-\d+" value="(ct_[A-Za-z0-9_-]{22})"( checked="")?/g,
+    ),
+  ].map((match) => ({
+    contact: match[1] ?? "",
+    checked: match[2] !== undefined,
+  }));
+}
+
+function memberFields(contacts: readonly string[]): Record<string, string> {
+  return Object.fromEntries(
+    contacts.map((contact, index) => [`membre-${index}`, contact]),
+  );
+}
+
+const CANARY = "KANARILISTE";
+
+describe("pages", () => {
+  afterEach(() => {
+    captureConsole().restore();
+  });
+
+  async function owned(prefix: string, members = 2) {
+    const owner = await person(`p10-sp-${prefix}`, "Proprio Pages");
+    const others = [];
+    for (let index = 0; index < members; index += 1) {
+      const other = await person(`p10-sp-${prefix}m`, `Membre ${index} Pages`);
+      const ids = await insertContactPair(owner.id, other.id);
+      others.push({ person: other, ct: ids.aToB, oCt: ids.bToA });
+    }
+    return { owner, others };
+  }
+
+  describe("GET /listes", () => {
+    it("sends a visitor to sign-in with the page as next, and every sub-page to the list page", async () => {
+      const { response } = await page("/listes");
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(
+        "/connexion?next=%2Flistes",
+      );
+      const id = "ls_AAAAAAAAAAAAAAAAAAAAAA";
+      for (const path of [`/listes/${id}`, `/listes/${id}/supprimer`]) {
+        const visit = await page(path);
+        expect(visit.response.status).toBe(302);
+        expect(visit.response.headers.get("location")).toBe(
+          `/connexion?next=${encodeURIComponent(`/listes/${id}`)}`,
+        );
+      }
+      const malformed = await page("/listes/pas-un-id/supprimer");
+      expect(malformed.response.headers.get("location")).toBe(
+        "/connexion?next=%2Flistes",
+      );
+    });
+
+    it("shows the empty state, the lead and the create form to a person with no list", async () => {
+      const owner = await person("p10-sp-empty", "Sans Liste");
+      const { response, html } = await page("/listes", owner.cookie);
+      expect(response.status).toBe(200);
+      expect(h1Of(html)).toBe("Listes d'envoi");
+      expect(html).toContain("<title>Listes d'envoi");
+      const text = strip(html);
+      expect(text).toContain(
+        "Une liste regroupe des contacts confirmés. Un brief envoyé à une liste part en un message séparé pour chaque membre : personne ne voit les autres membres ni le nom de la liste.",
+      );
+      expect(text).toContain("Aucune liste pour le moment.");
+      expect(html).toContain('<form method="post" action="/listes">');
+      expect(text).toContain("Nom de la nouvelle liste");
+      expect(html).toMatch(
+        /<button class="btn btn--secondary" type="submit">Créer la liste<\/button>/,
+      );
+      // The page belongs to the « Contacts » entry of the navigation.
+      expect(html).toContain('aria-current="page"');
+    });
+
+    it("lists the owner's lists by name with the counts, and a Gérer link that names the list for a screen reader", async () => {
+      const { owner, others } = await owned("rows");
+      const [a, b] = others;
+      const list = await listOf(
+        owner,
+        [a?.person ?? owner, b?.person ?? owner],
+        "Zèbre & Cie",
+      );
+      await endContact(env.DB, owner.id, b?.ct ?? "", "removed", 10);
+      const { html } = await page("/listes", owner.cookie);
+      expect(html).toContain('<h3 class="row-title">Zèbre &amp; Cie</h3>');
+      const text = strip(html);
+      expect(text).toContain("2 membres · 1 recevrait un brief aujourd'hui");
+      expect(html).toContain(
+        `<a class="btn btn--secondary" href="/listes/${list.id}">Gérer<span class="sr-only"> la liste Zèbre &amp; Cie</span></a>`,
+      );
+    });
+  });
+
+  describe("POST /listes", () => {
+    it("creates the list and redirects to its page with the flash", async () => {
+      const owner = await person("p10-sp-new", "Créateur Pages");
+      const response = await post(
+        "/listes",
+        { nom: NAME },
+        { cookie: owner.cookie },
+      );
+      expect(response.status).toBe(303);
+      const location = response.headers.get("location") ?? "";
+      expect(location).toMatch(/^\/listes\/ls_[A-Za-z0-9_-]{22}\?msg=creee$/);
+      const view = await page(location, owner.cookie);
+      expect(h1Of(view.html)).toBe(NAME);
+      expect(view.html).toMatch(
+        /<div class="alert alert--success" role="status"/,
+      );
+      expect(strip(view.html)).toContain("Liste créée.");
+    });
+
+    it("re-renders with the rule sentence and keeps the typed value: twin name, invalid name, and the cap", async () => {
+      const owner = await person("p10-sp-rule", "Règles Pages");
+      expect(
+        (await post("/listes", { nom: NAME }, { cookie: owner.cookie })).status,
+      ).toBe(303);
+      const twin = await post(
+        "/listes",
+        { nom: "  ÉQUIPE marketing" },
+        { cookie: owner.cookie },
+      );
+      expect(twin.status).toBe(422);
+      const twinHtml = await twin.text();
+      expect(strip(twinHtml)).toContain("Vous avez déjà une liste de ce nom.");
+      expect(twinHtml).toContain('role="alert"');
+      expect(twinHtml).toContain('value="  ÉQUIPE marketing"');
+      const bad = await post(
+        "/listes",
+        { nom: "a\nb" },
+        { cookie: owner.cookie },
+      );
+      expect(bad.status).toBe(422);
+      expect(strip(await bad.text())).toContain(
+        "Le nom d'une liste tient sur une ligne, entre 1 et 60 caractères.",
+      );
+      for (let index = 1; index < LIMITS.listsPerUser; index += 1) {
+        expect(
+          (
+            await post(
+              "/listes",
+              { nom: `liste ${index}` },
+              { cookie: owner.cookie },
+            )
+          ).status,
+        ).toBe(303);
+      }
+      const capped = await post(
+        "/listes",
+        { nom: "de trop" },
+        { cookie: owner.cookie },
+      );
+      expect(capped.status).toBe(422);
+      expect(strip(await capped.text())).toContain(
+        `Vous avez déjà ${LIMITS.listsPerUser} listes. Supprimez-en une pour en créer une autre.`,
+      );
+      expect((await listLists(env.DB, owner.id)).length).toBe(
+        LIMITS.listsPerUser,
+      );
+    });
+  });
+
+  describe("GET /listes/:id", () => {
+    it("offers the active mutual contacts as checkboxes (members checked, a chosen name as helper) and lists the ended members apart", async () => {
+      const { owner, others } = await owned("detail", 4);
+      const [a, b, c, d] = others;
+      if (!a || !b || !c || !d) {
+        throw new Error("contacts");
+      }
+      // A stranger's contact never shows; a blocked contact is not offered.
+      const stranger = await person("p10-sp-detail-s", "Voisin Pages");
+      const foreign = await person("p10-sp-detail-f", "Étranger Pages");
+      await insertContactPair(stranger.id, foreign.id);
+      const list = await listOf(
+        owner,
+        [a.person, b.person, c.person],
+        "équipe détail",
+      );
+      await endContact(env.DB, owner.id, c.ct, "removed", 10);
+      await endContact(env.DB, owner.id, d.ct, "blocked", 11);
+      const { response, html } = await page(`/listes/${list.id}`, owner.cookie);
+      expect(response.status).toBe(200);
+      expect(h1Of(html)).toBe("équipe détail");
+      const boxes = checkboxes(html);
+      expect(boxes.map((box) => box.contact).sort()).toEqual(
+        [a.ct, b.ct].sort(),
+      );
+      expect(boxes.every((box) => box.checked)).toBe(true);
+      expect(html).toContain("<legend>Membres</legend>");
+      expect(html).toContain("Membre 0 Pages (nom choisi par ce contact)");
+      // Ended members: listed apart, by e-mail, and no checkbox.
+      const text = strip(html);
+      expect(text).toContain("Ne recevront rien (contact terminé ou bloqué) :");
+      expect(html).toMatch(new RegExp(`<li>${c.person.email}</li>`));
+      expect(html).not.toContain(foreign.email);
+      expect(html).not.toContain(d.person.email);
+      expect(html).toContain("Enregistrer les membres");
+      expect(html).toContain(`action="/listes/${list.id}/membres"`);
+      expect(html).toContain(`action="/listes/${list.id}/renommer"`);
+      expect(html).toContain(`href="/listes/${list.id}/supprimer"`);
+      expect(html).toContain("Supprimer la liste");
+    });
+
+    it("tells a person with no confirmed contact where to add one, instead of an empty form", async () => {
+      const owner = await person("p10-sp-nocontact", "Sans Contact");
+      const created = await createList(env.DB, owner.id, "vide", 1);
+      if (!created.ok) {
+        throw new Error("list");
+      }
+      const { html } = await page(`/listes/${created.id}`, owner.cookie);
+      expect(strip(html)).toContain(
+        "Vous n'avez pas encore de contact confirmé.",
+      );
+      expect(html).toContain('href="/contacts"');
+      expect(html).not.toContain("Enregistrer les membres");
+    });
+  });
+
+  describe("POST /listes/:id/membres, /renommer, /supprimer", () => {
+    it("sets the members and redirects with the flash", async () => {
+      const { owner, others } = await owned("set", 3);
+      const created = await createList(env.DB, owner.id, "à remplir", 1);
+      if (!created.ok) {
+        throw new Error("list");
+      }
+      const response = await post(
+        `/listes/${created.id}/membres`,
+        memberFields(others.map((other) => other.ct)),
+        { cookie: owner.cookie },
+      );
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(
+        `/listes/${created.id}?msg=membres`,
+      );
+      expect(await membersOf(created.id)).toEqual(
+        others.map((o) => o.ct).sort(),
+      );
+      const view = await page(
+        `/listes/${created.id}?msg=membres`,
+        owner.cookie,
+      );
+      expect(strip(view.html)).toContain("Membres enregistrés.");
+      // Unchecking everything empties the list.
+      const emptied = await post(
+        `/listes/${created.id}/membres`,
+        {},
+        { cookie: owner.cookie },
+      );
+      expect(emptied.status).toBe(303);
+      expect(await membersOf(created.id)).toEqual([]);
+    });
+
+    it("refuses a forged contact id with one sentence, changes nothing, and refuses more than ten members", async () => {
+      const { owner, others } = await owned("forge", 2);
+      const stranger = await person("p10-sp-forge-s", "Voisin Forge");
+      const foreign = await person("p10-sp-forge-f", "Étranger Forge");
+      const theirs = await insertContactPair(stranger.id, foreign.id);
+      const list = await listOf(owner, [others[0]?.person ?? owner]);
+      const before = await membersOf(list.id);
+      for (const forged of [
+        theirs.aToB,
+        "ct_AAAAAAAAAAAAAAAAAAAAAA",
+        "n'importe quoi",
+      ]) {
+        const response = await post(
+          `/listes/${list.id}/membres`,
+          memberFields([others[0]?.ct ?? "", forged]),
+          { cookie: owner.cookie },
+        );
+        expect(response.status).toBe(422);
+        const html = await response.text();
+        expect(strip(html)).toContain("Ce contact ne peut pas être ajouté.");
+        expect(html).not.toContain(foreign.email);
+      }
+      expect(await membersOf(list.id)).toEqual(before);
+      const eleven = Array.from(
+        { length: LIMITS.listMembers + 1 },
+        (_, index) => `ct_${String(index).padStart(22, "A")}`,
+      );
+      const capped = await post(
+        `/listes/${list.id}/membres`,
+        memberFields(eleven),
+        { cookie: owner.cookie },
+      );
+      expect(capped.status).toBe(422);
+      expect(strip(await capped.text())).toContain(
+        `Une liste compte au plus ${LIMITS.listMembers} membres.`,
+      );
+      expect(await membersOf(list.id)).toEqual(before);
+    });
+
+    it("renames a list, refuses a twin or an invalid name with the rule sentence, keeps the members", async () => {
+      const { owner, others } = await owned("ren", 1);
+      const list = await listOf(
+        owner,
+        [others[0]?.person ?? owner],
+        "ancien nom",
+      );
+      await createList(env.DB, owner.id, "autre liste", 1);
+      const ok = await post(
+        `/listes/${list.id}/renommer`,
+        { nom: "Nouveau nom" },
+        { cookie: owner.cookie },
+      );
+      expect(ok.status).toBe(303);
+      expect(ok.headers.get("location")).toBe(
+        `/listes/${list.id}?msg=renommee`,
+      );
+      expect((await getListForOwner(env.DB, owner.id, list.id))?.name).toBe(
+        "Nouveau nom",
+      );
+      expect(await membersOf(list.id)).toEqual([others[0]?.ct]);
+      const twin = await post(
+        `/listes/${list.id}/renommer`,
+        { nom: "AUTRE liste" },
+        { cookie: owner.cookie },
+      );
+      expect(twin.status).toBe(422);
+      expect(strip(await twin.text())).toContain(
+        "Vous avez déjà une liste de ce nom.",
+      );
+      const bad = await post(
+        `/listes/${list.id}/renommer`,
+        { nom: "" },
+        { cookie: owner.cookie },
+      );
+      expect(bad.status).toBe(422);
+      expect((await getListForOwner(env.DB, owner.id, list.id))?.name).toBe(
+        "Nouveau nom",
+      );
+    });
+
+    it("asks before deleting (keep first, delete primary), then deletes and redirects with the flash", async () => {
+      const { owner, others } = await owned("del", 1);
+      const list = await listOf(
+        owner,
+        [others[0]?.person ?? owner],
+        "à supprimer",
+      );
+      const { response, html } = await page(
+        `/listes/${list.id}/supprimer`,
+        owner.cookie,
+      );
+      expect(response.status).toBe(200);
+      expect(h1Of(html)).toBe("Supprimer la liste « à supprimer » ?");
+      expect(strip(html)).toContain(
+        "Les messages déjà envoyés ne changent pas.",
+      );
+      const keep = html.indexOf("Garder la liste");
+      const remove = html.indexOf("Supprimer</button>");
+      expect(keep).toBeGreaterThan(-1);
+      expect(remove).toBeGreaterThan(keep);
+      expect(html).toContain(`href="/listes/${list.id}"`);
+      expect(html).toMatch(
+        /<button class="btn btn--primary" type="submit">Supprimer<\/button>/,
+      );
+      // GET never writes.
+      expect(await getListForOwner(env.DB, owner.id, list.id)).not.toBeNull();
+      const done = await post(
+        `/listes/${list.id}/supprimer`,
+        {},
+        { cookie: owner.cookie },
+      );
+      expect(done.status).toBe(303);
+      expect(done.headers.get("location")).toBe("/listes?msg=supprimee");
+      expect(await getListForOwner(env.DB, owner.id, list.id)).toBeNull();
+      const after = await page("/listes?msg=supprimee", owner.cookie);
+      expect(strip(after.html)).toContain("Liste supprimée.");
+    });
+  });
+
+  describe("origin and ownership", () => {
+    it("refuses a cross-origin POST with the 403 page and changes nothing", async () => {
+      const { owner, others } = await owned("csrf", 2);
+      const list = await listOf(
+        owner,
+        [others[0]?.person ?? owner],
+        "protégée",
+      );
+      const cross = {
+        cookie: owner.cookie,
+        headers: { Origin: "https://evil.example" },
+      };
+      for (const [path, fields] of [
+        ["/listes", { nom: "pirate" }],
+        [`/listes/${list.id}/membres`, memberFields([others[1]?.ct ?? ""])],
+        [`/listes/${list.id}/renommer`, { nom: "pirate" }],
+        [`/listes/${list.id}/supprimer`, {}],
+      ] as const) {
+        const response = await post(path, fields, cross);
+        expect(response.status, path).toBe(403);
+      }
+      const noOrigin = await post(
+        `/listes/${list.id}/supprimer`,
+        {},
+        { cookie: owner.cookie, withOrigin: false },
+      );
+      expect(noOrigin.status).toBe(403);
+      const view = await getListForOwner(env.DB, owner.id, list.id);
+      expect(view?.name).toBe("protégée");
+      expect(view?.members.length).toBe(1);
+      expect((await listLists(env.DB, owner.id)).length).toBe(1);
+    });
+
+    it("answers another person's list, and an unknown one, with the same 404 page, for every page and POST", async () => {
+      const { owner, others } = await owned("own", 1);
+      const list = await listOf(owner, [others[0]?.person ?? owner], "secrète");
+      const stranger = await person("p10-sp-own-s", "Intrus Pages");
+      const unknown = "ls_AAAAAAAAAAAAAAAAAAAAAA";
+      // The owner reaches the very pages the stranger is refused (the 404 is not a missing route).
+      for (const path of [
+        `/listes/${list.id}`,
+        `/listes/${list.id}/supprimer`,
+      ]) {
+        expect((await page(path, owner.cookie)).response.status, path).toBe(
+          200,
+        );
+      }
+      const bodies: string[] = [];
+      for (const id of [list.id, unknown]) {
+        for (const path of [`/listes/${id}`, `/listes/${id}/supprimer`]) {
+          const visit = await page(path, stranger.cookie);
+          expect(visit.response.status, path).toBe(404);
+          bodies.push(visit.html.replaceAll(id, "ID"));
+        }
+        for (const [path, fields] of [
+          [`/listes/${id}/membres`, memberFields([others[0]?.ct ?? ""])],
+          [`/listes/${id}/renommer`, { nom: "volée" }],
+          [`/listes/${id}/supprimer`, {}],
+        ] as const) {
+          const response = await post(path, fields, {
+            cookie: stranger.cookie,
+          });
+          expect(response.status, path).toBe(404);
+        }
+      }
+      // One page for the list of another person and for an unknown id.
+      expect(new Set(bodies).size).toBe(1);
+      expect(bodies[0]).not.toContain("secrète");
+      const view = await getListForOwner(env.DB, owner.id, list.id);
+      expect(view?.name).toBe("secrète");
+      expect(view?.members.length).toBe(1);
+    });
+  });
+
+  describe("privacy of the name", () => {
+    it("shows the name to its owner and nowhere else: no log line, no e-mail, no other person's page", async () => {
+      const { owner, others } = await owned("priv", 2);
+      const [a, b] = others;
+      if (!a || !b) {
+        throw new Error("contacts");
+      }
+      const stranger = await person("p10-sp-priv-s", "Curieux Pages");
+      const capture = captureConsole();
+      const mails = testOutbox().length;
+      const name = `${CANARY} équipe`;
+      const created = await post(
+        "/listes",
+        { nom: name },
+        { cookie: owner.cookie },
+      );
+      const location = created.headers.get("location") ?? "";
+      const id = location.slice("/listes/".length).split("?")[0] ?? "";
+      await post(`/listes/${id}/membres`, memberFields([a.ct, b.ct]), {
+        cookie: owner.cookie,
+      });
+      await post(
+        `/listes/${id}/renommer`,
+        { nom: `${CANARY} renommée` },
+        { cookie: owner.cookie },
+      );
+      expect(h1Of((await page(`/listes/${id}`, owner.cookie)).html)).toBe(
+        `${CANARY} renommée`,
+      );
+      expect((await page("/listes", owner.cookie)).html).toContain(
+        `${CANARY} renommée`,
+      );
+      // A twin and an invalid name are refused: their text is not logged either.
+      await post(
+        "/listes",
+        { nom: `${CANARY} RENOMMÉE` },
+        { cookie: owner.cookie },
+      );
+      await post(
+        "/listes",
+        { nom: `${CANARY}\nligne` },
+        { cookie: owner.cookie },
+      );
+      // The members and a stranger see none of it, on any page they have.
+      for (const viewer of [a.person, b.person, stranger]) {
+        for (const path of [
+          "/listes",
+          "/contacts",
+          "/messages",
+          "/envois",
+          "/installer",
+        ]) {
+          const visit = await page(path, viewer.cookie);
+          expect(visit.html, `${path} for a ${viewer.name}`).not.toContain(
+            CANARY,
+          );
+        }
+      }
+      expect((await page("/listes", stranger.cookie)).html).not.toContain(id);
+      await post(`/listes/${id}/supprimer`, {}, { cookie: owner.cookie });
+      expect(capture.text()).not.toContain(CANARY);
+      expect(capture.text()).not.toContain(id);
+      expect(capture.text()).not.toContain(a.person.email);
+      // The closed outcomes are logged, nothing else of the list.
+      expect(capture.text()).toContain('"event":"list_change"');
+      expect(testOutbox().length).toBe(mails);
+      expect(JSON.stringify(testOutbox().slice(mails))).not.toContain(CANARY);
+    });
+  });
+
+  describe("entry from /contacts", () => {
+    it("carries the « Listes d'envoi » header link once, and the page link is the only change to the contacts page", async () => {
+      const owner = await person("p10-sp-entry", "Entrée Pages");
+      const { html } = await page("/contacts", owner.cookie);
+      expect(strip(html)).toContain("Listes d'envoi");
+      expect((html.match(/href="\/listes"/g) ?? []).length).toBe(1);
+      expect(html).toMatch(
+        /<a class="btn btn--link" href="\/listes">Listes d'envoi<\/a>/,
+      );
+      expect(BASE).toBeTruthy();
     });
   });
 });

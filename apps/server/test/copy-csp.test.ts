@@ -27,7 +27,11 @@ import {
   startAuthorize,
 } from "./helpers/oauth-flow.ts";
 import { callTool, sampleBrief } from "./helpers/phase3.ts";
-import { buildJourney, type Journey } from "./helpers/phase3-journey.ts";
+import {
+  buildJourney,
+  type Journey,
+  person,
+} from "./helpers/phase3-journey.ts";
 import {
   buildHeldJourney,
   type HeldJourney,
@@ -50,7 +54,7 @@ import {
   sampleSkill,
   skillPair,
 } from "./helpers/phase9.ts";
-import { briefPair } from "./helpers/phase10.ts";
+import { briefPair, listOf } from "./helpers/phase10.ts";
 import { freshEmail, freshIp, post } from "./helpers/signin.ts";
 
 const COPIER_TAG = '<script src="/assets/copier.js" defer=""></script>';
@@ -103,6 +107,8 @@ interface World {
     erased: string;
     accepted: string;
   };
+  // Phase 10 (plan 10-08): the owner of a send list (cookie) with its list id, and a stranger's cookie.
+  lists: { owner: string; listId: string; stranger: string };
   // Phase 9 (plan 09-06): a delivered skill (the preview), an installed one (the short message page
   // and the skill page) and one marked removed.
   skill: {
@@ -542,6 +548,69 @@ function rows(): Row[] {
     get(
       (w) => `/envois/${w.reply.delivered}`,
       (w) => w.reply.b,
+    ),
+  );
+
+  // The send lists (plan 10-08): form pages, no copy button, the page policy; the page of a list that
+  // is not the person's is the 404 page of the same policy.
+  add(
+    "/listes",
+    "with a list",
+    "page",
+    200,
+    get(
+      () => "/listes",
+      (w) => w.lists.owner,
+    ),
+  );
+  add(
+    "/listes",
+    "no list",
+    "page",
+    200,
+    get(
+      () => "/listes",
+      (w) => w.lists.stranger,
+    ),
+  );
+  add(
+    "/listes/:id",
+    "the owner's list",
+    "page",
+    200,
+    get(
+      (w) => `/listes/${w.lists.listId}`,
+      (w) => w.lists.owner,
+    ),
+  );
+  add(
+    "/listes/:id",
+    "another person's list",
+    "page",
+    404,
+    get(
+      (w) => `/listes/${w.lists.listId}`,
+      (w) => w.lists.stranger,
+    ),
+  );
+  add(
+    "/listes/:id/supprimer",
+    "the owner's list",
+    "page",
+    200,
+    get(
+      (w) => `/listes/${w.lists.listId}/supprimer`,
+      (w) => w.lists.owner,
+    ),
+  );
+  add(
+    "/listes/:id/supprimer",
+    "another person's list",
+    "page",
+    404,
+    get(
+      (w) => `/listes/${w.lists.listId}/supprimer`,
+      (w) => w.lists.stranger,
     ),
   );
 
@@ -1163,6 +1232,11 @@ beforeAll(async () => {
   const noticeId = String(noticeHeld.structured?.confirmationUrl)
     .split("/")
     .pop();
+  // A send list with one member, its owner, and a stranger to it (plan 10-08).
+  const listOwner = await person("cc10-l", "Proprio Liste");
+  const listMember = await person("cc10-lm", "Membre Liste");
+  const listStranger = await person("cc10-ls", "Etranger Liste");
+  const ownedList = await listOf(listOwner, [listMember], "équipe copy");
   world = {
     journey,
     held,
@@ -1180,6 +1254,11 @@ beforeAll(async () => {
     recalledReply: recalled,
     heldReply: heldOne.pendingId,
     ticketPath: created.headers.get("Location") ?? "",
+    lists: {
+      owner: listOwner.cookie,
+      listId: ownedList.id,
+      stranger: listStranger.cookie,
+    },
     readOnce: {
       unread: `${once.b.cookie}|${onceUnread}`,
       consumed: `${once.b.cookie}|${onceConsumed}`,
