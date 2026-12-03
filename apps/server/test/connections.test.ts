@@ -135,22 +135,22 @@ describe("GET /appareils", () => {
     expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(text).toContain(
-      `<title>Claudes connectés — ${env.PRODUCT_NAME}</title>`,
+      `<title>Assistants connectés — ${env.PRODUCT_NAME}</title>`,
     );
-    expect(text).toContain("<h1>Claudes connectés</h1>");
+    expect(text).toContain("<h1>Assistants connectés</h1>");
     expect(text).toContain(
-      `Ces applications Claude peuvent utiliser ${env.PRODUCT_NAME} avec votre compte. Retirez l'accès de celles que vous n'utilisez plus.`,
+      `Ces assistants peuvent utiliser ${env.PRODUCT_NAME} avec votre compte. Retirez l'accès de ceux que vous n'utilisez plus.`,
     );
     expect(text).toContain(`Compte : ${TEST_NAME} · ${email}`);
-    expect(text).toContain("Aucun Claude n'est relié à votre compte.");
+    expect(text).toContain("Aucun assistant n'est relié à votre compte.");
     expect(text).toContain(
-      `Reliez votre Claude pour qu'il puisse utiliser ${env.PRODUCT_NAME} en votre nom.`,
+      `Reliez votre assistant pour qu'il puisse utiliser ${env.PRODUCT_NAME} en votre nom.`,
     );
     const primary = html.match(
       /<a class="btn btn--primary" href="\/installer">([^<]*)<\/a>/g,
     );
     expect(primary).toHaveLength(1);
-    expect(decode(primary?.[0] ?? "")).toContain("Relier mon Claude");
+    expect(decode(primary?.[0] ?? "")).toContain("Relier mon assistant");
     expect(html).not.toContain('<li class="row card">');
     // The navigation marks the page as current and sits between Installer and Sécurité.
     expect(html).toMatch(
@@ -172,11 +172,11 @@ describe("GET /appareils", () => {
     const withoutClaude = await page("/appareils", empty.cookie);
     expect(withoutClaude.text).toContain(`<p>${line}</p>`);
     expect(withoutClaude.text.split(line)).toHaveLength(2);
-    expect(
-      withoutClaude.text.indexOf("Retirez l'accès de celles"),
-    ).toBeLessThan(withoutClaude.text.indexOf(line));
+    expect(withoutClaude.text.indexOf("Retirez l'accès de ceux")).toBeLessThan(
+      withoutClaude.text.indexOf(line),
+    );
     expect(withoutClaude.text.indexOf(line)).toBeLessThan(
-      withoutClaude.text.indexOf("Aucun Claude n'est relié à votre compte."),
+      withoutClaude.text.indexOf("Aucun assistant n'est relié à votre compte."),
     );
     // A text link: no new primary button, no nav item.
     expect(withoutClaude.html.match(/btn--primary/g)).toHaveLength(1);
@@ -204,7 +204,7 @@ describe("GET /appareils", () => {
 
   it("keeps the install guide one click away under a non-empty list, once « Installer » has left the nav (UI-SPEC P29, D47)", async () => {
     const line =
-      "Pour relier un autre Claude, sur un autre appareil ou dans Claude Code, suivez à nouveau l'installation.";
+      "Pour relier un autre assistant (Claude sur un autre appareil, Claude Code, ChatGPT ou Le Chat), suivez à nouveau l'installation.";
     const { cookie } = await newAccount();
     const empty = await page("/appareils", cookie);
     expect(empty.text).not.toContain("suivez à nouveau l'installation");
@@ -225,6 +225,11 @@ describe("GET /appareils", () => {
       /<a [^>]*href="\/installer"[^>]*>Voir l(?:'|&#39;)installation<\/a>/,
     );
     expect(shown.text.split("Voir l'installation")).toHaveLength(2);
+    // D172: a second link toward the guides of the other assistants (route added by plan 11-05).
+    expect(shown.html).toMatch(
+      /<a [^>]*href="\/assistants"[^>]*>Autres assistants<\/a>/,
+    );
+    expect(shown.text.split("Autres assistants")).toHaveLength(2);
     // Under the list, and « Installer » is gone from the nav.
     expect(shown.text.indexOf(line)).toBeGreaterThan(
       shown.text.indexOf("Retirer l'accès"),
@@ -248,8 +253,13 @@ describe("GET /appareils", () => {
         /Connecté le <time datetime="[^"]+">\d{1,2}(?:er)? \S+ \d{4}<\/time>/,
       );
     }
-    expect(decode(rows[0] ?? "")).toContain("Claude Code, sur un ordinateur");
-    expect(decode(rows[1] ?? "")).toContain("claude.ai, Desktop ou mobile");
+    // The grant of a loopback client stores the kind « local » (11-02): the D172 line of that kind.
+    expect(decode(rows[0] ?? "")).toContain(
+      "Claude Code ou une autre application de votre ordinateur",
+    );
+    expect(decode(rows[1] ?? "")).toContain(
+      "Claude — claude.ai, Desktop ou mobile",
+    );
 
     // The older (hosted) Claude refreshes: it now comes first and shows its last activity.
     const renewed = await refreshTokens({
@@ -259,7 +269,9 @@ describe("GET /appareils", () => {
     expect(renewed.status).toBe(200);
     view = await page("/appareils", cookie);
     rows = rowsOf(view.html);
-    expect(decode(rows[0] ?? "")).toContain("claude.ai, Desktop ou mobile");
+    expect(decode(rows[0] ?? "")).toContain(
+      "Claude — claude.ai, Desktop ou mobile",
+    );
     expect(decode(rows[0] ?? "")).toMatch(
       /Dernière activité : <time datetime="[^"]+">\d{1,2}(?:er)? \S+ \d{4} à \d{2}:\d{2}<\/time>/,
     );
@@ -359,7 +371,7 @@ describe("GET /appareils", () => {
     await connect(alice.cookie, "Claude d'Alice");
     const seen = await page("/appareils", bob.cookie);
     expect(seen.text).not.toContain("Claude d'Alice");
-    expect(seen.text).toContain("Aucun Claude n'est relié à votre compte.");
+    expect(seen.text).toContain("Aucun assistant n'est relié à votre compte.");
   });
 });
 
@@ -483,7 +495,7 @@ describe("GET /appareils/:grantId/retirer", () => {
     expect(response.headers.get("content-security-policy")).toBe(CSP_PAGE);
     expect(text).toContain("<h1>Retirer l'accès de Claude (test) ?</h1>");
     expect(text).toContain(
-      `Après cela, cette application ne pourra plus utiliser ${env.PRODUCT_NAME} avec votre compte. L'accès est coupé en quelques instants. Pour la reconnecter, il faudra autoriser à nouveau depuis Claude.`,
+      `Après cela, cette application ne pourra plus utiliser ${env.PRODUCT_NAME} avec votre compte. L'accès est coupé en quelques instants. Pour la reconnecter, il faudra autoriser à nouveau depuis cet assistant.`,
     );
     expect(text).toContain("Application");
     expect(text).toContain("Connecté le");
@@ -576,7 +588,7 @@ describe("POST /appareils/:grantId/retirer", () => {
 
     const done = await page("/appareils?retire=1", cookie);
     expect(done.text).toContain(
-      `L'accès a été retiré. Ce Claude devra se reconnecter pour utiliser ${env.PRODUCT_NAME}.`,
+      `L'accès a été retiré. Cet assistant devra se reconnecter pour utiliser ${env.PRODUCT_NAME}.`,
     );
     expect(done.html).toContain('class="alert alert--success"');
     expect(done.text).toContain("Claude gardé");
@@ -618,7 +630,7 @@ describe("POST /appareils/:grantId/retirer", () => {
     expect(text).toContain(
       "Il a déjà été retiré, ou il n'a jamais été relié à votre compte.",
     );
-    expect(text).toContain("Retour aux Claudes connectés");
+    expect(text).toContain("Retour aux assistants connectés");
   });
 
   it("never revokes another account's grant", async () => {

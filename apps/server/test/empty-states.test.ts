@@ -69,7 +69,7 @@ describe("the empty-tray glyph", () => {
     const { response, html, text } = await page("/appareils", cookie);
     expect(response.status).toBe(200);
     glyphFirst(html);
-    expect(text).toContain("Aucun Claude n'est relié à votre compte.");
+    expect(text).toContain("Aucun assistant n'est relié à votre compte.");
   });
 
   it("opens the empty list of held sends", async () => {
